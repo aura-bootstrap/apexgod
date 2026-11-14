@@ -16,7 +16,7 @@ void main() {
     expect(fresh.scoring.baseUrl, 'http://127.0.0.1:11434/v1');
     expect(fresh.scoring.model, isEmpty);
     expect(fresh.scoring.visionEnabled, isFalse);
-    expect(fresh.analysisChain, 'audio_text_v1');
+    expect(fresh.analysisChain, 'audio_text_stream_v1');
     expect(fresh.localVision.enabled, isFalse);
     expect(fresh.localVisionSupported, isFalse);
 

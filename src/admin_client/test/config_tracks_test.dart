@@ -807,7 +807,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('v2:highlight')), findsOneWidget);
     expect(find.byKey(const Key('config-section-nav-highlight-export')), findsOneWidget);
-    expect(find.byKey(const Key('config-section-nav-highlight-analysis')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-highlight-analysis')), findsNothing);
     expect(find.byKey(const Key('config-section-nav-highlight-quality')), findsOneWidget);
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     expect(state.paramsV2.version, 7);

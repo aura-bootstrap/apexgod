@@ -691,3 +691,63 @@ func TestStoredStreamHighlightConfigRejectsMissingRequiredFields(t *testing.T) {
 		}
 	}
 }
+
+// 界面不再提供分析链选择，身份字段走内置流式档：保存是唯一改写点，且必须幂等。
+func TestHighlightIdentityNormalizesToBuiltinStream(t *testing.T) {
+	const batch = `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`
+	const stream = `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`
+	for _, payload := range []string{batch, stream} {
+		domain := completedHighlightDomain(t, payload, "")
+		if domain["analysis_chain"] != HighlightAnalysisChainAudioTextStreamV1 ||
+			domain["audio_feature_schema"] != HighlightAudioFeatureSchemaV1 {
+			t.Fatalf("身份字段未收敛到内置流式档: %v", domain)
+		}
+	}
+	// 已存批处理档 + 本次提交不含 highlight:补全后仍须收敛。
+	if domain := completedHighlightDomain(t, `{}`, batch); domain["analysis_chain"] != HighlightAnalysisChainAudioTextStreamV1 {
+		t.Fatalf("已存批处理档未在保存时收敛: %v", domain)
+	}
+	// 陈旧 schema 一并补正。
+	stale := completedHighlightDomain(t, `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"stale_schema","scoring":{"provider":"deepseek"}}}`, "")
+	if stale["audio_feature_schema"] != HighlightAudioFeatureSchemaV1 {
+		t.Fatalf("陈旧 schema 未被补正: %v", stale)
+	}
+	once, err := completeParamsPayload(json.RawMessage(batch), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := completeParamsPayload(once, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(once, twice) {
+		t.Fatalf("规范化不幂等:\n%s\n%s", once, twice)
+	}
+	// legacy 与空链不得被静默迁移,仍由严格解码拒绝,迫使显式修订。
+	for _, chain := range []string{`"legacy_contact_sheet_v1"`, `""`} {
+		payload := json.RawMessage(`{"highlight":{"analysis_chain":` + chain + `,"audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`)
+		if _, err := completeParamsPayload(payload, nil); err == nil {
+			t.Errorf("legacy/空链被静默接受: %s", chain)
+		}
+	}
+}
+
+// fillMissing 按引用拷入默认表/已存 payload，规范化必须复制后再写，否则污染只读源。
+func TestNormalizeHighlightIdentityDoesNotMutateSourceDomain(t *testing.T) {
+	source := map[string]any{
+		"analysis_chain":       HighlightAnalysisChainAudioTextV1,
+		"audio_feature_schema": HighlightAudioFeatureSchemaV1,
+		"analysis":             map[string]any{"min_highlight_score": json.Number("0.7")},
+	}
+	payload := map[string]any{highlightDomainKey: source}
+	next := normalizeHighlightIdentity(payload, source)
+	if source["analysis_chain"] != HighlightAnalysisChainAudioTextV1 {
+		t.Fatalf("只读源域被就地改写: %v", source)
+	}
+	if next["analysis_chain"] != HighlightAnalysisChainAudioTextStreamV1 {
+		t.Fatalf("返回域未规范化: %v", next)
+	}
+	if payload[highlightDomainKey] == nil {
+		t.Fatal("规范化结果未写回 payload")
+	}
+}

@@ -173,7 +173,7 @@ void main() {
         body: SingleChildScrollView(
           child: HighlightConfigSection(
             store: state.paramsV2,
-            group: HighlightConfigGroup.analysis,
+            group: HighlightConfigGroup.quality,
           ),
         ),
       ),

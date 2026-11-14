@@ -11,6 +11,18 @@ import 'package:fengshen_user_client/modes/traditional/widgets/highlight_config_
 import 'package:fengshen_user_client/theme.dart';
 
 void main() {
+  test('全新配置默认内置原生流式链，toJson 仍携带身份字段', () {
+    final fresh = HighlightConfig.fromJson(const {'version': 0});
+    expect(fresh.analysisChain, highlightAudioTextStreamChain);
+    expect(fresh.audioFeatureSchema, highlightAudioFeatureSchema);
+    final wire = fresh.toJson();
+    expect(wire['analysis_chain'], highlightAudioTextStreamChain);
+    expect(wire['audio_feature_schema'], highlightAudioFeatureSchema);
+    // 已存旧档缺链仍按 legacy 解码，不被静默迁移(保旧 Ref 哈希)。
+    final stored = HighlightConfig.fromJson(const {'version': 3});
+    expect(stored.analysisChain, isEmpty);
+    expect(stored.isLegacy, isTrue);
+  });
   for (final cloud in [false, true]) {
     testWidgets('${cloud ? '云端' : '本地'}隐藏接入且 Whisper 保存保留历史与秘密引用', (t) async {
       t.view.physicalSize = const Size(1400, 1200);

@@ -35,17 +35,6 @@ class HighlightConfigPage extends StatelessWidget {
             child: HighlightExportSection(store: store),
           ),
           ConfigWorkspaceSection(
-            id: 'highlight-analysis',
-            title: '分析链与音频特征',
-            caption: '原生流式 / 整集批处理与音频特征 schema',
-            icon: Icons.account_tree_outlined,
-            accent: AppAccent.violet,
-            child: HighlightConfigSection(
-              store: store,
-              group: HighlightConfigGroup.analysis,
-            ),
-          ),
-          ConfigWorkspaceSection(
             id: 'highlight-quality',
             title: '质量与选取',
             caption: '评分门槛与每集高光 / 候选数量',
@@ -67,31 +56,28 @@ class HighlightConfigPage extends StatelessWidget {
               group: HighlightConfigGroup.window,
             ),
           ),
-          if (highlightGroupAvailable(store.data, HighlightConfigGroup.stream))
-            ConfigWorkspaceSection(
-              id: 'highlight-stream',
-              title: '流式 ASR 稳定提交',
-              caption: '仅 audio_text_stream_v1 使用；稳定语句满足连续轮数、时间戳容差与后续音频延迟后才提交',
-              icon: Icons.stream,
-              accent: AppAccent.warning,
-              child: HighlightConfigSection(
-                store: store,
-                group: HighlightConfigGroup.stream,
-              ),
+          ConfigWorkspaceSection(
+            id: 'highlight-stream',
+            title: '流式 ASR 稳定提交',
+            caption: '稳定语句满足连续轮数、时间戳容差与后续音频延迟后才提交',
+            icon: Icons.stream,
+            accent: AppAccent.warning,
+            child: HighlightConfigSection(
+              store: store,
+              group: HighlightConfigGroup.stream,
             ),
-          if (highlightGroupAvailable(
-              store.data, HighlightConfigGroup.localAudio))
-            ConfigWorkspaceSection(
-              id: 'highlight-local-audio',
-              title: '本地音频检测',
-              caption: 'VAD、音高与重叠说话阈值仅进入公开流式指标，不包含本机路径、原始音频或秘密',
-              icon: Icons.graphic_eq,
-              accent: AppAccent.violet,
-              child: HighlightConfigSection(
-                store: store,
-                group: HighlightConfigGroup.localAudio,
-              ),
+          ),
+          ConfigWorkspaceSection(
+            id: 'highlight-local-audio',
+            title: '本地音频检测',
+            caption: 'VAD、音高与重叠说话阈值仅进入公开流式指标，不包含本机路径、原始音频或秘密',
+            icon: Icons.graphic_eq,
+            accent: AppAccent.violet,
+            child: HighlightConfigSection(
+              store: store,
+              group: HighlightConfigGroup.localAudio,
             ),
+          ),
         ],
       ),
     );

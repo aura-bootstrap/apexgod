@@ -130,18 +130,9 @@ void main() {
     await _pumpSection(tester, state.paramsV2);
     await tester.pump();
 
-    expect(
-      tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(const Key('highlight-analysis_chain')),
-      ).initialValue,
-      highlightAnalysisChainAudioTextStreamV1,
-    );
-    expect(
-      tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(const Key('highlight-audio_feature_schema')),
-      ).initialValue,
-      highlightAudioFeatureSchemaV1,
-    );
+    // 分析链与 schema 走内置，界面不再提供身份控件。
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
+    expect(find.byKey(const Key('highlight-audio_feature_schema')), findsNothing);
     for (final key in highlightAnalysisDefaults.keys) {
       expect(_fieldText(tester, key), '${highlightAnalysisDefaults[key]}',
           reason: key);
@@ -223,48 +214,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('链选择决定流式控件显隐，零值可保存且非法值由服务端拒绝', (tester) async {
+  testWidgets('流式参数恒显，零值可保存且非法值由服务端拒绝', (tester) async {
     final api = HighlightParamsApi();
     api.values[ConfigTrack.v2] = (
       3,
-      jsonEncode({
-        'highlight': highlightDomainFixture(
-          chain: highlightAnalysisChainAudioTextV1,
-        ),
-      }),
+      jsonEncode({'highlight': highlightDomainFixture()}),
     );
     final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
     await _pumpSection(tester, state.paramsV2);
     await tester.pumpAndSettle();
 
-    expect(
-      tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(const Key('highlight-analysis_chain')),
-      ).initialValue,
-      highlightAnalysisChainAudioTextV1,
-    );
-    // 批处理链读不到流式参数：整组隐藏，不留不可编辑的灰框。
-    for (final key in highlightExtendedConfigKeys) {
-      expect(
-        find.byKey(Key('highlight-field-$key')),
-        findsNothing,
-        reason: key,
-      );
-    }
-    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsOneWidget);
-    expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
-    expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isTrue);
-
-    await tester.tap(find.byKey(const Key('highlight-analysis_chain')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
-    await tester.pumpAndSettle();
-    expect(highlightIsStreaming(state.paramsV2.data), isTrue);
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
     expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     for (final key in highlightExtendedConfigKeys) {
       expect(_fieldEnabled(tester, key), isTrue, reason: key);
     }
+    expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
+    expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isTrue);
 
     await tester.enterText(
       find.byKey(const Key('highlight-field-max_candidates_per_episode')),
@@ -284,8 +251,10 @@ void main() {
     expect(api.putRequests.single.track, ConfigTrack.v2);
     expect(api.putRequests.single.baseVersion, 3);
     final zeros = api.putRequests.single.payload;
+    // 界面不编辑身份字段，但 payload 必须继续携带它们(协议与 ConfigRef 哈希依赖)。
     expect(getPath(zeros, highlightChainPath),
         highlightAnalysisChainAudioTextStreamV1);
+    expect(getPath(zeros, highlightSchemaPath), highlightAudioFeatureSchemaV1);
     expect(_savedAnalysis(zeros, 'max_candidates_per_episode'), 0);
     expect(_savedAnalysis(zeros, 'stream_timestamp_tolerance_sec'), 0.0);
     expect(_savedAnalysis(zeros, 'vad_min_speech_duration_sec'), 0.0);
@@ -339,18 +308,8 @@ void main() {
     await _pumpSection(tester, state.paramsV2);
     await tester.pumpAndSettle();
 
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-analysis_chain')),
-      ).enabled,
-      isFalse,
-    );
-    expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-audio_feature_schema')),
-      ).enabled,
-      isFalse,
-    );
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
+    expect(find.byKey(const Key('highlight-audio_feature_schema')), findsNothing);
     expect(_fieldEnabled(tester, 'candidate_workers'), isFalse);
     expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isFalse);
     expect(highlightIsLegacy(state.paramsV2.data), isTrue);
@@ -516,14 +475,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('批处理链下整页隐藏流式分组与导航，切链后恢复', (tester) async {
+  testWidgets('已存批处理档：无分析链卡，流式分组与每集最多候选数恒显', (tester) async {
     final api = HighlightParamsApi();
     api.values[ConfigTrack.v2] = (
       2,
       jsonEncode({
-        'highlight': highlightDomainFixture(
-          chain: highlightAnalysisChainAudioTextV1,
-        ),
+        // 历史批处理档：界面不再提供换链入口，收敛由服务端保存路径承担。
+        'highlight': highlightDomainFixture(chain: 'audio_text_v1'),
       }),
     );
     final state = await highlightLoggedState(api);
@@ -542,42 +500,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const Key('config-section-nav-highlight-stream')),
+      find.byKey(const Key('config-section-nav-highlight-analysis')),
       findsNothing,
     );
-    expect(
-      find.byKey(const Key('config-section-nav-highlight-local-audio')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const Key('config-section-nav-highlight-quality')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsOneWidget);
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
+    for (final id in ['highlight-stream', 'highlight-local-audio', 'highlight-quality']) {
+      expect(
+        find.byKey(Key('config-section-nav-$id')),
+        findsOneWidget,
+        reason: id,
+      );
+    }
     expect(
       find.byKey(const Key('highlight-field-max_candidates_per_episode')),
-      findsNothing,
-    );
-
-    await tester.tap(find.byKey(const Key('highlight-analysis_chain')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('config-section-nav-highlight-stream')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('config-section-nav-highlight-local-audio')),
       findsOneWidget,
     );
     expect(
       find.byKey(const Key('highlight-field-stream_window_sec')),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
+
+    // 编辑普通指标仍照常保存，且身份字段原样随 payload 上行。
+    await tester.enterText(
+      find.byKey(const Key('highlight-field-min_highlight_score')),
+      '0.65',
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.putRequests, hasLength(1));
+    final payload = api.putRequests.single.payload;
+    expect(getPath(payload, highlightChainPath), 'audio_text_v1');
+    expect(getPath(payload, highlightSchemaPath), highlightAudioFeatureSchemaV1);
     expect(tester.takeException(), isNull);
   });
 
@@ -585,9 +539,7 @@ void main() {
     // 空 params 回退即原生流式链：新配置默认档与服务端夹具一致。
     expect(highlightChainOf(<String, dynamic>{}),
         highlightAnalysisChainAudioTextStreamV1);
-    expect(highlightSchemaOf(<String, dynamic>{}), highlightAudioFeatureSchemaV1);
     final freshParams = <String, dynamic>{'highlight': highlightDomainFixture()};
-    expect(highlightIsStreaming(freshParams), isTrue);
     expect(highlightIsLegacy(freshParams), isFalse);
     expect(
       (highlightDomainFixture()['scoring'] as Map<String, dynamic>)['vision_enabled'],

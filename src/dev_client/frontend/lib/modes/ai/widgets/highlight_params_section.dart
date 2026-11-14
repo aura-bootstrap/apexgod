@@ -129,11 +129,6 @@ const _integerKeys = <String>{
   'overlap_min_consecutive_frames',
 };
 
-const _chainLabels = <String, String>{
-  highlightAudioTextStreamChain: 'audio_text_stream_v1（原生流式 + 即时出片）',
-  highlightAudioTextChain: 'audio_text_v1（整集批处理）',
-};
-
 class _HighlightParamsSectionState extends State<HighlightParamsSection> {
   final Map<String, TextEditingController> _controllers = {};
 
@@ -245,27 +240,10 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
   Widget build(BuildContext context) {
     final config = widget.config;
     final legacy = config.isLegacy;
-    final streaming = config.isStreaming;
     return Column(
       key: const Key('highlight-params-section'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _groupHeader('分析链与 Schema'),
-        // 下拉用 initialValue，外部换链时须重建才能反映新档位。
-        KeyedSubtree(
-          key: ValueKey(
-              'highlight-identity-${config.analysisChain}-${config.audioFeatureSchema}-$legacy'),
-          child: _analysisGroup(legacy: legacy),
-        ),
-        if (!legacy && !streaming)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '流式 ASR 稳定提交、本地音频检测与每集最多候选数只在 audio_text_stream_v1 链路下生效，切换到该链路后自动出现。',
-              key: const Key('highlight-stream-only-hidden'),
-              style: TextStyle(fontSize: 12, color: context.tokens.dim),
-            ),
-          ),
         if (legacy)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -276,19 +254,13 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
             ),
           ),
         _groupHeader('高光质量门槛'),
-        _fields([
-          for (final key in _qualityKeys)
-            if (key != 'max_candidates_per_episode' || streaming)
-              _numberField(key),
-        ]),
+        _fields([for (final key in _qualityKeys) _numberField(key)]),
         _groupHeader('候选窗口'),
         _fields([for (final key in _windowKeys) _numberField(key)]),
-        if (streaming) ...[
-          _groupHeader('流式 ASR'),
-          _fields([for (final key in _streamKeys) _numberField(key)]),
-          _groupHeader('本地音频分析'),
-          _fields([for (final key in _localAudioKeys) _numberField(key)]),
-        ],
+        _groupHeader('流式 ASR'),
+        _fields([for (final key in _streamKeys) _numberField(key)]),
+        _groupHeader('本地音频分析'),
+        _fields([for (final key in _localAudioKeys) _numberField(key)]),
         _groupHeader('成片时长'),
         _exportGroup(legacy: legacy),
       ],
@@ -306,90 +278,6 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
           ),
         ),
       );
-
-  Widget _analysisGroup({required bool legacy}) {
-    final config = widget.config;
-    final chain = config.analysisChain;
-    final schema = config.audioFeatureSchema;
-    return Wrap(spacing: 20, runSpacing: 16, children: [
-      SizedBox(
-        width: 360,
-        child: legacy
-            ? TextFormField(
-                key: const Key('highlight-analysis_chain'),
-                initialValue: chain.isEmpty ? highlightLegacyChain : chain,
-                enabled: false,
-                decoration: const InputDecoration(labelText: '分析链'),
-              )
-            : DropdownButtonFormField<String>(
-                key: const Key('highlight-analysis_chain'),
-                initialValue: chain,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: '分析链'),
-                items: [
-                  for (final entry in _chainLabels.entries)
-                    DropdownMenuItem(
-                        value: entry.key, child: Text(entry.value)),
-                  if (!_chainLabels.containsKey(chain))
-                    DropdownMenuItem(
-                      value: chain,
-                      enabled: false,
-                      child: Text('无效值：$chain'),
-                    ),
-                ],
-                onChanged: widget.busy
-                    ? null
-                    : (selected) {
-                        if (selected != null &&
-                            _chainLabels.containsKey(selected)) {
-                          widget.onChanged(
-                              config.copyWith(analysisChain: selected));
-                        }
-                      },
-              ),
-      ),
-      SizedBox(
-        width: 360,
-        child: legacy
-            ? TextFormField(
-                key: const Key('highlight-audio_feature_schema'),
-                initialValue:
-                    schema.isEmpty ? 'legacy（无音频特征 schema）' : schema,
-                enabled: false,
-                decoration:
-                    const InputDecoration(labelText: '音频特征 Schema'),
-              )
-            : DropdownButtonFormField<String>(
-                key: const Key('highlight-audio_feature_schema'),
-                initialValue: schema,
-                isExpanded: true,
-                decoration:
-                    const InputDecoration(labelText: '音频特征 Schema'),
-                items: [
-                  const DropdownMenuItem(
-                    value: highlightAudioFeatureSchema,
-                    child: Text('audio_features_v1'),
-                  ),
-                  if (schema != highlightAudioFeatureSchema)
-                    DropdownMenuItem(
-                      value: schema,
-                      enabled: false,
-                      child: Text('无效值：$schema'),
-                    ),
-                ],
-                onChanged: widget.busy
-                    ? null
-                    : (selected) {
-                        if (selected == highlightAudioFeatureSchema) {
-                          widget.onChanged(config.copyWith(
-                              audioFeatureSchema:
-                                  highlightAudioFeatureSchema));
-                        }
-                      },
-              ),
-      ),
-    ]);
-  }
 
   Widget _fields(List<Widget> fields) => Wrap(
         spacing: 20,

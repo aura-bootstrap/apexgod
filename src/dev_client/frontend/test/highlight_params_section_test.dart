@@ -32,7 +32,7 @@ class _HarnessState extends State<_Harness> {
 
 Future<_HarnessState> _pumpSection(
   WidgetTester t, {
-  String chain = highlightAudioTextChain,
+  String chain = highlightAudioTextStreamChain,
   Map<String, dynamic> analysis = const {},
 }) async {
   t.view.physicalSize = const Size(1400, 3200);
@@ -60,18 +60,20 @@ Future<void> editField(WidgetTester t, String key, String text) async {
 }
 
 void main() {
-  testWidgets('批处理链隐藏流式区块与每集最多候选数,导出默认 3/60', (t) async {
-    await _pumpSection(t);
+  testWidgets('已存批处理档仍恒显流式区块与每集最多候选数,导出默认 3/60', (t) async {
+    await _pumpSection(t, chain: highlightAudioTextChain);
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
+    expect(find.byKey(const Key('highlight-audio_feature_schema')), findsNothing);
     expect(find.byKey(const Key('highlight-field-min_highlight_score')),
         findsOneWidget);
     expect(find.byKey(const Key('highlight-field-duplicate_overlap_ratio')),
         findsOneWidget);
     expect(find.byKey(const Key('highlight-field-max_candidates_per_episode')),
-        findsNothing);
+        findsOneWidget);
     expect(find.byKey(const Key('highlight-field-stream_window_sec')),
-        findsNothing);
-    expect(find.byKey(const Key('highlight-field-pitch_min_hz')), findsNothing);
-    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsOneWidget);
+        findsOneWidget);
+    expect(find.byKey(const Key('highlight-field-pitch_min_hz')), findsOneWidget);
+    expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
     expect(
       t
           .widget<TextFormField>(
@@ -102,7 +104,7 @@ void main() {
     expect(find.byType(TextFormField), findsNWidgets(43));
   });
 
-  testWidgets('legacy 链数值与导出禁用,链与 Schema 只读', (t) async {
+  testWidgets('legacy 链数值与导出禁用,只读提示保留', (t) async {
     await _pumpSection(t, chain: highlightLegacyChain);
     expect(find.byKey(const Key('highlight-legacy-readonly')), findsOneWidget);
     for (final key in [
@@ -113,12 +115,9 @@ void main() {
       expect(t.widget<TextFormField>(find.byKey(Key(key))).enabled, isFalse,
           reason: key);
     }
-    expect(
-      t.widget<TextFormField>(find.byKey(const Key('highlight-analysis_chain'))),
-      isA<TextFormField>().having((f) => f.enabled, 'enabled', isFalse),
-    );
+    expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
     expect(find.byKey(const Key('highlight-field-stream_window_sec')),
-        findsNothing);
+        findsOneWidget);
   });
 
   testWidgets('数值编辑写回 analysis,未解析原文原样提交', (t) async {
@@ -140,18 +139,6 @@ void main() {
     expect(harness.changes.last.export, {
       'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
     });
-  });
-
-  testWidgets('分析链下拉切换写回并展开流式区块', (t) async {
-    final harness = await _pumpSection(t);
-    await t.ensureVisible(find.byKey(const Key('highlight-analysis_chain')));
-    await t.tap(find.byKey(const Key('highlight-analysis_chain')));
-    await t.pumpAndSettle();
-    await t.tap(find.text('audio_text_stream_v1（原生流式 + 即时出片）').last);
-    await t.pumpAndSettle();
-    expect(harness.changes.last.analysisChain, highlightAudioTextStreamChain);
-    expect(find.byKey(const Key('highlight-field-stream_window_sec')),
-        findsOneWidget);
   });
 
   testWidgets('外部回读重同步控制器,自编辑期间不回冲光标', (t) async {

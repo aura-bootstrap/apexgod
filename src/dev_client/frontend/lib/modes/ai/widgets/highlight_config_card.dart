@@ -114,13 +114,15 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     if (!_config.needsRevision || _busy) return;
     setState(() {
       _config = _config.copyWith(
-        analysisChain: highlightAudioTextChain,
+        analysisChain: highlightAudioTextStreamChain,
         audioFeatureSchema: highlightAudioFeatureSchema,
         promptVersion: highlightAudioTextPrompt,
+        // 旧链不带流式指标，翻链前须补齐，否则保存被流式校验拒。
+        analysis: {...highlightAnalysisDefaults, ..._config.analysis},
         scoring: _config.scoring.copyWith(visionEnabled: false),
       );
       _error = '';
-      _message = '已显式修订为 audio_text_v1，仍保持云端 Provider 直连；保存后生效。';
+      _message = '已显式修订为 audio_text_stream_v1；保存后生效。';
     });
   }
 
@@ -285,7 +287,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
           if (_config.needsRevision) ...[
             const SizedBox(height: 10),
             Text(
-              '检测到旧 Contact Sheet 视觉配置。新音频文本任务禁止沿用视觉；必须显式修订，且不会自动切换到本地。',
+              '当前配置不是内置原生流式档（旧 Contact Sheet / 整集批处理，或仍开启视觉输入）。必须显式修订，且不会自动切换到本地。',
               style: TextStyle(fontSize: 12, color: t.danger),
             ),
             const SizedBox(height: 6),
@@ -293,16 +295,17 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
               key: const Key('highlight-revise-legacy'),
               onPressed: _busy ? null : _reviseLegacy,
               icon: const Icon(Icons.edit_note, size: 17),
-              label: const Text('修订为音频文本链'),
+              label: const Text('修订为原生流式链'),
             ),
-            SwitchListTile(
-              key: const Key('highlight-vision'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('旧配置视觉输入（仅历史语义）'),
-              subtitle: const Text('仅用于识别旧配置；新任务保存前必须显式修订并关闭视觉。'),
-              value: scoring.visionEnabled,
-              onChanged: _busy ? null : (value) => _updateScoring(scoring.copyWith(visionEnabled: value)),
-            ),
+            if (_config.isLegacy || scoring.visionEnabled)
+              SwitchListTile(
+                key: const Key('highlight-vision'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('旧配置视觉输入（仅历史语义）'),
+                subtitle: const Text('仅用于识别旧配置；新任务保存前必须显式修订并关闭视觉。'),
+                value: scoring.visionEnabled,
+                onChanged: _busy ? null : (value) => _updateScoring(scoring.copyWith(visionEnabled: value)),
+              ),
           ] else
             Padding(
               padding: const EdgeInsets.only(top: 8),

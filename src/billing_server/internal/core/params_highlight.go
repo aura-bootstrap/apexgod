@@ -172,6 +172,29 @@ func newHighlightEndpointBaseline(cur, prev map[string]any) (highlightEndpointBa
 	return highlightEndpointBaseline{submitted: text, edited: present, stored: stored}, nil
 }
 
+// normalizeHighlightIdentity 把分析链身份收敛到内置原生流式档：界面不再提供链选择，
+// 已存批处理档在保存时统一改写。legacy 与空串保持原样，仍由 DecodeHighlightConfig 拒绝，
+// 迫使旧 Contact Sheet 配置走显式修订而不是被静默迁移。
+func normalizeHighlightIdentity(payload, domain map[string]any) map[string]any {
+	chain, _ := domain["analysis_chain"].(string)
+	if chain == "" || chain == HighlightAnalysisChainLegacyContactSheetV1 {
+		return domain
+	}
+	schema, _ := domain["audio_feature_schema"].(string)
+	if chain == HighlightAnalysisChainAudioTextStreamV1 && schema == HighlightAudioFeatureSchemaV1 {
+		return domain
+	}
+	// 域可能是默认表/已存 payload 的引用副本,写回前先复制,避免污染只读源。
+	next := make(map[string]any, len(domain)+2)
+	for key, value := range domain {
+		next[key] = value
+	}
+	next["analysis_chain"] = HighlightAnalysisChainAudioTextStreamV1
+	next["audio_feature_schema"] = HighlightAudioFeatureSchemaV1
+	payload[highlightDomainKey] = next
+	return next
+}
+
 // completeHighlightDomain 校验补全后的 highlight 域，并冻结 Provider 服务地址：
 // 显式提交只允许沿用已存地址(无已存值时为 Provider 规范地址)，缺省则补规范地址。
 func completeHighlightDomain(payload map[string]any, baseline highlightEndpointBaseline) error {
@@ -185,6 +208,7 @@ func completeHighlightDomain(payload map[string]any, baseline highlightEndpointB
 			return fmt.Errorf("highlight 域含未知字段: %s", name)
 		}
 	}
+	domain = normalizeHighlightIdentity(payload, domain)
 	cfg, err := highlightConfigFromDomain(domain)
 	if err != nil {
 		return err

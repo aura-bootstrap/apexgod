@@ -3,7 +3,6 @@ import 'config_def.dart';
 /// 高光配置已并入传统轨道 params 的 highlight 域：链标识挂域根，公开指标在 analysis，
 /// 模型服务在 scoring（外置模型中心管理，界面不编辑），成片时长在 export。
 /// 版本、乐观锁与历史全部由 ConfigStore 统一承担，这里只放投影落点与显示默认值。
-const highlightAnalysisChainAudioTextV1 = 'audio_text_v1';
 const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
 const highlightAnalysisChainLegacyContactSheetV1 = 'legacy_contact_sheet_v1';
 const highlightAudioFeatureSchemaV1 = 'audio_features_v1';
@@ -100,13 +99,5 @@ String highlightChainOf(Map<String, dynamic> data) {
       : highlightAnalysisChainAudioTextStreamV1;
 }
 
-String highlightSchemaOf(Map<String, dynamic> data) {
-  final value = getPath(data, highlightSchemaPath);
-  return value is String ? value : highlightAudioFeatureSchemaV1;
-}
-
 bool highlightIsLegacy(Map<String, dynamic> data) =>
     highlightChainOf(data) == highlightAnalysisChainLegacyContactSheetV1;
-
-bool highlightIsStreaming(Map<String, dynamic> data) =>
-    highlightChainOf(data) == highlightAnalysisChainAudioTextStreamV1;

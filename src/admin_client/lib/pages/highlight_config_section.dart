@@ -4,10 +4,9 @@ import '../config_def.dart';
 import '../highlight_params.dart';
 import '../params_store.dart';
 import '../theme.dart';
-import '../widgets/model_center_action.dart';
 
 /// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
-enum HighlightConfigGroup { analysis, quality, window, stream, localAudio }
+enum HighlightConfigGroup { quality, window, stream, localAudio }
 
 const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   HighlightConfigGroup.quality: [
@@ -60,18 +59,6 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
     'overlap_min_confidence',
   ],
 };
-
-/// 流式专属分组只在 audio_text_stream_v1 下出现：批处理链根本不读这些参数，
-/// 摆成灰框会让人误以为配置坏了。
-bool highlightGroupAvailable(
-  Map<String, dynamic> data,
-  HighlightConfigGroup group,
-) =>
-    switch (group) {
-      HighlightConfigGroup.stream || HighlightConfigGroup.localAudio =>
-        highlightIsStreaming(data),
-      _ => true,
-    };
 
 /// 传统轨道 params 的 highlight 域投影：编辑即写统一 JSON，自动保存与版本由 ConfigStore 承担。
 class HighlightConfigSection extends StatefulWidget {
@@ -146,20 +133,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (!highlightGroupAvailable(store.data, widget.group)) {
-      return const SizedBox.shrink();
-    }
     return switch (widget.group) {
-      HighlightConfigGroup.analysis => _analysisGroup(),
-      HighlightConfigGroup.quality => _fields([
-          _numberField('高光质量门槛', 'min_highlight_score'),
-          _numberField('完整度门槛', 'min_completeness_score'),
-          _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
-          _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
-          if (highlightIsStreaming(store.data))
-            _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
-          _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
-        ]),
+      HighlightConfigGroup.quality => _qualityGroup(),
       HighlightConfigGroup.window => _fields([
           _numberField('候选最短秒数', 'candidate_min_sec'),
           _numberField('候选目标秒数', 'candidate_target_sec'),
@@ -204,55 +179,29 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     };
   }
 
-  Widget _analysisGroup() {
-    final t = context.tokens;
-    final data = store.data;
-    final legacy = highlightIsLegacy(data);
-    final chain = highlightChainOf(data);
-    final schema = highlightSchemaOf(data);
-    final api = store.state.api;
+  Widget _qualityGroup() {
+    final fields = _fields([
+      _numberField('高光质量门槛', 'min_highlight_score'),
+      _numberField('完整度门槛', 'min_completeness_score'),
+      _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
+      _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
+      _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
+      _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
+    ], key: const Key('highlight-config-section'));
+    if (!highlightIsLegacy(store.data)) return fields;
+    // legacy 档保存会被服务端拒绝，迁移入口是它唯一的出路，不能随分析链卡一起消失。
     return Column(
-      key: const Key('highlight-config-section'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ModelCenterAction(
-          status: api.modelCenterStatus,
-          open: api.openModelCenter,
+        Text(
+          '历史 Contact Sheet 配置仅只读展示，不会自动迁移或覆盖保存。',
+          key: const Key('highlight-legacy-readonly'),
+          style: TextStyle(fontSize: 12.5, color: context.tokens.dim),
         ),
+        const SizedBox(height: 12),
+        _legacyMigrationButton(),
         const SizedBox(height: 16),
-        // 下拉用 initialValue，远端换链时须重建才能反映新档位。
-        KeyedSubtree(
-          key: ValueKey('highlight-identity-$chain-$schema-$legacy'),
-          child: _fields([
-            _analysisChainControl(chain, legacy: legacy),
-            _analysisControl(
-              label: '音频特征 Schema',
-              key: 'audio_feature_schema',
-              value: schema,
-              allowedValue: highlightAudioFeatureSchemaV1,
-              allowedLabel: 'audio_features_v1',
-              legacy: legacy,
-            ),
-          ]),
-        ),
-        if (!legacy && !highlightIsStreaming(data)) ...[
-          const SizedBox(height: 12),
-          Text(
-            '流式 ASR 稳定提交、本地音频检测与每集最多候选数只在 audio_text_stream_v1 链路下生效，切换到该链路后自动出现。',
-            key: const Key('highlight-stream-only-hidden'),
-            style: TextStyle(fontSize: 12.5, color: t.dim),
-          ),
-        ],
-        if (legacy) ...[
-          const SizedBox(height: 12),
-          Text(
-            '历史 Contact Sheet 配置仅只读展示，不会自动迁移或覆盖保存。',
-            key: const Key('highlight-legacy-readonly'),
-            style: TextStyle(fontSize: 12.5, color: t.dim),
-          ),
-          const SizedBox(height: 12),
-          _legacyMigrationButton(),
-        ],
+        fields,
       ],
     );
   }
@@ -281,97 +230,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     });
   }
 
-  Widget _analysisChainControl(String chain, {required bool legacy}) {
-    const labels = <String, String>{
-      highlightAnalysisChainAudioTextStreamV1:
-          'audio_text_stream_v1（原生流式 + 即时出片）',
-      highlightAnalysisChainAudioTextV1: 'audio_text_v1（整集批处理）',
-    };
-    if (legacy) {
-      return SizedBox(
-        width: 360,
-        child: TextFormField(
-          key: const Key('highlight-analysis_chain'),
-          initialValue: chain,
-          enabled: false,
-          decoration: const InputDecoration(labelText: '分析链'),
-        ),
-      );
-    }
-    return SizedBox(
-      width: 360,
-      child: DropdownButtonFormField<String>(
-        key: const Key('highlight-analysis_chain'),
-        initialValue: chain,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: '分析链'),
-        items: [
-          for (final entry in labels.entries)
-            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-          if (!labels.containsKey(chain))
-            DropdownMenuItem(
-              value: chain,
-              enabled: false,
-              child: Text('无效值：$chain'),
-            ),
-        ],
-        onChanged: (selected) {
-          if (selected != null && labels.containsKey(selected)) {
-            store.editFromForm(highlightChainPath, selected);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _analysisControl({
-    required String label,
-    required String key,
-    required String value,
-    required String allowedValue,
-    required String allowedLabel,
-    required bool legacy,
-  }) {
-    if (legacy) {
-      return SizedBox(
-        width: 360,
-        child: TextFormField(
-          key: Key('highlight-$key'),
-          initialValue: value.isEmpty ? 'legacy（无音频特征 schema）' : value,
-          enabled: false,
-          decoration: InputDecoration(labelText: label),
-        ),
-      );
-    }
-    return SizedBox(
-      width: 360,
-      child: DropdownButtonFormField<String>(
-        key: Key('highlight-$key'),
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: label),
-        items: [
-          DropdownMenuItem(
-            value: allowedValue,
-            child: Text(allowedLabel),
-          ),
-          if (value != allowedValue)
-            DropdownMenuItem(
-              value: value,
-              enabled: false,
-              child: Text('无效值：$value'),
-            ),
-        ],
-        onChanged: (selected) {
-          if (selected == allowedValue) {
-            store.editFromForm(highlightSchemaPath, allowedValue);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _fields(List<Widget> fields) => Wrap(
+  Widget _fields(List<Widget> fields, {Key? key}) => Wrap(
+        key: key,
         spacing: 20,
         runSpacing: 16,
         children: fields,

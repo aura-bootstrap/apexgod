@@ -162,7 +162,7 @@ class HighlightConfig {
     this.export = const {},
     this.scoring = const HighlightScoringConfig(),
     this.secretRevision = '',
-    this.analysisChain = highlightAudioTextChain,
+    this.analysisChain = highlightAudioTextStreamChain,
     this.audioFeatureSchema = highlightAudioFeatureSchema,
     this.promptVersion = highlightAudioTextPrompt,
     this.modelExecution = 'local',
@@ -182,8 +182,8 @@ class HighlightConfig {
       export: _stringMap(j['export']),
       scoring: HighlightScoringConfig.fromJson(_stringMap(j['scoring'])),
       secretRevision: j['secret_revision'] as String? ?? '',
-      analysisChain:
-          j['analysis_chain'] as String? ?? (fresh ? highlightAudioTextChain : ''),
+      analysisChain: j['analysis_chain'] as String? ??
+          (fresh ? highlightAudioTextStreamChain : ''),
       audioFeatureSchema: j['audio_feature_schema'] as String? ??
           (fresh ? highlightAudioFeatureSchema : ''),
       promptVersion: j['prompt_version'] as String? ??

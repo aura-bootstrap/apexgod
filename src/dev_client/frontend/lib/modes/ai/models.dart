@@ -359,7 +359,7 @@ class HighlightConfig {
     this.export = const {},
     this.scoring = const HighlightScoringConfig(),
     this.secretRevision = '',
-    this.analysisChain = highlightAudioTextChain,
+    this.analysisChain = highlightAudioTextStreamChain,
     this.audioFeatureSchema = highlightAudioFeatureSchema,
     this.promptVersion = highlightAudioTextPrompt,
     this.modelExecution = 'local',
@@ -380,8 +380,8 @@ class HighlightConfig {
       scoring: HighlightScoringConfig.fromJson(
           (j['scoring'] as Map? ?? const {}).cast<String, dynamic>()),
       secretRevision: j['secret_revision'] as String? ?? '',
-      analysisChain:
-          j['analysis_chain'] as String? ?? (fresh ? highlightAudioTextChain : ''),
+      analysisChain: j['analysis_chain'] as String? ??
+          (fresh ? highlightAudioTextStreamChain : ''),
       audioFeatureSchema: j['audio_feature_schema'] as String? ??
           (fresh ? highlightAudioFeatureSchema : ''),
       promptVersion:
@@ -417,8 +417,12 @@ class HighlightConfig {
       analysisChain.isEmpty || analysisChain == highlightLegacyChain;
   bool get isStreaming => analysisChain == highlightAudioTextStreamChain;
 
-  /// 旧链或携带视觉字段的无效音频文本配置都必须经用户显式修订。
-  bool get needsRevision => isLegacy || scoring.visionEnabled;
+  /// 旧链、批处理链或携带视觉字段的配置都必须经用户显式修订：界面已不提供换链入口，
+  /// 而引擎刻意不静默迁移已存链(保旧 Ref 哈希)，修订按钮是唯一出路。
+  bool get needsRevision =>
+      isLegacy ||
+      analysisChain == highlightAudioTextChain ||
+      scoring.visionEnabled;
 
   HighlightConfig copyWith({
     Map<String, dynamic>? local,
