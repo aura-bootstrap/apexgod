@@ -159,7 +159,7 @@ void main() {
       'local': {'whisper_threads': 4},
       'analysis': {'candidate_workers': 2},
       'scoring': {'provider': 'volcano', 'base_url': 'https://historic.invalid/v1',
-        'model': 'ep-historic', 'timeout_sec': 120, 'vision_enabled': false},
+        'model': 'ep-historic', 'timeout_sec': 120, 'vision_enabled': true},
       'secret_revision': 'cloud-r6',
     };
     final historicScoring = jsonDecode(jsonEncode(config['scoring']));
@@ -179,7 +179,7 @@ void main() {
       body: SingleChildScrollView(child: HighlightConfigCard(client: client)))));
     await t.pumpAndSettle();
 
-    // 链已是内置流式,只有历史云端路由触发修订；视觉开关死链已移除。
+    // 链已是内置流式,历史云端路由与视觉输入触发修订；视觉开关死链已移除。
     final revise = find.byKey(const Key('highlight-revise-legacy'));
     expect(revise, findsOneWidget);
     expect(find.byKey(const Key('highlight-vision')), findsNothing);
@@ -198,8 +198,13 @@ void main() {
     expect(saved['model_execution'], 'local');
     expect(saved['score_route'], 'loopback');
     expect(saved['analysis_chain'], 'audio_text_stream_v1');
-    // scoring 端点身份由引擎重置,请求原样携带历史值不得自带新值。
-    expect(saved['scoring'], historicScoring);
+    // 端点身份由引擎保存时重置,请求保留历史端点;视觉输入经修订显式放弃。
+    final savedScoring = (saved['scoring'] as Map).cast<String, dynamic>();
+    expect(savedScoring['provider'], historicScoring['provider']);
+    expect(savedScoring['base_url'], historicScoring['base_url']);
+    expect(savedScoring['model'], historicScoring['model']);
+    expect(savedScoring['timeout_sec'], historicScoring['timeout_sec']);
+    expect(savedScoring['vision_enabled'], false);
     expect(saved['secret_revision'], 'cloud-r6');
     expect(find.byKey(const Key('highlight-config-error')), findsNothing);
   });

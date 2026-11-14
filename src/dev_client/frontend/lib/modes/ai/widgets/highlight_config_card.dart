@@ -104,6 +104,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
 
   void _reviseLegacy() {
     if (!_config.needsRevision || _busy) return;
+    final scoring = _config.scoring;
     setState(() {
       _config = _config.copyWith(
         analysisChain: highlightAudioTextStreamChain,
@@ -111,6 +112,13 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
         promptVersion: highlightAudioTextPrompt,
         modelExecution: highlightLocalExecution,
         scoreRoute: highlightLoopbackRoute,
+        // 视觉开关已无界面入口,修订即显式放弃视觉输入;端点身份仍由引擎保存时重置。
+        scoring: HighlightScoringConfig(
+          provider: scoring.provider,
+          baseUrl: scoring.baseUrl,
+          model: scoring.model,
+          timeoutSec: scoring.timeoutSec,
+        ),
         // 旧链不带流式指标，翻链前须补齐，否则保存被流式校验拒。
         analysis: {...highlightAnalysisDefaults, ..._config.analysis},
       );
