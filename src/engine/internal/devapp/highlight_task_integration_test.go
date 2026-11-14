@@ -185,7 +185,7 @@ func runRealHighlightTask(t *testing.T, ctx context.Context, sim *highlightTaskS
 		for range events {
 		}
 	}()
-	runErr := sim.server.runHighlightTask(ctx, task, cfg, events)
+	runErr := sim.server.runHighlightTask(ctx, task, cfg, nil, nil, events)
 	close(events)
 	drained.Wait()
 	if runErr != nil {

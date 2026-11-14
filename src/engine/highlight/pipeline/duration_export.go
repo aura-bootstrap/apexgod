@@ -50,7 +50,15 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 	interval := func(start, end float64) duration.Interval {
 		return duration.Interval{EpisodeID: id, Start: start, End: end}
 	}
-	request := duration.Request{Episode: interval(0, math.Min(mediaDuration, a.DurationSec)), ScoredWindow: interval(scored.StartSec, scored.EndSec),
+	episodeEnd := math.Min(mediaDuration, a.DurationSec)
+	// 词/句时间戳按音频时长标注,尾巴常比视频时长多出毫秒级;不裁剪会让 Plan
+	// 判整集证据越界,从而否掉本集每一个候选(与分数无关)。裁剪只削掉集外部分,
+	// 集内的否决区间一寸不减,因此不放宽任何切点许可。
+	evidence := func(start, end float64) (duration.Interval, bool) {
+		lo, hi := math.Max(start, 0), math.Min(end, episodeEnd)
+		return interval(lo, hi), hi > lo
+	}
+	request := duration.Request{Episode: interval(0, episodeEnd), ScoredWindow: interval(scored.StartSec, scored.EndSec),
 		Events: []duration.Event{{Interval: interval(h.StartSec, h.EndSec), Verified: true}}, TargetSeconds: o.ExportDurationSec,
 		MinSeconds: o.ExportMinDurationSec, MaxSeconds: o.ExportMaxDurationSec, FPS: o.ExportFPS}
 	// Only measured silence/pauses confer cut permission. Never manufacture source edges.
@@ -59,7 +67,7 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 			if cut.Validate() != nil || cut.EndSec > a.DurationSec {
 				return fail()
 			}
-			start, end := math.Max(cut.StartSec, coverage.StartSec), math.Min(cut.EndSec, coverage.EndSec)
+			start, end := math.Max(cut.StartSec, coverage.StartSec), math.Min(math.Min(cut.EndSec, coverage.EndSec), episodeEnd)
 			if start <= end {
 				request.SafeCuts = append(request.SafeCuts, interval(start, end))
 			}
@@ -67,19 +75,25 @@ func planExportDuration(h domain.HighlightSegment, scored domain.AudioInterval, 
 	}
 	units := analysis.BuildSpeechUnitsWithPauses(tr, a.Pauses, o.Analysis)
 	for _, u := range units {
-		request.Sentences = append(request.Sentences, interval(u.StartSec, u.EndSec))
+		if v, ok := evidence(u.StartSec, u.EndSec); ok {
+			request.Sentences = append(request.Sentences, v)
+		}
 	}
 	// Keep raw word envelopes too: an unreliable/crossing word must not disappear during grouping.
 	for _, item := range tr.Items {
 		for _, w := range item.Words {
-			request.Words = append(request.Words, interval(w.StartSec, w.EndSec))
+			if v, ok := evidence(w.StartSec, w.EndSec); ok {
+				request.Words = append(request.Words, v)
+			}
 		}
 	}
 	for _, overlap := range a.Overlaps {
 		if overlap.Validate() != nil {
 			return fail()
 		}
-		request.Words = append(request.Words, interval(overlap.StartSec, overlap.EndSec))
+		if v, ok := evidence(overlap.StartSec, overlap.EndSec); ok {
+			request.Words = append(request.Words, v)
+		}
 	}
 	proposals, err := duration.Plan(request)
 	if err != nil {

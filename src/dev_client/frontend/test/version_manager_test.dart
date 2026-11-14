@@ -111,11 +111,12 @@ class _FakeClient extends EngineClient {
   Future<Map<String, dynamic>> getConfig() async => cfg;
 
   @override
-  Future<void> putConfig(Map<String, dynamic> c) async {
+  Future<int?> putConfig(Map<String, dynamic> c, {int? baseVersion}) async {
     putCalls++;
     lastPut = c;
     cfg = jsonDecode(jsonEncode(c)) as Map<String, dynamic>;
     hist[hist.length + 1] = jsonDecode(jsonEncode(c)) as Map<String, dynamic>;
+    return hist.length;
   }
 
   @override

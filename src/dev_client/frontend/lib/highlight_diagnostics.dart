@@ -6,7 +6,7 @@ enum HighlightDiagnosticCategory {
   transcription,
   localModel,
   cloudAuthorization,
-  cloudProvider,
+  cloudModel,
   localVision,
   ambiguousSnapshot,
   configuration,
@@ -87,6 +87,7 @@ HighlightDiagnostic diagnoseHighlightError(
 
   if (ambiguousSnapshot ||
       hasAny(const [
+        'highlight_ambiguous',
         'ambiguous',
         'snapshot',
         'config_ref',
@@ -99,13 +100,14 @@ HighlightDiagnostic diagnoseHighlightError(
       '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
     );
   }
-  if (hasAny(const [
-    'local_vision',
-    'local vision',
-    '本地视觉',
-    'multimodal',
-    '多模态',
-  ])) {
+  if (localVision ||
+      hasAny(const [
+        'local_vision',
+        'local vision',
+        '本地视觉',
+        'multimodal',
+        '多模态',
+      ])) {
     return const HighlightDiagnostic(
       HighlightDiagnosticCategory.localVision,
       '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。',
@@ -139,6 +141,7 @@ HighlightDiagnostic diagnoseHighlightError(
   }
   if (execution == 'local' ||
       hasAny(const [
+        'highlight_local',
         'providerlocal',
         'provider=local',
         'provider local',
@@ -173,6 +176,8 @@ HighlightDiagnostic diagnoseHighlightError(
   }
   if (execution == 'cloud' ||
       hasAny(const [
+        'highlight api',
+        'highlight_api',
         'volcano',
         'deepseek',
         'ark.cn',
@@ -181,14 +186,8 @@ HighlightDiagnostic diagnoseHighlightError(
         '云端',
       ])) {
     return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.cloudProvider,
+      HighlightDiagnosticCategory.cloudModel,
       '云端模型失败：请检查 Provider、Base URL、模型、超时与服务状态。',
-    );
-  }
-  if (localVision) {
-    return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.localVision,
-      '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。',
     );
   }
   return const HighlightDiagnostic(

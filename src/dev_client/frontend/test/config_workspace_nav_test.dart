@@ -9,7 +9,8 @@ import 'package:fengshen_dev_client/theme.dart';
 
 class _NoNetworkClient extends EngineClient {
   @override
-  Future<void> putConfig(Map<String, dynamic> config) async {}
+  Future<int?> putConfig(Map<String, dynamic> config, {int? baseVersion}) async =>
+      null;
   @override
   Future<List<String>> fonts() async => [];
 }

@@ -51,6 +51,14 @@ class AppState extends ChangeNotifier {
   Timer? _cfgDebounce;
   bool _cfgInFlight = false;
   bool _cfgPending = false;
+
+  /// 乐观锁基线:加载配置时的参数库版本,只在保存成功/远端接管后推进。
+  /// 不复用 [latestConfigVersion]——它随 refreshTasks 自动对账,会让冲突永不触发。
+  /// null=基线不可信,PUT 不带 base_version(旧引擎兼容路径)。
+  int? configBaseVersion;
+
+  /// 加载失败禁写回(镜像管理版 params_store):版本基线不可信时保存会覆盖他人版本。
+  bool loadFailed = false;
   // ffmpeg 就绪状态机(引擎后台静默推进:内置 → 系统 PATH → 静默安装)
   bool ffmpegReady = false;
   String ffmpegPhase = 'checking'; // checking|downloading|ready|failed
@@ -97,16 +105,45 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    final loadedConfig = await client.getConfig();
-    final schemaError = validateSevenDomainConfig(loadedConfig);
-    if (schemaError != null) throw FormatException(schemaError);
-    config = loadedConfig;
-    lastOrigin = EditOrigin.remote;
+    await _loadConfig();
     await Future.wait([refreshFFmpeg(), refreshRunState()]);
     engineConnected = true;
     refreshTasks();
     notifyListeners();
     _startFFmpegStartupReconcile();
+  }
+
+  /// 读取配置并建立乐观锁基线(镜像管理版 load:远端态整体接管本地态)。
+  /// 配置或版本基线任一不可信即 loadFailed=true 并抛出——启动失败由「重试」恢复,
+  /// 期间禁止自动保存,防止用陈旧基线覆盖参数库版本。
+  Future<void> _loadConfig() async {
+    _cfgDebounce?.cancel();
+    _cfgPending = false;
+    try {
+      final loadedConfig = await client.getConfig();
+      final schemaError = validateSevenDomainConfig(loadedConfig);
+      if (schemaError != null) throw FormatException(schemaError);
+      final hist = await client.configHistory();
+      config = loadedConfig;
+      configBaseVersion = hist.isEmpty ? 0 : hist.first.version;
+      lastOrigin = EditOrigin.remote;
+      jsonError = '';
+      loadFailed = false;
+      savePhase = SavePhase.idle;
+      saveError = '';
+    } catch (e) {
+      loadFailed = true;
+      savePhase = SavePhase.failed;
+      saveError = '配置加载失败,禁止自动保存(防止覆盖参数库版本):'
+          '${e is ApiException ? e.message : e}';
+      rethrow;
+    }
+  }
+
+  /// 重新加载配置与基线(冲突接管兜底/加载失败后恢复可写)。
+  Future<void> reloadConfig() async {
+    await _loadConfig();
+    notifyListeners();
   }
 
   void _startFFmpegStartupReconcile() {
@@ -319,9 +356,29 @@ class AppState extends ChangeNotifier {
     int target = 0,
     bool runNow = false,
     TaskMode taskMode = TaskMode.standard,
+    String modelExecution = '',
+    int? exportDurationSec,
+    HighlightExportPolicyRef? exportPolicyRef,
   }) async {
-    // 新建与复制新建共用此门禁；旧任务 run/resume 仍只使用已有快照。
-    if (taskMode == TaskMode.highlight) {
+    validateHighlightCreateRoute(
+        taskMode == TaskMode.highlight ? 'highlight' : 'standard',
+        modelExecution,
+        exportDurationSec,
+        exportPolicyRef);
+    // 新建与复制新建共用当前策略门禁；续跑不读取或改写冻结快照。
+    if (taskMode == TaskMode.highlight && modelExecution == 'center') {
+      final current = await client.highlightExportPolicy();
+      if (!current.policyRef.matches(exportPolicyRef!)) {
+        throw HighlightExportPolicyChangedException(
+            '高光导出策略已更新，请确认新范围后再次创建', current);
+      }
+      if (exportDurationSec != null && !current.policy.contains(exportDurationSec)) {
+        throw const ApiException(422, '本次时长不在当前策略范围内',
+            'highlight_export_duration_invalid');
+      }
+      // 被动查询，不使用旧 inventory-only false 判定新 route；Go 完整校验能力。
+      await client.modelCenterCapabilities();
+    } else if (taskMode == TaskMode.highlight) {
       final public = await client.highlightPublicConfig();
       final capabilities = await client.modelCenterCapabilities();
       final scoring = public['scoring'];
@@ -333,8 +390,8 @@ class AppState extends ChangeNotifier {
       if ((customRoute || (vision is Map && vision['enabled'] == true)) &&
           (capabilities['custom_url_model_configurable'] == false ||
               capabilities['center_inference_available'] == false)) {
-        throw const ApiException(422,
-            'center_inference_unavailable: $highlightCenterInventoryOnlyMessage');
+        throw const ApiException(422, highlightCenterInventoryOnlyMessage,
+            'center_inference_unavailable');
       }
     }
     final tk = await client.createTask(
@@ -347,6 +404,9 @@ class AppState extends ChangeNotifier {
       target: target,
       runNow: runNow,
       taskMode: taskMode,
+      modelExecution: modelExecution,
+      exportDurationSec: exportDurationSec,
+      exportPolicyRef: exportPolicyRef,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target, actual: tk.actualPlanTotal);
@@ -623,6 +683,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _saveConfig() async {
+    if (loadFailed) return; // 禁存保护:基线不可信,写回会覆盖参数库版本
     if (_cfgInFlight) {
       _cfgPending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
       return;
@@ -634,9 +695,13 @@ class AppState extends ChangeNotifier {
     try {
       // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
       final sent = jsonEncode(config);
-      await client.putConfig(config);
+      final version =
+          await client.putConfig(config, baseVersion: configBaseVersion);
+      if (version != null) configBaseVersion = version;
       savePhase = SavePhase.saved;
       await _refreshAfterSave(sent);
+    } on ConfigVersionConflictException catch (e) {
+      await _takeOverRemoteConfig(e);
     } on ConfigValidationException catch (e) {
       // 校验失败:引擎未落盘(C-4),状态栏/错误行展示问题串
       savePhase = SavePhase.failed;
@@ -655,6 +720,35 @@ class AppState extends ChangeNotifier {
         });
       }
       notifyListeners();
+    }
+  }
+
+  /// 冲突接管(镜像管理版 CONFLICT):远端态即已落盘态,取消防抖与 pending。
+  /// 409 未携带可用配置/版本时回读一次;仍不可信则保持 loadFailed 禁存,
+  /// 绝不盲目推进基线——那会让下一次保存覆盖他人版本。
+  Future<void> _takeOverRemoteConfig(ConfigVersionConflictException e) async {
+    const notice = '配置已被其他窗口修改，已加载最新版本，请核对后重新编辑';
+    final remote = e.config;
+    if (remote != null &&
+        e.currentVersion != null &&
+        validateSevenDomainConfig(remote) == null) {
+      _cfgDebounce?.cancel();
+      _cfgPending = false;
+      config = remote;
+      configBaseVersion = e.currentVersion;
+      lastOrigin = EditOrigin.remote;
+      jsonError = '';
+      loadFailed = false;
+      savePhase = SavePhase.failed;
+      saveError = notice;
+      return;
+    }
+    try {
+      await reloadConfig();
+      savePhase = SavePhase.failed;
+      saveError = notice;
+    } catch (_) {
+      // _loadConfig 已置 loadFailed 与禁存文案:等恢复后重试
     }
   }
 
@@ -705,14 +799,25 @@ class AppState extends ChangeNotifier {
   @visibleForTesting
   void handleEvent(EngineEvent ev) => _onEvent(ev);
 
-  String _highlightEventDiagnostic(Object error) {
-    final task = runningTask ?? selectedTask;
+  TaskInfo? _eventTask(int taskId) {
+    for (final task in taskList) {
+      if (task.id == taskId) return task;
+    }
+    if (runningTask?.id == taskId) return runningTask;
+    if (selectedTask?.id == taskId) return selectedTask;
+    // error/log 的 taskId 可能是版本 ID；当前高光任务仍是可靠的脱敏边界。
+    return runningTask ?? selectedTask;
+  }
+
+  String _eventError(EngineEvent ev) {
+    final task = _eventTask(ev.taskId);
+    // dev 扩展:无任务上下文时按 highlight_ 阶段 ID 兜底脱敏,宁紧不松。
     final highlight =
         task?.isHighlight == true || stageId.startsWith('highlight_');
-    if (!highlight) return error.toString();
+    if (!highlight) return ev.msg;
     final snapshot = task?.highlightSnapshot;
     return highlightDiagnostic(
-      error,
+      ev.msg,
       execution: snapshot?.modelExecution ?? '',
       localVision: snapshot?.localVisionEnabled ?? false,
       ambiguousSnapshot:
@@ -730,9 +835,7 @@ class AppState extends ChangeNotifier {
     }
     switch (ev.type) {
       case 'log':
-        final message = ev.level == 'error'
-            ? _highlightEventDiagnostic(ev.msg)
-            : ev.msg;
+        final message = ev.level == 'error' ? _eventError(ev) : ev.msg;
         _appendLog(ev.ts, message, switch (ev.level) {
           'debug' => LogKind.debug,
           'warn' => LogKind.warn,
@@ -763,13 +866,14 @@ class AppState extends ChangeNotifier {
         }
       case 'task_done':
         final t = tasks[ev.taskId];
+        final interrupted = ev.msg == '中断';
+        final failed = !interrupted && ev.msg != '成功';
+        final message = failed ? _eventError(ev) : ev.msg;
         if (t != null) {
-          t.msg = ev.msg;
+          t.msg = message;
           t.finishedAt = DateTime.now();
           // 中断=暂停掐断的在制版本:不算成功也不算失败,
           // 进度保留在断点处,版本卡显示「已暂停」,续跑重跑
-          final interrupted = ev.msg == '中断';
-          final failed = !interrupted && ev.msg != '成功';
           if (!interrupted) t.pct = 1;
           t.status = interrupted ? 'stopped' : (failed ? 'failed' : 'done');
           if (failed) {
@@ -780,10 +884,10 @@ class AppState extends ChangeNotifier {
         }
         _appendLog(
           ev.ts,
-          '版本 ${ev.taskId}: ${ev.msg}',
+          '版本 ${ev.taskId}: $message',
           ev.msg == '成功'
               ? LogKind.ok
-              : (ev.msg == '中断' ? LogKind.plain : LogKind.err),
+              : (interrupted ? LogKind.plain : LogKind.err),
         );
         // 版本完成计数已落库:刷新任务窗口,任务页卡片进度条实时跟随
         // (引擎 SSE 广播先于 AddCounts 执行,稍延迟避开读写竞态)
@@ -798,7 +902,7 @@ class AppState extends ChangeNotifier {
         refreshFFmpeg();
       case 'error':
         running = false;
-        final message = _highlightEventDiagnostic(ev.msg);
+        final message = _eventError(ev);
         _appendLog(ev.ts, '错误: $message', LogKind.err);
         _afterRunEnd();
         // 高光错误只展示固定分类诊断，普通任务保持原文。
@@ -818,6 +922,10 @@ class AppState extends ChangeNotifier {
     refreshTasks().then(
       (_) => Future.delayed(const Duration(milliseconds: 300), refreshRunState),
     );
+    // 引擎槽位释放与首次刷新存在竞态:稍后再对账一次,空闲时并发数归位
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!running) refreshRunState();
+    });
   }
 
   void _appendLog(String ts, String text, LogKind kind) {

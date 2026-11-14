@@ -21,10 +21,11 @@ const (
 	ProviderVolcano  = "volcano"
 	ProviderDeepSeek = "deepseek"
 
+	// 两个云端 endpoint 只服务 legacyConfigDefaults 的历史档解码兼容(A6):
+	// 保存入口经 convergeHighlightIdentity 恒收敛本地回环,新建/编辑不得落到云端。
 	LocalBaseURL    = "http://127.0.0.1:11434/v1"
 	VolcanoBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
 	DeepSeekBaseURL = "https://api.deepseek.com/v1"
-	DeepSeekModel   = "deepseek-chat"
 	DefaultTimeout  = 120
 	ConfigTrack     = "traditional"
 )
@@ -314,6 +315,13 @@ func DefaultConfig() Config {
 	}
 }
 
+// legacyConfigDefaults 是历史视觉档的解码基线,不是可运行默认值(运行默认见
+// DefaultConfig)。覆写集是解码兼容必需的最小集,分两类:旧档不存在的键(export/
+// analysis_chain/audio_feature_schema/prompt_version/model_execution/score_route
+// 与 analysis 内的流式/VAD/每集保底新字段)由基线补齐,退回 DefaultConfig 会让
+// 历史档解码出不同的 Ref 哈希,破坏 A6 与 V2 wire 纯新增;scoring 旧档恒带,
+// 覆写只为基线自身过 legacy 校验。
+// 由 TestLegacyDefaultsAreMinimalDecodeCompatSet 逐项钉住,不得当作云残留清理。
 func legacyConfigDefaults() Config {
 	config := DefaultConfig()
 	config.Analysis = LegacyAnalysisDefaults()

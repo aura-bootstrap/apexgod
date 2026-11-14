@@ -132,6 +132,8 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("POST /api/config/locks", s.traditionalOnly(s.handleConfigLockCreate))
 	mux.HandleFunc("GET /api/config/locks/{id}", s.traditionalOnly(s.handleConfigLockGet))
 	mux.HandleFunc("POST /api/config/locks/{id}/delete", s.traditionalOnly(s.handleConfigLockDelete))
+	// 中心高光导出策略预览:本地签发(config.json highlight.export),镜像用户版同名端点。
+	mux.HandleFunc("/api/highlight-export-policy", s.traditionalOnly(s.handleHighlightExportPolicy))
 	mux.HandleFunc("POST /api/diag", s.traditionalOnly(s.handleDiag))
 	mux.HandleFunc("POST /api/scan", s.traditionalOnly(s.handleScan))
 	mux.HandleFunc("POST /api/scan/preview", s.traditionalOnly(s.handleScanPreview))

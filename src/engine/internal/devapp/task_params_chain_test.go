@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/store"
 )
 
@@ -105,6 +107,64 @@ func TestStartTaskRunLegacySnapshotSkipsParamsLibrary(t *testing.T) {
 		}
 	}
 	// 参数库仍只有那条损坏历史,没有被 seeding/追加
+	if v, _ := s.taskDB.LatestConfigVersion(); v != 1 {
+		t.Fatalf("legacy 路径不应写参数库: %d", v)
+	}
+	s.stopAllRunsForTest()
+}
+
+// legacy 高光快照(highlight 键 + local/loopback)行为逐字不变:直用快照、不碰
+// 参数库、不过授权闸、也不进中心分派。夹具同样把参数库写成损坏 payload。
+func TestStartTaskRunLegacyHighlightSnapshotUnchanged(t *testing.T) {
+	s, src := newChainTestServer(t, false)
+	if _, err := s.taskDB.AddConfigHistory(`{"master":1}`); err != nil {
+		t.Fatal(err)
+	}
+	legacy := config.Default()
+	legacy.SrcDir = src
+	exec := localhighlight.DefaultConfig()
+	exec.Scoring.Model = "local-audio-text"
+	exec.Version = 1 // 旧任务快照恒带冻结时的配置版本
+	execRaw, err := json.Marshal(exec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Highlight = execRaw
+	body, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.LooksLikeLegacyFull(body) {
+		t.Fatal("夹具应是旧全量快照")
+	}
+	if raw, cerr := config.CenterHighlightExecutionFromTask(string(body)); cerr != nil || raw != nil {
+		t.Fatalf("legacy 高光快照不得被识别为中心任务: %v %s", cerr, raw)
+	}
+	task := &store.Task{
+		Name: "旧高光", SrcDir: src, OutDir: filepath.Join(src, "out"),
+		ParamsJSON: string(body), Target: 1, Mode: store.TaskModeHighlight,
+	}
+	id, err := s.taskDB.CreateTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ID = id
+	task.WorkDir = filepath.Join(s.taskRoot(), strconv.FormatInt(id, 10))
+	if err := os.MkdirAll(task.WorkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskDB.UpdateWorkDir(id, task.WorkDir); err != nil {
+		t.Fatal(err)
+	}
+	events := subscribeLogs(s)
+	if err := s.startTaskRun(task); err != nil {
+		t.Fatalf("legacy 高光快照应直用不报错: %v", err)
+	}
+	for _, msg := range drainLogs(events) {
+		if strings.Contains(msg, "本地参数库下发") || strings.Contains(msg, "本地参数下发失败") {
+			t.Fatalf("legacy 高光快照不应触碰参数库: %s", msg)
+		}
+	}
 	if v, _ := s.taskDB.LatestConfigVersion(); v != 1 {
 		t.Fatalf("legacy 路径不应写参数库: %d", v)
 	}
@@ -251,6 +311,7 @@ func TestLocalParamsVerifierFetchReturnsPrefetched(t *testing.T) {
 func TestParamsChainHasNoRemoteCalls(t *testing.T) {
 	for _, name := range []string{
 		"params_store.go", "local_verifier.go", "config_migrate.go",
+		"highlight_center_run.go", "highlight_center_session.go", "center_media_journal.go",
 		filepath.Join("..", "dev", "config", "local.go"),
 		filepath.Join("..", "dev", "config", "migrate.go"),
 		filepath.Join("..", "dev", "paramlock", "paramlock.go"),
@@ -267,6 +328,25 @@ func TestParamsChainHasNoRemoteCalls(t *testing.T) {
 			if strings.Contains(string(raw), forbidden) {
 				t.Fatalf("%s 不得含远端调用构造 %q", name, forbidden)
 			}
+		}
+	}
+}
+
+// 中心创建链是本机 HTTP 处理面(策略端点由引擎自己服务),故 net/http 与
+// highlightapi 的 DTO 类型属正当依赖;但不得构造任何出站远端调用或读取
+// 服务端地址环境变量——策略与分析参数只能来自本机 config.json。
+func TestCenterCreateChainHasNoOutboundRemote(t *testing.T) {
+	raw, err := os.ReadFile("highlight_center_create.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{
+		"http.Get", "http.Post", "http.Client", "http.NewRequest", "http.DefaultClient",
+		"url.Parse", "GENERATION_URL", "BILLING_URL", "HIGHLIGHT_URL",
+		"billing_server", "generation_server", "highlightapi.NewClient", "ResolveSecret",
+	} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("中心创建链不得含出站远端构造 %q", forbidden)
 		}
 	}
 }
@@ -296,6 +376,43 @@ func TestTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
 	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
 		if _, ok := top[secret]; ok {
 			t.Fatalf("任务快照不得含秘方域 %s: %s", secret, tk.ParamsJSON)
+		}
+	}
+}
+
+// 中心高光快照同样只允许本地投影:schema2 冻结契约不得把秘方域取值带落盘。
+func TestCenterTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
+	s, policy, _ := centerCreateFixture(t)
+	w := centerCreateRequest(s, policy.PolicyRef, "")
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	tasks, err := s.taskDB.ListTasks(0)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("tasks=%v err=%v", tasks, err)
+	}
+	snap, err := config.DecodeCenterTaskLocal([]byte(tasks[0].ParamsJSON))
+	if err != nil {
+		t.Fatalf("中心任务快照应是本地投影: %v", err)
+	}
+	if !snap.CoreEmpty() {
+		t.Fatal("中心任务快照不得含秘方域")
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(tasks[0].ParamsJSON), &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+		if _, ok := top[secret]; ok {
+			t.Fatalf("中心任务快照不得含秘方域 %s: %s", secret, tasks[0].ParamsJSON)
+		}
+	}
+	if _, ok := top["highlight_center_execution"]; !ok {
+		t.Fatalf("中心任务快照缺少冻结契约: %s", tasks[0].ParamsJSON)
+	}
+	for _, legacy := range []string{"highlight", "env"} {
+		if _, ok := top[legacy]; ok {
+			t.Fatalf("中心任务快照不得保留旧链键 %s: %s", legacy, tasks[0].ParamsJSON)
 		}
 	}
 }

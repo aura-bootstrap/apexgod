@@ -22,6 +22,7 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
+	"fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/paramlock"
 	"fengshen-slicer/engine/internal/dev/store"
 )
@@ -233,13 +234,14 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.ModelExecution == "center" {
-		// No legitimate export-policy issuer is available to the offline dev
-		// edition. Do not synthesize a policy or enter legacy secret/model paths.
-		modelCenterError(w, http.StatusServiceUnavailable, "highlight_export_policy_missing", "开发版尚无合法导出策略来源，中心执行未接通；不会联网或回退旧模型路径")
-		return
-	}
-	if mode == store.TaskModeHighlight {
+	var centerExecution *highlight.FrozenCenterExecution
+	if mode == store.TaskModeHighlight && req.ModelExecution == "center" {
+		var ok bool
+		centerExecution, ok = s.prepareCenterHighlight(w, r, req)
+		if !ok {
+			return
+		}
+	} else if mode == store.TaskModeHighlight {
 		public, err := s.highlightManager().LoadPublic()
 		if err != nil {
 			writeHighlightConfigError(w, err)
@@ -288,8 +290,9 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	// 快照只含本地投影(与用户版同构):七域参数运行时从本地参数库取,绝不落快照。
 	// 高光执行策略仅高光任务固化(来自 dataRoot highlightManager,不进参数库);
 	// 标准任务不得携带全局 config.json 的 highlight 域,先清空再按需固化。
+	// 中心高光任务固化 schema2 冻结契约,不走旧 highlight 块。
 	var executionRaw json.RawMessage
-	if mode == store.TaskModeHighlight {
+	if mode == store.TaskModeHighlight && centerExecution == nil {
 		execution, snapshotErr := s.highlightManager().Snapshot(r.Context())
 		if snapshotErr != nil {
 			writeHighlightConfigError(w, snapshotErr)
@@ -305,7 +308,7 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	snapshotCfg := *cfg
 	snapshotCfg.Highlight = nil
 	snap, snapErr := config.MarshalLocal(&snapshotCfg)
-	if snapErr == nil && mode == store.TaskModeHighlight {
+	if snapErr == nil && mode == store.TaskModeHighlight && centerExecution == nil {
 		snap, snapErr = config.WithHighlightExecution(snap, executionRaw)
 	}
 	if snapErr == nil {
@@ -314,6 +317,27 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	if snapErr != nil {
 		writeErr(w, http.StatusInternalServerError, "任务快照生成失败: "+snapErr.Error())
 		return
+	}
+	if centerExecution != nil {
+		// The legacy highlight block carries executable/cache/weight paths. Schema2
+		// freezes its media allowlist separately and must not persist that block.
+		var object map[string]json.RawMessage
+		if snapErr = json.Unmarshal(snap, &object); snapErr == nil {
+			delete(object, "highlight")
+			delete(object, "env") // Installer URLs and executable locations are not execution identity.
+			snap, snapErr = json.Marshal(object)
+		}
+		if snapErr == nil {
+			var encoded []byte
+			encoded, snapErr = highlight.MarshalFrozenCenterExecution(*centerExecution)
+			if snapErr == nil {
+				snap, snapErr = config.WithHighlightCenterExecution(snap, encoded)
+			}
+		}
+		if snapErr != nil {
+			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_center_execution_invalid", "中心高光快照无效")
+			return
+		}
 	}
 	filesJSON, _ := json.Marshal(req.EpisodeFiles)
 
@@ -421,6 +445,17 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			if err := config.DecodeStrict(raw, cfg); err != nil {
 				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 			}
+		} else if centerRaw, cerr := config.CenterHighlightExecutionFromTask(tk.ParamsJSON); cerr != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, cerr)
+		} else if centerRaw != nil {
+			if tk.Mode != store.TaskModeHighlight {
+				return nil, fmt.Errorf("任务 %d 中心快照与模式不一致", tk.ID)
+			}
+			local, err := config.DecodeCenterTaskLocal(raw)
+			if err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+			cfg = local
 		} else {
 			local, err := config.DecodeLocal(raw)
 			if err != nil {
@@ -473,8 +508,19 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	if errs := cfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
 	}
+	// 中心高光任务走 schema2 冻结契约:启动期严格校验,不进旧链秘密探针。
+	centerTask := false
 	if mode == store.TaskModeHighlight {
-		if err := s.validateHighlightTaskStart(cfg); err != nil {
+		centerRaw, cerr := config.CenterHighlightExecutionFromTask(tk.ParamsJSON)
+		if cerr != nil {
+			return fmt.Errorf("任务 %d 高光执行快照损坏: %w", tk.ID, cerr)
+		}
+		centerTask = centerRaw != nil
+		if centerTask {
+			if _, derr := highlight.DecodeFrozenCenterExecution(centerRaw); derr != nil {
+				return fmt.Errorf("任务 %d 中心执行快照无效: %w", tk.ID, derr)
+			}
+		} else if err := s.validateHighlightTaskStart(cfg); err != nil {
 			return err
 		}
 	}
@@ -539,7 +585,8 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		vf = &localParamsVerifier{check: s.localAuthReady, core: core, version: version}
 		s.logInfo(fmt.Sprintf("本地参数库下发: param_version=%d client=%s", version, clientVer))
 		if mode == store.TaskModeHighlight {
-			// 高光链走 RunSources(vf=nil),就地用合并态运行,结束后由调用方清零
+			// 高光链就地用合并态运行(秘方域在 cfg 自身上):旧链传 vf=nil,
+			// 中心链传本地 verifier 做授权与音色一致性校验;两者结束后都由调用方清零。
 			cfg = merged
 		}
 	}
@@ -576,7 +623,14 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	go func() {
 		var runErr error
 		if mode == store.TaskModeHighlight {
-			runErr = s.runHighlightTask(ctx, tk, cfg, events)
+			run := func(out chan<- engine.Event) error {
+				return s.runHighlightTask(ctx, tk, cfg, vf, taskInfo, out)
+			}
+			if centerTask {
+				runErr = runCenterTaskToCompletion(events, run)
+			} else {
+				runErr = run(events)
+			}
 			if prefetched, ok := vf.(*localParamsVerifier); ok {
 				prefetched.zeroize(cfg)
 			}

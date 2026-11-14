@@ -56,6 +56,9 @@ class TaskWizardResult {
   final int target; // 普通为总切片数，高光为最大成片数(>0)
   final bool runNow;
   final TaskMode taskMode;
+  final String modelExecution;
+  final int? exportDurationSec;
+  final HighlightExportPolicyRef? exportPolicyRef;
   const TaskWizardResult({
     required this.name,
     required this.srcDir,
@@ -66,6 +69,9 @@ class TaskWizardResult {
     required this.target,
     required this.runNow,
     this.taskMode = TaskMode.standard,
+    this.modelExecution = '',
+    this.exportDurationSec,
+    this.exportPolicyRef,
   });
 }
 
@@ -109,8 +115,35 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   final _name = TextEditingController();
   final _outDir = TextEditingController();
   final _target = TextEditingController();
+  String _standardTarget = '', _highlightTarget = '';
+  HighlightExportPolicyResponse? _policy;
+  bool _policyLoading = false;
   bool _submitting = false;
   String _submitError = '';
+  int _policyGeneration = 0;
+
+  bool get _exportOk => !_highlight || (!_policyLoading && _policy != null);
+
+  void _applyPolicy(HighlightExportPolicyResponse policy) {
+    _policy = policy;
+  }
+
+  Future<void> _loadPolicy() async {
+    final generation = ++_policyGeneration;
+    setState(() { _policyLoading = true; });
+    try {
+      final policy = await st.client.highlightExportPolicy();
+      if (!mounted || generation != _policyGeneration || !_highlight) return;
+      setState(() => _applyPolicy(policy));
+    } catch (_) {
+      if (!mounted || generation != _policyGeneration || !_highlight) return;
+      setState(() => _policy = null);
+    } finally {
+      if (mounted && generation == _policyGeneration && _highlight) {
+        setState(() => _policyLoading = false);
+      }
+    }
+  }
 
   bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
   TaskMode _taskMode = TaskMode.standard;
@@ -133,6 +166,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _name.dispose();
     _outDir.dispose();
     _target.dispose();
+    _policyGeneration++;
     super.dispose();
   }
 
@@ -140,7 +174,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   bool get _infoOk =>
       _name.text.trim().isNotEmpty &&
       _outDir.text.trim().isNotEmpty &&
-      _targetNum >= 1;
+      _targetNum >= 1 && _exportOk;
 
   bool get _highlightDirOk {
     final dir = _dir.text.trim();
@@ -184,8 +218,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   /// 自定义母版:目录基准取母版所在目录,项目名取母版文件名(去扩展名)。
   void _prefillInfo() {
     if (_target.text.isEmpty) {
-      _target.text =
-          (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
+      _target.text = _highlight
+          ? '1'
+          : (getPath(st.config, 'versions_per_process')?.toString()) ?? '30';
     }
     final dir = _customMaster
         ? dirnameOf(_masterFile.text.trim()) ?? ''
@@ -201,16 +236,27 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   void _setTaskMode(TaskMode mode) {
     if (mode == _taskMode) return;
     setState(() {
+      _policyGeneration++;
+      _policyLoading = false;
+      _policy = null;
       _submitError = '';
+      if (_highlight) {
+        _highlightTarget = _target.text;
+      } else {
+        _standardTarget = _target.text;
+      }
+      _target.text =
+          mode == TaskMode.highlight ? _highlightTarget : _standardTarget;
       _taskMode = mode;
       _step = 0;
-      _prefilledForDir = '';
       if (_highlight) {
         // 高光从剧集候选出片，不能使用自定义母版。
         _customMaster = false;
         _masterFile.clear();
+        _prefilledForDir = '';
       }
     });
+    if (_highlight) _loadPolicy();
   }
 
   /// 切换母版来源:两侧选择互斥清空,信息步默认值重新预填。
@@ -280,6 +326,10 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       target: _targetNum,
       runNow: runNow,
       taskMode: _taskMode,
+      // 开发版引擎只接受「显式高光+中心」契约(task_v2.go:143);普通任务不带
+      // model_execution,保持既有创建字节不变(用户版普通任务走中心音色,不在本次范围)。
+      modelExecution: _highlight ? 'center' : '',
+      exportPolicyRef: _highlight ? _policy!.policyRef : null,
     );
     if (widget.onSubmit == null) {
       Navigator.of(context).pop(result);
@@ -289,6 +339,19 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     try {
       await widget.onSubmit!(result);
       if (mounted) Navigator.of(context).pop(result);
+    } on HighlightExportPolicyChangedException catch (e) {
+      if (!mounted) return;
+      _policyGeneration++;
+      setState(() {
+        _policyLoading = false;
+        _submitError = '策略已更新，请核对新范围和原输入后再次按创建按钮';
+        if (e.currentPolicy != null) {
+          _applyPolicy(e.currentPolicy!);
+        } else {
+          _policy = null;
+        }
+        _step = _infoStep;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitError = _creationError(e));
@@ -298,8 +361,23 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   }
 
   String _creationError(Object error) {
-    if (_highlight) return highlightDiagnostic(error);
-    return error is ApiException ? error.message : '创建失败，请检查连接后重试';
+    if (!_highlight) {
+      return error is ApiException ? error.message : '创建失败，请检查连接后重试';
+    }
+    if (error is ApiException) {
+      final hint = switch (error.code) {
+        'highlight_export_policy_missing' => '本机导出策略不可用，请重试加载策略',
+        'highlight_export_duration_invalid' => '本机导出策略范围不合法，请刷新策略后重试',
+        'center_binding_missing' || 'center_binding_stale' => '中心模型绑定缺失或已变化，请检查本机模型中心绑定',
+        'center_component_missing' || 'center_protocol_unsupported' => '中心运行组件缺失或协议不支持，请检查组件交付',
+        'center_model_incompatible' => '中心模型与组件不兼容，请检查本机绑定',
+        'center_identity_unconfirmed' => '模型中心身份尚未确认，请检查中心后重试',
+        'center_runtime_unavailable' => '中心运行能力暂不可用，请检查中心后重试',
+        _ => '',
+      };
+      if (hint.isNotEmpty) return '$hint；输入已保留，不会自动切换云端。';
+    }
+    return highlightDiagnostic(error);
   }
 
   @override
@@ -393,12 +471,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
             )
           else ...[
             // ffmpeg 未就绪时阻塞创建(状态行见第四步摘要;就绪后自动解禁)
+            // 高光另需导出策略已加载:策略缺失时提交会被引擎拒绝,不如就地禁按。
             OutlinedButton(
-              onPressed: st.ffmpegReady && !_submitting ? () => _finish(false) : null,
+              onPressed: st.ffmpegReady && _exportOk && !_submitting ? () => _finish(false) : null,
               child: const Text('暂不运行,仅创建'),
             ),
             FilledButton.icon(
-              onPressed: st.ffmpegReady && !_submitting ? () => _finish(true) : null,
+              onPressed: st.ffmpegReady && _exportOk && !_submitting ? () => _finish(true) : null,
               icon: const Icon(Icons.play_arrow, size: 17),
               label: const Text('立即开始运行'),
             ),

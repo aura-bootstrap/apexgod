@@ -81,6 +81,9 @@ class _TasksPageState extends State<TasksPage> {
             target: r.target,
             runNow: r.runNow,
             taskMode: r.taskMode,
+            modelExecution: r.modelExecution,
+            exportDurationSec: r.exportDurationSec,
+            exportPolicyRef: r.exportPolicyRef,
           );
         } on ApiException {
           // 立即运行失败时后端可能已建行；只对账，不自动重提。

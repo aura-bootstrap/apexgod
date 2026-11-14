@@ -32,6 +32,9 @@ func (f *centerAPIFake) Dependencies(context.Context) (integration.DependencySna
 	f.snapshots.Add(1)
 	return integration.DependencySnapshot{Schema: 1}, f.err
 }
+func (f *centerAPIFake) RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error) {
+	return integration.RuntimeCapabilities{Schema: 1}, f.err
+}
 func centerAPIMux(s *server) http.Handler {
 	mux := http.NewServeMux()
 	s.registerModelCenterRoutes(mux)

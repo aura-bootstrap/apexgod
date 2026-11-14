@@ -29,6 +29,9 @@ func (f *projectionClient) Dependencies(context.Context) (integration.Dependency
 func (f *projectionClient) EnsureRunning(context.Context) (integration.Status, error) {
 	panic("dependency projection must not start or hash the center")
 }
+func (f *projectionClient) RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error) {
+	return integration.RuntimeCapabilities{}, errors.New("unexpected runtime capabilities read")
+}
 
 var errProjectionInspect = errors.New("center_unavailable")
 

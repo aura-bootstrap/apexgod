@@ -86,7 +86,7 @@ func TestHighlightStreamingCompletionBoundary(t *testing.T) {
 				s.taskDB.Close()
 			}
 			events := make(chan engine.Event, 256)
-			err := s.runHighlightStreaming(context.Background(), task, cfg, events, engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution, nil, dependencies, snapshot)
+			err := s.runHighlightStreaming(context.Background(), task, cfg, nil, nil, events, engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution, nil, dependencies, snapshot, nil, nil, nil)
 			close(events)
 			var collected []engine.Event
 			for event := range events {

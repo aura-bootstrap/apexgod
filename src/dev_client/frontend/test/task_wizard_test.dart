@@ -10,7 +10,18 @@ import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:fengshen_dev_client/modes/traditional/widgets/task_wizard_dialog.dart';
 
+import 'highlight_center_snapshot_test.dart' show policyJson;
+
 class _FakeClient extends EngineClient {
+  int policyCalls = 0;
+  bool policyFailure = false;
+  @override
+  Future<HighlightExportPolicyResponse> highlightExportPolicy() async {
+    policyCalls++;
+    if (policyFailure) throw const ApiException(503, '策略不可用');
+    return HighlightExportPolicyResponse.fromJson(policyJson());
+  }
+
   @override
   Future<Map<String, dynamic>> smartScan(String dir) async => {
         'candidates': [
@@ -64,8 +75,8 @@ void main() {
     expect(sanitizeFilePart('第1季\u{FF1A}终章'), '第1季\u{FF1A}终章');
   });
 
-  AppState makeState() {
-    final s = AppState(_FakeClient());
+  AppState makeState([_FakeClient? client]) {
+    final s = AppState(client ?? _FakeClient());
     s.config = {'versions_per_process': 30};
     // 默认 ffmpeg 就绪:第四步完成按钮可点(未就绪门禁用例单独构造)
     s.ffmpegReady = true;
@@ -366,6 +377,173 @@ void main() {
     expect(result.masterFile, isEmpty);
     expect(result.target, 2);
     expect(result.episodeRegex, isNotEmpty);
+  });
+
+  /// 高光四步走到「填写信息」步(目录真实存在,剧集自动识别)。
+  Future<void> toHighlightInfo(WidgetTester t, String dir) async {
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, dir);
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('向导:高光导出策略缺失禁提交,恢复后解禁且只在高光加载', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-policy-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final client = _FakeClient()..policyFailure = true;
+    await openWizard(t, makeState(client), box)();
+    expect(client.policyCalls, 0); // 普通模式不读策略
+
+    await toHighlightInfo(t, dir.path);
+    expect(client.policyCalls, 1);
+    expect(find.text('最多高光成片数'), findsOneWidget);
+    final next = t.widget<FilledButton>(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull, reason: '策略缺失不得进入确认步');
+
+    // 切回普通再切回高光:策略恢复后门禁解禁。
+    await t.tap(find.text('上一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('上一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('普通切片'));
+    await t.pumpAndSettle();
+    client.policyFailure = false;
+    await toHighlightInfo(t, dir.path);
+    expect(client.policyCalls, 2);
+    final retry = t.widget<FilledButton>(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(retry.onPressed, isNotNull);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    final create = t.widget<OutlinedButton>(find.ancestor(
+        of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
+    expect(create.onPressed, isNotNull);
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box.single!.taskMode, TaskMode.highlight);
+  });
+
+  testWidgets('向导:高光默认目标 1 且模式间各自记忆,提交携带中心契约', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-target-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await openWizard(t, makeState(), box)();
+    await toHighlightInfo(t, dir.path);
+    expect(t.widget<TextField>(find.byType(TextField).at(2)).controller!.text, '1',
+        reason: '高光默认最多成片数 1,不沿用普通预填 30');
+    await t.enterText(find.byType(TextField).at(2), '5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final result = box.single!;
+    expect(result.target, 5);
+    expect(result.modelExecution, 'center');
+    expect(result.exportPolicyRef, isNotNull);
+    expect(result.exportPolicyRef!.version, 1);
+    expect(result.exportDurationSec, isNull);
+  });
+
+  testWidgets('向导:普通模式提交不带中心契约与策略引用', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final client = _FakeClient();
+    await openWizard(t, makeState(client), box)();
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final result = box.single!;
+    expect(result.taskMode, TaskMode.standard);
+    expect(result.modelExecution, isEmpty);
+    expect(result.exportPolicyRef, isNull);
+    expect(client.policyCalls, 0);
+  });
+
+  testWidgets('向导:策略变化回信息步并保留输入,不自动关框', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-conflict-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    var attempts = 0;
+    final current = HighlightExportPolicyResponse.fromJson(
+        policyJson(min: 5, max: 20, def: 15, version: 2));
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      attempts++;
+      if (attempts == 1) {
+        throw HighlightExportPolicyChangedException('策略已更新', current);
+      }
+    })();
+    await toHighlightInfo(t, dir.path);
+    await t.enterText(find.byType(TextField).at(2), '3');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.textContaining('第 3 步 / 共 4 步'), findsOneWidget);
+    expect(find.text('策略已更新，请核对新范围和原输入后再次按创建按钮'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField).at(2)).controller!.text, '3');
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(attempts, 2);
+    expect(box.single!.exportPolicyRef!.version, 2);
+  });
+
+  testWidgets('向导:中心错误码映射本机文案,输入保留且不泄露原始错误', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-center-error-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      throw const ApiException(422, 'sk-secret-原始细节', 'center_binding_missing');
+    })();
+    await toHighlightInfo(t, dir.path);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.textContaining('中心模型绑定缺失或已变化'), findsOneWidget);
+    expect(find.textContaining('输入已保留'), findsOneWidget);
+    expect(find.textContaining('sk-secret'), findsNothing);
+    expect(find.textContaining('原始细节'), findsNothing);
   });
 
   testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {

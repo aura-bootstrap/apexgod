@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"fengshen-slicer/engine/internal/dev/cardkey"
@@ -83,19 +82,11 @@ func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// depsEdition dev/user 版判定:引擎没有专门的版本旗标,按「远端 cardkey/生成配置在不在」判 ——
-// 用户版必须配置了远端生成服务(FENGSHEN_GENERATION_URL → v3.API 在线)且未注入开发版凭证
-// (build.DevelopmentKey / FENGSHEN_DEVELOPMENT_KEY 仅开发版发布构建注入,见 internal/build);
-// 其余一律按开发版,AI 清单以本地能力项替换远端往返项(spec 需求 5「开发版全本地」/3.13)。
-func (s *server) depsEdition() deps.Edition {
-	devKey := s.developmentKey != ""
-	remoteGeneration := strings.TrimSpace(os.Getenv(generationURLEnv)) != "" &&
-		s.v3 != nil && s.v3.API != nil
-	if remoteGeneration && !devKey {
-		return deps.EditionUser
-	}
-	return deps.EditionDev
-}
+// depsEdition 开发版引擎恒为 EditionDev(全本地清单:授权/生成/模型配置/正脸检测
+// 都走 LocalChecks,不做远端 cardkey/生成往返)。devapp 只由 -channel dev 拉起,
+// 不随环境翻转——此前按「GENERATION_URL 在且无开发凭证」判用户版,会让沙盒注入
+// 生成端点时误判成用户版并丢掉 localauth 项。
+func (s *server) depsEdition() deps.Edition { return deps.EditionDev }
 
 // depsEnv 生产接线:全部取真实子系统句柄(共享 Runner,与出片链同一实例)。
 // 开发版传统模式由 localAuthReady 提供本地授权判据,不注册远端 cardkey 探针。
@@ -118,9 +109,6 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	}
 	if cfg, err := s.loadConfig(); err == nil && cfg != nil {
 		env.FontPath = cfg.Env.Font
-	}
-	if edition == deps.EditionUser && s.v3 != nil {
-		env.GenAPI = s.v3.API
 	}
 	return env
 }

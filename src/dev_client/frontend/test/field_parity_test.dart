@@ -112,6 +112,7 @@ void main() {
       'modes/traditional/widgets/font_file_field.dart',
       'modes/traditional/widgets/scan_dialog.dart',
       'modes/traditional/diff.dart',
+      'modes/traditional/highlight_export_models.dart',
       'modes/ai/diff.dart',
     ];
     for (final rel in shared) {
@@ -152,6 +153,201 @@ void main() {
       expect(devCard.contains("'$key'"), isTrue, reason: 'dev 策略面缺 $key');
     }
   });
+
+  test('向导 center 字段与创建 wire 键 dev↔user 同构,TaskMode 枚举为登记例外', () {
+    const wireKeys = [
+      'model_execution',
+      'export_duration_sec',
+      'export_policy_ref',
+    ];
+    const dartParams = [
+      'taskMode',
+      'modelExecution',
+      'exportDurationSec',
+      'exportPolicyRef',
+    ];
+    final devClient = _readRepoFile('lib/modes/traditional/engine_client.dart');
+    final userClient = _readRepoFile(
+        '../../user_client/frontend/lib/modes/traditional/engine_client.dart');
+    final dev = _parseCreateTask(devClient);
+    final user = _parseCreateTask(userClient);
+    expect(dev.params, user.params, reason: 'createTask 命名参数集漂移');
+    expect(dev.params, containsAll(dartParams));
+    // 登记例外:dev taskMode 是 TaskMode 枚举,user 是 String(既有结构差异,
+    // 不是 wire 漂移);归一后请求体必须逐字一致。
+    expect(dev.bodyMap.replaceAll('TaskMode.highlight', "'highlight'"),
+        user.bodyMap,
+        reason: 'createTask 请求体 wire 键漂移');
+    expect(dev.modeField.replaceAll('TaskMode taskMode', 'String taskMode')
+        .replaceAll('TaskMode.highlight', "'highlight'"),
+        user.modeField.replaceAll('TaskMode taskMode', 'String taskMode')
+            .replaceAll('TaskMode.highlight', "'highlight'"),
+        reason: 'taskCreateModeField 漂移');
+    for (final key in [...wireKeys, 'task_mode']) {
+      final haystack = '${dev.bodyMap}${dev.modeField}';
+      expect(haystack.contains("'$key'"), isTrue, reason: 'dev 创建面缺 $key');
+      expect('${user.bodyMap}${user.modeField}'.contains("'$key'"), isTrue,
+          reason: 'user 创建面缺 $key');
+    }
+
+    final devWizard =
+        _readRepoFile('lib/modes/traditional/widgets/task_wizard_dialog.dart');
+    final userWizard = _readRepoFile(
+        '../../user_client/frontend/lib/modes/traditional/widgets/task_wizard_dialog.dart');
+    final devFields = _wizardResultFields(devWizard);
+    expect(devFields, _wizardResultFields(userWizard),
+        reason: 'TaskWizardResult 字段集漂移');
+    expect(devFields, hasLength(12));
+    expect(devFields, containsAll(dartParams));
+    for (final needle in const [
+      'st.client.highlightExportPolicy()',
+      '_policy!.policyRef',
+      'HighlightExportPolicyChangedException',
+    ]) {
+      expect(devWizard.contains(needle), isTrue, reason: 'dev 向导缺 $needle');
+      expect(userWizard.contains(needle), isTrue, reason: 'user 向导缺 $needle');
+    }
+  });
+
+  test('导出策略模型键集与 Go 契约逐字一致,dev/user 共用段同源', () {
+    final goPolicy = _readRepoFile('../../engine/highlight/domain/export_policy.go');
+    final goFrozen =
+        _readRepoFile('../../engine/highlight/domain/center_execution.go');
+    final model =
+        _readRepoFile('lib/modes/traditional/highlight_export_models.dart');
+
+    expect(_dartJsonKeys(model, 'HighlightExportPolicy'),
+        _goJsonTags(goPolicy, 'ExportPolicy'),
+        reason: 'ExportPolicy 键集漂移');
+    expect(_dartJsonKeys(model, 'HighlightExportPolicyRef'),
+        _goJsonTags(goPolicy, 'ExportPolicyRef'),
+        reason: 'ExportPolicyRef 键集漂移');
+    expect(_dartNestedKeys(model), _goJsonTags(goPolicy, 'ExportDurationSeconds'),
+        reason: 'export_duration_seconds 子键漂移');
+    for (final key in _goJsonTags(goFrozen, 'FrozenExport')) {
+      expect(model.contains("'$key'"), isTrue, reason: '冻结导出面缺 $key');
+    }
+    // schema/范围门禁是契约的一部分,不得只比键名。
+    expect(model.contains("if (_integer(j['schema'], 'schema') != 1)"), isTrue);
+    expect(model.contains('min < 3 || min > def || def > max || max > 60'), isTrue);
+    expect(model.contains("j['kind'] != 'highlight_export'"), isTrue);
+    expect(model.contains(r"RegExp(r'^[0-9a-f]{64}$')"), isTrue);
+    expect(model.contains('seconds < 3 || seconds > 60'), isTrue);
+
+    final userModel = _readRepoFile(
+        '../../user_client/frontend/lib/modes/traditional/highlight_export_models.dart');
+    expect(model, userModel, reason: '导出策略模型共用段漂移(须 cp 同步)');
+    expect(model.contains('void validateHighlightCreateRoute('), isTrue);
+  });
+
+  test('配置 base_version 乐观锁路径 dev↔admin 双端覆盖', () {
+    final devClient = _readRepoFile('lib/modes/traditional/engine_client.dart');
+    final devState = _readRepoFile('lib/modes/traditional/app_state.dart');
+    final adminApi = _readRepoFile('../../admin_client/lib/api.dart');
+    final goApi = _readRepoFile('../../engine/internal/devapp/v2_api.go');
+
+    // dev:查询参数通道(配置 PUT);admin:请求体通道(参数库/模板)。两条通道
+    // 语义同构——基线不一致即拒写并回传当前态,不得静默覆盖。
+    expect(devClient.contains('Future<int?> putConfig(Map<String, dynamic> cfg, {int? baseVersion})'),
+        isTrue, reason: 'dev putConfig 缺 baseVersion 形参');
+    expect(devClient.contains("'/api/config?base_version=\$baseVersion'"), isTrue,
+        reason: 'dev 配置 PUT 缺 base_version 查询参数');
+    expect(devClient.contains('ConfigVersionConflictException'), isTrue);
+    expect(devState.contains('putConfig(config, baseVersion: configBaseVersion)'),
+        isTrue, reason: 'dev 保存路径未带基线版本');
+    expect(devState.contains('on ConfigVersionConflictException catch (e)'), isTrue,
+        reason: 'dev 缺冲突接管分支');
+    expect(devState.contains('configBaseVersion = e.currentVersion'), isTrue,
+        reason: 'dev 冲突后未刷新基线');
+    expect(adminApi.contains("{'payload': payload, 'base_version': baseVersion}"),
+        isTrue, reason: 'admin 参数库 PUT 缺 base_version');
+    expect(adminApi.contains("{'base_version': baseVersion}"), isTrue,
+        reason: 'admin 独立设置 PUT 缺 base_version');
+    expect(goApi.contains('r.URL.Query().Get("base_version")'), isTrue,
+        reason: 'Go 配置 API 未消费 base_version');
+
+    // 配置 IO 语义与管理版同口径(粘贴 JSON 合并显示 / 表单整包存)须有回归。
+    final semantics = _readRepoFile('test/config_io_admin_semantics_test.dart');
+    for (final needle in const ['base_version', 'configBaseVersion']) {
+      expect(semantics.contains(needle) || devState.contains(needle), isTrue,
+          reason: '配置 IO 语义回归缺 $needle 覆盖');
+    }
+  });
+}
+
+/// createTask 的命名参数名集合、请求体 map 字面量与 task_mode 助手原文。
+({Set<String> params, String bodyMap, String modeField}) _parseCreateTask(
+    String src) {
+  const signature = 'Future<TaskInfo> createTask({';
+  final start = src.indexOf(signature);
+  if (start < 0) throw StateError('未找到 createTask');
+  final paramsEnd = _matchBracket(src, start + signature.length - 1);
+  final params = _splitArgs(src.substring(start + signature.length, paramsEnd))
+      .map((p) => p.split('=').first.trim().split(' ').last)
+      .toSet();
+  const bodyMarker = 'final body = <String, dynamic>{';
+  final bodyStart = src.indexOf(bodyMarker, paramsEnd);
+  if (bodyStart < 0) throw StateError('未找到 createTask 请求体');
+  final bodyOpen = bodyStart + bodyMarker.length - 1;
+  final bodyMap = src.substring(bodyOpen, _matchBracket(src, bodyOpen) + 1);
+  const modeMarker = 'Map<String, dynamic> taskCreateModeField(';
+  final modeStart = src.indexOf(modeMarker);
+  if (modeStart < 0) throw StateError('未找到 taskCreateModeField');
+  final modeOpen = src.indexOf('{', modeStart);
+  final modeField = src.substring(modeStart, _matchBracket(src, modeOpen) + 1);
+  return (params: params, bodyMap: bodyMap, modeField: modeField);
+}
+
+/// TaskWizardResult 的字段名集合(顺序无关,类型差异属登记例外)。
+Set<String> _wizardResultFields(String src) {
+  const marker = 'class TaskWizardResult {';
+  final start = src.indexOf(marker);
+  if (start < 0) throw StateError('未找到 TaskWizardResult');
+  final open = start + marker.length - 1;
+  final body = src.substring(open, _matchBracket(src, open));
+  return RegExp(r'final\s+[\w<>?,\s]+?\s(\w+);')
+      .allMatches(body)
+      .map((m) => m.group(1)!)
+      .toSet();
+}
+
+/// 取 Dart 类 toJson 返回的键名集合(与 Go json tag 对齐)。
+Set<String> _dartJsonKeys(String src, String className) {
+  final start = src.indexOf('class $className ');
+  if (start < 0) throw StateError('未找到 $className');
+  final end = src.indexOf('\nclass ', start + 1);
+  final body = src.substring(start, end < 0 ? src.length : end);
+  final toJson = body.indexOf('toJson()');
+  if (toJson < 0) throw StateError('$className 缺 toJson');
+  final open = body.indexOf('{', toJson);
+  final inner = body.substring(open + 1, _matchBracket(body, open));
+  // 只取顶层键:嵌套子对象的键由 _dartNestedKeys 单独比对。
+  return _splitArgs(inner)
+      .map((p) => _unquote(p.substring(0, p.indexOf(':')).trim()))
+      .toSet();
+}
+
+/// export_duration_seconds 的子键(min/max/default)。
+Set<String> _dartNestedKeys(String src) {
+  final marker = "'export_duration_seconds': {";
+  final start = src.indexOf(marker);
+  if (start < 0) throw StateError('未找到 export_duration_seconds 子对象');
+  final open = start + marker.length - 1;
+  return _stringLiterals(src.substring(open, _matchBracket(src, open) + 1))
+      .toSet();
+}
+
+/// 取 Go 结构体的 json tag 名集合。
+Set<String> _goJsonTags(String src, String typeName) {
+  final marker = RegExp('type $typeName struct \\{');
+  final start = marker.firstMatch(src);
+  if (start == null) throw StateError('未找到 Go 类型 $typeName');
+  final open = src.indexOf('{', start.start);
+  final body = src.substring(open, _matchBracket(src, open));
+  return RegExp(r'json:"(\w+)"')
+      .allMatches(body)
+      .map((m) => m.group(1)!)
+      .toSet();
 }
 
 /// flutter test 工作目录为包根(src/dev_client/frontend),相对路径直达仓库内文件。

@@ -147,4 +147,18 @@ void main() {
     expect(getPath(cfg, 'highlight.local.subtitle_enabled'), true);
     expect(t.takeException(), isNull);
   });
+
+  test('历史解码与回环验证仍可用于旧快照，不改变默认路由', () {
+    final fresh = HighlightConfig.fromJson(const {'version': 0, 'scoring': {}});
+    expect(fresh.modelExecution, 'local');
+    expect(fresh.scoring.model, isEmpty);
+    final old = HighlightConfig.fromJson(const {
+      'version': 4, 'scoring': {'provider': 'volcano', 'vision_enabled': true},
+    });
+    expect(old.modelExecution, 'cloud');
+    expect(old.isLegacy, isTrue);
+    expect(validateHighlightLoopbackUrl('http://[::1]:11434/v1'), isNull);
+    expect(validateHighlightLoopbackUrl('https://example.com/v1'), isNotNull);
+    expect(validateHighlightModel(''), isNotNull);
+  });
 }

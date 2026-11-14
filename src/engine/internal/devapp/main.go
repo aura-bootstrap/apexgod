@@ -226,6 +226,9 @@ type server struct {
 	highlightSecrets highlight.SecretStore
 	// highlightHooks 仅替换进程内装配边界；nil 时使用生产 FFmpeg、转写和传统执行器。
 	highlightHooks *highlightTaskHooks
+	// 中心高光读取缝:仅测试替换进程内边界;nil 时走本地参数库与模型中心客户端。
+	centerCapabilitiesReader centerCapabilitiesReader
+	centerTimbreReader       centerTimbreReader
 
 	// —— 单程序双模式:当前工作模式(进程内翻转,不重启不重建窗口) ——
 	modeMu        sync.RWMutex

@@ -112,6 +112,32 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "配置须为 JSON 对象")
 		return
 	}
+	// 可选乐观锁(纯新增):带 base_version 且与参数库当前版本不一致即拒写,
+	// 并回传当前合成配置供前端整体接管;不带的旧客户端路径语义逐字不变。
+	if raw := r.URL.Query().Get("base_version"); raw != "" {
+		base, perr := strconv.ParseInt(raw, 10, 64)
+		if perr != nil || base < 0 {
+			writeErr(w, http.StatusBadRequest, "base_version 须为非负整数")
+			return
+		}
+		_, version, verr := s.currentParams()
+		if verr != nil {
+			writeErr(w, http.StatusInternalServerError, "参数库版本读取失败: "+verr.Error())
+			return
+		}
+		if base != version {
+			// cfg 此刻仍是未被请求体覆盖的合成视图,即他人已落盘的当前配置。
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": map[string]string{
+					"code":    "config_version_conflict",
+					"message": "配置已被其他窗口修改，已加载最新版本",
+				},
+				"current_version": version,
+				"config":          cfg,
+			})
+			return
+		}
+	}
 	complete := true
 	for _, domain := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
 		if _, ok := submitted[domain]; !ok {
@@ -151,7 +177,8 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "参数编码失败: "+merr.Error())
 		return
 	}
-	if _, err := s.saveParams(payload); err != nil {
+	version, err := s.saveParams(payload)
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "参数版本保存失败: "+err.Error())
 		return
 	}
@@ -159,7 +186,8 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "保存失败: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+	// version 为纯新增字段:旧客户端只读 status,新客户端据此推进乐观锁基线。
+	writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "version": version})
 }
 
 // handleConfigHistory 配置历史列表(新→旧;降级无任务库回空列表)。

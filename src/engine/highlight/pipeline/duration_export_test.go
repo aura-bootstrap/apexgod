@@ -176,6 +176,32 @@ func TestExportDurationToleratesValidatedPCMTimelineDrift(t *testing.T) {
 	}
 }
 
+// 转写尾词/尾句按音频时长标注,常比视频时长多出毫秒级。越界证据会让 Plan 判整集
+// malformed,于是本集每一个候选都被否掉(与分数无关)。裁剪后必须恢复出片。
+func TestExportDurationClampsTranscriptTailBeyondEpisodeEnd(t *testing.T) {
+	for _, scenario := range []string{"word_tail", "item_tail"} {
+		t.Run(scenario, func(t *testing.T) {
+			o, tr, _, c := exportFixture(t)
+			tail := domain.TranscriptItem{StartSec: 119.95, EndSec: 120, Text: "尾句。",
+				Words: []domain.TranscriptWord{{StartSec: 119.95, EndSec: 120, Text: "尾句。", Probability: audioTextProbability(0.99)}}}
+			if scenario == "word_tail" {
+				tail.Words[0].EndSec = 120.001
+			} else {
+				tail.EndSec = 120.001
+			}
+			tr.Items = append(tr.Items, tail)
+			a := audioTextAnalysis(1, 120.001, tr)
+			scorer := &audioTextScorer{}
+			dependencies := Dependencies{Scorer: scorer,
+				Media: exportFrameMedia{Client: &audioTextMedia{duration: 120}, fps: o.ExportFPS}}
+			result := evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1, VideoPath: "E01.mp4"}, t.TempDir(), tr, c, a, 120, 0, o, dependencies)
+			if len(result.evaluation.Highlights) != 1 || len(scorer.requests) != 1 {
+				t.Fatalf("毫秒级转写尾巴否掉了整集导出: %+v requests=%d diagnostics=%v", result.evaluation, len(scorer.requests), result.diagnostics)
+			}
+		})
+	}
+}
+
 func TestExportDurationRejectsMissingOrUnsafeEvidence(t *testing.T) {
 	for _, scenario := range []string{"source_short", "event_long", "no_silence", "outside_coverage", "crossing_sentence", "crossing_word", "overlap", "stream_future"} {
 		t.Run(scenario, func(t *testing.T) {

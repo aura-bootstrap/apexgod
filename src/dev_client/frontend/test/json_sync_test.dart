@@ -42,12 +42,13 @@ class _FakeClient extends EngineClient {
   Future<Map<String, dynamic>> getConfig() async => cfg;
 
   @override
-  Future<void> putConfig(Map<String, dynamic> c) async {
+  Future<int?> putConfig(Map<String, dynamic> c, {int? baseVersion}) async {
     putCalls++;
     final e = putError;
     if (e != null) throw e;
     lastPut = c;
     cfg = jsonDecode(jsonEncode(c)) as Map<String, dynamic>;
+    return null;
   }
 }
 
@@ -86,9 +87,10 @@ class _MergingClient extends EngineClient {
       jsonDecode(jsonEncode(disk)) as Map<String, dynamic>;
 
   @override
-  Future<void> putConfig(Map<String, dynamic> c) async {
+  Future<int?> putConfig(Map<String, dynamic> c, {int? baseVersion}) async {
     putCalls++;
     _mergeInto(disk, c);
+    return null;
   }
 }
 

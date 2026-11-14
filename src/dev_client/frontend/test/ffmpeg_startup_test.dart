@@ -33,6 +33,9 @@ class _StartupClient extends EngineClient {
   }
 
   @override
+  Future<List<ConfigHistEntry>> configHistory() async => const [];
+
+  @override
   Future<Map<String, dynamic>> ffmpegStatus() async {
     order.add('ffmpeg');
     ffmpegCalls++;

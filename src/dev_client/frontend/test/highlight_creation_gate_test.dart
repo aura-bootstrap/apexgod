@@ -9,6 +9,8 @@ import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/highlight_diagnostics.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
 
+import 'highlight_center_snapshot_test.dart' show policyJson;
+
 const _reason = '当前版本暂停自定义 URL 模型接入，中心本期仅提供盘点，尚未接通模型推理；不会自动切换到云端。';
 
 class _Fixture {
@@ -26,6 +28,8 @@ class _Fixture {
     'reason': _reason,
   };
   int? readFailure;
+  int? policyFailure;
+  Map<String, dynamic> policy = policyJson();
   bool rejectCreate = false;
   late final EngineClient client;
   late final AppState state;
@@ -40,6 +44,9 @@ class _Fixture {
       }
       if (request.method == 'GET' && path == '/api/model-center/capabilities') {
         return _json(capabilities, readFailure ?? 200);
+      }
+      if (request.method == 'GET' && path == '/api/highlight-export-policy') {
+        return _json(policy, policyFailure ?? 200);
       }
       if (request.method == 'POST' && path == '/api/tasks') {
         if (rejectCreate) {
@@ -78,6 +85,19 @@ class _Fixture {
   Future<TaskInfo> createHighlight({bool runNow = false, String name = ''}) =>
       state.createTask(taskMode: TaskMode.highlight, srcDir: r'W:\fixture',
           name: name, runNow: runNow);
+
+  Future<TaskInfo> createCenter({
+    int? seconds = 37,
+    HighlightExportPolicyRef? ref,
+    String name = '',
+  }) =>
+      state.createTask(
+          taskMode: TaskMode.highlight,
+          modelExecution: 'center',
+          srcDir: r'W:\fixture',
+          name: name,
+          exportDurationSec: seconds,
+          exportPolicyRef: ref ?? HighlightExportPolicyResponse.fromJson(policy).policyRef);
 }
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
@@ -183,5 +203,69 @@ void main() {
       'center_inference_unavailable local_vision snapshot api_key=secret',
       execution: 'local', localVision: true, ambiguousSnapshot: true,
     ), _reason);
+  });
+
+  test('显式中心高光绕过 inventory-only 闸:本地路由+两项能力 false 仍放行', () async {
+    final f = _Fixture();
+    f.publicConfig['model_execution'] = 'local';
+    f.publicConfig['local_vision'] = {'enabled': true};
+    await f.createCenter();
+    expect(f.creates, hasLength(1));
+    expect(f.requests.any((r) => r.url.path == '/api/highlight-config'), isFalse);
+    expect(f.requests.take(2).map((r) => r.url.path),
+        ['/api/highlight-export-policy', '/api/model-center/capabilities']);
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body['task_mode'], 'highlight');
+    expect(body['model_execution'], 'center');
+    expect(body['export_duration_sec'], 37);
+    expect(body['export_policy_ref'],
+        HighlightExportPolicyResponse.fromJson(f.policy).policyRef.toJson());
+    expect(f.state.selectedTaskId, 42);
+  });
+
+  test('中心高光不传时长时省略 export_duration_sec,策略引用仍必带', () async {
+    final f = _Fixture();
+    await f.createCenter(seconds: null);
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body, isNot(contains('export_duration_sec')));
+    expect(body['export_policy_ref'], isNotNull);
+  });
+
+  test('中心策略已更新:复制新建在 POST 前被拒并携带当前策略,不改选中任务', () async {
+    final f = _Fixture();
+    final stale = HighlightExportPolicyResponse.fromJson(f.policy).policyRef;
+    await f.createCenter(ref: stale);
+    f.policy = policyJson(min: 40, max: 60, def: 50, version: 2);
+    await expectLater(f.createCenter(ref: stale, name: '复制新建'),
+        throwsA(isA<HighlightExportPolicyChangedException>()
+            .having((e) => e.currentPolicy!.policyRef.version, 'version', 2)
+            .having((e) => e.currentPolicy!.policy.contains(37), 'contains', isFalse)));
+    expect(f.creates, hasLength(1));
+    expect(f.state.selectedTaskId, 42);
+  });
+
+  test('中心时长越界当前策略:POST 前拒为 highlight_export_duration_invalid', () async {
+    final f = _Fixture();
+    f.policy = policyJson(min: 40, max: 60, def: 50, version: 2);
+    await expectLater(f.createCenter(), throwsA(isA<ApiException>()
+        .having((e) => e.status, 'status', 422)
+        .having((e) => e.code, 'code', 'highlight_export_duration_invalid')));
+    expect(f.creates, isEmpty);
+    expect(f.requests.any((r) => r.method == 'POST'), isFalse);
+  });
+
+  test('中心策略读取失败:不发创建也不回落旧闸文案', () async {
+    final f = _Fixture()..policyFailure = 503;
+    await expectLater(f.createCenter(), throwsA(isA<ApiException>()
+        .having((e) => e.status, 'status', 503)));
+    expect(f.creates, isEmpty);
+    expect(f.requests.any((r) => r.url.path == '/api/highlight-config'), isFalse);
+  });
+
+  test('中心创建被引擎拒绝时保留原始错误码,不改写为 inventory-only', () async {
+    final f = _Fixture()..rejectCreate = true;
+    await expectLater(f.createCenter(), throwsA(isA<ApiException>()
+        .having((e) => e.code, 'code', 'center_inference_unavailable')));
+    expect(f.creates, hasLength(1));
   });
 }

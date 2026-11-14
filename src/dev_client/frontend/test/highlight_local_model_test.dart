@@ -152,7 +152,7 @@ void main() {
       ),
       (
         'Volcano provider failed $secret $dialogue',
-        HighlightDiagnosticCategory.cloudProvider,
+        HighlightDiagnosticCategory.cloudModel,
         'cloud',
         false,
         false,
@@ -214,7 +214,7 @@ void main() {
       'transcription': HighlightDiagnosticCategory.transcription,
       'local_model': HighlightDiagnosticCategory.localModel,
       'cloud_authorization': HighlightDiagnosticCategory.cloudAuthorization,
-      'cloud_model': HighlightDiagnosticCategory.cloudProvider,
+      'cloud_model': HighlightDiagnosticCategory.cloudModel,
       'local_vision': HighlightDiagnosticCategory.localVision,
       'ambiguous_snapshot': HighlightDiagnosticCategory.ambiguousSnapshot,
       'configuration': HighlightDiagnosticCategory.configuration,

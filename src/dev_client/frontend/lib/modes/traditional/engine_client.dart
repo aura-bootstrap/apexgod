@@ -7,26 +7,10 @@ import 'package:http/io_client.dart' show IOClient;
 
 import 'models.dart';
 
-/// Explicit contract only; the development engine does not admit center execution.
-enum HighlightModelExecution { center }
-
-class HighlightExportPolicyRef {
-  final String kind;
-  final int version;
-  final String sha256;
-
-  const HighlightExportPolicyRef({
-    required this.kind,
-    required this.version,
-    required this.sha256,
-  });
-
-  Map<String, dynamic> toJson() => {
-    'kind': kind,
-    'version': version,
-    'sha256': sha256,
-  };
-}
+/// 普通旧请求不发送 task_mode；只有显式高光创建才增加该字段。
+Map<String, dynamic> taskCreateModeField(TaskMode taskMode) => {
+      if (taskMode == TaskMode.highlight) 'task_mode': 'highlight',
+    };
 
 /// EngineClient 驱动 Go 引擎(-serve 模式)。
 ///
@@ -108,9 +92,14 @@ class EngineClient {
       decodeJsonObject(await _get('/api/config'));
 
   /// 保存配置;校验失败抛 ConfigValidationException(含字段错误列表)。
-  Future<void> putConfig(Map<String, dynamic> cfg) async {
-    final resp = await _http.put(_u('/api/config'),
-        headers: _headers, body: jsonEncode(cfg));
+  /// [baseVersion] 非空时启用乐观锁,版本已被他人推进则抛 ConfigVersionConflictException。
+  /// 返回落盘后的参数库版本;旧引擎不带 version 字段时为 null。
+  Future<int?> putConfig(Map<String, dynamic> cfg, {int? baseVersion}) async {
+    final path = baseVersion == null
+        ? '/api/config'
+        : '/api/config?base_version=$baseVersion';
+    final resp =
+        await _http.put(_u(path), headers: _headers, body: jsonEncode(cfg));
     if (resp.statusCode == 422) {
       final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
       final errs = (j['errors'] as List? ?? [])
@@ -118,9 +107,9 @@ class EngineClient {
           .toList();
       throw ConfigValidationException(errs);
     }
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
+    final j = decodeJsonObject(utf8.decode(resp.bodyBytes));
+    return (j['version'] as num?)?.toInt();
   }
 
   /// 仅读取公开高光配置，不依赖 AI 工作区客户端或请求秘密。
@@ -136,8 +125,44 @@ class EngineClient {
   Future<Map<String, dynamic>> modelCenterCapabilities() async =>
       decodeJsonObject(await _get('/api/model-center/capabilities'));
 
+  /// 高光导出策略(本机引擎自服务,零远端);摘要与引用由引擎锁定。
+  Future<HighlightExportPolicyResponse> highlightExportPolicy() async =>
+      HighlightExportPolicyResponse.fromJson(
+          decodeJsonObject(await _get('/api/highlight-export-policy')));
+
   Future<Map<String, dynamic>> openModelCenter() =>
       _postJson('/api/model-center/open', const {});
+
+  Future<Map<String, dynamic>> modelCenterStatus() async =>
+      decodeJsonObject(await _get('/api/model-center/status'));
+
+  Future<HighlightConfigResponse> highlightConfig() async =>
+      HighlightConfigResponse.fromJson(
+          decodeJsonObject(await _get('/api/highlight-config')));
+
+  Future<HighlightConfigResponse> putHighlightConfig(
+    HighlightConfig config, {
+    String apiKey = '',
+    String localVisionApiKey = '',
+  }) async {
+    if (config.localVision.enabled && !config.localVisionSupported) {
+      throw StateError('当前引擎尚未提供本地视觉持久化字段');
+    }
+    String submittedSecret(String value) =>
+        value.isEmpty || RegExp(r'^\*+$').hasMatch(value) ? '' : value;
+    final resp = await _http.put(_u('/api/highlight-config'),
+        headers: _headers,
+        body: jsonEncode({
+          'config': config.toJson(),
+          // 空字符串或纯星号都表示保留旧密钥，响应模型不接收任何 Key 字段。
+          'api_key': submittedSecret(apiKey),
+          if (config.localVisionSupported)
+            'local_vision_api_key': submittedSecret(localVisionApiKey),
+        }));
+    _throwUnlessSuccess(resp);
+    return HighlightConfigResponse.fromJson(
+        decodeJsonObject(utf8.decode(resp.bodyBytes)));
+  }
 
   /// 配置历史列表(新→旧;侧边栏「版本管理」)。
   Future<List<ConfigHistEntry>> configHistory() async {
@@ -236,11 +261,21 @@ class EngineClient {
     int target = 0,
     bool runNow = false,
     TaskMode taskMode = TaskMode.standard,
-    HighlightModelExecution? modelExecution,
+    String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
   }) async {
+    validateHighlightCreateRoute(
+        taskMode == TaskMode.highlight ? 'highlight' : 'standard',
+        modelExecution,
+        exportDurationSec,
+        exportPolicyRef);
     final body = <String, dynamic>{
+      if (modelExecution == 'center') 'model_execution': 'center',
+      if (taskMode == TaskMode.highlight && modelExecution == 'center') ...{
+        if (exportDurationSec != null) 'export_duration_sec': exportDurationSec,
+        'export_policy_ref': exportPolicyRef!.toJson(),
+      },
       'name': name,
       'src_dir': srcDir,
       'episode_regex': episodeRegex,
@@ -249,12 +284,8 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
+      ...taskCreateModeField(taskMode),
     };
-    // 普通任务保持既有请求契约；旧引擎看不到新增字段也能继续工作。
-    if (taskMode == TaskMode.highlight) body['task_mode'] = 'highlight';
-    if (modelExecution != null) body['model_execution'] = modelExecution.name;
-    if (exportDurationSec != null) body['export_duration_sec'] = exportDurationSec;
-    if (exportPolicyRef != null) body['export_policy_ref'] = exportPolicyRef.toJson();
     final j = await _postJson('/api/tasks', body);
     return TaskInfo.fromJson(j['task'] as Map<String, dynamic>);
   }
@@ -271,9 +302,7 @@ class EngineClient {
 
   Future<void> deleteTask(int id) async {
     final resp = await _http.delete(_u('/api/tasks/$id'), headers: _headers);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
   }
 
   Future<void> stop() async => _postJson('/api/stop');
@@ -295,9 +324,7 @@ class EngineClient {
 
   Future<String> _get(String path) async {
     final resp = await _http.get(_u(path), headers: _headers);
-    if (resp.statusCode != 200) {
-      throw ApiException(resp.statusCode, utf8.decode(resp.bodyBytes));
-    }
+    _throwUnlessSuccess(resp);
     return utf8.decode(resp.bodyBytes);
   }
 
@@ -306,15 +333,57 @@ class EngineClient {
     final resp = await _http.post(_u(path),
         headers: _headers,
         body: body == null ? '{}' : jsonEncode(body));
-    if (resp.statusCode >= 400) {
-      final text = utf8.decode(resp.bodyBytes);
-      String msg = text;
-      try {
-        msg = decodeJsonObject(text)['error'] as String? ?? text;
-      } catch (_) {}
-      throw ApiException(resp.statusCode, msg);
-    }
+    _throwUnlessSuccess(resp);
     return decodeJsonObject(utf8.decode(resp.bodyBytes));
+  }
+
+  void _throwUnlessSuccess(http.Response resp) {
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw _responseError(resp);
+    }
+  }
+
+  ApiException _responseError(http.Response resp) {
+    final text = utf8.decode(resp.bodyBytes).trim();
+    String message = text;
+    String code = '';
+    try {
+      final j = decodeJsonObject(text);
+      final rawError = j['error'];
+      final error = rawError is String ? rawError : '';
+      final detail = rawError is Map
+          ? rawError['message'] as String? ?? ''
+          : j['message'] as String? ?? '';
+      code = rawError is Map
+          ? rawError['code'] as String? ?? ''
+          : j['code'] as String? ?? '';
+      if (resp.statusCode == 409 && code == 'config_version_conflict') {
+        final cfg = j['config'];
+        return ConfigVersionConflictException(
+            detail.isEmpty ? '配置已被其他窗口修改，已加载最新版本' : detail,
+            (j['current_version'] as num?)?.toInt(),
+            cfg is Map<String, dynamic> ? cfg : null);
+      }
+      if (resp.statusCode == 409 && code == 'highlight_export_policy_changed') {
+        HighlightExportPolicyResponse? current;
+        try {
+          current = HighlightExportPolicyResponse.fromJson(j);
+        } on FormatException {
+          // 策略缺失或非法时保持不可用,由向导提供重试。
+        }
+        return HighlightExportPolicyChangedException(
+            detail.isEmpty ? '高光导出策略已更新，请确认后重试' : detail, current);
+      }
+      message = error.trim().isNotEmpty
+          ? error.trim()
+          : detail.trim().isNotEmpty
+              ? detail.trim()
+              : code.trim().isNotEmpty
+                  ? code.trim()
+                  : text;
+    } catch (_) {}
+    if (message.isEmpty) message = '请求失败';
+    return ApiException(resp.statusCode, message, code);
   }
 
   /// 订阅 SSE 事件流;断线由调用方决定重连。
@@ -364,7 +433,23 @@ class ConfigValidationException implements Exception {
 class ApiException implements Exception {
   final int status;
   final String message;
-  const ApiException(this.status, this.message);
+  final String code;
+  const ApiException(this.status, this.message, [this.code = '']);
   @override
   String toString() => 'HTTP $status: $message';
+}
+
+class HighlightExportPolicyChangedException extends ApiException {
+  final HighlightExportPolicyResponse? currentPolicy;
+  const HighlightExportPolicyChangedException(String message, this.currentPolicy)
+      : super(409, message, 'highlight_export_policy_changed');
+}
+
+/// 乐观锁冲突:携带参数库当前版本与合成配置,供前端整体接管(镜像管理版 CONFLICT)。
+class ConfigVersionConflictException extends ApiException {
+  final int? currentVersion;
+  final Map<String, dynamic>? config;
+  const ConfigVersionConflictException(
+      String message, this.currentVersion, this.config)
+      : super(409, message, 'config_version_conflict');
 }

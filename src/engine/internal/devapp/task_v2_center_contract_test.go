@@ -23,14 +23,9 @@ func TestDevCenterCreateContractRejectsBeforeLegacyAndSideEffects(t *testing.T) 
 		name, body, code string
 		status           int
 	}{
-		{"valid without duration", `{` + base + `,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_policy_missing", 503},
-		{"valid duration", `{` + base + `,"export_duration_sec":37,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_policy_missing", 503},
-		{"run now still rejected", `{` + base + `,"run_now":true,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_policy_missing", 503},
 		{"duration zero", `{` + base + `,"export_duration_sec":0,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_duration_invalid", 422},
 		{"duration fractional", `{` + base + `,"export_duration_sec":37.5,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_duration_invalid", 422},
 		{"invalid target", `{` + strings.Replace(base, `"target":1`, `"target":0`, 1) + `,"export_policy_ref":` + devCenterPolicyRef + `}`, "", 422},
-		{"minimum duration", `{` + base + `,"export_duration_sec":1,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_policy_missing", 503},
-		{"maximum duration", `{` + base + `,"export_duration_sec":600,"export_policy_ref":` + devCenterPolicyRef + `}`, "highlight_export_policy_missing", 503},
 		{"missing policy ref", `{` + base + `}`, "request_invalid", 422},
 		{"invalid policy ref", `{` + base + `,"export_policy_ref":{}}`, "request_invalid", 422},
 		{"invalid policy kind", `{` + base + `,"export_policy_ref":` + strings.Replace(devCenterPolicyRef, "highlight_export", "candidate", 1) + `}`, "request_invalid", 422},
@@ -56,7 +51,7 @@ func TestDevCenterCreateContractRejectsBeforeLegacyAndSideEffects(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newHighlightTestServer(t)
-			// Center admission must not even construct the legacy config/secret manager.
+			// Decode-stage admission must not even construct the legacy config/secret manager.
 			s.highlightConfig, s.highlightSecrets = nil, nil
 			rr := httptest.NewRecorder()
 			s.handleV2TaskCreate(rr, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(tc.body)))
@@ -64,6 +59,37 @@ func TestDevCenterCreateContractRejectsBeforeLegacyAndSideEffects(t *testing.T) 
 				t.Errorf("response = %d %s; want %d %s", rr.Code, rr.Body.String(), tc.status, tc.code)
 			}
 			assertDevCreateNoEffects(t, s)
+		})
+	}
+}
+
+// 策略阶段拒绝(配置未保存→无合法策略来源):中心准入允许构造本地配置管理器,
+// 但不得落任务、建工作根或写全局配置。创建成功路径见 TestCenterCreate*。
+func TestDevCenterCreatePolicyStageRejectsUnsavedConfig(t *testing.T) {
+	base := `"task_mode":"highlight","src_dir":"episodes","target":1,"model_execution":"center"`
+	for _, tc := range []struct{ name, body string }{
+		{"valid without duration", `{` + base + `,"export_policy_ref":` + devCenterPolicyRef + `}`},
+		{"valid duration", `{` + base + `,"export_duration_sec":37,"export_policy_ref":` + devCenterPolicyRef + `}`},
+		{"run now still rejected", `{` + base + `,"run_now":true,"export_policy_ref":` + devCenterPolicyRef + `}`},
+		{"minimum duration", `{` + base + `,"export_duration_sec":1,"export_policy_ref":` + devCenterPolicyRef + `}`},
+		{"maximum duration", `{` + base + `,"export_duration_sec":600,"export_policy_ref":` + devCenterPolicyRef + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newHighlightTestServer(t)
+			rr := httptest.NewRecorder()
+			s.handleV2TaskCreate(rr, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(tc.body)))
+			if rr.Code != 503 || !strings.Contains(rr.Body.String(), `"code":"highlight_export_policy_missing"`) {
+				t.Errorf("response = %d %s; want 503 highlight_export_policy_missing", rr.Code, rr.Body.String())
+			}
+			if count, err := s.taskDB.CountTasks(); err != nil || count != 0 {
+				t.Errorf("task count = %d, err = %v", count, err)
+			}
+			if _, err := os.Stat(s.taskRoot()); !os.IsNotExist(err) {
+				t.Errorf("work root created: %v", err)
+			}
+			if _, err := os.Stat(s.cfgPath); !os.IsNotExist(err) {
+				t.Errorf("global config created: %v", err)
+			}
 		})
 	}
 }

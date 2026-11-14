@@ -1,5 +1,11 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
+import 'highlight_export_models.dart';
+
+export 'highlight_export_models.dart';
+
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 /// 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。
 
@@ -676,6 +682,7 @@ class HighlightTaskSnapshot {
   final String provider;
   final bool localVisionEnabled;
   final bool ambiguous;
+  final HighlightFrozenExport? frozenExport;
 
   const HighlightTaskSnapshot({
     this.version = 0,
@@ -685,13 +692,50 @@ class HighlightTaskSnapshot {
     this.provider = '',
     this.localVisionEnabled = false,
     this.ambiguous = true,
+    this.frozenExport,
   });
+
+  /// schema2 中心执行契约;与旧 highlight 全量快照互斥,不做隐式升级。
+  static HighlightTaskSnapshot _center(Map<String, dynamic> root) {
+    final center = root['highlight_center_execution'];
+    if (center is! Map) return const HighlightTaskSnapshot();
+    final j = center.cast<String, dynamic>();
+    if (j['schema'] is! int ||
+        j['schema'] != 2 ||
+        j['model_execution'] != 'center' ||
+        j['score_route'] != 'center' ||
+        (j['analysis_chain'] != 'audio_text_v1' &&
+            j['analysis_chain'] != 'audio_text_stream_v1') ||
+        j['audio_feature_schema'] != 'audio_features_v1' ||
+        j['prompt_version'] != 'audio_text_prompt_v1' ||
+        j['vision_enabled'] is! bool) {
+      return const HighlightTaskSnapshot();
+    }
+    try {
+      return HighlightTaskSnapshot(
+        analysisChain: j['analysis_chain'] as String,
+        modelExecution: 'center',
+        scoreRoute: 'center',
+        localVisionEnabled: j['vision_enabled'] == true,
+        ambiguous: false,
+        frozenExport: HighlightFrozenExport.fromJson(j['export']),
+      );
+    } on FormatException {
+      return const HighlightTaskSnapshot();
+    }
+  }
 
   factory HighlightTaskSnapshot.fromParams(Object? source) {
     try {
       final decoded = source is String ? jsonDecode(source) : source;
       if (decoded is! Map) return const HighlightTaskSnapshot();
-      final highlight = decoded['highlight'];
+      final root = decoded.cast<String, dynamic>();
+      if (root.containsKey('highlight_center_execution')) {
+        // 中心与旧全量快照同时存在=身份不明,与引擎 CenterHighlightExecutionFromTask 一致。
+        if (root.containsKey('highlight')) return const HighlightTaskSnapshot();
+        return _center(root);
+      }
+      final highlight = root['highlight'];
       if (highlight is! Map) return const HighlightTaskSnapshot();
       final config = highlight.cast<String, dynamic>();
       final scoring = config['scoring'];
@@ -735,6 +779,8 @@ class HighlightTaskSnapshot {
       return const HighlightTaskSnapshot();
     }
   }
+
+  bool get isCenter => !ambiguous && modelExecution == 'center';
 }
 
 /// 任务(项目信息 + 参数快照 + 运行状态;对应引擎 tasks 表一行)。
@@ -978,4 +1024,423 @@ class ParamLockDetail {
         j['actor'] as String? ?? '',
         ((j['payload'] as Map?) ?? const {}).cast<String, dynamic>(),
       );
+}
+
+const highlightAudioTextChain = 'audio_text_v1';
+const highlightAudioTextStreamChain = 'audio_text_stream_v1';
+const highlightLegacyChain = 'legacy_contact_sheet_v1';
+const highlightAudioFeatureSchema = 'audio_features_v1';
+const highlightAudioTextPrompt = 'audio_text_prompt_v1';
+const highlightLocalBaseUrl = 'http://127.0.0.1:11434/v1';
+const highlightLocalExecution = 'local';
+const highlightLoopbackRoute = 'loopback';
+
+/// 与管理版 highlight_params.dart / 服务端 params_defaults.json 的
+/// highlight.analysis 默认表逐项一致，仅用于缺项回显与公开投影回退。
+const highlightAnalysisDefaults = <String, Object>{
+  'min_highlight_score': 0.60,
+  'min_completeness_score': 0.70,
+  'long_shot_step_sec': 10,
+  'min_candidate_start_gap_sec': 5,
+  'statement_pause_sec': 0.6,
+  'max_context_expansion_sec': 8,
+  'max_event_duration_sec': 136,
+  'max_lead_sec': 0.12,
+  'max_trail_sec': 0.20,
+  'min_mean_word_probability': 0.5,
+  'min_boundary_word_probability': 0.35,
+  'duplicate_overlap_ratio': 0.5,
+  'min_highlights_per_episode': 1,
+  'max_highlights_per_episode': 5,
+  'max_candidates_per_episode': 0,
+  'candidate_workers': 2,
+  'stream_window_sec': 30,
+  'stream_step_sec': 2,
+  'stream_stable_rounds': 2,
+  'stream_timestamp_tolerance_sec': 0.20,
+  'stream_finalize_delay_sec': 2,
+  'vad_noise_floor_percentile': 20,
+  'vad_enter_offset_db': 10,
+  'vad_exit_offset_db': 6,
+  'vad_absolute_enter_dbfs': -50,
+  'vad_absolute_exit_dbfs': -55,
+  'vad_enter_frames': 2,
+  'vad_exit_frames': 3,
+  'vad_min_speech_duration_sec': 0.06,
+  'vad_merge_speech_gap_sec': 0.20,
+  'vad_pause_threshold_sec': 0.35,
+  'pitch_min_hz': 70,
+  'pitch_max_hz': 350,
+  'pitch_min_rms': 0.003,
+  'pitch_min_confidence': 0.55,
+  'pitch_max_zero_crossing_rate': 0.30,
+  'overlap_min_consecutive_frames': 3,
+  'overlap_min_confidence': 0.60,
+};
+
+/// 仅属于完整音频文本配置的扩展键；后端 AnalysisConfig 对这些键与
+/// min_highlights_per_episode 使用 omitempty，零值不进入公开投影。
+const highlightExtendedConfigKeys = <String>[
+  'max_candidates_per_episode',
+  'stream_window_sec',
+  'stream_step_sec',
+  'stream_stable_rounds',
+  'stream_timestamp_tolerance_sec',
+  'stream_finalize_delay_sec',
+  'vad_noise_floor_percentile',
+  'vad_enter_offset_db',
+  'vad_exit_offset_db',
+  'vad_absolute_enter_dbfs',
+  'vad_absolute_exit_dbfs',
+  'vad_enter_frames',
+  'vad_exit_frames',
+  'vad_min_speech_duration_sec',
+  'vad_merge_speech_gap_sec',
+  'vad_pause_threshold_sec',
+  'pitch_min_hz',
+  'pitch_max_hz',
+  'pitch_min_rms',
+  'pitch_min_confidence',
+  'pitch_max_zero_crossing_rate',
+  'overlap_min_consecutive_frames',
+  'overlap_min_confidence',
+];
+
+const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
+
+class HighlightScoringConfig {
+  final String provider;
+  final String baseUrl;
+  final String model;
+  final int timeoutSec;
+  final bool visionEnabled;
+
+  const HighlightScoringConfig({
+    this.provider = 'local',
+    this.baseUrl = highlightLocalBaseUrl,
+    this.model = '',
+    this.timeoutSec = 120,
+    this.visionEnabled = false,
+  });
+
+  factory HighlightScoringConfig.fromJson(Map<String, dynamic> j) =>
+      HighlightScoringConfig(
+        provider: j['provider'] as String? ?? 'local',
+        baseUrl: j['base_url'] as String? ?? highlightLocalBaseUrl,
+        model: j['model'] as String? ?? '',
+        timeoutSec: (j['timeout_sec'] as num?)?.toInt() ?? 120,
+        visionEnabled: j['vision_enabled'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'provider': provider,
+        'base_url': baseUrl,
+        'model': model,
+        'timeout_sec': timeoutSec,
+        'vision_enabled': visionEnabled,
+      };
+}
+
+/// 可选本地视觉的公开 UI 投影。当前引擎未返回此字段时只用于编辑与门禁，
+/// 不会声称已经持久化；独立 Key 也只经显式请求字段提交。
+class HighlightLocalVisionConfig {
+  final bool enabled;
+  final String baseUrl;
+  final String model;
+  final int timeoutSec;
+  final String secretRevision;
+
+  const HighlightLocalVisionConfig({
+    this.enabled = false,
+    this.baseUrl = highlightLocalBaseUrl,
+    this.model = '',
+    this.timeoutSec = 120,
+    this.secretRevision = '',
+  });
+
+  factory HighlightLocalVisionConfig.fromJson(Map<String, dynamic> j) =>
+      HighlightLocalVisionConfig(
+        enabled: j['enabled'] as bool? ?? false,
+        baseUrl: j['base_url'] as String? ?? highlightLocalBaseUrl,
+        model: j['model'] as String? ?? '',
+        timeoutSec: (j['timeout_sec'] as num?)?.toInt() ?? 120,
+        secretRevision: j['secret_revision'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'base_url': baseUrl,
+        'model': model,
+        'timeout_sec': timeoutSec,
+        'secret_revision': secretRevision,
+      };
+
+  HighlightLocalVisionConfig copyWith({
+    bool? enabled,
+    String? baseUrl,
+    String? model,
+    int? timeoutSec,
+    String? secretRevision,
+  }) =>
+      HighlightLocalVisionConfig(
+        enabled: enabled ?? this.enabled,
+        baseUrl: baseUrl ?? this.baseUrl,
+        model: model ?? this.model,
+        timeoutSec: timeoutSec ?? this.timeoutSec,
+        secretRevision: secretRevision ?? this.secretRevision,
+      );
+}
+
+String? validateHighlightLoopbackUrl(String raw, {String label = 'Base URL'}) {
+  final value = raw.trim();
+  if (value.isEmpty) return '$label 不能为空';
+  try {
+    final uri = Uri.parse(value);
+    final host = uri.host.toLowerCase();
+    if ((uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return '$label 须为不含凭据、query 或 fragment 的绝对 HTTP(S) URL';
+    }
+    if (host != 'localhost' && host != '127.0.0.1' && host != '::1') {
+      return '$label 仅允许 localhost、127.0.0.1 或 ::1 回环地址';
+    }
+    // 访问 port 以触发 Dart 对非法端口的延迟解析。
+    uri.port;
+  } catch (_) {
+    return '$label 不是有效 URL';
+  }
+  return null;
+}
+
+String? validateHighlightModel(String raw, {String label = '模型'}) {
+  final value = raw.trim();
+  if (value.isEmpty) return '$label不能为空，需显式填写';
+  if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$').hasMatch(value)) {
+    return '$label须为 1..256 位字母、数字或 . _ : / - 标识';
+  }
+  return null;
+}
+
+/// 版本化高光公开配置。密钥只通过独立请求字段提交，永不进入此快照。
+class HighlightConfig {
+  final int version;
+  final Map<String, dynamic> local;
+  final Map<String, dynamic> analysis;
+  final Map<String, dynamic> export;
+  final HighlightScoringConfig scoring;
+  final String secretRevision;
+  final String analysisChain;
+  final String audioFeatureSchema;
+  final String promptVersion;
+  final String modelExecution;
+  final String scoreRoute;
+  final HighlightLocalVisionConfig localVision;
+  final bool localVisionSupported;
+
+  const HighlightConfig({
+    this.version = 0,
+    this.local = const {},
+    this.analysis = const {},
+    this.export = const {},
+    this.scoring = const HighlightScoringConfig(),
+    this.secretRevision = '',
+    this.analysisChain = highlightAudioTextStreamChain,
+    this.audioFeatureSchema = highlightAudioFeatureSchema,
+    this.promptVersion = highlightAudioTextPrompt,
+    this.modelExecution = 'local',
+    this.scoreRoute = 'loopback',
+    this.localVision = const HighlightLocalVisionConfig(),
+    this.localVisionSupported = false,
+  });
+
+  factory HighlightConfig.fromJson(Map<String, dynamic> j) {
+    final version = (j['version'] as num?)?.toInt() ?? 0;
+    final fresh = version == 0;
+    final vision = j['local_vision'];
+    return HighlightConfig(
+      version: version,
+      local: (j['local'] as Map? ?? const {}).cast<String, dynamic>(),
+      analysis: (j['analysis'] as Map? ?? const {}).cast<String, dynamic>(),
+      export: (j['export'] as Map? ?? const {}).cast<String, dynamic>(),
+      scoring: HighlightScoringConfig.fromJson(
+          (j['scoring'] as Map? ?? const {}).cast<String, dynamic>()),
+      secretRevision: j['secret_revision'] as String? ?? '',
+      analysisChain: j['analysis_chain'] as String? ??
+          (fresh ? highlightAudioTextStreamChain : ''),
+      audioFeatureSchema: j['audio_feature_schema'] as String? ??
+          (fresh ? highlightAudioFeatureSchema : ''),
+      promptVersion:
+          j['prompt_version'] as String? ?? (fresh ? highlightAudioTextPrompt : ''),
+      modelExecution:
+          j['model_execution'] as String? ?? (fresh ? 'local' : 'cloud'),
+      scoreRoute: j['score_route'] as String? ?? (fresh ? 'loopback' : 'direct'),
+      localVision: vision is Map
+          ? HighlightLocalVisionConfig.fromJson(vision.cast<String, dynamic>())
+          : const HighlightLocalVisionConfig(),
+      localVisionSupported: j.containsKey('local_vision'),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'version': version,
+        'local': local,
+        'analysis': analysis,
+        if (export.isNotEmpty) 'export': export,
+        'scoring': scoring.toJson(),
+        'secret_revision': secretRevision,
+        if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
+        if (audioFeatureSchema.isNotEmpty)
+          'audio_feature_schema': audioFeatureSchema,
+        if (promptVersion.isNotEmpty) 'prompt_version': promptVersion,
+        if (modelExecution.isNotEmpty) 'model_execution': modelExecution,
+        if (scoreRoute.isNotEmpty) 'score_route': scoreRoute,
+        if (localVisionSupported) 'local_vision': localVision.toJson(),
+      };
+
+  bool get isLocal => modelExecution == 'local';
+  bool get isLegacy =>
+      analysisChain.isEmpty || analysisChain == highlightLegacyChain;
+  bool get isStreaming => analysisChain == highlightAudioTextStreamChain;
+
+  /// 旧链、批处理链、非本地执行路由或携带视觉字段的配置都必须经用户显式修订：
+  /// 界面已不提供换链/换路由入口，而引擎刻意不静默迁移已存链(保旧 Ref 哈希)，
+  /// 修订按钮是唯一出路。
+  bool get needsRevision =>
+      isLegacy ||
+      analysisChain == highlightAudioTextChain ||
+      modelExecution != highlightLocalExecution ||
+      scoreRoute != highlightLoopbackRoute ||
+      scoring.visionEnabled;
+
+  HighlightConfig copyWith({
+    Map<String, dynamic>? local,
+    Map<String, dynamic>? analysis,
+    Map<String, dynamic>? export,
+    HighlightScoringConfig? scoring,
+    String? analysisChain,
+    String? audioFeatureSchema,
+    String? promptVersion,
+    String? modelExecution,
+    String? scoreRoute,
+    String? secretRevision,
+    HighlightLocalVisionConfig? localVision,
+    bool? localVisionSupported,
+  }) =>
+      HighlightConfig(
+        version: version,
+        local: local ?? this.local,
+        analysis: analysis ?? this.analysis,
+        export: export ?? this.export,
+        scoring: scoring ?? this.scoring,
+        secretRevision: secretRevision ?? this.secretRevision,
+        analysisChain: analysisChain ?? this.analysisChain,
+        audioFeatureSchema: audioFeatureSchema ?? this.audioFeatureSchema,
+        promptVersion: promptVersion ?? this.promptVersion,
+        modelExecution: modelExecution ?? this.modelExecution,
+        scoreRoute: scoreRoute ?? this.scoreRoute,
+        localVision: localVision ?? this.localVision,
+        localVisionSupported: localVisionSupported ?? this.localVisionSupported,
+      );
+
+  /// 与后端 Config.Ref() 相同的公开字段投影；秘密和本机路径不参与摘要。
+  /// 后端若显式返回 config_sha256，配置响应会优先采用该权威值。
+  Map<String, dynamic> publicReferenceJson() {
+    Object? localValue(String key, Object? fallback) =>
+        local.containsKey(key) ? local[key] : fallback;
+    Object? analysisValue(String key, Object? fallback) =>
+        analysis.containsKey(key) ? analysis[key] : fallback;
+    final localRef = <String, dynamic>{
+      'subtitle_enabled': localValue('subtitle_enabled', true),
+      'transcript_cache_dir': '',
+      'whisper_cli_path': '',
+      'whisper_model_path': '',
+      'vad_model_path': '',
+      'whisper_threads': localValue('whisper_threads', 4),
+      'scene_threshold': localValue('scene_threshold', 0.3),
+    };
+    final analysisRef = <String, dynamic>{};
+    // 后端对 min_highlights_per_episode 与全部扩展键使用 omitempty：
+    // 零值不进入 canonical 投影，旧配置（无流式字段）的哈希语义保持不变。
+    final omitZeroKeys = <String>{
+      'min_highlights_per_episode',
+      ...highlightExtendedConfigKeys,
+    };
+    for (final entry in highlightAnalysisDefaults.entries) {
+      final value = analysisValue(entry.key, entry.value);
+      if (omitZeroKeys.contains(entry.key) && value is num && value == 0) {
+        continue;
+      }
+      analysisRef[entry.key] = value;
+    }
+    // 评分选择开关同属 analysis 域：反向 bool + omitempty，关闭态不进 canonical 投影。
+    if (analysis['scoring_selection_disabled'] == true) {
+      analysisRef['scoring_selection_disabled'] = true;
+    }
+    final exportDuration = export['export_duration_seconds'] as Map? ?? const {};
+    Object? exportValue(String key, Object fallback) =>
+        exportDuration.containsKey(key) ? exportDuration[key] : fallback;
+    return <String, dynamic>{
+      'version': version,
+      'local': localRef,
+      'analysis': analysisRef,
+      if (export.isNotEmpty)
+        'export': {
+          'export_duration_seconds': {
+            'min': exportValue('min', 3),
+            'max': exportValue('max', 60),
+            'default': exportValue('default', 60),
+          },
+        },
+      'scoring': scoring.toJson(),
+      'secret_revision': '',
+      if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
+      if (audioFeatureSchema.isNotEmpty)
+        'audio_feature_schema': audioFeatureSchema,
+      if (promptVersion.isNotEmpty) 'prompt_version': promptVersion,
+      if (modelExecution.isNotEmpty) 'model_execution': modelExecution,
+      if (scoreRoute.isNotEmpty) 'score_route': scoreRoute,
+      if (localVisionSupported)
+        'local_vision': localVision.copyWith(secretRevision: '').toJson(),
+    };
+  }
+
+  String get publicSHA256 =>
+      sha256.convert(utf8.encode(jsonEncode(publicReferenceJson()))).toString();
+}
+
+class HighlightConfigResponse {
+  final HighlightConfig config;
+  final bool apiKeySet;
+  final bool localVisionApiKeySet;
+  final String sha256;
+
+  const HighlightConfigResponse(
+    this.config,
+    this.apiKeySet, {
+    this.localVisionApiKeySet = false,
+    this.sha256 = '',
+  });
+
+  String get publicSHA256 => sha256.isNotEmpty ? sha256 : config.publicSHA256;
+
+  factory HighlightConfigResponse.fromJson(Map<String, dynamic> j) {
+    final config = j['config'];
+    if (config is! Map) {
+      throw const FormatException('高光配置响应缺少 config');
+    }
+    final ref = j['config_ref'];
+    final refHash = ref is Map ? ref['sha256'] as String? ?? '' : '';
+    final directHash = j['config_sha256'] as String? ??
+        j['sha256'] as String? ??
+        '';
+    return HighlightConfigResponse(
+      HighlightConfig.fromJson(config.cast<String, dynamic>()),
+      j['api_key_set'] as bool? ?? false,
+      localVisionApiKeySet: j['local_vision_api_key_set'] as bool? ?? false,
+      sha256: directHash.isNotEmpty ? directHash : refHash,
+    );
+  }
 }

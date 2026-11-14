@@ -12,7 +12,8 @@ import 'package:fengshen_dev_client/modes/traditional/widgets/param_field.dart';
 
 class _NoNetworkClient extends EngineClient {
   @override
-  Future<void> putConfig(Map<String, dynamic> config) async {}
+  Future<int?> putConfig(Map<String, dynamic> config, {int? baseVersion}) async =>
+      null;
   @override
   Future<List<String>> fonts() async => [];
 }
@@ -22,8 +23,9 @@ class _DraftClient extends _NoNetworkClient {
   Map<String, dynamic> saved = {};
 
   @override
-  Future<void> putConfig(Map<String, dynamic> config) async {
+  Future<int?> putConfig(Map<String, dynamic> config, {int? baseVersion}) async {
     saved = jsonDecode(jsonEncode(config)) as Map<String, dynamic>;
+    return null;
   }
 
   @override

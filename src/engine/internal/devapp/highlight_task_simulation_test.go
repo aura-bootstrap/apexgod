@@ -591,7 +591,7 @@ func (s *highlightTaskSimulation) run(ctx context.Context, task *store.Task) ([]
 		return nil, err
 	}
 	events := make(chan engine.Event, 4096)
-	runErr := s.server.runHighlightTask(ctx, task, cfg, events)
+	runErr := s.server.runHighlightTask(ctx, task, cfg, nil, nil, events)
 	close(events)
 	var collected []engine.Event
 	for event := range events {
@@ -1171,7 +1171,7 @@ func TestHighlightTaskVisualFallbackZeroOutputAndCancellation(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		events := make(chan engine.Event, 4096)
 		done := make(chan error, 1)
-		go func() { done <- sim.server.runHighlightTask(ctx, task, cfg, events) }()
+		go func() { done <- sim.server.runHighlightTask(ctx, task, cfg, nil, nil, events) }()
 		select {
 		case <-sim.mock.requests:
 			cancel()

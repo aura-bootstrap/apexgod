@@ -22,6 +22,7 @@ type modelCenterClient interface {
 	Inspect(context.Context) (integration.Status, error)
 	EnsureRunning(context.Context) (integration.Status, error)
 	Dependencies(context.Context) (integration.DependencySnapshot, error)
+	RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error)
 }
 
 func (s *server) modelCenter() (modelCenterClient, error) {

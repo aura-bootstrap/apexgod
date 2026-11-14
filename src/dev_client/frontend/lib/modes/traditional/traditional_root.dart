@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'engine_client.dart';
 import 'models.dart';
 import 'pages/config_page.dart';
+import 'pages/highlight_config_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/versions_page.dart';
@@ -189,6 +190,10 @@ class _TraditionalRootState extends State<TraditionalRoot> {
           'tasks' => TasksPage(state: state),
           'versions' => VersionsPage(
             key: const ValueKey('versions'),
+            state: state,
+          ),
+          'highlight' => HighlightConfigPage(
+            key: const ValueKey('highlight-config'),
             state: state,
           ),
           _ => ConfigPageView(
