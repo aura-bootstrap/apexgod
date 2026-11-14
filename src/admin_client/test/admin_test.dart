@@ -669,8 +669,8 @@ void main() {
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
     expect(find.text('授权码'), findsWidgets);
-    expect(find.text('前段切片'), findsOneWidget);
-    expect(find.text('高光切片'), findsOneWidget);
+    expect(find.text('前段'), findsOneWidget);
+    expect(find.text('高光'), findsOneWidget);
     expect(find.text('剪辑'), findsOneWidget);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
@@ -1585,7 +1585,7 @@ void main() {
       find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
       findsNothing,
     );
-    for (final label in ['前段切片', '高光切片', '剪辑', '去重', '蒙版', '编码', '规格', '并发']) {
+    for (final label in ['前段', '高光', '剪辑', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsNothing);
     }
     for (final label in ['模板管理', '生成配置']) {

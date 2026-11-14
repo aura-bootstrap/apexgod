@@ -270,7 +270,7 @@ class _AdminShellState extends State<AdminShell> {
         _NavItem(
           'v2:master',
           Icons.link,
-          '前段切片',
+          '前段',
           () => ConfigFormPage(
             key: const ValueKey('v2:master'),
             store: st.paramsV2,
@@ -281,7 +281,7 @@ class _AdminShellState extends State<AdminShell> {
         _NavItem(
           'v2:highlight',
           Icons.auto_awesome,
-          '高光切片',
+          '高光',
           () => HighlightConfigPage(
             key: const ValueKey('v2:highlight'),
             store: st.paramsV2,

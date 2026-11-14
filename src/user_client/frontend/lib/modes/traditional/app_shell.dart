@@ -40,7 +40,7 @@ const navWorkspace = [
 /// 开启=本地管理、合并时本地覆盖服务端下发;关闭=服务端托管,侧栏不可见。
 /// navConfig 全量表保留作页元数据(图标/标签),渲染时按启用集过滤。
 const navConfig = [
-  NavItem('master', '前段切片', Icons.link),
+  NavItem('master', '前段', Icons.link),
   NavItem('clip', '剪辑', Icons.content_cut),
   NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('dedup', '去重', Icons.tune),

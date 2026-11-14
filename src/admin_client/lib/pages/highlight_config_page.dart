@@ -7,7 +7,7 @@ import 'config_form_page.dart';
 import 'highlight_config_section.dart';
 import 'highlight_export_section.dart';
 
-/// 高光切片配置页:子块导航 + 自动保存版本化。数据源就是传统轨道 params 的 highlight 域，
+/// 高光配置页:子块导航 + 自动保存版本化。数据源就是传统轨道 params 的 highlight 域，
 /// 版本与历史由「版本管理」统一承担，本页不再有独立的高光版本中心。
 class HighlightConfigPage extends StatelessWidget {
   final ConfigStore store;
@@ -19,7 +19,7 @@ class HighlightConfigPage extends StatelessWidget {
       listenable: store,
       builder: (context, _) => ConfigWorkspace(
         icon: Icons.auto_awesome,
-        title: '高光切片',
+        title: '高光',
         sectionLabel: '用户配置',
         subtitle: '传统轨道不可变配置、音频分析与候选选取策略；修改后自动保存为新版本',
         trailing: SaveStateText(store: store, onBanner: true),
