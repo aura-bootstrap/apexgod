@@ -109,13 +109,22 @@ Future<void> _pumpSection(WidgetTester tester, ConfigStore store) async {
   );
 }
 
-String _fieldText(WidgetTester tester, String key) => tester
-    .widget<TextFormField>(find.byKey(Key('highlight-field-$key')))
-    .controller!
-    .text;
+Finder _box(String key) => find.descendant(
+      of: find.byKey(Key('highlight-field-$key')),
+      matching: find.byType(TextField),
+    );
 
-bool _fieldEnabled(WidgetTester tester, String key) =>
-    tester.widget<TextFormField>(find.byKey(Key('highlight-field-$key'))).enabled;
+String _fieldText(WidgetTester tester, String key) =>
+    tester.widget<TextField>(_box(key)).controller!.text;
+
+bool _fieldEnabled(WidgetTester tester, String key) => !tester
+    .widget<IgnorePointer>(find
+        .descendant(
+          of: find.byKey(Key('highlight-field-$key')),
+          matching: find.byType(IgnorePointer),
+        )
+        .first)
+    .ignoring;
 
 Switch _scoringSwitch(WidgetTester tester) => tester.widget<Switch>(
     find.byKey(const Key('highlight-field-scoring_selection_disabled')));
@@ -186,13 +195,15 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(state.paramsV2.version, 5);
-    expect(_fieldText(tester, 'candidate_target_sec'), '63.0');
+    expect(_fieldText(tester, 'candidate_target_sec'), '63');
     expect(_fieldText(tester, 'statement_pause_sec'), '0.75');
     expect(_fieldText(tester, 'candidate_workers'), '3');
     expect(_fieldText(tester, 'stream_timestamp_tolerance_sec'), '0.0');
     final remote = state.paramsV2.data;
     for (final key in highlightAnalysisDefaults.keys) {
-      expect(_fieldText(tester, key), '${highlightAnalysisValue(remote, key)}',
+      // 滑杆按 _fmtNum 归一化整数回显(63.0→'63'),按数值比对而非原文。
+      expect(num.tryParse(_fieldText(tester, key)),
+          highlightAnalysisValue(remote, key),
           reason: key);
     }
 
@@ -210,7 +221,7 @@ void main() {
     );
     await state.paramsV2.load();
     await tester.pumpAndSettle();
-    expect(_fieldText(tester, 'candidate_target_sec'), '66.0');
+    expect(_fieldText(tester, 'candidate_target_sec'), '66');
     expect(_fieldText(tester, 'statement_pause_sec'), '0.95');
     expect(_fieldText(tester, 'candidate_workers'), '4');
     expect(find.textContaining('本地视觉'), findsNothing);
@@ -236,18 +247,9 @@ void main() {
     expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
     expect(_fieldEnabled(tester, 'min_highlights_per_episode'), isTrue);
 
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-max_candidates_per_episode')),
-      '0',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-stream_timestamp_tolerance_sec')),
-      '0',
-    );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-vad_min_speech_duration_sec')),
-      '0',
-    );
+    await tester.enterText(_box('max_candidates_per_episode'), '0');
+    await tester.enterText(_box('stream_timestamp_tolerance_sec'), '0');
+    await tester.enterText(_box('vad_min_speech_duration_sec'), '0');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
@@ -269,10 +271,7 @@ void main() {
       'BAD_REQUEST',
       'stream_window_sec 须在 5..120 之间',
     );
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-stream_window_sec')),
-      '4',
-    );
+    await tester.enterText(_box('stream_window_sec'), '4');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(2));
@@ -282,10 +281,7 @@ void main() {
     expect(_fieldText(tester, 'stream_window_sec'), '4');
 
     api.putError = null;
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-stream_window_sec')),
-      '30',
-    );
+    await tester.enterText(_box('stream_window_sec'), '30');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(3));
@@ -381,10 +377,7 @@ void main() {
       'candidate_workers': '4',
       'stream_timestamp_tolerance_sec': '0',
     }.entries) {
-      await tester.enterText(
-        find.byKey(Key('highlight-field-${entry.key}')),
-        entry.value,
-      );
+      await tester.enterText(_box(entry.key), entry.value);
     }
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
@@ -442,10 +435,7 @@ void main() {
     expect(firstDetail.version, 4);
     expect(firstDetail.payload, firstPayload);
 
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-statement_pause_sec')),
-      '0.95',
-    );
+    await tester.enterText(_box('statement_pause_sec'), '0.95');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(billing.puts, hasLength(2));
@@ -527,10 +517,7 @@ void main() {
     );
 
     // 编辑普通指标仍照常保存，且身份字段原样随 payload 上行。
-    await tester.enterText(
-      find.byKey(const Key('highlight-field-min_highlight_score')),
-      '0.65',
-    );
+    await tester.enterText(_box('min_highlight_score'), '0.65');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));

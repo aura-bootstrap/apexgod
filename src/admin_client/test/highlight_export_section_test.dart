@@ -33,10 +33,20 @@ Future<void> _pumpExport(
   await tester.pumpAndSettle();
 }
 
-String _text(WidgetTester tester, String field) => tester
-    .widget<TextFormField>(find.byKey(Key('highlight-export-$field')))
-    .controller!
-    .text;
+Finder _exportBox(String field) =>
+    find.byKey(ValueKey('range-highlight-export-$field'));
+
+String _text(WidgetTester tester, String field) =>
+    tester.widget<TextField>(_exportBox(field)).controller!.text;
+
+bool _exportDisabled(WidgetTester tester) => tester
+    .widget<IgnorePointer>(find
+        .ancestor(
+          of: _exportBox('min'),
+          matching: find.byType(IgnorePointer),
+        )
+        .first)
+    .ignoring;
 
 void main() {
   testWidgets('成片时长投影统一 JSON，min/max/default 同笔保存且无默认时长选项', (tester) async {
@@ -60,7 +70,7 @@ void main() {
     expect(find.byKey(const Key('highlight-export-create')), findsNothing);
     expect(find.textContaining('尚未发布'), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('highlight-export-max')), '40');
+    await tester.enterText(_exportBox('max'), '40');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
@@ -74,19 +84,19 @@ void main() {
     expect(state.paramsV2.version, 3);
     expect(state.paramsV2.savePhase, SavePhase.saved);
 
-    // 非整数原样提交，由服务端拒绝；界面只给整数秒提示，不做本地裁决。
+    // 区间控件按整数秒吸附:60.5 取整为 61 上行;焦点框保留原文,服务端拒绝后横幅报错。
     api.putError = const ApiException(400, 'BAD_REQUEST', '成片时长须为整数秒');
-    await tester.enterText(find.byKey(const Key('highlight-export-max')), '60.5');
+    await tester.enterText(_exportBox('max'), '60.5');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), '60.5');
+    expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), 61);
     expect(state.paramsV2.savePhase, SavePhase.failed);
     expect(state.paramsV2.bannerError, contains('整数秒'));
     expect(_text(tester, 'max'), '60.5');
     expect(find.textContaining('整数秒'), findsWidgets);
 
     api.putError = null;
-    await tester.enterText(find.byKey(const Key('highlight-export-max')), '45');
+    await tester.enterText(_exportBox('max'), '45');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), 45);
@@ -104,14 +114,7 @@ void main() {
     final state = await highlightLoggedState(api);
     addTearDown(state.dispose);
     await _pumpExport(tester, state.paramsV2, dark: true);
-    expect(
-      tester.widget<TextFormField>(find.byKey(const Key('highlight-export-min'))).enabled,
-      isFalse,
-    );
-    expect(
-      tester.widget<TextFormField>(find.byKey(const Key('highlight-export-max'))).enabled,
-      isFalse,
-    );
+    expect(_exportDisabled(tester), isTrue);
     expect(api.putRequests, isEmpty);
 
     api.values[ConfigTrack.v2] = (
@@ -123,7 +126,7 @@ void main() {
     expect(_text(tester, 'min'), '3');
     expect(_text(tester, 'max'), '60');
 
-    await tester.enterText(find.byKey(const Key('highlight-export-max')), '40');
+    await tester.enterText(_exportBox('max'), '40');
     final remote = {
       'highlight': highlightDomainFixture(export: {'min': 8, 'max': 50, 'default': 50}),
     };
@@ -143,7 +146,7 @@ void main() {
     expect(state.paramsV2.savePhase, SavePhase.idle);
 
     api.putError = null;
-    await tester.enterText(find.byKey(const Key('highlight-export-max')), '40');
+    await tester.enterText(_exportBox('max'), '40');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(2));

@@ -97,8 +97,8 @@ void main() {
     for (final key in adminDefaults.keys) {
       expect(section.contains("'$key'"), isTrue, reason: '编辑面缺 $key');
     }
-    expect(section.contains("'export:min'"), isTrue);
-    expect(section.contains("'export:max'"), isTrue);
+    expect(section.contains("_exportValue('min')"), isTrue);
+    expect(section.contains("_exportValue('max')"), isTrue);
   });
 
   test('dev/user 共享 widget 与 diff 段逐字节一致', () {

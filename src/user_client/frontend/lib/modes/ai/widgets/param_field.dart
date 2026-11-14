@@ -149,15 +149,21 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   late final FocusNode _focus;
   bool _dragging = false;
 
+  // rangeInteger=true 时滑杆按整数步吸附、数值框取整回写(与 RangeField 同语义)。
+  bool get _integer => widget.def.rangeInteger;
   // 编辑框极限保护:未显式给 hardMin/hardMax 时用滑杆行程
   double get _hardLo => widget.def.hardMin ?? widget.def.sliderMin;
   double get _hardHi => widget.def.hardMax ?? widget.def.sliderMax;
+
+  String _fmt(double v) =>
+      _integer ? v.roundToDouble().toStringAsFixed(0) : _fmtNum(v);
+  double _norm(double v) => _integer ? v.roundToDouble() : v;
 
   @override
   void initState() {
     super.initState();
     _v = widget.value;
-    _c = TextEditingController(text: _fmtNum(widget.value));
+    _c = TextEditingController(text: _fmt(widget.value));
     _focus = FocusNode()..addListener(() {
       if (!_focus.hasFocus) _commit();
     });
@@ -169,7 +175,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
     // 文本输入期间不回写,避免吃掉小数中间态("0."→"0")与光标
     if (!_dragging && !_focus.hasFocus && old.value != widget.value) {
       _v = widget.value;
-      _c.text = _fmtNum(widget.value);
+      _c.text = _fmt(widget.value);
     }
   }
 
@@ -184,14 +190,14 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   void _commit() {
     final parsed = double.tryParse(_c.text);
     if (parsed == null) {
-      _c.text = _fmtNum(_v);
+      _c.text = _fmt(_v);
       return;
     }
-    final v = parsed.clamp(_hardLo, _hardHi);
+    final v = _norm(parsed.clamp(_hardLo, _hardHi));
     final changed = v != widget.value;
     setState(() {
       _v = v;
-      _c.text = _fmtNum(v);
+      _c.text = _fmt(v);
     });
     if (changed) widget.onChanged(v);
   }
@@ -200,6 +206,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
   Widget build(BuildContext context) {
     final d = widget.def;
     final t = context.tokens;
+    final span = d.sliderMax - d.sliderMin;
     return Row(children: [
       Expanded(
         child: Slider(
@@ -207,13 +214,15 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           value: _v.clamp(d.sliderMin, d.sliderMax),
           min: d.sliderMin,
           max: d.sliderMax,
+          divisions: _integer && span > 0 ? span.round() : null,
           onChanged: (v) {
+            final next = _norm(v);
             setState(() {
-              _v = v;
+              _v = next;
               _dragging = true;
-              _c.text = _fmtNum(v);
+              _c.text = _fmt(next);
             });
-            widget.onChanged(v);
+            widget.onChanged(next);
           },
           onChangeEnd: (_) => _dragging = false,
         ),
@@ -233,7 +242,7 @@ class _SliderNumberFieldState extends State<SliderNumberField> {
           onChanged: (s) {
             final v = double.tryParse(s);
             if (v != null) {
-              final c = v.clamp(_hardLo, _hardHi);
+              final c = _norm(v.clamp(_hardLo, _hardHi));
               setState(() => _v = c);
               widget.onChanged(c);
             }

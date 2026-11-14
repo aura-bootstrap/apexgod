@@ -812,8 +812,11 @@ void main() {
     expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     expect(state.paramsV2.version, 7);
     expect(
-      tester.widget<TextFormField>(
-        find.byKey(const Key('highlight-field-min_highlight_score')),
+      tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('highlight-field-min_highlight_score')),
+          matching: find.byType(TextField),
+        ),
       ).controller!.text,
       '0.91',
     );
@@ -825,7 +828,10 @@ void main() {
     expect(find.byKey(const Key('highlight-history-open')), findsNothing);
 
     await tester.enterText(
-      find.byKey(const Key('highlight-field-candidate_workers')),
+      find.descendant(
+        of: find.byKey(const Key('highlight-field-candidate_workers')),
+        matching: find.byType(TextField),
+      ),
       '3',
     );
     final highlightSection = tester.widget<HighlightConfigSection>(

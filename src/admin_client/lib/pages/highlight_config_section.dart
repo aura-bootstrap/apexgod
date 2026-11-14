@@ -61,6 +61,94 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   ],
 };
 
+/// 高光数值指标的滑杆定义：sliderMin/Max 是推荐行程，hardMin/Max 放宽到物理极限，
+/// 超推荐但仍合法的输入原样上行由服务端裁决（与其余配置页同一约定）。
+/// rangeInteger=true 的计数项滑杆按整数步吸附。开发版 highlight_params_section 镜像此表。
+const highlightFieldDefs = <String, FieldDef>{
+  'min_highlight_score': FieldDef('min_highlight_score', '高光质量门槛', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'min_completeness_score': FieldDef('min_completeness_score', '完整度门槛', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'min_highlights_per_episode': FieldDef('min_highlights_per_episode', '每集最少高光数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 10, hardMin: 0, hardMax: 100, rangeInteger: true),
+  'max_highlights_per_episode': FieldDef('max_highlights_per_episode', '每集最多高光数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 20, hardMin: 0, hardMax: 200, rangeInteger: true),
+  'max_candidates_per_episode': FieldDef('max_candidates_per_episode', '每集最多候选数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 50, hardMin: 0, hardMax: 1000, rangeInteger: true, hint: '0=不限'),
+  'candidate_workers': FieldDef('candidate_workers', '候选并发', FieldKind.slider,
+      sliderMin: 1, sliderMax: 4, hardMin: 1, hardMax: 4, rangeInteger: true),
+  'candidate_min_sec': FieldDef('candidate_min_sec', '候选最短秒数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
+  'candidate_target_sec': FieldDef('candidate_target_sec', '候选目标秒数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
+  'candidate_max_sec': FieldDef('candidate_max_sec', '候选最长秒数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 120, hardMin: 0, hardMax: 1200, unit: '秒'),
+  'long_shot_step_sec': FieldDef('long_shot_step_sec', '长语音窗口步长', FieldKind.slider,
+      sliderMin: 1, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
+  'min_candidate_start_gap_sec': FieldDef('min_candidate_start_gap_sec', '候选起点最小间隔', FieldKind.slider,
+      sliderMin: 0, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
+  'statement_pause_sec': FieldDef('statement_pause_sec', '语句停顿阈值', FieldKind.slider,
+      sliderMin: 0, sliderMax: 3, hardMin: 0, hardMax: 30, unit: '秒'),
+  'max_context_expansion_sec': FieldDef('max_context_expansion_sec', '上下文最大外扩秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 60, hardMin: 0, hardMax: 600, unit: '秒'),
+  'max_event_duration_sec': FieldDef('max_event_duration_sec', '事件最长秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 300, hardMin: 0, hardMax: 3600, unit: '秒'),
+  'max_lead_sec': FieldDef('max_lead_sec', '最大前余量', FieldKind.slider,
+      sliderMin: 0, sliderMax: 2, hardMin: 0, hardMax: 30, unit: '秒'),
+  'max_trail_sec': FieldDef('max_trail_sec', '最大后余量', FieldKind.slider,
+      sliderMin: 0, sliderMax: 2, hardMin: 0, hardMax: 30, unit: '秒'),
+  'min_mean_word_probability': FieldDef('min_mean_word_probability', '平均词置信度下限', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'min_boundary_word_probability': FieldDef('min_boundary_word_probability', '边界词置信度下限', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'duplicate_overlap_ratio': FieldDef('duplicate_overlap_ratio', '重复重叠比例', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'stream_window_sec': FieldDef('stream_window_sec', '流式窗口秒数', FieldKind.slider,
+      sliderMin: 5, sliderMax: 120, hardMin: 0, hardMax: 3600, unit: '秒'),
+  'stream_step_sec': FieldDef('stream_step_sec', '流式步长秒数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 30, hardMin: 0, hardMax: 300, unit: '秒'),
+  'stream_stable_rounds': FieldDef('stream_stable_rounds', '连续稳定轮数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 100, rangeInteger: true),
+  'stream_timestamp_tolerance_sec': FieldDef('stream_timestamp_tolerance_sec', '词时间戳容差秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 2, hardMin: 0, hardMax: 30, unit: '秒'),
+  'stream_finalize_delay_sec': FieldDef('stream_finalize_delay_sec', '稳定提交延迟秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 30, hardMin: 0, hardMax: 300, unit: '秒'),
+  'vad_noise_floor_percentile': FieldDef('vad_noise_floor_percentile', 'VAD 噪声底百分位', FieldKind.slider,
+      sliderMin: 0, sliderMax: 100, hardMin: 0, hardMax: 100, unit: '%'),
+  'vad_enter_offset_db': FieldDef('vad_enter_offset_db', 'VAD 进入偏移', FieldKind.slider,
+      sliderMin: 0, sliderMax: 30, hardMin: -60, hardMax: 60, unit: 'dB'),
+  'vad_exit_offset_db': FieldDef('vad_exit_offset_db', 'VAD 退出偏移', FieldKind.slider,
+      sliderMin: 0, sliderMax: 30, hardMin: -60, hardMax: 60, unit: 'dB'),
+  'vad_absolute_enter_dbfs': FieldDef('vad_absolute_enter_dbfs', 'VAD 绝对进入', FieldKind.slider,
+      sliderMin: -80, sliderMax: -20, hardMin: -120, hardMax: 0, unit: 'dBFS'),
+  'vad_absolute_exit_dbfs': FieldDef('vad_absolute_exit_dbfs', 'VAD 绝对退出', FieldKind.slider,
+      sliderMin: -80, sliderMax: -20, hardMin: -120, hardMax: 0, unit: 'dBFS'),
+  'vad_enter_frames': FieldDef('vad_enter_frames', 'VAD 进入连续帧数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 120, unit: '帧', rangeInteger: true),
+  'vad_exit_frames': FieldDef('vad_exit_frames', 'VAD 退出连续帧数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 120, unit: '帧', rangeInteger: true),
+  'vad_min_speech_duration_sec': FieldDef('vad_min_speech_duration_sec', 'VAD 最短语音秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 30, unit: '秒'),
+  'vad_merge_speech_gap_sec': FieldDef('vad_merge_speech_gap_sec', 'VAD 合并语音间隙秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 2, hardMin: 0, hardMax: 30, unit: '秒'),
+  'vad_pause_threshold_sec': FieldDef('vad_pause_threshold_sec', 'VAD 停顿阈值秒数', FieldKind.slider,
+      sliderMin: 0, sliderMax: 3, hardMin: 0, hardMax: 30, unit: '秒'),
+  'pitch_min_hz': FieldDef('pitch_min_hz', '音高最低', FieldKind.slider,
+      sliderMin: 50, sliderMax: 200, hardMin: 20, hardMax: 1000, unit: 'Hz'),
+  'pitch_max_hz': FieldDef('pitch_max_hz', '音高最高', FieldKind.slider,
+      sliderMin: 200, sliderMax: 600, hardMin: 100, hardMax: 4000, unit: 'Hz'),
+  'pitch_min_rms': FieldDef('pitch_min_rms', '音高最小 RMS', FieldKind.slider,
+      sliderMin: 0, sliderMax: 0.05, hardMin: 0, hardMax: 1),
+  'pitch_min_confidence': FieldDef('pitch_min_confidence', '音高最小置信度', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'pitch_max_zero_crossing_rate': FieldDef('pitch_max_zero_crossing_rate', '音高最大过零率', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'overlap_min_consecutive_frames': FieldDef('overlap_min_consecutive_frames', '重叠最少连续帧数', FieldKind.slider,
+      sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 120, unit: '帧', rangeInteger: true),
+  'overlap_min_confidence': FieldDef('overlap_min_confidence', '重叠最小置信度', FieldKind.slider,
+      sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+};
+
 /// 传统轨道 params 的 highlight 域投影：编辑即写统一 JSON，自动保存与版本由 ConfigStore 承担。
 class HighlightConfigSection extends StatefulWidget {
   final ConfigStore store;
@@ -76,33 +164,13 @@ class HighlightConfigSection extends StatefulWidget {
 }
 
 class _HighlightConfigSectionState extends State<HighlightConfigSection> {
-  final Map<String, TextEditingController> _fieldControllers = {};
-
   ConfigStore get store => widget.store;
 
   @override
   void initState() {
     super.initState();
-    for (final key in _groupFieldKeys[widget.group] ?? const <String>[]) {
-      _fieldControllers[key] = TextEditingController(
-        text: _fieldText(highlightAnalysisValue(store.data, key)),
-      );
-    }
     store.addListener(_onStoreChanged);
     store.ensureLoaded();
-  }
-
-  String _fieldText(Object? value) => value == null ? '' : '$value';
-
-  void _syncFieldControllers() {
-    for (final entry in _fieldControllers.entries) {
-      final text = _fieldText(highlightAnalysisValue(store.data, entry.key));
-      if (entry.value.text == text) continue;
-      entry.value.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    }
   }
 
   @override
@@ -110,7 +178,6 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.store != store) {
       oldWidget.store.removeListener(_onStoreChanged);
-      _syncFieldControllers();
       store.addListener(_onStoreChanged);
       store.ensureLoaded();
     }
@@ -118,17 +185,13 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   void _onStoreChanged() {
     if (!mounted) return;
-    // 远端接管(首载/冲突/保存后回读)才重写控制器，表单编辑期间不回冲光标。
-    if (store.lastOrigin == EditOrigin.remote) _syncFieldControllers();
+    // 滑杆控件自持编辑态：远端接管经 didUpdateWidget 回同步，编辑期间不回冲光标。
     setState(() {});
   }
 
   @override
   void dispose() {
     store.removeListener(_onStoreChanged);
-    for (final controller in _fieldControllers.values) {
-      controller.dispose();
-    }
     super.dispose();
   }
 
@@ -136,46 +199,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget build(BuildContext context) {
     return switch (widget.group) {
       HighlightConfigGroup.quality => _qualityGroup(),
-      HighlightConfigGroup.window => _fields([
-          _numberField('候选最短秒数', 'candidate_min_sec'),
-          _numberField('候选目标秒数', 'candidate_target_sec'),
-          _numberField('候选最长秒数', 'candidate_max_sec'),
-          _numberField('长语音窗口步长', 'long_shot_step_sec'),
-          _numberField('候选起点最小间隔', 'min_candidate_start_gap_sec'),
-          _numberField('语句停顿阈值', 'statement_pause_sec'),
-          _numberField('上下文最大外扩秒数', 'max_context_expansion_sec'),
-          _numberField('事件最长秒数', 'max_event_duration_sec'),
-          _numberField('最大前余量', 'max_lead_sec'),
-          _numberField('最大后余量', 'max_trail_sec'),
-          _numberField('平均词置信度下限', 'min_mean_word_probability'),
-          _numberField('边界词置信度下限', 'min_boundary_word_probability'),
-          _numberField('重复重叠比例', 'duplicate_overlap_ratio'),
-        ]),
-      HighlightConfigGroup.stream => _fields([
-          _numberField('流式窗口秒数', 'stream_window_sec'),
-          _numberField('流式步长秒数', 'stream_step_sec'),
-          _numberField('连续稳定轮数', 'stream_stable_rounds', integer: true),
-          _numberField('词时间戳容差秒数', 'stream_timestamp_tolerance_sec'),
-          _numberField('稳定提交延迟秒数', 'stream_finalize_delay_sec'),
-        ]),
-      HighlightConfigGroup.localAudio => _fields([
-          _numberField('VAD 噪声底百分位', 'vad_noise_floor_percentile'),
-          _numberField('VAD 进入偏移 dB', 'vad_enter_offset_db'),
-          _numberField('VAD 退出偏移 dB', 'vad_exit_offset_db'),
-          _numberField('VAD 绝对进入 dBFS', 'vad_absolute_enter_dbfs'),
-          _numberField('VAD 绝对退出 dBFS', 'vad_absolute_exit_dbfs'),
-          _numberField('VAD 进入连续帧数', 'vad_enter_frames', integer: true),
-          _numberField('VAD 退出连续帧数', 'vad_exit_frames', integer: true),
-          _numberField('VAD 最短语音秒数', 'vad_min_speech_duration_sec'),
-          _numberField('VAD 合并语音间隙秒数', 'vad_merge_speech_gap_sec'),
-          _numberField('VAD 停顿阈值秒数', 'vad_pause_threshold_sec'),
-          _numberField('音高最低 Hz', 'pitch_min_hz'),
-          _numberField('音高最高 Hz', 'pitch_max_hz'),
-          _numberField('音高最小 RMS', 'pitch_min_rms'),
-          _numberField('音高最小置信度', 'pitch_min_confidence'),
-          _numberField('音高最大过零率', 'pitch_max_zero_crossing_rate'),
-          _numberField('重叠最少连续帧数', 'overlap_min_consecutive_frames', integer: true),
-          _numberField('重叠最小置信度', 'overlap_min_confidence'),
+      _ => _fields([
+          for (final key in _groupFieldKeys[widget.group]!) _numberField(key),
         ]),
     };
   }
@@ -185,12 +210,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _fields([
-          _numberField('高光质量门槛', 'min_highlight_score'),
-          _numberField('完整度门槛', 'min_completeness_score'),
-          _numberField('每集最少高光数', 'min_highlights_per_episode', integer: true),
-          _numberField('每集最多高光数', 'max_highlights_per_episode', integer: true),
-          _numberField('每集最多候选数（0=不限）', 'max_candidates_per_episode', integer: true),
-          _numberField('候选并发（1～4）', 'candidate_workers', integer: true),
+          for (final key in _groupFieldKeys[HighlightConfigGroup.quality]!)
+            _numberField(key),
         ], key: const Key('highlight-config-section')),
         const SizedBox(height: 16),
         _scoringSelectionToggle(),
@@ -277,20 +298,30 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         children: fields,
       );
 
-  Widget _numberField(String label, String key, {bool integer = false}) {
+  Widget _numberField(String key) {
+    final def = highlightFieldDefs[key]!;
+    final disabled = highlightIsLegacy(store.data);
+    final value = asDouble(highlightAnalysisValue(store.data, key)) ?? 0;
+    final control = FieldShell(
+      def: def,
+      child: SliderNumberField(
+        // 版本键：远端接管(首载/冲突/保存回读)版本号前进时重建控件强制回同步，
+        // 本地编辑期间版本不变，控件自持编辑态不回冲光标。
+        key: ValueKey('hl-${store.version}-$key'),
+        def: def,
+        value: value,
+        onChanged: (v) => store.editFromForm(
+          highlightAnalysisPath(key),
+          def.rangeInteger ? v.round() : v,
+        ),
+      ),
+    );
     return SizedBox(
-      width: 260,
-      child: TextFormField(
-        key: Key('highlight-field-$key'),
-        controller: _fieldControllers[key],
-        enabled: !highlightIsLegacy(store.data),
-        keyboardType: TextInputType.numberWithOptions(decimal: !integer),
-        decoration: InputDecoration(labelText: label),
-        onChanged: (raw) {
-          final parsed = integer ? int.tryParse(raw) : double.tryParse(raw);
-          // 解析不了就原样提交，由服务端严格解码拒绝（与其余配置页同一约定）。
-          store.editFromForm(highlightAnalysisPath(key), parsed ?? raw);
-        },
+      key: Key('highlight-field-$key'),
+      width: 340,
+      child: IgnorePointer(
+        ignoring: disabled,
+        child: Opacity(opacity: disabled ? 0.45 : 1, child: control),
       ),
     );
   }
