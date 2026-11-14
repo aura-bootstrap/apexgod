@@ -57,6 +57,10 @@ type SourceOptions struct {
 	RequireCenterModels bool
 	TimbreModels        timbre.Models
 	BeforeSourceCleanup func() error
+	// GPUContentionAware 标记本队列与高光选片(llama/whisper GPU)并发争用显卡:
+	// 启用 VRAM 硬护栏(封顶 NVENC 会话)与 OpenCL 色彩 SM 退避。仅流式高光出片队列置 true;
+	// 传统/非流式任务保持 false,出片行为逐字不变。
+	GPUContentionAware bool
 
 	PrepareSource  func(context.Context, SourceVersion) (SourceVersion, error)
 	ValidateSource func(context.Context, SourceVersion) error
@@ -406,7 +410,7 @@ func runSourceVersionQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 	if workerCount > len(pending) {
 		workerCount = len(pending)
 	}
-	configureSourceVersionWorkers(ctx, cfg, r, events, workerCount)
+	configureSourceVersionWorkers(ctx, cfg, r, events, workerCount, opts.GPUContentionAware)
 	var nextMu sync.Mutex
 	next := 0
 	nextVersion := func() (SourceVersion, bool) {

@@ -65,3 +65,43 @@ func TestTaskInfoOmitsZeroNVENCSessions(t *testing.T) {
 		t.Fatalf("已探测应上报 nvenc_sessions: %v", hw["nvenc_sessions"])
 	}
 }
+
+// V3 新增 GPU/显存键仅在实测到时上报;未探测(零值)省略,V2 线协议逐字不变。
+func TestTaskInfoOmitsUnprobedGPUFields(t *testing.T) {
+	hw := TaskInfo(Metrics{CPUModel: "x", GPUModel: "RTX 4060 Ti", GPUUsage: 50})
+	for _, key := range []string{"gpu_usage_avg", "gpu_encoder_usage", "vram_used_mb", "vram_total_mb"} {
+		if _, present := hw[key]; present {
+			t.Fatalf("未探测不应上报 %s: %v", key, hw[key])
+		}
+	}
+	// 既有键不受影响
+	if hw["gpu_usage"] != 50.0 {
+		t.Fatalf("gpu_usage 应保留: %v", hw["gpu_usage"])
+	}
+}
+
+func TestTaskInfoReportsProbedGPUFields(t *testing.T) {
+	hw := TaskInfo(Metrics{
+		GPUUsageAvg: 97.26, GPUEncoderUsage: 12.34,
+		VRAMUsedMB: 10736, VRAMTotalMB: 16380,
+	})
+	if hw["gpu_usage_avg"] != 97.3 || hw["gpu_encoder_usage"] != 12.3 {
+		t.Fatalf("GPU 占用应保留一位小数: %v / %v", hw["gpu_usage_avg"], hw["gpu_encoder_usage"])
+	}
+	if hw["vram_used_mb"] != int64(10736) || hw["vram_total_mb"] != int64(16380) {
+		t.Fatalf("显存应原样上报: %v / %v", hw["vram_used_mb"], hw["vram_total_mb"])
+	}
+}
+
+// 显存余量:未探测(OK=false 或 total<=0)返回 0,调用方据此跳过护栏。
+func TestVRAMHeadroom(t *testing.T) {
+	if got := (GPUStat{}).VRAMHeadroomMB(); got != 0 {
+		t.Fatalf("未探测余量应为 0: %d", got)
+	}
+	if got := (GPUStat{OK: true, VRAMTotalMB: 0}).VRAMHeadroomMB(); got != 0 {
+		t.Fatalf("total<=0 余量应为 0: %d", got)
+	}
+	if got := (GPUStat{OK: true, VRAMUsedMB: 10736, VRAMTotalMB: 16380}).VRAMHeadroomMB(); got != 5644 {
+		t.Fatalf("余量应为 5644: %d", got)
+	}
+}

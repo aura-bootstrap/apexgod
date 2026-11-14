@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/engine/internal/shared/sysinfo"
+	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 )
@@ -91,6 +93,14 @@ func newDynamicSourceQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 		return nil, fmt.Errorf("动态出片版本并发必须大于零")
 	}
 	queueCtx, cancel := context.WithCancel(ctx)
+	if opts.GPUContentionAware {
+		// 选片与出片并发争用 SM:每次重组编码参数时实时采样,SM 饱和则该版本 OpenCL
+		// 色彩退避 CPU 滤镜(NVENC 独立 ASIC 不受影响)。未探测到 GPU 时视为闲置,不退避。
+		queueCtx = compose.WithGPUComputeGate(queueCtx, func() bool {
+			stat := sysinfo.GPUStatOnce()
+			return !stat.OK || stat.SMUsage < smBackoffThreshold
+		})
+	}
 	q := &DynamicSourceQueue{
 		taskCtx: ctx, ctx: queueCtx, cancel: cancel,
 		cfg: cfg, runner: r, workDir: workDir, batch: batch, vf: vf, events: events,
@@ -98,7 +108,7 @@ func newDynamicSourceQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 		jobs: make(chan SourceVersion, capacity), closed: make(chan struct{}), done: make(chan struct{}),
 		seen: make(map[int]struct{}), cleanup: func() {},
 	}
-	configureSourceVersionWorkers(queueCtx, cfg, r, events, workerCount)
+	configureSourceVersionWorkers(queueCtx, cfg, r, events, workerCount, opts.GPUContentionAware)
 	logEv(events, "动态出片队列容量=%d", capacity)
 	q.workers.Add(workerCount)
 	for index := 0; index < workerCount; index++ {

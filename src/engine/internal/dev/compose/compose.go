@@ -927,6 +927,27 @@ func IsOutputValidationError(err error) bool {
 	return errors.As(err, &target)
 }
 
+type gpuComputeGateKey struct{}
+
+// WithGPUComputeGate 接线运行期"GPU 算力(SM)是否闲置"判定。高光选片(llama/whisper)
+// 与出片并发争用 SM 时,OpenCL 色彩链据此退避到 CPU 滤镜,把 SM 让给选片;NVENC 走独立
+// 编码 ASIC,不受此门影响。未接线=恒允许 GPU 色彩,传统任务行为逐字不变。
+func WithGPUComputeGate(ctx context.Context, idle func() bool) context.Context {
+	return context.WithValue(ctx, gpuComputeGateKey{}, idle)
+}
+
+// gpuColorAllowed 在编码回退链允许 GPU 色彩的基础上 AND 运行期 SM 门:
+// 未接线恒 true;接线后 SM 饱和(idle()==false)时该版本退避 CPU 色彩链。
+func gpuColorAllowed(ctx context.Context, allowGPUColor bool) bool {
+	if !allowGPUColor {
+		return false
+	}
+	if idle, _ := ctx.Value(gpuComputeGateKey{}).(func() bool); idle != nil {
+		return idle()
+	}
+	return true
+}
+
 // linkOutput 发布硬链接步;测试可替换以注入 ErrExist 竞态。
 var linkOutput = os.Link
 
@@ -1083,8 +1104,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	}
 
 	// 参数组装走闭包:编码器回退与 OpenCL 色彩链回退均按当前状态重组。
+	// SM 门(仅高光选片并发时接线)在每次重组时实时判定:SM 饱和则该版本退避 CPU 色彩。
 	build := func(codec, preset string, allowGPUColor bool) []string {
-		return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, allowGPUColor)
+		return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, gpuColorAllowed(ctx, allowGPUColor))
 	}
 	// CPU 软编分段并行(仅完整视频模式;分段剪辑模式的 concat 清单输入无法 -ss 截段)。
 	// 分段链固定走 CPU 滤镜:OpenCL kernel 每段重写同名片会互踩,且段进程并发时

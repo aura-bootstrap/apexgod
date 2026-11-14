@@ -470,6 +470,9 @@ func (s *server) runHighlightStreaming(
 			}
 			opts := engine.SourceOptions{
 				BeforeSourceCleanup: cleanupGuard,
+				// 流式高光:选片(转写/评分)与出片并发争用 GPU,启用 VRAM 硬护栏与
+				// OpenCL 色彩 SM 退避(传统/非流式出片不启用,行为不变)。
+				GPUContentionAware: true,
 				PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 					progress.StartSourceExport(0)
 					prepared, prepareErr := prepareHighlightSource(ctx, mediaClient, source, center != nil)

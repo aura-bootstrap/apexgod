@@ -29,6 +29,17 @@ type Metrics struct {
 	// NVENCSessions 当前可用的 NVENC 并发会话余量(任务开跑前实测)。
 	// 消费卡有并发会话硬上限且被常驻程序挤占;0=未探测/不适用,服务端按内置上限。
 	NVENCSessions int `json:"nvenc_sessions"`
+	// GPUUsageAvg 多次采样的 GPU SM 占用中位数(抗瞬时峰值,与 CPUUsageAvg 同理)。
+	// 百分比驱动调度用它判 SM 是否接近饱和,而非被单帧 prefill 峰值劫持。
+	GPUUsageAvg float64 `json:"gpu_usage_avg"`
+	// GPUEncoderUsage NVENC 编码引擎占用(与 SM 分离:编码走独立 ASIC,
+	// 不随 SM 饱和而退避)。多次采样中位数;0=未探测/无 NVIDIA 工具。
+	GPUEncoderUsage float64 `json:"gpu_encoder_usage"`
+	// VRAMUsedMB / VRAMTotalMB 显存占用与总量(MB)。VRAM 是选片(llama+whisper)
+	// 与出片(NVENC+OpenCL)并发时唯一的硬护栏:余量不足须封顶出片会话防 OOM。
+	// 0=未探测/无 NVIDIA 工具,调用方据此跳过显存护栏。
+	VRAMUsedMB  int64 `json:"vram_used_mb"`
+	VRAMTotalMB int64 `json:"vram_total_mb"`
 }
 
 // TaskInfo verify-task 请求 hw 字段内容。
@@ -49,10 +60,40 @@ func TaskInfo(m Metrics) map[string]any {
 	if m.NVENCSessions > 0 {
 		hw["nvenc_sessions"] = m.NVENCSessions
 	}
+	// 以下均为 V3 纯新增键:仅在实测到时上报,未探测(零值)省略,
+	// 旧服务端忽略未知键、V2 线协议逐字不变。
+	if m.GPUUsageAvg > 0 {
+		hw["gpu_usage_avg"] = round1(m.GPUUsageAvg)
+	}
+	if m.GPUEncoderUsage > 0 {
+		hw["gpu_encoder_usage"] = round1(m.GPUEncoderUsage)
+	}
+	if m.VRAMTotalMB > 0 {
+		hw["vram_used_mb"] = m.VRAMUsedMB
+		hw["vram_total_mb"] = m.VRAMTotalMB
+	}
 	return hw
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+// GPUStat 运行期单次 GPU 快照,供百分比驱动调度反馈(SM 退避 / VRAM 硬护栏)。
+// OK=false 表示未探测(无 NVIDIA 工具/查询失败),调用方不得当成"占用为零"。
+type GPUStat struct {
+	SMUsage      float64
+	EncoderUsage float64
+	VRAMUsedMB   int64
+	VRAMTotalMB  int64
+	OK           bool
+}
+
+// VRAMHeadroomMB 显存余量(MB);未探测返回 0。
+func (s GPUStat) VRAMHeadroomMB() int64 {
+	if !s.OK || s.VRAMTotalMB <= 0 {
+		return 0
+	}
+	return s.VRAMTotalMB - s.VRAMUsedMB
+}
 
 // 虚拟显示器驱动特征:远程控制/串流工具装的假适配器,不是真实显卡。
 var virtualGPUMarkers = []string{

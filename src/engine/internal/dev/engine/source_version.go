@@ -17,12 +17,47 @@ type sourceVersionFatal struct {
 	message string
 }
 
+// 百分比驱动调度的显存/算力护栏常量(仅 GPUContentionAware 的高光出片队列启用)。
+const (
+	// vramPerSessionMB 单路 NVENC 会话显存 footprint(1080p,保守取 200;
+	// 与 autoconc 实测"12 路约 2GB"≈170/路 同量级,留约 18% 余量)。
+	vramPerSessionMB = 200
+	// vramReserveMB 显存硬余量:留给 OpenCL 色彩缓冲、选片模型(llama/whisper)增长
+	// 与瞬时峰值。VRAM 是选片与出片并发时唯一的硬护栏,打满即 OOM。
+	vramReserveMB = 2048
+	// smBackoffThreshold SM 占用退避阈值:>=此值判算力饱和,OpenCL 色彩退避 CPU 滤镜,
+	// 把 SM 让给 llama prefill/whisper;NVENC 独立 ASIC 不退避。
+	smBackoffThreshold = 90.0
+)
+
+// vramSessionCap 按显存余量给 NVENC 会话数封顶,防选片(llama+whisper)与出片并发 OOM。
+// 调用方保证 headroomMB>0(已探测)。余量极紧时至少留 1 路:超出版本排队或 CPU 软编辅助,
+// 而非零产出。返回值恒 >=1。
+func vramSessionCap(headroomMB int64) int {
+	avail := headroomMB - vramReserveMB
+	if avail < vramPerSessionMB {
+		return 1
+	}
+	return int(avail / vramPerSessionMB)
+}
+
 // configureSourceVersionWorkers is shared by fixed and dynamic queues so both
 // retain the existing NVENC session limit and CPU-assist behavior.
-func configureSourceVersionWorkers(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, events chan<- Event, workerCount int) {
+// gpuContentionAware 仅高光流式出片队列置 true(选片与出片并发争用 GPU):
+// 此时按显存余量给 NVENC 会话封顶(VRAM 硬护栏)。传统/非流式任务置 false,行为逐字不变。
+func configureSourceVersionWorkers(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, events chan<- Event, workerCount int, gpuContentionAware bool) {
 	if strings.HasSuffix(cfg.Encoding.Encoder.Codec, "_nvenc") && workerCount > 0 {
 		if slots := r.ProbeEncodeSessions(ctx, cfg.Encoding.Encoder.Codec, workerCount,
 			func(done, total int) { stageProgress(events, float64(done)/float64(total)) }); slots > 0 {
+			if gpuContentionAware {
+				if stat := sysinfo.GPUStatOnce(); stat.OK && stat.VRAMTotalMB > 0 {
+					headroom := stat.VRAMHeadroomMB()
+					if cap := vramSessionCap(headroom); cap < slots {
+						logEv(events, "显存余量 %dMB 护栏:NVENC 会话 %d→%d 路,防选片/出片并发 OOM", headroom, slots, cap)
+						slots = cap
+					}
+				}
+			}
 			if slots < workerCount {
 				logEv(events, "NVENC 会话余量 %d 路 < 版本并发 %d:超出版本排队等 GPU 槽位,不降级软编", slots, workerCount)
 			}
