@@ -77,10 +77,14 @@ type ParamPack struct {
 
 // 可重试的服务端错误码(网络层重试之外的软失败)。
 // REPLAY 在列:重试已换新 ts+nonce,偶发 nonce 碰撞/乱序到达时重试即恢复。
+// DEVICE_MIGRATION_CONFLICT 在列:并发版本授权同卡 verify 撞 CAS 读改写窗口时
+// 服务端返回瞬态冲突(明示"请重试"),退避后并发写已落定即恢复;永久性迁移冲突
+// (绑旧卡/绑他机)重试耗尽仍报错,与 REPLAY 同语义。
 var retryableCodes = map[string]bool{
-	"SERVER_BUSY":  true,
-	"RATE_LIMITED": true,
-	"REPLAY":       true,
+	"SERVER_BUSY":               true,
+	"RATE_LIMITED":              true,
+	"REPLAY":                    true,
+	"DEVICE_MIGRATION_CONFLICT": true,
 }
 
 // backoff 重试间隔(失败后等待):1s/2s/4s,共重试 3 次(总尝试 4 次)。
@@ -135,12 +139,12 @@ func (c *Client) call(ctx context.Context, action string, taskInfo json.RawMessa
 		if resp.OK || !retryableCodes[resp.Code] {
 			return resp, a, nil
 		}
-		lastErr = fmt.Errorf("%s: %s", resp.Code, resp.Message)
+		lastErr = &CodedError{Code: resp.Code, Message: resp.Message}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("请求失败")
 	}
-	return nil, lastAuth, fmt.Errorf("重试 %d 次后仍失败: %v", len(backoff), lastErr)
+	return nil, lastAuth, fmt.Errorf("重试 %d 次后仍失败: %w", len(backoff), lastErr)
 }
 
 func (c *Client) callOnce(ctx context.Context, action string, taskInfo json.RawMessage, a auth) (resp *Resp, retry bool, err error) {

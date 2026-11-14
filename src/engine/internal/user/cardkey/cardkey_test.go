@@ -290,6 +290,41 @@ func TestRetryBackoff(t *testing.T) {
 	}
 }
 
+func TestDeviceMigrationConflictRetried(t *testing.T) {
+	// 并发版本授权同卡 verify 撞 CAS:首次瞬态冲突,退避后恢复 → 2 次尝试,退避 1s。
+	srv, got := captureServer(t, func(attempt int, _ map[string]any) (int, any) {
+		if attempt < 2 {
+			return 200, map[string]any{"ok": false, "code": "DEVICE_MIGRATION_CONFLICT", "message": "授权状态已被并发变更,请重试"}
+		}
+		return 200, map[string]any{"ok": true}
+	})
+	var sleeps []time.Duration
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
+	if err := c.Verify(context.Background(), "k", "m"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*got) != 2 {
+		t.Fatalf("瞬态冲突应重试至成功: %d 次", len(*got))
+	}
+	if !reflect.DeepEqual(sleeps, []time.Duration{time.Second}) {
+		t.Fatalf("首次冲突后退避 1s: %v", sleeps)
+	}
+
+	// 永久性迁移冲突重试耗尽仍报错(不静默吞掉)。
+	srv2, got2 := captureServer(t, func(int, map[string]any) (int, any) {
+		return 200, map[string]any{"ok": false, "code": "DEVICE_MIGRATION_CONFLICT", "message": "该授权码已绑定其他设备身份"}
+	})
+	c2 := &Client{BaseURL: srv2.URL, HTTP: srv2.Client(), Sleep: func(time.Duration) {}}
+	err := c2.Verify(context.Background(), "k", "m")
+	var ce *CodedError
+	if !errors.As(err, &ce) || ce.Code != "DEVICE_MIGRATION_CONFLICT" {
+		t.Fatalf("重试耗尽应返回 CodedError: %v", err)
+	}
+	if len(*got2) != 4 {
+		t.Fatalf("应尝试 4 次后放弃: %d", len(*got2))
+	}
+}
+
 func TestErrorHintCoverage(t *testing.T) {
 	codes := []string{
 		"CARD_NOT_FOUND", "CARD_BANNED", "CARD_BOUND_OTHER", "CARD_EXPIRED",
