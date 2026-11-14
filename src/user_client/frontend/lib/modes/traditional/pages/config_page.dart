@@ -7,7 +7,8 @@ import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
-import '../widgets/highlight_config_card.dart';
+import '../widgets/highlight_config_section.dart';
+import '../widgets/highlight_export_section.dart';
 import '../widgets/param_field.dart';
 
 /// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
@@ -47,6 +48,9 @@ const Map<String, IconData> kGroupIcons = {
   '任务调度': Icons.schedule,
   'FFmpeg 线程': Icons.dns,
   '编码': Icons.memory,
+  '导出时长策略': Icons.timer_outlined,
+  '质量与选取': Icons.tune,
+  '音频候选窗口与安全边界': Icons.straighten,
 };
 
 /// 通用配置工作区:页头(标题/副标题/导航开关)+ 页内导航卡 + 分组卡片。
@@ -139,8 +143,25 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 
   AppAccent _groupAccent(String title) {
+    // 高光分区沿用管理版配色(导出=info/质量=primary/窗口=info),其余按序轮转。
+    const highlightAccents = <String, AppAccent>{
+      '导出时长策略': AppAccent.info,
+      '质量与选取': AppAccent.primary,
+      '音频候选窗口与安全边界': AppAccent.info,
+    };
+    if (highlightAccents.containsKey(title)) return highlightAccents[title]!;
     final index = widget.page.groups.indexWhere((group) => group.title == title);
     return AppAccent.values[index % AppAccent.values.length];
+  }
+
+  /// 高光分区注入管理版同款分区组件(用户版子集);其余分组走 FieldDef 渲染。
+  Widget? _highlightBody(String title, AppState st) {
+    return switch (title) {
+      '导出时长策略' => HighlightExportSection(state: st),
+      '质量与选取' => HighlightConfigSection(state: st, group: HighlightConfigGroup.quality),
+      '音频候选窗口与安全边界' => HighlightConfigSection(state: st, group: HighlightConfigGroup.window),
+      _ => null,
+    };
   }
 
   List<Widget> _navEntries(ConfigPage page) {
@@ -252,10 +273,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                         _FFmpegStatus(state: st),
                         const SizedBox(height: 16),
                       ],
-                      if (active.navId == 'highlight') ...[
-                        HighlightConfigCard(client: widget.state.client),
-                        const SizedBox(height: 16),
-                      ],
                       for (final g in active.groups) ...[
                         _GroupCard(
                           key: _groupKeys[g.title],
@@ -265,6 +282,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                           accent: _groupAccent(g.title),
                           collapsed: _collapsed.contains(g.title),
                           onToggle: () => _toggle(g.title),
+                          body: _highlightBody(g.title, st),
                         ),
                         const SizedBox(height: 16),
                       ],
@@ -374,6 +392,7 @@ class _GroupCard extends StatelessWidget {
   final AppAccent accent;
   final bool collapsed;
   final VoidCallback onToggle;
+  final Widget? body;
   const _GroupCard({
     super.key,
     required this.group,
@@ -382,6 +401,7 @@ class _GroupCard extends StatelessWidget {
     required this.accent,
     required this.collapsed,
     required this.onToggle,
+    this.body,
   });
 
   Future<void> _browse(BuildContext context, FieldDef def) async {
@@ -500,7 +520,7 @@ class _GroupCard extends StatelessWidget {
         else
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          child: LayoutBuilder(builder: (context, c) {
+          child: body ?? LayoutBuilder(builder: (context, c) {
             final cols = Responsive.fieldColumns(c.maxWidth);
             final gap = 36.0;
             final w = (c.maxWidth - gap * (cols - 1)) / cols;

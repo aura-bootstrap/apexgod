@@ -175,11 +175,11 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
 /// 当前开放裁剪模式、截取区间、首尾拼接、「蒙版」与「高光」配置;
 /// 均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
-/// 高光页(highlight)走剪辑页同款本地覆盖机制:可编辑子集(质量门槛/候选窗口/
-/// 成片时长/评分开关)落 config.json 本地投影(highlight.analysis/export),
-/// 执行时本地值恒胜服务器下发(见后端 config.MergeCore / ApplyHighlightLocalOverride);
-/// 本机 Whisper 路径同属 config.json(highlight.local),与调参项共用同一覆盖层,
-/// 不再经独立 highlight-config API 写入(该档案只保留凭据指针与历史身份)。
+/// 高光页(highlight)是管理版高光配置 UI 的可编辑子集:分区标题/字段控件与管理版
+/// 同构,仅暴露可本地覆盖项(质量门槛/候选窗口/成片时长/评分开关),落 config.json
+/// 本地投影(highlight.analysis/export),执行时本地值恒胜服务器下发(见后端
+/// config.MergeCore / ApplyHighlightLocalOverride)。本机 Whisper 路径与模型中心
+/// 不属管理版配置 UI,不在本页呈现。
 const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
@@ -221,44 +221,12 @@ final configPages = <ConfigPage>[
     ], section: '拼接'),
   ]),
   ConfigPage('highlight', '高光', '管理版高光配置的可编辑子集,本地覆盖服务器下发(仅对新建高光任务生效)', [
-    FieldGroup('本地 Whisper 转写', '转写在本机执行;CLI 与模型同时填写或同时留空,路径不进入云端请求', [
-      FieldDef('highlight.local.whisper_cli_path', 'Whisper CLI 路径', FieldKind.text,
-          hint: '批处理转写后端;与模型路径同时填写或同时留空'),
-      FieldDef('highlight.local.whisper_stream_cli_path', '流式 Whisper CLI 路径', FieldKind.text,
-          hint: '流式转写后端;填写后须同时给出模型路径'),
-      FieldDef('highlight.local.whisper_model_path', 'Whisper 模型路径', FieldKind.text,
-          hint: '须搭配批处理或流式 Whisper CLI'),
-      FieldDef('highlight.local.vad_model_path', 'VAD 模型路径（可选）', FieldKind.text,
-          hint: '配置 VAD 前须同时填写 Whisper CLI 与模型路径'),
-    ]),
-    FieldGroup('高光质量门槛', '评分门槛与每集选取数量;本地非空值恒胜服务器下发', [
-      FieldDef('highlight.analysis.min_highlight_score', '高光质量门槛', FieldKind.decimal,
-          hint: '0～1,越高越严格;留空沿用服务器'),
-      FieldDef('highlight.analysis.min_completeness_score', '完整度门槛', FieldKind.decimal,
-          hint: '0～1;留空沿用服务器'),
-      FieldDef('highlight.analysis.min_highlights_per_episode', '每集最少高光数', FieldKind.integer,
-          hint: '每集保底产出数;留空沿用服务器'),
-      FieldDef('highlight.analysis.max_highlights_per_episode', '每集最多高光数', FieldKind.integer,
-          hint: '每集上限;留空沿用服务器'),
-    ]),
-    FieldGroup('候选窗口', '候选片段时长 sizing;本地非空值恒胜服务器下发', [
-      FieldDef('highlight.analysis.candidate_min_sec', '候选最短秒数', FieldKind.decimal,
-          hint: '留空沿用服务器'),
-      FieldDef('highlight.analysis.candidate_target_sec', '候选目标秒数', FieldKind.decimal,
-          hint: '留空沿用服务器'),
-      FieldDef('highlight.analysis.candidate_max_sec', '候选最长秒数', FieldKind.decimal,
-          hint: '留空沿用服务器'),
-    ]),
-    FieldGroup('成片时长', '最终高光成片时长上下限(整数秒),本地覆盖服务器下发策略', [
-      FieldDef('highlight.export.export_duration_seconds', '成片时长区间', FieldKind.range,
-          sliderMin: 3, sliderMax: 60, unit: '秒', rangeInteger: true,
-          hardMin: 3, hardMax: 60,
-          hint: '3 ≤ 下限 ≤ 上限 ≤ 60;按内容自动选长,每条仅取单集连续区间'),
-    ]),
-    FieldGroup('评分选择', '管理版可下发;本地开启恒胜,本地关闭不撤销管理版已开启', [
-      FieldDef('highlight.analysis.scoring_selection_disabled', '跳过评分(全部候选出片)', FieldKind.bool,
-          hint: '开启后跳过评分,所有候选窗口直接直裁出片,忽略目标数与每集上限;管理版已开启时本地关闭不生效'),
-    ]),
+    // 分区标题/字段控件与管理版高光配置页同构(用户版仅暴露可本地覆盖子集);
+    // 分组字段留空,实际控件由配置页注入管理版同款分区组件(见 config_page)。
+    // 本机 Whisper 路径/模型中心不属管理版配置 UI,不在本页呈现。
+    FieldGroup('导出时长策略', '服务器共享策略 · 只约束最终成片时长上下限，不影响候选窗口', []),
+    FieldGroup('质量与选取', '评分门槛与每集选取数量;本地非空值恒胜服务器下发', []),
+    FieldGroup('音频候选窗口与安全边界', '候选片段时长上下限与目标;本地非空值恒胜服务器下发', []),
   ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [

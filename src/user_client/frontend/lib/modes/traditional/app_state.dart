@@ -589,6 +589,16 @@ class AppState extends ChangeNotifier {
     _touchConfig();
   }
 
+  /// 表单一次提交多键(高光分区与管理版同构):合并写入后只触发一次防抖保存。
+  void editManyConfig(Map<String, Object?> values) {
+    for (final entry in values.entries) {
+      setPath(config, entry.key, entry.value);
+    }
+    lastOrigin = EditOrigin.form;
+    jsonError = '';
+    _touchConfig();
+  }
+
   /// 版本管理回滚:传入一份「本地版本」JSON(仅可见配置域)。
   /// 合法才把可见域合并进当前 config(保留 project/env 等本地键),非法仅置 jsonError。
   void setConfigJson(String text) {

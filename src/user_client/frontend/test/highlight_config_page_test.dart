@@ -1,47 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_user_client/modes/traditional/app_state.dart';
 import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/highlight_models.dart';
 import 'package:fengshen_user_client/modes/traditional/models.dart';
 import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 
-/// 高光页并入剪辑页同款本地覆盖域后的渲染/行为回归:
-/// 五个 FieldDef 分组(本地 Whisper 转写/质量门槛/候选窗口/成片时长/评分选择)
-/// 经通用 config 工作区渲染;模型卡片只呈现身份与凭据状态,不再编辑任何字段。
+/// 高光页 = 管理版高光配置 UI 的可编辑子集:三个分区(导出时长策略/质量与选取/
+/// 音频候选窗口与安全边界)经通用 config 工作区渲染,分区控件与管理版逐字同构。
+/// 本机环境(Whisper/VAD 路径)与模型中心不属管理版配置 UI,已从本页移除;
+/// 编辑只写 config.json 本地覆盖域,不再触碰 highlight-config 档案。
 class _HighlightPageClient extends EngineClient {
   int configWrites = 0;
-  int highlightWrites = 0;
   Map<String, dynamic>? lastConfig;
 
-  @override
-  Future<HighlightConfigResponse> highlightConfig() async =>
-      const HighlightConfigResponse(
-        HighlightConfig(
-          version: 1,
-          local: {'whisper_threads': 4},
-          modelExecution: 'local',
-          scoreRoute: 'loopback',
-        ),
-        true,
-      );
-
-  @override
-  Future<HighlightConfigResponse> putHighlightConfig(
-    HighlightConfig config, {
-    String apiKey = '',
-    String localVisionApiKey = '',
-  }) async {
-    highlightWrites++;
-    return HighlightConfigResponse(config, true);
-  }
-
-  @override
-  Future<Map<String, dynamic>> modelCenterStatus() async => {};
-  @override
-  Future<Map<String, dynamic>> openModelCenter() async => {};
   @override
   Future<void> putConfig(Map<String, dynamic> config) async {
     configWrites++;
@@ -53,7 +28,7 @@ class _HighlightPageClient extends EngineClient {
 }
 
 void main() {
-  testWidgets('高光页渲染五个 FieldDef 分组,卡片不再编辑 Whisper', (t) async {
+  testWidgets('高光页渲染管理版同款三分区,移除本机环境与模型卡片', (t) async {
     t.view.physicalSize = const Size(1400, 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -68,24 +43,33 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    // 通用配置工作区(非独立卡片页)渲染五个分组。
+    // 通用配置工作区(非独立卡片页)渲染三个管理版同名分区。
     expect(find.byKey(const ValueKey('config-body-highlight')), findsOneWidget);
-    for (final title in ['本地 Whisper 转写', '高光质量门槛', '候选窗口', '成片时长', '评分选择']) {
+    for (final title in ['导出时长策略', '质量与选取', '音频候选窗口与安全边界']) {
       expect(find.byKey(Key('config-group-toggle-$title')), findsOneWidget,
           reason: title);
     }
-    // 子集字段标签齐备(镜像管理版)+ 本机 Whisper 路径四项。
+    // 分区组件注入(管理版同款),子集字段标签齐备。
+    expect(find.byKey(const Key('highlight-export-section')), findsOneWidget);
+    expect(find.byKey(const Key('highlight-config-section')), findsOneWidget);
     for (final label in [
-      'Whisper CLI 路径', '流式 Whisper CLI 路径', 'Whisper 模型路径', 'VAD 模型路径',
+      '最小成片时长（秒）', '最大成片时长（秒）',
       '高光质量门槛', '完整度门槛', '每集最少高光数', '每集最多高光数',
-      '候选最短秒数', '候选目标秒数', '候选最长秒数', '成片时长区间',
-      '跳过评分(全部候选出片)',
+      '候选最短秒数', '候选目标秒数', '候选最长秒数',
+      '跳过评分（全部候选出片）',
     ]) {
       expect(find.textContaining(label, findRichText: true), findsWidgets,
           reason: label);
     }
-    // 模型卡片仍在(身份/凭据状态),但所有编辑控件都已移出。
-    expect(find.byKey(const Key('highlight-config-card')), findsOneWidget);
+    // 本机环境与模型卡片已移除:Whisper/VAD 路径标签、旧卡片与旧编辑控件均不在。
+    for (final label in [
+      'Whisper CLI 路径', '流式 Whisper CLI 路径', 'Whisper 模型路径', 'VAD 模型路径',
+      '本地 Whisper 转写',
+    ]) {
+      expect(find.textContaining(label, findRichText: true), findsNothing,
+          reason: label);
+    }
+    expect(find.byKey(const Key('highlight-config-card')), findsNothing);
     for (final key in [
       'highlight-duration-min', 'highlight-duration-max',
       'highlight-min-per-episode', 'highlight-scoring-selection',
@@ -94,11 +78,10 @@ void main() {
     ]) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
-    expect(client.highlightWrites, 0);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Whisper 路径经 config.json 落盘,不再写 highlight-config 档案', (t) async {
+  testWidgets('子集编辑经 config.json 稀疏落盘,保留未触碰本机字段', (t) async {
     t.view.physicalSize = const Size(1400, 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -106,20 +89,18 @@ void main() {
     final client = _HighlightPageClient();
     final state = AppState(client);
     addTearDown(state.dispose);
-    state.config = {
+    // 镜像引擎下发的 config 类型(jsonDecode 递归 Map<String,dynamic>):Dart 字面量
+    // 会推断出窄类型嵌套 map,setPath 新建 export 子域时会类型不符,故经 JSON 往返。
+    state.config = jsonDecode(jsonEncode({
       'highlight': {
         'local': {
           'subtitle_enabled': true,
-          'transcript_cache_dir': 'highlight-cache',
-          'whisper_cli_path': '',
-          'whisper_stream_cli_path': '',
-          'whisper_model_path': '',
-          'vad_model_path': '',
           'whisper_threads': 4,
           'scene_threshold': 0.3,
         },
+        'analysis': {'min_completeness_score': 0.7},
       },
-    };
+    }));
     final page = configPages.firstWhere((p) => p.navId == 'highlight');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
@@ -132,26 +113,24 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    final fields = find.descendant(
-      of: find.byKey(const Key('config-group-body-本地 Whisper 转写')),
-      matching: find.byType(TextField),
-    );
-    expect(fields, findsNWidgets(4));
-    await t.enterText(fields.at(0), r'W:\bin\whisper-cli.exe');
-    await t.enterText(fields.at(2), r'W:\models\ggml.bin');
+    // 质量门槛 + 成片时长上下限:编辑只改显式项。
+    await t.enterText(
+        find.byKey(const Key('highlight-field-min_highlight_score')), '0.8');
+    await t.enterText(find.byKey(const Key('highlight-export-min')), '5');
+    await t.enterText(find.byKey(const Key('highlight-export-max')), '20');
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
 
     expect(client.configWrites, greaterThan(0));
-    expect(client.highlightWrites, 0);
-    expect(getPath(client.lastConfig!, 'highlight.local.whisper_cli_path'),
-        r'W:\bin\whisper-cli.exe');
-    expect(getPath(client.lastConfig!, 'highlight.local.whisper_model_path'),
-        r'W:\models\ggml.bin');
-    // 同组其余本机字段字节不动(稀疏覆盖只改显式编辑项)。
-    expect(getPath(client.lastConfig!, 'highlight.local.whisper_threads'), 4);
-    expect(getPath(client.lastConfig!, 'highlight.local.scene_threshold'), 0.3);
-    expect(getPath(client.lastConfig!, 'highlight.local.subtitle_enabled'), true);
+    final cfg = client.lastConfig!;
+    expect(getPath(cfg, 'highlight.analysis.min_highlight_score'), 0.8);
+    expect(getPath(cfg, 'highlight.export.export_duration_seconds'),
+        {'min': 5, 'max': 20, 'default': 20});
+    // 同域未编辑项与本机 local 字段字节不动(稀疏覆盖只改显式编辑项)。
+    expect(getPath(cfg, 'highlight.analysis.min_completeness_score'), 0.7);
+    expect(getPath(cfg, 'highlight.local.whisper_threads'), 4);
+    expect(getPath(cfg, 'highlight.local.scene_threshold'), 0.3);
+    expect(getPath(cfg, 'highlight.local.subtitle_enabled'), true);
     expect(t.takeException(), isNull);
   });
 }

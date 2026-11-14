@@ -65,7 +65,7 @@ void main() {
   test('字段定义覆盖:裁剪页开放模式并移除托管说明', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 66);
+    expect(total, 53);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'highlight', 'overlay', 'encoding', 'spec']);
@@ -167,37 +167,20 @@ void main() {
     expect(visibleConfigTopKeys, {'clip', 'overlay', 'highlight'});
   });
 
-  test('高光页=管理版可编辑子集 FieldDef 分组(剪辑页同款本地覆盖)', () {
+  test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)', () {
     final page = configPages.firstWhere((p) => p.navId == 'highlight');
     expect(page.serverManaged, isFalse);
+    // 分区标题与管理版高光配置页逐字一致(用户版仅取可本地覆盖的三块)。
     expect(page.groups.map((g) => g.title),
-        ['本地 Whisper 转写', '高光质量门槛', '候选窗口', '成片时长', '评分选择']);
-    final keys = page.groups.expand((g) => g.fields).map((f) => f.key).toList();
-    expect(keys, containsAll([
-      'highlight.local.whisper_cli_path',
-      'highlight.local.whisper_stream_cli_path',
-      'highlight.local.whisper_model_path',
-      'highlight.local.vad_model_path',
-      'highlight.analysis.min_highlight_score',
-      'highlight.analysis.min_completeness_score',
-      'highlight.analysis.min_highlights_per_episode',
-      'highlight.analysis.max_highlights_per_episode',
-      'highlight.analysis.candidate_min_sec',
-      'highlight.analysis.candidate_target_sec',
-      'highlight.analysis.candidate_max_sec',
-      'highlight.export.export_duration_seconds',
-      'highlight.analysis.scoring_selection_disabled',
-    ]));
-    // 子集绝不暴露服务器完整 analysis 域(并发/流式/VAD 等仍由服务器托管);
-    // 本机 Whisper/VAD 路径属 local 覆盖域,不在此限。
-    final analysisKeys = keys.where((k) => k.startsWith('highlight.analysis.'));
-    expect(analysisKeys.where((k) => k.contains('candidate_workers')), isEmpty);
-    expect(analysisKeys.where((k) => k.contains('stream_')), isEmpty);
-    expect(analysisKeys.where((k) => k.contains('vad_')), isEmpty);
-    final export = page.groups.expand((g) => g.fields)
-        .firstWhere((f) => f.key == 'highlight.export.export_duration_seconds');
-    expect(export.kind, FieldKind.range);
-    expect(export.rangeInteger, isTrue);
+        ['导出时长策略', '质量与选取', '音频候选窗口与安全边界']);
+    // 分组字段留空:实际控件由 config_page 注入管理版同款分区组件
+    // (HighlightExportSection / HighlightConfigSection),不再用 FieldDef 渲染。
+    expect(page.groups.expand((g) => g.fields), isEmpty);
+    // 本机环境(Whisper/VAD 路径)与模型中心不属管理版配置 UI,已从本页移除;
+    // 服务器托管的完整 analysis 域(并发/流式/VAD)同样不暴露。
+    final keys = page.groups.expand((g) => g.fields).map((f) => f.key);
+    expect(keys.where((k) => k.startsWith('highlight.local.')), isEmpty);
+    expect(keys.where((k) => k.startsWith('highlight.analysis.')), isEmpty);
   });
 
   test('validateVisibleConfig 只接受界面配置域', () {
