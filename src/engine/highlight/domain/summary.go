@@ -25,10 +25,14 @@ type CandidateFailureDiagnostic struct {
 }
 
 type CandidateEvaluation struct {
-	Highlights        []HighlightSegment          `json:"highlights"`
-	Decisions         []EventDecision             `json:"decisions"`
-	Failure           string                      `json:"failure,omitempty"`
-	FailureDiagnostic *CandidateFailureDiagnostic `json:"failure_diagnostic,omitempty"`
+	Highlights []HighlightSegment `json:"highlights"`
+	// FallbackHighlights holds threshold-rejected (low_score/incomplete) events
+	// that still resolved to safe, exportable ranges. They are only consumed to
+	// satisfy the per-episode minimum guarantee, never to displace accepted ones.
+	FallbackHighlights []HighlightSegment          `json:"fallback_highlights,omitempty"`
+	Decisions          []EventDecision             `json:"decisions"`
+	Failure            string                      `json:"failure,omitempty"`
+	FailureDiagnostic  *CandidateFailureDiagnostic `json:"failure_diagnostic,omitempty"`
 }
 
 type CandidateAudit struct {

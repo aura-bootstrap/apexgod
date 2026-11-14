@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"sync"
 
 	"fengshen-slicer/engine/highlight/analysis"
@@ -397,6 +398,7 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 			}
 			episodeHighlights = append(episodeHighlights, current.evaluation.Highlights...)
 		}
+		episodeHighlights = topUpEpisodeMinimum(episodeHighlights, evaluations, options)
 		for _, currentHighlight := range episodeHighlights {
 			pending = append(pending, pendingExport{highlight: currentHighlight, sourcePath: currentEpisode.VideoPath})
 		}
@@ -435,6 +437,37 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 	state.result.Summary = summary
 	state.progress.report(StageSelect, fmt.Sprintf("已选取 %d 个高光", len(selected)), 96)
 	return state, nil
+}
+
+// topUpEpisodeMinimum appends threshold-rejected but safely resolved fallback
+// highlights until the episode reaches its configured minimum guarantee.
+// Accepted highlights keep priority; fallbacks are score-ordered and deduped.
+func topUpEpisodeMinimum(accepted []domain.HighlightSegment, evaluations []candidateResult, options Options) []domain.HighlightSegment {
+	if options.MinHighlightsPerEpisode <= 0 || len(accepted) >= options.MinHighlightsPerEpisode {
+		return accepted
+	}
+	fallbacks := make([]domain.HighlightSegment, 0)
+	for _, current := range evaluations {
+		fallbacks = append(fallbacks, current.evaluation.FallbackHighlights...)
+	}
+	sort.SliceStable(fallbacks, func(i, j int) bool { return fallbacks[i].FinalScore > fallbacks[j].FinalScore })
+	for _, fallback := range fallbacks {
+		if len(accepted) >= options.MinHighlightsPerEpisode {
+			break
+		}
+		duplicate := false
+		for _, previous := range accepted {
+			if analysis.SameEpisodeDuplicateWithRatio(fallback, previous, options.Analysis.DuplicateOverlapRatio) {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			continue
+		}
+		accepted = append(accepted, fallback)
+	}
+	return accepted
 }
 
 func associateSources(selected []domain.HighlightSegment, pending []pendingExport) []SelectedSource {

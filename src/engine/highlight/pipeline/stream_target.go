@@ -134,54 +134,80 @@ func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]
 			if err := ctx.Err(); err != nil {
 				return committed, err
 			}
-			if err := highlight.Validate(); err != nil || highlight.EpisodeNumber != current.Order.EpisodeNumber {
-				c.summary.RejectedEvents["invalid_event"]++
-				continue
+			item, appended, err := c.considerLocked(ctx, highlight, current.SourcePath, current.Order.EpisodeNumber)
+			if appended {
+				committed = append(committed, item)
 			}
-			duplicate := false
-			for _, previous := range c.selected {
-				if analysis.SameEpisodeDuplicateWithRatio(highlight, previous, c.analysis.DuplicateOverlapRatio) {
-					duplicate = true
-					break
-				}
-			}
-			if duplicate {
-				c.summary.DuplicateEvents++
-				continue
-			}
-			if c.maxPerEpisode > 0 && c.perEpisode[highlight.EpisodeNumber] >= c.maxPerEpisode {
-				c.summary.LimitedEvents++
-				continue
-			}
-			if c.targetSlotUnavailableLocked(highlight.EpisodeNumber) {
-				c.summary.LimitedEvents++
-				continue
-			}
-			item, err := c.store.AppendSelected(catalog.Selected{
-				EpisodeNumber: highlight.EpisodeNumber, SourcePath: current.SourcePath,
-				SourceCut: highlight.SourceCut,
-				StartSec:  highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
-				Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
-			})
 			if err != nil {
 				return committed, err
 			}
-			c.selected = append(c.selected, highlight)
-			c.perEpisode[highlight.EpisodeNumber]++
-			committed = append(committed, item)
-			if c.targetMetLocked() {
-				c.reached = true
-				if c.onTarget != nil {
-					c.onTarget()
-				}
+		}
+		// Per-episode hard guarantee: top up from threshold-rejected but safely
+		// resolved events until the episode reaches its minimum. Accepted
+		// highlights above always take priority; fallbacks never exceed the floor.
+		for _, highlight := range current.Evaluation.FallbackHighlights {
+			if c.reached || c.perEpisode[current.Order.EpisodeNumber] >= c.minPerEpisode {
+				break
 			}
-			if c.onSelected != nil {
-				if err := c.onSelected(ctx, item); err != nil {
-					return committed, err
-				}
+			if err := ctx.Err(); err != nil {
+				return committed, err
+			}
+			item, appended, err := c.considerLocked(ctx, highlight, current.SourcePath, current.Order.EpisodeNumber)
+			if appended {
+				committed = append(committed, item)
+			}
+			if err != nil {
+				return committed, err
 			}
 		}
 	}
+}
+
+// considerLocked applies validation, dedup and the per-episode/global caps to a
+// single highlight and, when admitted, appends it to the catalog and notifies
+// the output queue. The caller holds c.mu.
+func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain.HighlightSegment, sourcePath string, episode int) (catalog.Selected, bool, error) {
+	if err := highlight.Validate(); err != nil || highlight.EpisodeNumber != episode {
+		c.summary.RejectedEvents["invalid_event"]++
+		return catalog.Selected{}, false, nil
+	}
+	for _, previous := range c.selected {
+		if analysis.SameEpisodeDuplicateWithRatio(highlight, previous, c.analysis.DuplicateOverlapRatio) {
+			c.summary.DuplicateEvents++
+			return catalog.Selected{}, false, nil
+		}
+	}
+	if c.maxPerEpisode > 0 && c.perEpisode[episode] >= c.maxPerEpisode {
+		c.summary.LimitedEvents++
+		return catalog.Selected{}, false, nil
+	}
+	if c.targetSlotUnavailableLocked(episode) {
+		c.summary.LimitedEvents++
+		return catalog.Selected{}, false, nil
+	}
+	item, err := c.store.AppendSelected(catalog.Selected{
+		EpisodeNumber: highlight.EpisodeNumber, SourcePath: sourcePath,
+		SourceCut: highlight.SourceCut,
+		StartSec:  highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
+		Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
+	})
+	if err != nil {
+		return catalog.Selected{}, false, err
+	}
+	c.selected = append(c.selected, highlight)
+	c.perEpisode[episode]++
+	if c.targetMetLocked() {
+		c.reached = true
+		if c.onTarget != nil {
+			c.onTarget()
+		}
+	}
+	if c.onSelected != nil {
+		if err := c.onSelected(ctx, item); err != nil {
+			return item, true, err
+		}
+	}
+	return item, true, nil
 }
 
 func (c *TargetCoordinator) TargetReached() bool {

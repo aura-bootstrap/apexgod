@@ -1085,7 +1085,48 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 		}
 	})
 
-	for _, preset := range []string{scoringtest.PresetLowScore, scoringtest.PresetIncomplete, scoringtest.PresetZeroOutput} {
+	t.Run(scoringtest.PresetZeroOutput, func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: scoringtest.Scenario{Preset: scoringtest.PresetZeroOutput}})
+		task := fixture.createTask(t, 2)
+		run := fixture.startTask(task, fixture.configForTask(t, task, "full"), context.Background())
+		if err := run.wait(t); err != nil {
+			t.Fatal(err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		if stored.Status != store.TaskDone || stored.Done != 0 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 0 {
+			t.Fatalf("零产出任务状态错误: %+v", stored)
+		}
+		if _, err := os.Stat(stored.OutDir); !os.IsNotExist(err) {
+			t.Fatalf("零产出创建了空成片目录: %v", err)
+		}
+		if len(fixture.traditional.snapshotCalls()) != 0 {
+			t.Fatal("零产出仍启动传统生成")
+		}
+		data, err := os.ReadFile(filepath.Join(stored.WorkDir, "analysis_summary.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var summary domain.AnalysisSummary
+		if err := json.Unmarshal(data, &summary); err != nil {
+			t.Fatal(err)
+		}
+		if !summary.ZeroOutput || summary.SelectedEvents != 0 || summary.TargetShortfall != 2 {
+			t.Fatalf("零产出诊断错误: %+v", summary)
+		}
+		found := false
+		for _, event := range run.snapshotEvents() {
+			if event.Type == engine.EvAllDone && strings.Contains(event.Msg, "0/0") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("零产出未发出完成 0/0")
+		}
+	})
+
+	// 每集硬保底：低分/不完整事件虽被阈值拒绝，仍按每集保底数补足；安全切点与时长上限不放宽，
+	// 补足只到保底数为止，不越过保底去凑全局目标。
+	for _, preset := range []string{scoringtest.PresetLowScore, scoringtest.PresetIncomplete} {
 		t.Run(preset, func(t *testing.T) {
 			fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: scoringtest.Scenario{Preset: preset}})
 			task := fixture.createTask(t, 2)
@@ -1094,34 +1135,18 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 			stored := fixture.storedTask(t, task.ID)
-			if stored.Status != store.TaskDone || stored.Done != 0 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 0 {
-				t.Fatalf("零产出任务状态错误: %+v", stored)
+			value, _ := readHighlightSimCatalog(t, stored)
+			if stored.Status != store.TaskDone || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
+				t.Fatalf("硬保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 			}
-			if _, err := os.Stat(stored.OutDir); !os.IsNotExist(err) {
-				t.Fatalf("零产出创建了空成片目录: %v", err)
+			if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 {
+				t.Fatalf("硬保底诊断错误: %+v", summary)
 			}
-			if len(fixture.traditional.snapshotCalls()) != 0 {
-				t.Fatal("零产出仍启动传统生成")
+			if len(fixture.traditional.snapshotCalls()) != 1 {
+				t.Fatalf("硬保底传统生成次数错误: %+v", fixture.traditional.snapshotCalls())
 			}
-			data, err := os.ReadFile(filepath.Join(stored.WorkDir, "analysis_summary.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var summary domain.AnalysisSummary
-			if err := json.Unmarshal(data, &summary); err != nil {
-				t.Fatal(err)
-			}
-			if !summary.ZeroOutput || summary.SelectedEvents != 0 || summary.TargetShortfall != 2 {
-				t.Fatalf("零产出诊断错误: %+v", summary)
-			}
-			found := false
-			for _, event := range run.snapshotEvents() {
-				if event.Type == engine.EvAllDone && strings.Contains(event.Msg, "0/0") {
-					found = true
-				}
-			}
-			if !found {
-				t.Fatal("零产出未发出完成 0/0")
+			if _, err := os.Stat(stored.OutDir); err != nil {
+				t.Fatalf("硬保底未创建成片目录: %v", err)
 			}
 		})
 	}

@@ -407,3 +407,150 @@ func TestAudioTextReviewFuncUsesStreamSnapshotThresholds(t *testing.T) {
 		t.Fatalf("stream scoring request = %+v", requests)
 	}
 }
+
+func TestTargetCoordinatorTopsUpRejectedEventsToEpisodeMinimum(t *testing.T) {
+	coordinator, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 2})
+	result := resolvedStreamResult(0, source, streamHighlight(10, 20, 0.9, "合格"))
+	result.Evaluation.FallbackHighlights = []domain.HighlightSegment{
+		streamHighlight(30, 40, 0.6, "低分A"),
+		streamHighlight(50, 60, 0.5, "低分B"),
+	}
+	selected, err := coordinator.Commit(context.Background(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := []string{}
+	for _, item := range selected {
+		titles = append(titles, item.Title)
+	}
+	if !reflect.DeepEqual(titles, []string{"合格", "低分A"}) {
+		t.Fatalf("硬保底未优先合格事件再按分数补足到保底数: %v", titles)
+	}
+	persisted, err := store.Load()
+	if err != nil || len(persisted.Selected) != 2 {
+		t.Fatalf("硬保底目录持久化错误: %+v %v", persisted, err)
+	}
+	if summary := coordinator.Summary(true); summary.SelectedEvents != 2 || summary.TargetShortfall != 3 {
+		t.Fatalf("硬保底汇总错误: %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorFallbackNeverDisplacesAcceptedOrExceedsMinimum(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 1})
+	result := resolvedStreamResult(0, source, streamHighlight(10, 20, 0.9, "合格"))
+	result.Evaluation.FallbackHighlights = []domain.HighlightSegment{streamHighlight(30, 40, 0.6, "低分")}
+	selected, err := coordinator.Commit(context.Background(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 1 || selected[0].Title != "合格" {
+		t.Fatalf("保底已满足仍消费被拒事件: %+v", selected)
+	}
+}
+
+func TestTargetCoordinatorFallbackSkipsDuplicates(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 5, EpisodeCount: 1, MinHighlightsPerEpisode: 2})
+	result := resolvedStreamResult(0, source, streamHighlight(10, 20, 0.9, "合格"))
+	result.Evaluation.FallbackHighlights = []domain.HighlightSegment{
+		streamHighlight(12, 22, 0.65, "重复低分"),
+		streamHighlight(30, 40, 0.55, "独立低分"),
+	}
+	selected, err := coordinator.Commit(context.Background(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := []string{}
+	for _, item := range selected {
+		titles = append(titles, item.Title)
+	}
+	if !reflect.DeepEqual(titles, []string{"合格", "独立低分"}) {
+		t.Fatalf("硬保底未跳过重复事件: %v", titles)
+	}
+	if summary := coordinator.Summary(true); summary.DuplicateEvents != 1 {
+		t.Fatalf("硬保底重复计数错误: %+v", summary)
+	}
+}
+
+func TestTargetCoordinatorFallbackStopsAtGlobalTarget(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 2, EpisodeCount: 1, MinHighlightsPerEpisode: 3})
+	result := resolvedStreamResult(0, source)
+	result.Evaluation.FallbackHighlights = []domain.HighlightSegment{
+		streamHighlight(10, 20, 0.6, "低分1"),
+		streamHighlight(30, 40, 0.55, "低分2"),
+		streamHighlight(50, 60, 0.5, "低分3"),
+	}
+	selected, err := coordinator.Commit(context.Background(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 2 || !coordinator.TargetReached() {
+		t.Fatalf("硬保底越过了全局目标上限: %+v reached=%v", selected, coordinator.TargetReached())
+	}
+}
+
+func TestAudioTextReviewRoutesRejectedEventsToFallbacks(t *testing.T) {
+	options := audioTextOptions(t, 1)
+	transcript := audioTextTranscript(5)
+	units := analysis.BuildSpeechUnitsWithOptions(transcript, options.Analysis)
+	startID, endID := units[0].ID, units[0].ID
+	event := func(score, completeness float64, title string) *scoring.RawEvent {
+		return &scoring.RawEvent{
+			HighlightScore: score, ConflictScore: 0.9, EmotionScore: 0.9, ReversalScore: 0.9, HookScore: 0.9,
+			CompletenessScore: completeness, StartUnitID: &startID, EndUnitID: &endID,
+			Title: title, Reason: "完整冲突", Tags: []string{"剧情"}, IncludeInCompilation: true,
+		}
+	}
+	scorer := &audioTextScorer{eventsByID: map[int][]*scoring.RawEvent{0: {
+		event(0.9, 0.9, "合格"), event(0.65, 0.9, "低分"), event(0.8, 0.75, "不完整"),
+	}}}
+	review := AudioTextReviewFunc(options, Dependencies{Scorer: scorer})
+	evaluation, diagnostics := review(context.Background(), ReviewRequest{
+		Order: CandidateOrder{EpisodeNumber: 1}, Episode: domain.Episode{EpisodeNumber: 1, VideoPath: "episode.mp4"},
+		Transcript: transcript, Candidate: analysis.AudioCandidate{Segment: domain.CandidateSegment{EpisodeNumber: 1, StartSec: 0, EndSec: 20}, EligibleUnits: units},
+		Audio: audioTextAnalysis(1, 30, transcript), DurationSec: 30,
+	})
+	if evaluation.Failure != "" {
+		t.Fatalf("审核失败: %+v %v", evaluation, diagnostics)
+	}
+	if len(evaluation.Highlights) != 1 || evaluation.Highlights[0].Title != "合格" {
+		t.Fatalf("合格事件未进入主选: %+v", evaluation.Highlights)
+	}
+	if len(evaluation.FallbackHighlights) != 2 || evaluation.FallbackHighlights[0].Title != "不完整" || evaluation.FallbackHighlights[1].Title != "低分" {
+		t.Fatalf("被拒事件未按分数降序进入保底候选: %+v", evaluation.FallbackHighlights)
+	}
+	outcomes := []string{}
+	for _, decision := range evaluation.Decisions {
+		outcomes = append(outcomes, decision.Outcome)
+	}
+	if !reflect.DeepEqual(outcomes, []string{"accepted", "low_score", "incomplete"}) {
+		t.Fatalf("事件判定错误: %v", outcomes)
+	}
+}
+
+func TestTopUpEpisodeMinimumRanksDedupsAndStopsAtFloor(t *testing.T) {
+	options := Options{MinHighlightsPerEpisode: 2, Analysis: analysis.DefaultOptions()}
+	accepted := []domain.HighlightSegment{streamHighlight(10, 20, 0.9, "合格")}
+	evaluations := []candidateResult{{evaluation: domain.CandidateEvaluation{FallbackHighlights: []domain.HighlightSegment{
+		streamHighlight(30, 40, 0.55, "低分B"),
+		streamHighlight(12, 22, 0.8, "重复低分"),
+		streamHighlight(50, 60, 0.7, "低分A"),
+	}}}}
+	got := topUpEpisodeMinimum(accepted, evaluations, options)
+	titles := []string{}
+	for _, highlight := range got {
+		titles = append(titles, highlight.Title)
+	}
+	if !reflect.DeepEqual(titles, []string{"合格", "低分A"}) {
+		t.Fatalf("批量硬保底排序/去重/保底数错误: %v", titles)
+	}
+}
+
+func TestTopUpEpisodeMinimumNoopWhenFloorMet(t *testing.T) {
+	options := Options{MinHighlightsPerEpisode: 1, Analysis: analysis.DefaultOptions()}
+	accepted := []domain.HighlightSegment{streamHighlight(10, 20, 0.9, "合格")}
+	evaluations := []candidateResult{{evaluation: domain.CandidateEvaluation{FallbackHighlights: []domain.HighlightSegment{streamHighlight(30, 40, 0.6, "低分")}}}}
+	got := topUpEpisodeMinimum(accepted, evaluations, options)
+	if len(got) != 1 || got[0].Title != "合格" {
+		t.Fatalf("保底已满足仍补足: %+v", got)
+	}
+}

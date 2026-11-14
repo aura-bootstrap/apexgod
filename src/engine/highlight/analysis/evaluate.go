@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sort"
 	"strings"
 
 	"fengshen-slicer/engine/highlight/domain"
@@ -141,16 +142,16 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 		}
 		evaluation.Decisions = append(evaluation.Decisions, decision)
 		current := &evaluation.Decisions[len(evaluation.Decisions)-1]
-		switch {
-		case !event.IncludeInCompilation:
+		if !event.IncludeInCompilation {
 			current.Outcome = "ai_excluded"
 			continue
+		}
+		fallbackOutcome := ""
+		switch {
 		case event.HighlightScore < minHighlight:
-			current.Outcome = "low_score"
-			continue
+			fallbackOutcome = "low_score"
 		case event.CompletenessScore < minCompleteness:
-			current.Outcome = "incomplete"
-			continue
+			fallbackOutcome = "incomplete"
 		}
 
 		var start, end float64
@@ -204,8 +205,16 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 			warn(current.Reason)
 			continue
 		}
-		evaluation.Highlights = append(evaluation.Highlights, highlight)
+		if fallbackOutcome != "" {
+			current.Outcome = fallbackOutcome
+			evaluation.FallbackHighlights = append(evaluation.FallbackHighlights, highlight)
+		} else {
+			evaluation.Highlights = append(evaluation.Highlights, highlight)
+		}
 	}
+	sort.SliceStable(evaluation.FallbackHighlights, func(i, j int) bool {
+		return evaluation.FallbackHighlights[i].FinalScore > evaluation.FallbackHighlights[j].FinalScore
+	})
 	return evaluation
 }
 
