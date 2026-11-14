@@ -67,6 +67,29 @@ func TestStreamOutputAdapterConvertsSelectedToSourceVersion(t *testing.T) {
 	if got.SourcePath != "/videos/E001.mp4" {
 		t.Fatalf("source path = %q", got.SourcePath)
 	}
+	if got.CandidateFallback {
+		t.Fatal("normal selection must not be marked as candidate fallback")
+	}
+}
+
+func TestStreamOutputAdapterForwardsCandidateFallback(t *testing.T) {
+	mock := &mockSubmitter{}
+	adapter := NewStreamOutputAdapter(mock, "/work/dir")
+	selected := catalog.Selected{
+		Seq: 1, HighlightID: "E001-0001", EpisodeNumber: 1,
+		SourcePath: "/videos/E001.mp4", StartSec: 10, EndSec: 20,
+		Title: "保底候选", Score: 0, Reason: "每集保底", Tags: []string{"保底"},
+		RawRelativePath: "highlight_sources/E001_0001.mp4",
+		SourceSize:      123, SourceMTimeNS: 456,
+		CandidateFallback: true,
+	}
+	if err := adapter.Submit(context.Background(), selected); err != nil {
+		t.Fatal(err)
+	}
+	got := mock.submitted[0]
+	if !got.CandidateFallback || got.SourceCut != nil {
+		t.Fatalf("fallback marker/evidence not forwarded: %+v", got)
+	}
 }
 
 func TestStreamOutputAdapterCloseAndWaitDelegates(t *testing.T) {

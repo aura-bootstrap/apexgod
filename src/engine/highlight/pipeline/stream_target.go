@@ -71,6 +71,7 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 		highlight := domain.HighlightSegment{
 			EpisodeNumber: item.EpisodeNumber, StartSec: item.StartSec, EndSec: item.EndSec,
 			Title: item.Title, FinalScore: item.Score, Reason: item.Reason, Tags: append([]string{}, item.Tags...),
+			CandidateFallback: item.CandidateFallback,
 		}
 		coordinator.selected = append(coordinator.selected, highlight)
 		coordinator.perEpisode[item.EpisodeNumber]++
@@ -187,8 +188,8 @@ func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain
 	}
 	item, err := c.store.AppendSelected(catalog.Selected{
 		EpisodeNumber: highlight.EpisodeNumber, SourcePath: sourcePath,
-		SourceCut: highlight.SourceCut,
-		StartSec:  highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
+		SourceCut: highlight.SourceCut, CandidateFallback: highlight.CandidateFallback,
+		StartSec: highlight.StartSec, EndSec: highlight.EndSec, Title: highlight.Title,
 		Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
 	})
 	if err != nil {
@@ -215,13 +216,14 @@ func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain
 // or safe-cut planning; this relaxation applies only to the per-episode floor.
 func candidateFallbackHighlight(candidate domain.CandidateSegment) domain.HighlightSegment {
 	return domain.HighlightSegment{
-		EpisodeNumber: candidate.EpisodeNumber,
-		StartSec:      candidate.StartSec,
-		EndSec:        candidate.EndSec,
-		Title:         "保底候选",
-		FinalScore:    0,
-		Reason:        "每集保底：直接截取候选窗口（未评分）",
-		Tags:          []string{"保底"},
+		EpisodeNumber:     candidate.EpisodeNumber,
+		StartSec:          candidate.StartSec,
+		EndSec:            candidate.EndSec,
+		Title:             "保底候选",
+		FinalScore:        0,
+		Reason:            "每集保底：直接截取候选窗口（未评分）",
+		Tags:              []string{"保底"},
+		CandidateFallback: true,
 	}
 }
 

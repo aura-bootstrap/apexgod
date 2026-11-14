@@ -31,6 +31,8 @@ type SourceVersion struct {
 	SourceEnd      float64
 	SourceCut      *domain.SourceCutEvidence
 	SourceIdentity string // Shared size:mtime version, not a content hash.
+	// CandidateFallback marks an unscored guarantee clip exempt from center cut evidence.
+	CandidateFallback bool
 }
 
 // SourceFailureStage 标识被隔离在单个 SourceVersion 内的失败阶段。

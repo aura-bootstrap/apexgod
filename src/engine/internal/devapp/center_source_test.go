@@ -32,11 +32,13 @@ func (m *sourceEvidenceMedia) ExportClip(_ context.Context, r media.ExportReques
 }
 func TestPrepareHighlightSourceEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		name                                        string
-		center, reusable, nilCut, stale, wrongRange bool
-		wantErr                                     bool
+		name                                                  string
+		center, reusable, nilCut, stale, wrongRange, fallback bool
+		wantErr                                               bool
 	}{
 		{name: "center nil even reusable", center: true, reusable: true, nilCut: true, wantErr: true},
+		{name: "center fallback nil export", center: true, nilCut: true, fallback: true},
+		{name: "center fallback nil reuse", center: true, reusable: true, nilCut: true, fallback: true},
 		{name: "stale reusable", center: true, reusable: true, stale: true, wantErr: true},
 		{name: "stale export", center: true, stale: true, wantErr: true},
 		{name: "range mismatch", center: true, reusable: true, wrongRange: true, wantErr: true},
@@ -60,6 +62,7 @@ func TestPrepareHighlightSourceEvidence(t *testing.T) {
 			if tc.nilCut {
 				source.SourceCut = nil
 			}
+			source.CandidateFallback = tc.fallback
 			if tc.stale {
 				if err := os.WriteFile(path, []byte("changed source size"), 0600); err != nil {
 					t.Fatal(err)

@@ -150,6 +150,9 @@ type HighlightSegment struct {
 	Tags          []string           `json:"tags"`
 	ClipPath      string             `json:"clip_path,omitempty"`
 	SourceCut     *SourceCutEvidence `json:"source_cut,omitempty"`
+	// CandidateFallback marks an unscored guarantee clip cut straight from a
+	// candidate window. It carries no review-approved SourceCut evidence.
+	CandidateFallback bool `json:"candidate_fallback,omitempty"`
 }
 
 func (h HighlightSegment) Validate() error {

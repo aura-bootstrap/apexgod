@@ -12,7 +12,9 @@ import (
 func validateHighlightSourceIdentity(source engine.SourceVersion, requireEvidence bool) error {
 	e := source.SourceCut
 	if e == nil {
-		if requireEvidence {
+		// Guarantee fallback clips are cut straight from a candidate window without
+		// review, so they intentionally carry no cut evidence; exempt only those.
+		if requireEvidence && !source.CandidateFallback {
 			return fmt.Errorf("center source cut evidence missing")
 		}
 		return nil

@@ -573,6 +573,9 @@ func TestTopUpEpisodeFromCandidatesFillsFloorWithoutScoring(t *testing.T) {
 		if item.SourceCut != nil {
 			t.Fatalf("候选保底不应携带安全切点证据: %+v", item)
 		}
+		if !item.CandidateFallback {
+			t.Fatalf("候选保底必须带 CandidateFallback 标记以豁免中心证据: %+v", item)
+		}
 		if item.Title != "保底候选" {
 			t.Fatalf("候选保底标题错误: %+v", item)
 		}
@@ -583,6 +586,11 @@ func TestTopUpEpisodeFromCandidatesFillsFloorWithoutScoring(t *testing.T) {
 	persisted, err := store.Load()
 	if err != nil || len(persisted.Selected) != 2 {
 		t.Fatalf("候选保底目录持久化错误: %+v %v", persisted, err)
+	}
+	for _, item := range persisted.Selected {
+		if !item.CandidateFallback || item.SourceCut != nil {
+			t.Fatalf("候选保底标记未持久化: %+v", item)
+		}
 	}
 	if summary := coordinator.Summary(true); summary.CandidateFallbackEvents != 2 || summary.SelectedEvents != 2 {
 		t.Fatalf("候选保底汇总错误: %+v", summary)
@@ -655,5 +663,8 @@ func TestTopUpEpisodeMinimumFallsBackToCandidateWindows(t *testing.T) {
 	}
 	if got[1].Title != "保底候选" || got[1].SourceCut != nil || got[1].StartSec != 30 {
 		t.Fatalf("批量候选保底未直接截取独立候选窗口: %+v", got[1])
+	}
+	if !got[1].CandidateFallback || got[0].CandidateFallback {
+		t.Fatalf("批量候选保底标记错误: fallback=%+v accepted=%+v", got[1], got[0])
 	}
 }

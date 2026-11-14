@@ -351,6 +351,7 @@ func (s *server) runPreparedHighlight(
 			Duration:   selected.EndSec - selected.StartSec,
 			SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
 			SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
+			CandidateFallback: selected.CandidateFallback,
 		})
 	}
 	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {

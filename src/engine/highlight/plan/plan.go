@@ -154,20 +154,21 @@ func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analy
 		seq := index + 1
 		highlight := source.Highlight
 		selected = append(selected, catalog.Selected{
-			Seq:             seq,
-			HighlightID:     fmt.Sprintf("E%03d-%04d", highlight.EpisodeNumber, seq),
-			EpisodeNumber:   highlight.EpisodeNumber,
-			SourcePath:      source.SourcePath,
-			SourceSize:      info.Size(),
-			SourceMTimeNS:   info.ModTime().UnixNano(),
-			StartSec:        highlight.StartSec,
-			EndSec:          highlight.EndSec,
-			SourceCut:       highlight.SourceCut,
-			Title:           highlight.Title,
-			Score:           highlight.FinalScore,
-			Reason:          highlight.Reason,
-			Tags:            append([]string{}, highlight.Tags...),
-			RawRelativePath: fmt.Sprintf("highlight_sources/E%03d_%04d.mp4", highlight.EpisodeNumber, seq),
+			Seq:               seq,
+			HighlightID:       fmt.Sprintf("E%03d-%04d", highlight.EpisodeNumber, seq),
+			EpisodeNumber:     highlight.EpisodeNumber,
+			SourcePath:        source.SourcePath,
+			SourceSize:        info.Size(),
+			SourceMTimeNS:     info.ModTime().UnixNano(),
+			StartSec:          highlight.StartSec,
+			EndSec:            highlight.EndSec,
+			SourceCut:         highlight.SourceCut,
+			CandidateFallback: highlight.CandidateFallback,
+			Title:             highlight.Title,
+			Score:             highlight.FinalScore,
+			Reason:            highlight.Reason,
+			Tags:              append([]string{}, highlight.Tags...),
+			RawRelativePath:   fmt.Sprintf("highlight_sources/E%03d_%04d.mp4", highlight.EpisodeNumber, seq),
 		})
 	}
 	return catalog.Catalog{

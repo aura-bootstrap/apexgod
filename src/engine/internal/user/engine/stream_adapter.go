@@ -27,6 +27,7 @@ func (a *StreamOutputAdapter) Submit(ctx context.Context, selected catalog.Selec
 		Duration:   selected.EndSec - selected.StartSec,
 		SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
 		SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
+		CandidateFallback: selected.CandidateFallback,
 	})
 }
 

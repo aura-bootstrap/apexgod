@@ -120,6 +120,8 @@ type Selected struct {
 	Tags            []string                  `json:"tags"`
 	RawRelativePath string                    `json:"raw_relative_path"`
 	SourceCut       *domain.SourceCutEvidence `json:"source_cut,omitempty"`
+	// CandidateFallback marks an unscored guarantee clip with no SourceCut evidence.
+	CandidateFallback bool `json:"candidate_fallback,omitempty"`
 }
 
 type Catalog struct {
