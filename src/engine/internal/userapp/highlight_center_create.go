@@ -257,6 +257,22 @@ func freezeCenterHighlight(public config.HighlightConfig, policy highlightapi.Ex
 	return frozen, ""
 }
 
+// applyLocalHighlightOverlay 把用户版本地高光覆盖层(config.json,剪辑页同款层级
+// 叠加)叠加到公开高光配置:本地非零字段恒胜服务器/base 同名字段,成片时长上下限
+// 本地覆盖。任务创建/执行冻结快照前调用,使高光执行读取合并后配置。
+func (s *server) applyLocalHighlightOverlay(public config.HighlightConfig) config.HighlightConfig {
+	local, err := s.loadConfig()
+	if err != nil {
+		return public
+	}
+	public.Analysis = config.ApplyHighlightLocalOverride(public.Analysis, local.HighlightOverride)
+	if local.HighlightExportOverride != nil {
+		export := *local.HighlightExportOverride
+		public.Export = &export
+	}
+	return public
+}
+
 func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, req taskCreateRequest) (*config.FrozenCenterExecution, bool) {
 	if req.ExportPolicyRef == nil || req.ExportPolicyRef.Validate() != nil {
 		modelCenterError(w, 422, "highlight_export_policy_changed", "中心高光任务需要有效的策略引用")
@@ -294,6 +310,7 @@ func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, 
 		writeHighlightConfigError(w, err)
 		return nil, false
 	}
+	public = s.applyLocalHighlightOverlay(public)
 	caps, err := s.readCenterCapabilities(r.Context())
 	if err != nil {
 		modelCenterError(w, 503, "center_identity_unconfirmed", "模型中心运行身份未确认")

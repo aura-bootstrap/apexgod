@@ -9,7 +9,9 @@ import '../engine_client.dart';
 import '../highlight_diagnostics.dart';
 import '../models.dart';
 
-/// 既有高光区域仅编辑 Whisper；历史执行路由不迁移。
+/// 高光模型区域仅编辑本地 Whisper 转写路径(独立 highlight-config API)。
+/// 高光成片可编辑子集(质量门槛/候选窗口/成片时长/评分开关)已并入剪辑页同款
+/// config.json 本地覆盖域,由配置页 FieldDef 分组编辑,不在此卡片重复暴露。
 class HighlightConfigCard extends StatefulWidget {
   final EngineClient client;
   const HighlightConfigCard({super.key, required this.client});
@@ -22,17 +24,10 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
   final _cli = TextEditingController();
   final _model = TextEditingController();
   final _vad = TextEditingController();
-  final _minDur = TextEditingController();
-  final _maxDur = TextEditingController();
-  final _minPer = TextEditingController();
   HighlightConfig _config = const HighlightConfig();
   bool _loading = true;
   bool _busy = false;
   bool _loaded = false;
-  bool _durationEdited = false;
-  bool _minPerEdited = false;
-  bool _scoringEnabled = true;
-  bool _scoringEdited = false;
   String _error = '';
   String _message = '';
   Timer? _debounce;
@@ -46,7 +41,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
   @override
   void dispose() {
     _debounce?.cancel();
-    for (final controller in [_cli, _model, _vad, _minDur, _maxDur, _minPer]) {
+    for (final controller in [_cli, _model, _vad]) {
       controller.dispose();
     }
     super.dispose();
@@ -57,18 +52,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     _cli.text = _config.local['whisper_cli_path'] as String? ?? '';
     _model.text = _config.local['whisper_model_path'] as String? ?? '';
     _vad.text = _config.local['vad_model_path'] as String? ?? '';
-    final duration = _config.export['export_duration_seconds'];
-    final d = duration is Map ? duration : const {};
-    _minDur.text = ((d['min'] as num?)?.toInt() ?? 3).toString();
-    _maxDur.text = ((d['max'] as num?)?.toInt() ?? 60).toString();
-    _minPer.text =
-        ((_config.analysis['min_highlights_per_episode'] as num?)?.toInt() ?? 1)
-            .toString();
-    _scoringEnabled =
-        !(_config.analysis['scoring_selection_disabled'] as bool? ?? false);
-    _durationEdited = false;
-    _minPerEdited = false;
-    _scoringEdited = false;
     _loaded = true;
   }
 
@@ -94,70 +77,29 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
     _debounce = Timer(const Duration(seconds: 1), () => unawaited(_save()));
   }
 
-  void _editDuration(String value) {
-    _durationEdited = true;
-    _editPath(value);
-  }
-
-  void _editMinPer(String value) {
-    _minPerEdited = true;
-    _editPath(value);
-  }
-
-  void _editScoring(bool value) {
-    setState(() { _scoringEnabled = value; _scoringEdited = true; });
-    _debounce?.cancel();
-    setState(() { _error = ''; _message = '配置将在停止输入 1 秒后自动保存'; });
-    _debounce = Timer(const Duration(seconds: 1), () => unawaited(_save()));
-  }
-
   Future<void> _save() async {
     if (_busy || _loading || !_loaded) return;
     final cli = _cli.text.trim();
     final model = _model.text.trim();
     final vad = _vad.text.trim();
-    final minDur = int.tryParse(_minDur.text.trim());
-    final maxDur = int.tryParse(_maxDur.text.trim());
-    final minPer = int.tryParse(_minPer.text.trim());
     String? error;
     if (cli.isEmpty != model.isEmpty) {
       error = 'Whisper CLI 与模型路径须同时填写';
     } else if (vad.isNotEmpty && cli.isEmpty) {
       error = '配置 VAD 前须同时填写 Whisper CLI 与模型路径';
-    } else if (_durationEdited &&
-        (minDur == null || maxDur == null || minDur < 3 || maxDur > 60 || minDur > maxDur)) {
-      error = '成片时长须为整数秒，且 3 ≤ 下限 ≤ 上限 ≤ 60';
-    } else if (_minPerEdited && (minPer == null || minPer < 1)) {
-      error = '每集保底数须为 ≥1 的整数';
     }
     if (error != null) {
       final reason = error;
       setState(() { _error = reason; _message = ''; });
       return;
     }
-    // 现有接口接收完整投影：仅提交被编辑的分组，未触碰的分组保持字节不变。
-    var submitted = _config.copyWith(local: {
+    // 现有接口接收完整投影：仅提交本地 Whisper 分组，其余分组保持字节不变。
+    final submitted = _config.copyWith(local: {
       ..._config.local,
       'whisper_cli_path': cli,
       'whisper_model_path': model,
       'vad_model_path': vad,
     });
-    if (_minPerEdited || _scoringEdited) {
-      final analysis = Map<String, dynamic>.from(_config.analysis);
-      if (_minPerEdited) {
-        analysis['min_highlights_per_episode'] = minPer;
-      }
-      if (_scoringEdited) {
-        analysis['scoring_selection_disabled'] = !_scoringEnabled;
-      }
-      submitted = submitted.copyWith(analysis: analysis);
-    }
-    // 时长覆盖仅在用户编辑过时长字段后提交，避免把服务器策略误改成本机默认值。
-    if (_durationEdited) {
-      submitted = submitted.copyWith(export: {
-        'export_duration_seconds': {'min': minDur, 'max': maxDur, 'default': maxDur},
-      });
-    }
     setState(() { _busy = true; _error = ''; _message = ''; });
     try {
       final response = await widget.client.putHighlightConfig(submitted);
@@ -185,19 +127,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
       onChanged: _editPath,
     ),
   );
-
-  Widget _numberField(String key, String label, TextEditingController controller,
-          ValueChanged<String> onChanged) =>
-      SizedBox(
-        width: 180,
-        child: TextField(
-          key: Key(key), controller: controller,
-          enabled: _loaded && !_busy && !_loading,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: label),
-          onChanged: onChanged,
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -230,33 +159,6 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
             _field('highlight-whisper-model-path', 'Whisper 模型路径', _model),
             _field('highlight-vad-model-path', 'VAD 模型路径（可选）', _vad),
           ]),
-          const SizedBox(height: 16),
-          Text('高光成片（本地覆盖）', style: TextStyle(fontWeight: FontWeight.w600, color: t.ink)),
-          const Text('以下三项覆盖服务器下发的对应配置，仅对新创建的高光任务生效；时长上下限单位为秒，每集保底数不得超过每集上限。'),
-          const SizedBox(height: 10),
-          Wrap(spacing: 14, runSpacing: 12, children: [
-            _numberField('highlight-duration-min', '时长下限（秒）', _minDur, _editDuration),
-            _numberField('highlight-duration-max', '时长上限（秒）', _maxDur, _editDuration),
-            _numberField('highlight-min-per-episode', '每集保底数', _minPer, _editMinPer),
-          ]),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Switch(
-                key: const Key('highlight-scoring-selection'),
-                value: _scoringEnabled,
-                onChanged: (_loaded && !_busy && !_loading) ? _editScoring : null,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '开启评分选择：关闭后跳过评分，所有候选窗口直接直裁出片，忽略目标数与每集上限（本机执行模式，不由服务器下发）。',
-                  style: TextStyle(color: t.ink),
-                ),
-              ),
-            ],
-          ),
           if (_error.isNotEmpty)
             Text(_error, key: const Key('highlight-config-error'), style: TextStyle(color: t.danger)),
           if (_message.isNotEmpty)

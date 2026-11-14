@@ -65,7 +65,7 @@ void main() {
   test('字段定义覆盖:裁剪页开放模式并移除托管说明', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
+    expect(total, 62);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'clip', 'highlight', 'overlay', 'encoding', 'spec']);
@@ -108,7 +108,7 @@ void main() {
           'overlay.scrolling_text.top_enabled',
           'overlay.scrolling_text.bottom_enabled',
         ]));
-    expect(kEnabledConfigNavIds, {'clip', 'overlay'});
+    expect(kEnabledConfigNavIds, {'clip', 'overlay', 'highlight'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
@@ -162,9 +162,36 @@ void main() {
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
         ['clip', 'highlight', 'overlay', 'versions']);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
-    // 可见配置域白名单必须与界面开启集一致(防漂移);高光走独立 API,不入通用覆盖域
+    // 可见配置域白名单必须与界面开启集一致(防漂移);高光可编辑子集并入通用覆盖域
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
-    expect(visibleConfigTopKeys, {'clip', 'overlay'});
+    expect(visibleConfigTopKeys, {'clip', 'overlay', 'highlight'});
+  });
+
+  test('高光页=管理版可编辑子集 FieldDef 分组(剪辑页同款本地覆盖)', () {
+    final page = configPages.firstWhere((p) => p.navId == 'highlight');
+    expect(page.serverManaged, isFalse);
+    expect(page.groups.map((g) => g.title),
+        ['高光质量门槛', '候选窗口', '成片时长', '评分选择']);
+    final keys = page.groups.expand((g) => g.fields).map((f) => f.key).toList();
+    expect(keys, containsAll([
+      'highlight.analysis.min_highlight_score',
+      'highlight.analysis.min_completeness_score',
+      'highlight.analysis.min_highlights_per_episode',
+      'highlight.analysis.max_highlights_per_episode',
+      'highlight.analysis.candidate_min_sec',
+      'highlight.analysis.candidate_target_sec',
+      'highlight.analysis.candidate_max_sec',
+      'highlight.export.export_duration_seconds',
+      'highlight.analysis.scoring_selection_disabled',
+    ]));
+    // 子集绝不暴露服务器完整 analysis 域(并发/流式/VAD 等仍由服务器托管)。
+    expect(keys.where((k) => k.contains('candidate_workers')), isEmpty);
+    expect(keys.where((k) => k.contains('stream_')), isEmpty);
+    expect(keys.where((k) => k.contains('vad_')), isEmpty);
+    final export = page.groups.expand((g) => g.fields)
+        .firstWhere((f) => f.key == 'highlight.export.export_duration_seconds');
+    expect(export.kind, FieldKind.range);
+    expect(export.rangeInteger, isTrue);
   });
 
   test('validateVisibleConfig 只接受界面配置域', () {

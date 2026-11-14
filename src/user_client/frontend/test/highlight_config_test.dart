@@ -97,7 +97,7 @@ void main() {
     });
   }
 
-  testWidgets('本地覆盖三项高光配置仅提交被编辑分组', (t) async {
+  testWidgets('高光成片子集已移出卡片(并入剪辑页 FieldDef 本地覆盖域)', (t) async {
     t.view.physicalSize = const Size(1400, 1200);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -114,14 +114,12 @@ void main() {
       modelExecution: 'local',
       scoreRoute: 'loopback',
     );
-    var stored = original.toJson();
+    final stored = original.toJson();
     final puts = <Map<String, dynamic>>[];
     final client = EngineClient(httpClient: MockClient((request) async {
       if (request.method == 'PUT') {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         puts.add(body);
-        stored = (body['config'] as Map).cast<String, dynamic>();
-        stored['version'] = (stored['version'] as int) + 1;
       }
       return http.Response(jsonEncode({'config': stored, 'api_key_set': true}), 200);
     }));
@@ -132,35 +130,24 @@ void main() {
       home: Scaffold(body: ListView(children: [HighlightConfigCard(client: client)])),
     ));
     await t.pumpAndSettle();
-    expect(t.widget<TextField>(find.byKey(const Key('highlight-duration-min'))).controller!.text, '3');
-    expect(t.widget<TextField>(find.byKey(const Key('highlight-duration-max'))).controller!.text, '60');
-    expect(t.widget<TextField>(find.byKey(const Key('highlight-min-per-episode'))).controller!.text, '1');
-
-    // 仅编辑每集保底数：不引入 export 覆盖，服务器策略保持不动。
-    await t.enterText(find.byKey(const Key('highlight-min-per-episode')), '2');
+    // 时长/每集保底/评分开关不再由卡片编辑(改由配置页 FieldDef 分组管理)。
+    for (final key in [
+      'highlight-duration-min', 'highlight-duration-max',
+      'highlight-min-per-episode', 'highlight-scoring-selection',
+    ]) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
+    expect(find.textContaining('高光成片（本地覆盖）'), findsNothing);
+    // Whisper 路径仍可编辑;仅提交 local 分组,analysis/export 字节不动。
+    await t.enterText(find.byKey(const Key('highlight-whisper-cli-path')), r'W:\whisper.exe');
+    await t.enterText(find.byKey(const Key('highlight-whisper-model-path')), r'W:\model.bin');
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle();
     expect(puts, hasLength(1));
-    var saved = puts.last['config'] as Map;
-    expect(saved['analysis']['min_highlights_per_episode'], 2);
+    final saved = puts.single['config'] as Map;
+    expect(saved['analysis'], original.toJson()['analysis']);
     expect(saved.containsKey('export'), isFalse);
-
-    // 编辑时长上下限：提交 export 覆盖，default 取上限。
-    await t.enterText(find.byKey(const Key('highlight-duration-min')), '3');
-    await t.enterText(find.byKey(const Key('highlight-duration-max')), '15');
-    await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle();
-    expect(puts, hasLength(2));
-    saved = puts.last['config'] as Map;
-    expect(saved['export']['export_duration_seconds'], {'min': 3, 'max': 15, 'default': 15});
-    expect(saved['analysis']['min_highlights_per_episode'], 2);
-
-    // 非法时长被客户端拒绝，不发起保存。
-    await t.enterText(find.byKey(const Key('highlight-duration-max')), '99');
-    await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle();
-    expect(puts, hasLength(2));
-    expect(find.text('成片时长须为整数秒，且 3 ≤ 下限 ≤ 上限 ≤ 60'), findsOneWidget);
+    expect(saved['local']['whisper_cli_path'], r'W:\whisper.exe');
   });
 
   test('历史解码与回环验证仍可用于旧快照，不改变默认路由', () {

@@ -6,8 +6,61 @@ import (
 	"strings"
 	"testing"
 
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/user/store"
 )
+
+func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
+	local := DefaultLocal()
+	local.HighlightOverride = HighlightLocalOverrideCfg{
+		MinHighlightsPerEpisode: 2,
+		CandidateMaxSec:         15,
+		ScoringSelectionDisabled: true,
+	}
+	local.HighlightExportOverride = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}}
+	core := DefaultCoreProfile()
+	core.Highlight.Analysis.MinHighlightsPerEpisode = 1
+	core.Highlight.Analysis.CandidateMaxSec = 120
+	core.Highlight.Analysis.CandidateWorkers = 4
+	merged := MergeCore(local, core)
+	// 本地非零字段恒胜;未覆盖字段沿用服务器底值。
+	if merged.Highlight.Analysis.MinHighlightsPerEpisode != 2 || merged.Highlight.Analysis.CandidateMaxSec != 15 {
+		t.Fatalf("本地高光覆盖未恒胜: %+v", merged.Highlight.Analysis)
+	}
+	if merged.Highlight.Analysis.CandidateWorkers != 4 || merged.Highlight.Analysis.CandidateMinSec != core.Highlight.Analysis.CandidateMinSec {
+		t.Fatalf("未覆盖字段应沿用服务器底值: %+v", merged.Highlight.Analysis)
+	}
+	if !merged.Highlight.Analysis.ScoringSelectionDisabled {
+		t.Fatal("本地评分开关覆盖丢失")
+	}
+	if merged.HighlightExportOverride == nil || merged.HighlightExportOverride.ExportDurationSeconds.Max != 15 {
+		t.Fatalf("本地成片时长覆盖丢失: %+v", merged.HighlightExportOverride)
+	}
+	// 本地投影往返:覆盖子集落盘,服务器完整 analysis 不泄漏。
+	raw, err := MarshalLocal(merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "candidate_workers") || strings.Contains(string(raw), "stream_window_sec") {
+		t.Fatalf("服务器 analysis 泄漏到本地投影: %s", raw)
+	}
+	decoded, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatalf("本地覆盖投影解码失败: %v", err)
+	}
+	if decoded.HighlightOverride.MinHighlightsPerEpisode != 2 || decoded.HighlightOverride.CandidateMaxSec != 15 || !decoded.HighlightOverride.ScoringSelectionDisabled {
+		t.Fatalf("覆盖子集往返丢失: %+v", decoded.HighlightOverride)
+	}
+	if decoded.HighlightExportOverride == nil || decoded.HighlightExportOverride.ExportDurationSeconds.Max != 15 {
+		t.Fatalf("成片时长覆盖往返丢失: %+v", decoded.HighlightExportOverride)
+	}
+	// 零覆盖不改变既有本地投影字节(哈希稳定)。
+	plain := DefaultLocal()
+	plainRaw, _ := MarshalLocal(plain)
+	if strings.Contains(string(plainRaw), "min_highlights_per_episode") {
+		t.Fatalf("零覆盖不应落盘 analysis 字段: %s", plainRaw)
+	}
+}
 
 func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 	defaults := DefaultLocal()
@@ -21,11 +74,20 @@ func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 	var object map[string]any
 	_ = json.Unmarshal(raw, &object)
 	highlight := object["highlight"].(map[string]any)
-	if _, exists := highlight["analysis"]; exists {
-		t.Fatal("服务器 Analysis 泄漏到本地投影")
-	}
+	// 本地投影含高光本地覆盖子集(analysis),但不得泄漏服务器 scoring 或完整 analysis。
 	if _, exists := highlight["scoring"]; exists {
 		t.Fatal("服务器 Scoring 泄漏到本地投影")
+	}
+	if analysis, exists := highlight["analysis"]; exists {
+		am, ok := analysis.(map[string]any)
+		if !ok {
+			t.Fatalf("本地高光覆盖层须为对象: %v", analysis)
+		}
+		for _, serverKey := range []string{"candidate_workers", "stream_window_sec", "vad_enter_frames", "long_shot_step_sec"} {
+			if _, leaked := am[serverKey]; leaked {
+				t.Fatalf("服务器 Analysis 字段泄漏到本地投影: %s", serverKey)
+			}
+		}
 	}
 	highlight["unknown_future_group"] = map[string]any{"api_key": "must-not-survive"}
 	highlight["local"].(map[string]any)["whisper_threads"] = 7

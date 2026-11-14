@@ -33,6 +33,11 @@ type Config struct {
 	Concurrency        ConcurrencyCfg `json:"concurrency"`
 	Highlight          HighlightCfg   `json:"highlight"`
 	Env                EnvCfg         `json:"env"`
+	// HighlightOverride / HighlightExportOverride 是用户版本地高光覆盖层(管理版
+	// 子集),仅存在于本地投影 config.json,运行时经 MergeCore 恒胜叠加服务器高光。
+	// json:"-" 保证不进入完整配方/服务器 schema,也不改变既有配置字节与哈希。
+	HighlightOverride       HighlightLocalOverrideCfg `json:"-"`
+	HighlightExportOverride *HighlightExportCfg       `json:"-"`
 }
 type RangeF struct {
 	Min float64 `json:"min"`
@@ -335,7 +340,9 @@ func (c *Config) ZeroizeCore() {
 	windowDuration := c.Clip.Cropping.WindowDurationSec
 	overlay := c.Overlay
 	highlightLocal := c.Highlight.Local
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env}
+	highlightOverride := c.HighlightOverride
+	highlightExportOverride := c.HighlightExportOverride
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride}
 }
 
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -362,6 +369,10 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	out.Concurrency = core.Concurrency
 	out.Highlight = core.Highlight
 	out.Highlight.Local = local.Highlight.Local
+	// 高光与剪辑页同款层级叠加:服务器/base 高光为底,本地子集非零字段恒胜。
+	out.Highlight.Analysis = ApplyHighlightLocalOverride(core.Highlight.Analysis, local.HighlightOverride)
+	out.HighlightOverride = local.HighlightOverride
+	out.HighlightExportOverride = local.HighlightExportOverride
 	return &out
 }
 func (c *Config) CoreEmpty() bool {
@@ -580,6 +591,17 @@ var highlightAnalysisShape = map[string]any{
 var highlightScoringShape = map[string]any{
 	"provider": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "vision_enabled": nil,
 }
+
+// highlightLocalOverrideShape 用户版本地高光覆盖层(管理版 analysis 子集 + 评分开关)。
+var highlightLocalOverrideShape = map[string]any{
+	"min_highlight_score": nil, "min_completeness_score": nil,
+	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
+	"min_highlights_per_episode": nil, "max_highlights_per_episode": nil,
+	"scoring_selection_disabled": nil,
+}
+var highlightExportShape = map[string]any{
+	"export_duration_seconds": map[string]any{"min": nil, "max": nil, "default": nil},
+}
 var coreShape = map[string]any{
 	"master": map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
@@ -622,21 +644,39 @@ var coreShape = map[string]any{
 	},
 }
 
+// optionalShape 标记一个「可选 + 宽松」子域:键可缺省(零值=未覆盖),出现的键
+// 必须落在形状内(拒绝未知键),但不要求键集完整。用于用户版本地高光覆盖层。
+type optionalShape map[string]any
+
 func validateShape(raw json.RawMessage, shape map[string]any, path string) error {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
 		return fmt.Errorf("%s 须为对象", path)
 	}
-	if len(object) != len(shape) {
+	required := 0
+	for _, child := range shape {
+		if _, ok := child.(optionalShape); !ok {
+			required++
+		}
+	}
+	if len(object) < required || len(object) > len(shape) {
 		return fmt.Errorf("%s 字段不完整或包含旧字段", path)
 	}
 	for key, child := range shape {
 		value, ok := object[key]
 		if !ok {
+			if _, isOptional := child.(optionalShape); isOptional {
+				continue
+			}
 			return fmt.Errorf("缺少配置字段 %s.%s", path, key)
 		}
-		if childShape, ok := child.(map[string]any); ok {
+		switch childShape := child.(type) {
+		case map[string]any:
 			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
+		case optionalShape:
+			if err := validateLooseShape(value, map[string]any(childShape), path+"."+key); err != nil {
 				return err
 			}
 		}
@@ -644,6 +684,26 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	for key := range object {
 		if _, ok := shape[key]; !ok {
 			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
+		}
+	}
+	return nil
+}
+
+// validateLooseShape 校验可选子域:键可缺省,出现的键须在形状内且类型合法。
+func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) error {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+		return fmt.Errorf("%s 须为对象", path)
+	}
+	for key, value := range object {
+		child, ok := shape[key]
+		if !ok {
+			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
+		}
+		if childShape, ok := child.(map[string]any); ok {
+			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -758,19 +818,42 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 			merged = nil
 		}
 	}
+	result := map[string]json.RawMessage{}
 	if merged == nil {
-		object["highlight"] = json.RawMessage(`{"local":null}`)
+		result["local"] = json.RawMessage(`null`)
 	} else {
 		localValue, err := json.Marshal(merged)
 		if err != nil {
 			return nil, err
 		}
-		value, err := json.Marshal(map[string]json.RawMessage{"local": localValue})
-		if err != nil {
-			return nil, err
-		}
-		object["highlight"] = value
+		result["local"] = localValue
 	}
+	// 本地高光覆盖层(管理版 analysis 子集 + 成片时长)随投影保留;未知键宽松丢弃。
+	// 空覆盖不落 analysis 键,保持零覆盖配置字节稳定(哈希/历史对账不受影响)。
+	if analysisRaw, ok := highlight["analysis"]; ok {
+		var analysis map[string]json.RawMessage
+		if err := json.Unmarshal(analysisRaw, &analysis); err == nil && analysis != nil {
+			cleaned := map[string]json.RawMessage{}
+			for key := range highlightLocalOverrideShape {
+				if value, exists := analysis[key]; exists {
+					cleaned[key] = value
+				}
+			}
+			if len(cleaned) > 0 {
+				if value, err := json.Marshal(cleaned); err == nil {
+					result["analysis"] = value
+				}
+			}
+		}
+	}
+	if exportRaw, ok := highlight["export"]; ok {
+		result["export"] = exportRaw
+	}
+	value, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	object["highlight"] = value
 	return json.Marshal(object)
 }
 
@@ -839,7 +922,7 @@ var localShape = map[string]any{
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay":   coreShape["overlay"],
-	"highlight": map[string]any{"local": highlightLocalShape},
+	"highlight": map[string]any{"local": highlightLocalShape, "analysis": optionalShape(highlightLocalOverrideShape), "export": optionalShape(highlightExportShape)},
 	"env":       map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
 }
 
@@ -861,7 +944,9 @@ type localProjection struct {
 	} `json:"clip"`
 	Overlay   OverlayCfg `json:"overlay"`
 	Highlight struct {
-		Local HighlightLocalCfg `json:"local"`
+		Local    HighlightLocalCfg          `json:"local"`
+		Analysis *HighlightLocalOverrideCfg `json:"analysis,omitempty"`
+		Export   *HighlightExportCfg        `json:"export,omitempty"`
 	} `json:"highlight"`
 	Env EnvCfg `json:"env"`
 }
@@ -872,6 +957,11 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
 	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
 	p.Highlight.Local = c.Highlight.Local
+	if !c.HighlightOverride.IsZero() {
+		override := c.HighlightOverride
+		p.Highlight.Analysis = &override
+	}
+	p.Highlight.Export = c.HighlightExportOverride
 	return p
 }
 
@@ -911,6 +1001,10 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
 	c.Highlight.Local = p.Highlight.Local
+	if p.Highlight.Analysis != nil {
+		c.HighlightOverride = *p.Highlight.Analysis
+	}
+	c.HighlightExportOverride = p.Highlight.Export
 	c.Env = p.Env
 	c.ZeroizeCore()
 	return c, nil

@@ -173,11 +173,13 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 语义:开启的页 = 本地管理该节配置,执行批次任务时本地值覆盖服务端下发的同名字段
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
-/// 当前开放裁剪模式、截取区间、首尾拼接和「蒙版」配置;
-/// 两者均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
-/// 注意:高光页(highlight)走独立 highlight-config API,不属于通用 config.json
-/// 本地覆盖域,故不在本集合(=visibleConfigTopKeys),仅在侧栏可见(见 app_shell)。
-const kEnabledConfigNavIds = <String>{'clip', 'overlay'};
+/// 当前开放裁剪模式、截取区间、首尾拼接、「蒙版」与「高光」配置;
+/// 均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
+/// 高光页(highlight)走剪辑页同款本地覆盖机制:可编辑子集(质量门槛/候选窗口/
+/// 成片时长/评分开关)落 config.json 本地投影(highlight.analysis/export),
+/// 执行时本地值恒胜服务器下发(见后端 config.MergeCore / ApplyHighlightLocalOverride);
+/// Whisper 模型路径仍由独立 highlight-config API 管理(见 HighlightConfigCard)。
+const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
   ConfigPage('master', '前段切片', '核心参数由服务器按任务下发(只读)', [
@@ -217,7 +219,36 @@ final configPages = <ConfigPage>[
           hint: '选择本地视频，拼接到正文之后'),
     ], section: '拼接'),
   ]),
-  ConfigPage('highlight', '高光', '高光成片时长上下限与每集保底数,本地覆盖服务器下发(仅对新建高光任务生效)', []),
+  ConfigPage('highlight', '高光', '管理版高光配置的可编辑子集,本地覆盖服务器下发(仅对新建高光任务生效)', [
+    FieldGroup('高光质量门槛', '评分门槛与每集选取数量;本地非空值恒胜服务器下发', [
+      FieldDef('highlight.analysis.min_highlight_score', '高光质量门槛', FieldKind.decimal,
+          hint: '0～1,越高越严格;留空沿用服务器'),
+      FieldDef('highlight.analysis.min_completeness_score', '完整度门槛', FieldKind.decimal,
+          hint: '0～1;留空沿用服务器'),
+      FieldDef('highlight.analysis.min_highlights_per_episode', '每集最少高光数', FieldKind.integer,
+          hint: '每集保底产出数;留空沿用服务器'),
+      FieldDef('highlight.analysis.max_highlights_per_episode', '每集最多高光数', FieldKind.integer,
+          hint: '每集上限;留空沿用服务器'),
+    ]),
+    FieldGroup('候选窗口', '候选片段时长 sizing;本地非空值恒胜服务器下发', [
+      FieldDef('highlight.analysis.candidate_min_sec', '候选最短秒数', FieldKind.decimal,
+          hint: '留空沿用服务器'),
+      FieldDef('highlight.analysis.candidate_target_sec', '候选目标秒数', FieldKind.decimal,
+          hint: '留空沿用服务器'),
+      FieldDef('highlight.analysis.candidate_max_sec', '候选最长秒数', FieldKind.decimal,
+          hint: '留空沿用服务器'),
+    ]),
+    FieldGroup('成片时长', '最终高光成片时长上下限(整数秒),本地覆盖服务器下发策略', [
+      FieldDef('highlight.export.export_duration_seconds', '成片时长区间', FieldKind.range,
+          sliderMin: 3, sliderMax: 60, unit: '秒', rangeInteger: true,
+          hardMin: 3, hardMax: 60,
+          hint: '3 ≤ 下限 ≤ 上限 ≤ 60;按内容自动选长,每条仅取单集连续区间'),
+    ]),
+    FieldGroup('评分选择', '本机执行模式,不由服务器下发', [
+      FieldDef('highlight.analysis.scoring_selection_disabled', '跳过评分(全部候选出片)', FieldKind.bool,
+          hint: '开启后跳过评分,所有候选窗口直接直裁出片,忽略目标数与每集上限'),
+    ]),
+  ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
       FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
@@ -521,7 +552,7 @@ class ConfigHistEntry {
 /// 用户版「本地版本管理」只覆盖界面上可见(本地管理)的配置域。
 /// 与 [kEnabledConfigNavIds] 保持一致:秘方域(master/dedup/encoding/spec/concurrency)
 /// 由服务器按任务下发到内存、绝不落盘,不进本地版本;legacy 顶层键一律拒绝。
-const visibleConfigTopKeys = <String>{'clip', 'overlay'};
+const visibleConfigTopKeys = <String>{'clip', 'overlay', 'highlight'};
 
 /// 校验一份「本地版本」JSON(拷贝配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
 /// 返回 null=合法;否则返回中文错误串。规则:

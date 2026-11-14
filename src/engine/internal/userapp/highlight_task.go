@@ -171,6 +171,7 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		if err != nil {
 			return err
 		}
+		current = s.applyLocalHighlightOverlay(current)
 		if current.ModelExecution == string(domain.ModelExecutionLocal) {
 			updated, err := config.WithLocalHighlightExecution(tk.ParamsJSON, current)
 			if err != nil {
@@ -219,6 +220,7 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		if err != nil {
 			return err
 		}
+		public = s.applyLocalHighlightOverlay(public)
 		ref := config.HighlightConfigRef(resolved.ConfigRef)
 		updated, err := config.WithCloudHighlightExecution(tk.ParamsJSON, public, current.Local, ref)
 		if err != nil {

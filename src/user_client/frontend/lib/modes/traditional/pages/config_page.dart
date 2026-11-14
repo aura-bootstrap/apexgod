@@ -171,27 +171,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final active = widget.page;
-    // 服务器托管配置页只读；本地开放裁剪、首尾拼接与蒙版配置。
+    // 服务器托管配置页只读；本地开放裁剪、首尾拼接、蒙版与高光配置。
     if (active.serverManaged) return _ServerManagedPage(page: active);
-    // 高光页用独立卡片(高光配置 API,非通用 config API),不走分组/导航工作区。
-    if (active.navId == 'highlight') {
-      return CenteredContent(
-        child: ListView(
-          key: const ValueKey('config-body-highlight'),
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-          children: [
-            PageBanner(
-              icon: _navIcon(active.navId),
-              breadcrumb: '配置',
-              title: active.title,
-              subtitle: active.subtitle,
-            ),
-            const SizedBox(height: 14),
-            HighlightConfigCard(client: widget.state.client),
-          ],
-        ),
-      );
-    }
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final showNav = _navVisible && wide;
     final st = widget.state;
@@ -269,6 +250,10 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                     children: [
                       if (active.navId == 'encoding') ...[
                         _FFmpegStatus(state: st),
+                        const SizedBox(height: 16),
+                      ],
+                      if (active.navId == 'highlight') ...[
+                        HighlightConfigCard(client: widget.state.client),
                         const SizedBox(height: 16),
                       ],
                       for (final g in active.groups) ...[

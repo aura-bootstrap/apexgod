@@ -102,6 +102,54 @@ type HighlightCfg struct {
 	Scoring  HighlightScoringCfg  `json:"scoring"`
 }
 
+// HighlightLocalOverrideCfg 是用户版本地高光覆盖层,取管理版 analysis 的子集
+// (质量与选取 + 音频候选窗口)外加本机评分选择开关。与剪辑页同款层级叠加:
+// 运行时以服务器/base 高光配置为底,本地非零字段恒胜同名字段(见 MergeCore /
+// ApplyHighlightLocalOverride);零值表示未覆盖,沿用底值。omitempty 保证未编辑
+// 时不落盘、不改变既有配置字节。成片时长上下限另由 HighlightExportCfg 承载。
+type HighlightLocalOverrideCfg struct {
+	MinHighlightScore        float64 `json:"min_highlight_score,omitempty"`
+	MinCompletenessScore     float64 `json:"min_completeness_score,omitempty"`
+	CandidateMinSec          float64 `json:"candidate_min_sec,omitempty"`
+	CandidateTargetSec       float64 `json:"candidate_target_sec,omitempty"`
+	CandidateMaxSec          float64 `json:"candidate_max_sec,omitempty"`
+	MinHighlightsPerEpisode  int     `json:"min_highlights_per_episode,omitempty"`
+	MaxHighlightsPerEpisode  int     `json:"max_highlights_per_episode,omitempty"`
+	ScoringSelectionDisabled bool    `json:"scoring_selection_disabled,omitempty"`
+}
+
+func (o HighlightLocalOverrideCfg) IsZero() bool { return o == HighlightLocalOverrideCfg{} }
+
+// ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅非零本地字段
+// 恒胜,其余沿用底值(宽松覆盖)。评分开关为 bool,显式 true 才覆盖。
+func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOverrideCfg) HighlightAnalysisCfg {
+	if o.MinHighlightScore != 0 {
+		base.MinHighlightScore = o.MinHighlightScore
+	}
+	if o.MinCompletenessScore != 0 {
+		base.MinCompletenessScore = o.MinCompletenessScore
+	}
+	if o.CandidateMinSec != 0 {
+		base.CandidateMinSec = o.CandidateMinSec
+	}
+	if o.CandidateTargetSec != 0 {
+		base.CandidateTargetSec = o.CandidateTargetSec
+	}
+	if o.CandidateMaxSec != 0 {
+		base.CandidateMaxSec = o.CandidateMaxSec
+	}
+	if o.MinHighlightsPerEpisode != 0 {
+		base.MinHighlightsPerEpisode = o.MinHighlightsPerEpisode
+	}
+	if o.MaxHighlightsPerEpisode != 0 {
+		base.MaxHighlightsPerEpisode = o.MaxHighlightsPerEpisode
+	}
+	if o.ScoringSelectionDisabled {
+		base.ScoringSelectionDisabled = true
+	}
+	return base
+}
+
 // HighlightConfigRef 是传统高光轨道的不可变、非秘密执行引用。
 type HighlightConfigRef struct {
 	Track          string `json:"track"`
@@ -361,6 +409,54 @@ func (c *Config) validateHighlight() []FieldError {
 		}
 		if s.Provider == "deepseek" && s.VisionEnabled {
 			add("highlight.scoring.vision_enabled", "DeepSeek 文本模型不能启用视觉输入")
+		}
+	}
+	errs = append(errs, c.validateHighlightOverride()...)
+	return errs
+}
+
+// validateHighlightOverride 校验用户版本地高光覆盖子集(管理版子集 + 成片时长)。
+// 覆盖层为部分字段:仅校验已设(非零)字段,跨字段约束仅在两端都已设时生效。
+func (c *Config) validateHighlightOverride() []FieldError {
+	var errs []FieldError
+	add := func(field, msg string) { errs = append(errs, FieldError{Field: field, Msg: msg}) }
+	o := c.HighlightOverride
+	if o.MinHighlightScore != 0 && (!finite(o.MinHighlightScore) || o.MinHighlightScore < 0 || o.MinHighlightScore > 1) {
+		add("highlight.analysis.min_highlight_score", "须为 0..1 的有限数")
+	}
+	if o.MinCompletenessScore != 0 && (!finite(o.MinCompletenessScore) || o.MinCompletenessScore < 0 || o.MinCompletenessScore > 1) {
+		add("highlight.analysis.min_completeness_score", "须为 0..1 的有限数")
+	}
+	for _, item := range []struct {
+		field string
+		value float64
+	}{
+		{"highlight.analysis.candidate_min_sec", o.CandidateMinSec},
+		{"highlight.analysis.candidate_target_sec", o.CandidateTargetSec},
+		{"highlight.analysis.candidate_max_sec", o.CandidateMaxSec},
+	} {
+		if item.value != 0 && (!finite(item.value) || item.value <= 0 || item.value > 600) {
+			add(item.field, "须为 0..600 的正有限秒数")
+		}
+	}
+	if o.CandidateMinSec != 0 && o.CandidateTargetSec != 0 && o.CandidateMinSec > o.CandidateTargetSec {
+		add("highlight.analysis.candidate_target_sec", "候选最短不得大于目标秒数")
+	}
+	if o.CandidateTargetSec != 0 && o.CandidateMaxSec != 0 && o.CandidateTargetSec > o.CandidateMaxSec {
+		add("highlight.analysis.candidate_max_sec", "候选目标不得大于最长秒数")
+	}
+	if o.MinHighlightsPerEpisode != 0 && (o.MinHighlightsPerEpisode < 1 || o.MinHighlightsPerEpisode > 9999) {
+		add("highlight.analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+	}
+	if o.MaxHighlightsPerEpisode != 0 && (o.MaxHighlightsPerEpisode < 1 || o.MaxHighlightsPerEpisode > 9999) {
+		add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
+	}
+	if o.MinHighlightsPerEpisode != 0 && o.MaxHighlightsPerEpisode != 0 && o.MinHighlightsPerEpisode > o.MaxHighlightsPerEpisode {
+		add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
+	}
+	if c.HighlightExportOverride != nil {
+		if err := c.HighlightExportOverride.Validate(); err != nil {
+			add("highlight.export.export_duration_seconds", err.Error())
 		}
 	}
 	return errs
