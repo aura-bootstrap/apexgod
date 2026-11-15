@@ -231,6 +231,58 @@ void main() {
     expect(logPos().pixels, logPos().maxScrollExtent);
   });
 
+  testWidgets('运行日志:放大窗——大字号独立跟随,退出放大回到内嵌', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 9, status: 'running')];
+    state.selectedTaskId = 9;
+    for (var i = 0; i < 80; i++) {
+      state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
+    }
+    await pump(t, state);
+    expect(find.byKey(const Key('run-log-console-zoom')), findsNothing);
+    await t.tap(find.byTooltip('放大查看日志'));
+    await t.pumpAndSettle();
+    const zoomKey = Key('run-log-console-zoom');
+    expect(find.byKey(zoomKey), findsOneWidget);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+    // 放大窗占满屏幕留边;日志字号 14,内嵌保持 12。
+    // 两窗都跟随到底,取末行(屏内可见)断言字号;首行已滚出屏外被回收。
+    expect(t.getSize(find.byKey(zoomKey)), const Size(1184, 764));
+    RichText lineOf(Key k) => t.widget<RichText>(find.descendant(
+        of: find.byKey(k),
+        matching: find.byWidgetPredicate((w) =>
+            w is RichText && w.text.toPlainText() == '[12:50:00] 日志行 79')));
+    expect(lineOf(zoomKey).text.style!.fontSize, 14);
+    expect(lineOf(const Key('run-log-console')).text.style!.fontSize, 12);
+
+    final zoomList = find.descendant(
+        of: find.byKey(zoomKey), matching: find.byType(Scrollable));
+    ScrollPosition zoomPos() => t.state<ScrollableState>(zoomList).position;
+    expect(zoomPos().pixels, zoomPos().maxScrollExtent);
+    await t.drag(zoomList, const Offset(0, 200));
+    await t.pumpAndSettle();
+    expect(
+        find.descendant(of: find.byKey(zoomKey), matching: find.text('已暂停')),
+        findsOneWidget);
+    // 内嵌控制台不受放大窗内操作影响,仍在跟随
+    expect(find.text('跟随中'), findsOneWidget);
+    final paused = zoomPos().pixels;
+    for (var i = 0; i < 5; i++) {
+      state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));
+    }
+    await pump(t, state);
+    expect(zoomPos().pixels, paused);
+    await t.tap(find.byKey(const Key('run-log-follow-zoom')));
+    await t.pumpAndSettle();
+    expect(zoomPos().pixels, zoomPos().maxScrollExtent);
+
+    await t.tap(find.descendant(
+        of: find.byKey(zoomKey), matching: find.byTooltip('退出放大')));
+    await t.pumpAndSettle();
+    expect(find.byKey(zoomKey), findsNothing);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+  });
+
   test('版本卡相位消息:pct<0 只更新状态文本,正常进度顺带清除', () {
     final st = makeState();
     st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));

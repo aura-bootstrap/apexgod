@@ -452,6 +452,77 @@ void main() {
     expect(logPos().pixels, logPos().maxScrollExtent);
   });
 
+  testWidgets('RunPage log zoom window enlarges font with independent follow and exits back to inline',
+      (tester) async {
+    setSurface(tester);
+    tester.view.physicalSize = const Size(1440, 1600);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    harness.state.taskList = [
+      TaskInfo(
+        sequence: 1,
+        id: 'job-zoom',
+        name: '放大任务',
+        status: 'running',
+        remoteStatus: 'running',
+        runRequested: true,
+        createdAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+        updatedAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+      ),
+    ];
+    harness.state.selectedTaskId = 'job-zoom';
+    for (var i = 0; i < 80; i++) {
+      harness.state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
+    }
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('run-log-console-zoom')), findsNothing);
+    await tester.tap(find.byTooltip('放大查看日志'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    const zoomKey = Key('run-log-console-zoom');
+    expect(find.byKey(zoomKey), findsOneWidget);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+    // 放大窗占满屏幕留边;日志字号 14,内嵌保持 12。
+    // 两窗都跟随到底,取末行(屏内可见)断言字号;首行已滚出屏外被回收。
+    expect(tester.getSize(find.byKey(zoomKey)), const Size(1344, 1504));
+    RichText lineOf(Key k) => tester.widget<RichText>(find.descendant(
+        of: find.byKey(k),
+        matching: find.byWidgetPredicate((w) =>
+            w is RichText && w.text.toPlainText() == '[12:50:00] 日志行 79')));
+    expect(lineOf(zoomKey).text.style!.fontSize, 14);
+    expect(lineOf(const Key('run-log-console')).text.style!.fontSize, 12);
+
+    final zoomList = find.descendant(
+        of: find.byKey(zoomKey), matching: find.byType(Scrollable));
+    ScrollPosition zoomPos() => tester.state<ScrollableState>(zoomList).position;
+    expect(zoomPos().pixels, zoomPos().maxScrollExtent);
+    await tester.drag(zoomList, const Offset(0, 200));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+        find.descendant(of: find.byKey(zoomKey), matching: find.text('已暂停')),
+        findsOneWidget);
+    // 内嵌控制台不受放大窗内操作影响,仍在跟随
+    expect(find.text('跟随中'), findsOneWidget);
+    final paused = zoomPos().pixels;
+    for (var i = 0; i < 5; i++) {
+      harness.state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));
+    }
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(zoomPos().pixels, paused);
+    await tester.tap(find.byKey(const Key('run-log-follow-zoom')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(zoomPos().pixels, zoomPos().maxScrollExtent);
+
+    await tester.tap(find.descendant(
+        of: find.byKey(zoomKey), matching: find.byTooltip('退出放大')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(zoomKey), findsNothing);
+    expect(find.byKey(const Key('run-log-console')), findsOneWidget);
+  });
+
   testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
     final detail = detailWith(

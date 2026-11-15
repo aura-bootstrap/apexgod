@@ -21,24 +21,7 @@ class RunPage extends StatefulWidget {
 }
 
 class _RunPageState extends State<RunPage> {
-  final _logScroll = ScrollController();
-  bool _followLogs = true;
-  double _lastLogPixels = 0;
-
   AppState get st => widget.state;
-
-  @override
-  void initState() {
-    super.initState();
-    _logScroll.addListener(_onLogScroll);
-  }
-
-  @override
-  void dispose() {
-    _logScroll.removeListener(_onLogScroll);
-    _logScroll.dispose();
-    super.dispose();
-  }
 
   Future<void> _start() async {
     final id = st.selectedTaskId;
@@ -81,44 +64,8 @@ class _RunPageState extends State<RunPage> {
     TopToast.show(context, msg, error: error);
   }
 
-  Future<void> _copyLogs() async {
-    final logs = st.logs;
-    if (logs.isEmpty) {
-      _toast('暂无日志可复制');
-      return;
-    }
-    await Clipboard.setData(ClipboardData(
-        text: logs.map((l) => '[${l.ts}] ${l.text}').join('\n')));
-    _toast('已复制 ${logs.length} 行日志');
-  }
-
-  void _scrollLogToEnd() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_logScroll.hasClients) {
-        _logScroll.jumpTo(_logScroll.position.maxScrollExtent);
-      }
-    });
-  }
-
-  /// 向上翻暂停跟随、翻回底部恢复。只认真实位移:新日志撑大
-  /// maxScrollExtent 时 pixels 不变,不能据此误暂停跟随。
-  void _onLogScroll() {
-    if (!_logScroll.hasClients) return;
-    final pos = _logScroll.position;
-    if (pos.pixels == _lastLogPixels) return;
-    _lastLogPixels = pos.pixels;
-    final atBottom = pos.pixels >= pos.maxScrollExtent - 8;
-    if (atBottom != _followLogs) setState(() => _followLogs = atBottom);
-  }
-
-  void _toggleFollow() {
-    setState(() => _followLogs = !_followLogs);
-    if (_followLogs) _scrollLogToEnd();
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_followLogs) _scrollLogToEnd();
     final tk = st.selectedTask;
     final showLogs = st.logs.isNotEmpty || (tk != null && !tk.canRun);
     return CenteredContent(
@@ -139,7 +86,7 @@ class _RunPageState extends State<RunPage> {
                 _artifactsCard(tk),
                 if (showLogs) ...[
                   const SizedBox(height: 16),
-                  _logConsole(),
+                  _LogConsole(state: st),
                 ],
               ],
             ],
@@ -506,71 +453,185 @@ class _RunPageState extends State<RunPage> {
     );
   }
 
-  Widget _logConsole() {
-    return Builder(builder: (context) {
-      final t = context.tokens;
-      return Container(
-        key: const Key('run-log-console'),
-        decoration: BoxDecoration(
-          color: t.consoleBg,
-          borderRadius: BorderRadius.circular(AppConst.radiusCard),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
-            ),
-            child: Row(children: [
-              _dot(const Color(0xFFFF5F57)),
-              _dot(const Color(0xFFFEBC2E)),
-              _dot(const Color(0xFF28C840)),
-              const SizedBox(width: 8),
-              const Text('运行日志',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF9AA6BC))),
-              const Spacer(),
-              Text('最近 ${AppState.maxLogs} 行',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
-              const SizedBox(width: 8),
-              _followToggle(),
-              IconButton(
-                onPressed: _copyLogs,
-                icon: const Icon(Icons.copy_all, size: 14),
-                color: const Color(0xFF9AA6BC),
-                tooltip: '复制全部日志',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              ),
-            ]),
+}
+
+/// 日志控制台:内嵌与放大窗共用,跟随/暂停/复制同一套逻辑。
+/// 放大窗是独立 dialog 路由(不在页面的 ListenableBuilder 下),
+/// 故这里自行监听 AppState 刷新。
+class _LogConsole extends StatefulWidget {
+  final AppState state;
+  final bool zoomed;
+  const _LogConsole({required this.state, this.zoomed = false});
+
+  @override
+  State<_LogConsole> createState() => _LogConsoleState();
+}
+
+class _LogConsoleState extends State<_LogConsole> {
+  final _scroll = ScrollController();
+  bool _follow = true;
+  double _lastPixels = 0;
+
+  AppState get st => widget.state;
+  bool get zoomed => widget.zoomed;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    st.addListener(_onState);
+  }
+
+  @override
+  void dispose() {
+    st.removeListener(_onState);
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onState() {
+    if (mounted) setState(() {});
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  /// 向上翻暂停跟随、翻回底部恢复。只认真实位移:新日志撑大
+  /// maxScrollExtent 时 pixels 不变,不能据此误暂停跟随。
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    if (pos.pixels == _lastPixels) return;
+    _lastPixels = pos.pixels;
+    final atBottom = pos.pixels >= pos.maxScrollExtent - 8;
+    if (atBottom != _follow) setState(() => _follow = atBottom);
+  }
+
+  void _toggleFollow() {
+    setState(() => _follow = !_follow);
+    if (_follow) _scrollToEnd();
+  }
+
+  /// 一键复制控制台全部日志(纯文本,每行「[时间] 内容」,适合直接发给客服/开发)
+  Future<void> _copyLogs() async {
+    final logs = st.logs;
+    if (logs.isEmpty) {
+      TopToast.show(context, '暂无日志可复制');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(
+        text: logs.map((l) => '[${l.ts}] ${l.text}').join('\n')));
+    if (mounted) TopToast.show(context, '已复制 ${logs.length} 行日志');
+  }
+
+  void _openZoom() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(24),
+        child: _LogConsole(state: st, zoomed: true),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_follow) _scrollToEnd();
+    final t = context.tokens;
+    final screen = MediaQuery.sizeOf(context);
+    final console = Container(
+      key: Key(zoomed ? 'run-log-console-zoom' : 'run-log-console'),
+      decoration: BoxDecoration(
+        color: t.consoleBg,
+        borderRadius: BorderRadius.circular(AppConst.radiusCard),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
           ),
+          child: Row(children: [
+            _dot(const Color(0xFFFF5F57)),
+            _dot(const Color(0xFFFEBC2E)),
+            _dot(const Color(0xFF28C840)),
+            const SizedBox(width: 8),
+            const Text('运行日志',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF9AA6BC))),
+            const Spacer(),
+            Text('最近 ${AppState.maxLogs} 行',
+                style: const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+            const SizedBox(width: 8),
+            _followToggle(),
+            IconButton(
+              onPressed: zoomed ? () => Navigator.pop(context) : _openZoom,
+              icon: Icon(zoomed ? Icons.close_fullscreen : Icons.open_in_full,
+                  size: 14),
+              color: const Color(0xFF9AA6BC),
+              tooltip: zoomed ? '退出放大' : '放大查看日志',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
+            IconButton(
+              onPressed: _copyLogs,
+              icon: const Icon(Icons.copy_all, size: 14),
+              color: const Color(0xFF9AA6BC),
+              tooltip: '复制全部日志',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
+          ]),
+        ),
+        if (zoomed)
+          Expanded(child: _logBody())
+        else
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 150, maxHeight: 210),
-            child: st.logs.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('任务状态变化和引擎日志会显示在这里',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF5C6A85))),
-                    ),
-                  )
-                : ListView(
-                    controller: _logScroll,
-                    shrinkWrap: true,
-                    // 全量布局:懒布局的估算高度会让跟随跳底/回底判定失准
-                    cacheExtent: 1000000,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                    children: [for (final l in st.logs) _logLine(l)],
-                  ),
+            child: _logBody(),
           ),
-        ]),
+      ]),
+    );
+    return zoomed
+        ? SizedBox(
+            width: screen.width - 96,
+            height: screen.height - 96,
+            child: console)
+        : console;
+  }
+
+  Widget _logBody() {
+    if (st.logs.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(18),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text('任务状态变化和引擎日志会显示在这里',
+              style: TextStyle(fontSize: 12, color: Color(0xFF5C6A85))),
+        ),
       );
-    });
+    }
+    return ListView(
+      controller: _scroll,
+      shrinkWrap: !zoomed,
+      // 全量布局:懒布局的估算高度会让跟随跳底/回底判定失准
+      cacheExtent: 1000000,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      children: [for (final l in st.logs) _logLine(l)],
+    );
   }
 
   Widget _logLine(LogLine l) {
@@ -591,7 +652,7 @@ class _RunPageState extends State<RunPage> {
       ]),
       style: TextStyle(
           fontFamily: AppConst.fontMono,
-          fontSize: 12,
+          fontSize: zoomed ? 14 : 12,
           height: 1.85,
           color: color,
           fontWeight: l.kind == LogKind.stage
@@ -601,12 +662,12 @@ class _RunPageState extends State<RunPage> {
   }
 
   Widget _followToggle() {
-    final on = _followLogs;
+    final on = _follow;
     final color = on ? const Color(0xFF4ADE80) : const Color(0xFF9AA6BC);
     return Tooltip(
       message: on ? '暂停跟随,向上翻看历史日志' : '恢复跟随并滚到最新日志',
       child: InkWell(
-        key: const Key('run-log-follow'),
+        key: Key(zoomed ? 'run-log-follow-zoom' : 'run-log-follow'),
         onTap: _toggleFollow,
         borderRadius: BorderRadius.circular(6),
         child: Container(
