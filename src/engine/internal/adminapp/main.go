@@ -15,6 +15,7 @@ import (
 
 	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/dataroot"
+	"fengshen-slicer/engine/internal/shared/pidfile"
 )
 
 func Run() {
@@ -46,6 +47,12 @@ func Run() {
 	}
 	dataroot.Migrate(channel.Admin, exeDir, "")
 	srv.rememberStore = newFileRememberStore(configRoot, os.Getenv)
+	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。
+	pidPath := filepath.Join(configRoot, "engine-admin.pid")
+	if err := pidfile.Write(pidPath); err != nil {
+		fmt.Fprintln(os.Stderr, "PID 文件写入失败:", err)
+	}
+	defer pidfile.Remove(pidPath)
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

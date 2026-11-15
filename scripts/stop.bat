@@ -26,7 +26,11 @@ exit /b %ERRORLEVEL%
 set "CHANNEL=%~1"
 set "ROOT=%~dp0.."
 for %%I in ("%ROOT%") do set "ROOT=%%~fI"
-set "PIDFILE=%ROOT%\bin\engine-%CHANNEL%.pid"
+set "CONFIG_ROOT=%USERPROFILE%\.fengshen\slicer\%CHANNEL%"
+if defined FENGSHEN_DATA_DIR set "CONFIG_ROOT=%FENGSHEN_DATA_DIR%"
+set "PIDFILE=%CONFIG_ROOT%\engine-%CHANNEL%.pid"
+rem Legacy fallbacks so instances started before the config-root move can still be stopped.
+if not exist "%PIDFILE%" set "PIDFILE=%ROOT%\bin\engine-%CHANNEL%.pid"
 if not exist "%PIDFILE%" set "PIDFILE=%USERPROFILE%\.fengshen\engine-%CHANNEL%.pid"
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"

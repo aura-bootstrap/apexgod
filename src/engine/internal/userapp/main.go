@@ -31,6 +31,7 @@ import (
 	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/shared/dataroot"
+	"fengshen-slicer/engine/internal/shared/pidfile"
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/user/cardkey"
@@ -108,6 +109,13 @@ func Run() {
 	}
 	defer unlock()
 
+	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。
+	pidPath := filepath.Join(configRoot, "engine-user.pid")
+	if err := pidfile.Write(pidPath); err != nil {
+		fmt.Fprintln(os.Stderr, "PID 文件写入失败:", err)
+	}
+	defer pidfile.Remove(pidPath)
+
 	dataroot.Migrate(channel.User, exeDir, dataRoot)
 	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
@@ -140,6 +148,7 @@ func Run() {
 	if !*standalone {
 		go func() {
 			io.Copy(io.Discard, os.Stdin)
+			pidfile.Remove(pidPath) // os.Exit 跳过 defer,孤儿退出前自行清账
 			os.Exit(0)
 		}()
 	}

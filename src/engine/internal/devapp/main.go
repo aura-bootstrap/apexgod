@@ -25,6 +25,7 @@ import (
 	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/shared/dataroot"
+	"fengshen-slicer/engine/internal/shared/pidfile"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/deps"
@@ -115,6 +116,12 @@ func Run() {
 		os.Exit(1)
 	}
 	defer srv.close()
+	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。
+	pidPath := filepath.Join(configRoot, "engine-dev.pid")
+	if err := pidfile.Write(pidPath); err != nil {
+		fmt.Fprintln(os.Stderr, "PID 文件写入失败:", err)
+	}
+	defer pidfile.Remove(pidPath)
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug, Msg: "构建变体: " + build.Flavor})
 	// 传统模式(V2 切片链)启动迁移:旧全量 config.json 拆分 seeding 必须先于命名模板迁移

@@ -25,18 +25,23 @@ if not exist "%ENGINE%" (
     exit /b 1
 )
 
-set "STATE_DIR=%BIN%"
 set "LOGDIR=%BIN%\logs"
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
-set "PIDFILE=%STATE_DIR%\engine-%CHANNEL%.pid"
+rem PID lives in the channel config root, same rule as the engine's dataroot.ConfigRoot:
+rem FENGSHEN_DATA_DIR > ~/.fengshen/slicer/<channel>. The engine also self-registers there
+rem so UI-launched instances are visible to restart checks.
+set "CONFIG_ROOT=%USERPROFILE%\.fengshen\slicer\%CHANNEL%"
+if defined FENGSHEN_DATA_DIR set "CONFIG_ROOT=%FENGSHEN_DATA_DIR%"
+if not exist "%CONFIG_ROOT%" mkdir "%CONFIG_ROOT%"
+set "PIDFILE=%CONFIG_ROOT%\engine-%CHANNEL%.pid"
 set "OUTLOG=%LOGDIR%\engine-%CHANNEL%.out.log"
 set "ERRLOG=%LOGDIR%\engine-%CHANNEL%.err.log"
 
-rem Migrate pre-existing user-profile runtime state (pid/stdout/stderr) back to exeDir.
-rem ~/.fengshen is now the config-root parent (~/.fengshen/slicer/<channel>): only move
-rem the legacy launcher files, NEVER remove the parent dir. Config/logs themselves are
-rem resolved by the engine; FENGSHEN_DATA_DIR is inherited for per-instance sandbox isolation.
+rem Migrate legacy launcher state: pid from bin\ and ~/.fengshen top level, logs from
+rem ~/.fengshen top level. ~/.fengshen is the config-root parent: NEVER remove it.
+rem Launcher logs stay in bin\logs; config/logs themselves are resolved by the engine.
 set "LEGACY=%USERPROFILE%\.fengshen"
+call :migrate "%BIN%\engine-%CHANNEL%.pid" "%PIDFILE%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.pid" "%PIDFILE%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.out.log" "%OUTLOG%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.err.log" "%ERRLOG%"
