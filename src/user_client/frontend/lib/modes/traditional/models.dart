@@ -357,7 +357,6 @@ class TaskInfo {
   final String workdir;
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
-  final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
   final String taskMode; // standard|highlight;旧记录缺省 standard
   final int? plannedTotal; // 高光目录实际计划数;null=沿用 target,0=合法零产出
   final HighlightTaskSnapshot? highlightExecution; // null=普通任务
@@ -365,7 +364,7 @@ class TaskInfo {
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0, this.masterFile = '', this.paramVersion = 0,
+      [this.workers = 0, this.masterFile = '',
       this.taskMode = 'standard', this.plannedTotal, this.highlightExecution]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
@@ -386,7 +385,6 @@ class TaskInfo {
         j['workdir'] as String? ?? '',
         _parseWorkers(j['params_json']),
         j['master_file'] as String? ?? '',
-        (j['param_version'] as num?)?.toInt() ?? 0,
         (j['task_mode'] as String?) == 'highlight' ? 'highlight' : 'standard',
         (j['planned_total'] as num?)?.toInt(),
         (j['task_mode'] as String?) == 'highlight'

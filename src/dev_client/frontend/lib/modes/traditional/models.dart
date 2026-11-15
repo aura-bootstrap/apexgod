@@ -798,7 +798,6 @@ class TaskInfo {
   final String workdir;
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
-  final int paramVersion; // 创建时最新配置历史版本(0=无历史;小于当前版本=快照已旧)
   final TaskMode taskMode;
   final int? actualPlanTotal; // null=高光目录尚未形成；0 是有效的零产出计划
   final HighlightTaskSnapshot? highlightSnapshot;
@@ -806,7 +805,7 @@ class TaskInfo {
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
-      [this.workers = 0, this.masterFile = '', this.paramVersion = 0,
+      [this.workers = 0, this.masterFile = '',
       this.taskMode = TaskMode.standard, this.actualPlanTotal,
       this.highlightSnapshot]);
 
@@ -828,7 +827,6 @@ class TaskInfo {
         j['workdir'] as String? ?? '',
         _parseWorkers(j['params_json']),
         j['master_file'] as String? ?? '',
-        (j['param_version'] as num?)?.toInt() ?? 0,
         TaskMode.parse(j['task_mode']),
         (j['actual_plan_total'] as num?)?.toInt(),
         TaskMode.parse(j['task_mode']) == TaskMode.highlight

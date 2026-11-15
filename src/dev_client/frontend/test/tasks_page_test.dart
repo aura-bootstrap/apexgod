@@ -37,7 +37,6 @@ TaskInfo demoTask({
       r'W:\ws\tasks\1',
       0,
       masterFile,
-      0,
       taskMode,
       actualPlanTotal,
     );

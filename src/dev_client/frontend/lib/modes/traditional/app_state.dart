@@ -53,7 +53,7 @@ class AppState extends ChangeNotifier {
   bool _cfgPending = false;
 
   /// 乐观锁基线:加载配置时的参数库版本,只在保存成功/远端接管后推进。
-  /// 不复用 [latestConfigVersion]——它随 refreshTasks 自动对账,会让冲突永不触发。
+  /// 不随任务刷新自动对账——自动推进会令冲突永不触发。
   /// null=基线不可信,PUT 不带 base_version(旧引擎兼容路径)。
   int? configBaseVersion;
 
@@ -200,10 +200,6 @@ class AppState extends ChangeNotifier {
   /// 续跑剩余版本更少、自动并发本地指派都会让实际值与配置不同。
   int versionWorkers = 0;
 
-  /// 最新配置历史版本(配置每次落盘 +1)。任务卡比对快照印记(paramVersion)
-  /// 提示「快照已旧」;0=无历史,不参与比对。随 refreshTasks 对账。
-  int latestConfigVersion = 0;
-
   /// 窗口外的选中/运行中任务快照(窗口滑动裁掉后,运行页头部仍能显示名字/目标)。
   TaskInfo? _selectedTaskCache, _runningTaskCache;
 
@@ -232,11 +228,6 @@ class AppState extends ChangeNotifier {
         selectedTaskId = 0;
       }
       _fillCachesFromWindow();
-      // 配置版本对账(徽章比对用):历史为空或读取失败保持 0,不阻断任务刷新
-      try {
-        final hist = await client.configHistory();
-        latestConfigVersion = hist.isEmpty ? 0 : hist.first.version;
-      } catch (_) {}
       notifyListeners();
     } catch (_) {}
   }
