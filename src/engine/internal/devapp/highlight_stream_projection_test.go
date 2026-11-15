@@ -124,6 +124,96 @@ func TestHighlightStreamingCompletionBoundary(t *testing.T) {
 	}
 }
 
+// TestHighlightStreamingPartialOutputIsNotComplete 锁住流式总进度分母:选片数
+// 在运行结束前未知,只能取任务目标。目标 2、仅 1 个版本出片(离线队列必然失败)
+// 时总进度必须停在 80%,不得被 sourceFraction(done,0)=1 顶到 100%。
+func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
+	s := newHighlightTestServer(t)
+	s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
+	cfg := config.Default()
+	cfg.SrcDir = t.TempDir()
+	cfg.OutDir = filepath.Join(t.TempDir(), "output")
+	cfg.Concurrency.AutomaticConcurrency.Enabled = false
+	cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
+	cfg.Encoding.AutomaticEncoding.Enabled = false
+	cfg.Encoding.GPUColorPipeline.Enabled = false
+	cfg.Encoding.Encoder.Codec = "libx264"
+	cfg.Overlay.TemplateFusion.Enabled = false
+	cfg.Overlay.TopBand.Enabled = false
+	cfg.Overlay.BottomBand.Enabled = false
+	task := &store.Task{ID: 1, WorkDir: t.TempDir(), SrcDir: cfg.SrcDir, Target: 2}
+	snapshot := localhighlight.DefaultConfig()
+	snapshot.Local.WhisperStreamCLIPath = "unused-stream-cli.exe"
+	snapshot.Local.WhisperModelPath = "unused-model.bin"
+	execution := catalog.Execution{
+		DevelopmentConfigVersion: 1, AnalysisChain: domain.AnalysisChainAudioTextStreamV1,
+		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
+		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
+		LocalConfigVersion: 1, LocalConfigSHA256: strings.Repeat("a", 64),
+	}
+	// 终态目录 + 一条已入选高光:走 restoreStreamOutputs,不触发转写与评分。
+	fingerprint, err := episode.Fingerprint([]domain.Episode{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamStore := catalog.NewStreamStore(task.WorkDir)
+	if _, err := streamStore.Create("1", fingerprint, execution); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "episode.mp4")
+	if err := os.WriteFile(source, []byte("offline-source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := streamStore.AppendSelected(catalog.Selected{
+		EpisodeNumber: 1, SourcePath: source, StartSec: 0, EndSec: 5,
+		Title: "标题", Reason: "理由", Score: 0.9,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	summary := domain.NewAnalysisSummary(0, snapshot.Analysis.MinHighlightScore, snapshot.Analysis.MinCompletenessScore)
+	if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
+		t.Fatal(err)
+	}
+	dependencies := pipeline.Dependencies{
+		Media: newFakeHighlightTaskMedia(), Scorer: unusedStreamProjectionScorer{t},
+		AudioPreparer: &fakeHighlightAudioPreparer{}, AudioAnalyzer: &streamProjectionAnalyzer{},
+	}
+	events := make(chan engine.Event, 256)
+	err = s.runHighlightStreaming(context.Background(), task, cfg, nil, nil, events,
+		engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution,
+		[]domain.Episode{}, dependencies, snapshot, nil, nil, nil)
+	close(events)
+	dones, last := 0, 0.0
+	var export []float64
+	for event := range events {
+		if event.Type == engine.EvAllDone {
+			break // 收尾归一化到 100% 是合法的,只审中途进度
+		}
+		if event.Type == engine.EvTaskDone {
+			dones++
+		}
+		if event.OverallPct == nil {
+			continue
+		}
+		if *event.OverallPct > last {
+			last = *event.OverallPct
+		}
+		if event.Type == engine.EvStageProgress && event.StageID == "highlight_source_export" && len(export) < 2 {
+			export = append(export, *event.OverallPct)
+		}
+	}
+	if dones == 0 {
+		t.Fatalf("离线出片队列未产生版本完成事件: err=%v", err)
+	}
+	if want := 0.6 + 0.4*(float64(1)/float64(2)); last != want {
+		t.Fatalf("1/2 出片总进度=%v, 期望 %v", last, want)
+	}
+	// 母版导出段同样按目标折算:0/2 起于 50%,1/2 到 55%,不得因分母 0 直接满段。
+	if len(export) != 2 || export[0] != 0.5 || export[1] != 0.5+0.1*(float64(1)/float64(2)) {
+		t.Fatalf("母版导出段总进度=%v, 期望 [0.5 0.55]", export)
+	}
+}
+
 // TestDevelopmentStreamProjectionHelpers 验证冻结任务快照中的流式参数经
 // developmentStreamOptions / developmentAudioAnalysisOptions 投影为任务
 // 10/11 可直接消费的入参：默认投影通过各自 Validate，显式数值（含合法零值）

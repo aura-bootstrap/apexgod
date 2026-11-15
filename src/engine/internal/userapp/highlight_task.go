@@ -451,10 +451,12 @@ func (s *server) runHighlightStreaming(
 	}
 	sourceEvents := make(chan engine.Event, 256)
 	forwarded := make(chan struct{})
+	// 流式选片数在运行结束前未知,分母只能取任务目标:传 0 会被 sourceFraction
+	// 判成「已全部完成」,首个成片就把总进度顶到 100% 并单调锁死。
 	go func() {
 		for ev := range sourceEvents {
 			if ev.Type != engine.EvAllDone {
-				progress.Forward(ev, 0)
+				progress.Forward(ev, tk.Target)
 			}
 		}
 		close(forwarded)
@@ -480,13 +482,13 @@ func (s *server) runHighlightStreaming(
 				// OpenCL 色彩 SM 退避(传统/非流式出片不启用,行为不变)。
 				GPUContentionAware: true,
 				PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
-					progress.StartSourceExport(0)
+					progress.StartSourceExport(tk.Target)
 					prepared, prepareErr := prepareHighlightSource(ctx, mediaClient, source, center != nil)
 					if prepareErr != nil {
 						return source, prepareErr
 					}
 					source = prepared
-					progress.SourceDone(source.Seq, 0)
+					progress.SourceDone(source.Seq, tk.Target)
 					return source, nil
 				},
 				ValidateSource: func(ctx context.Context, source engine.SourceVersion) error {
