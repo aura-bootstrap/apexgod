@@ -12,6 +12,7 @@ import (
 
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
+	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
 
 func baseParams() *dedup.Params {
@@ -1584,50 +1585,82 @@ func sizeGateCfg(floorMB int, video, audio string) *config.Config {
 }
 
 // 实测事故:7 秒高光按 4000k+128k 出片 3.8MB,被固定 5MB 门槛连判三次失败。
-// 门槛须按标称码率折算,短片不再被误杀,长视频仍守配置的绝对下限。
+// NVENC/MF 走标称码率,门槛按其折算,短片不再被误杀,长视频仍守配置的绝对下限。
 func TestMinimumOutputMBScalesForShortHighlight(t *testing.T) {
+	cfg := sizeGateCfg(5, "4000k", "128k")
+	for _, codec := range []string{ffmpeg.GPUCodec, ffmpeg.MFCodec} {
+		for _, tc := range []struct {
+			sec  float64
+			want float64
+		}{
+			{3, 0.738144}, {7, 1.722336}, {10, 2.460480}, {15, 3.690720},
+			{60, 5}, {900, 5},
+		} {
+			got := minimumOutputMB(cfg, codec, tc.sec)
+			if math.Abs(got-tc.want) > 1e-4 {
+				t.Fatalf("%s %.0fs 门槛=%v want %v", codec, tc.sec, got, tc.want)
+			}
+		}
+		// 事故里被误杀的三个真实产物,现在都必须放行
+		for _, tc := range []struct {
+			sec    float64
+			sizeMB float64
+		}{{7, 3.8}, {10, 5.1}, {15, 7.8}} {
+			if min := minimumOutputMB(cfg, codec, tc.sec); tc.sizeMB < min {
+				t.Fatalf("%s %.0fs 产物 %.1fMB 仍被门槛 %.4fMB 误杀", codec, tc.sec, tc.sizeMB, min)
+			}
+		}
+		// 折算不等于放行一切:7 秒真收缩到 0.2MB 仍须判失败
+		if min := minimumOutputMB(cfg, codec, 7); 0.2 >= min {
+			t.Fatalf("%s 大幅收缩产物应仍被拦截,门槛=%v", codec, min)
+		}
+	}
+}
+
+// 实测:libx264 被 encodeTail 加 -crf,CRF 覆盖 -b:v,体积随内容浮动——同参数
+// testsrc2 7s 出 2.59MB,静态画面 7s 只有 0.125MB。事故日志第三次重试换 libx264
+// 后出 1.1MB 属合法产物,按标称码率折算的 1.72MB 门槛会把它误杀。
+// CRF 路径只用音频码率这一恒定下限折算,长视频仍守绝对下限。
+func TestMinimumOutputMBCRFPathUsesAudioFloor(t *testing.T) {
 	cfg := sizeGateCfg(5, "4000k", "128k")
 	for _, tc := range []struct {
 		sec  float64
 		want float64
 	}{
-		{3, 0.738144}, {7, 1.722336}, {10, 2.460480}, {15, 3.690720},
-		{60, 5}, {900, 5},
+		{3, 0.022888}, {7, 0.053406}, {60, 0.457764}, {900, 5},
 	} {
-		got := minimumOutputMB(cfg, tc.sec)
+		got := minimumOutputMB(cfg, ffmpeg.CPUCodec, tc.sec)
 		if math.Abs(got-tc.want) > 1e-4 {
-			t.Fatalf("%.0fs 门槛=%v want %v", tc.sec, got, tc.want)
+			t.Fatalf("libx264 %.0fs 门槛=%v want %v", tc.sec, got, tc.want)
 		}
 	}
-	// 事故里被误杀的三个真实产物,现在都必须放行
+	// 事故第三次重试的 1.1MB 与实测静态画面 0.125MB 都必须放行
 	for _, tc := range []struct {
 		sec    float64
 		sizeMB float64
-	}{{7, 3.8}, {10, 5.1}, {15, 7.8}} {
-		if min := minimumOutputMB(cfg, tc.sec); tc.sizeMB < min {
-			t.Fatalf("%.0fs 产物 %.1fMB 仍被门槛 %.4fMB 误杀", tc.sec, tc.sizeMB, min)
+	}{{7, 1.1}, {7, 0.125}} {
+		if min := minimumOutputMB(cfg, ffmpeg.CPUCodec, tc.sec); tc.sizeMB < min {
+			t.Fatalf("libx264 %.0fs 合法产物 %.3fMB 被门槛 %.4fMB 误杀", tc.sec, tc.sizeMB, min)
 		}
-	}
-	// 折算不等于放行一切:7 秒真收缩到 0.2MB 仍须判失败
-	if min := minimumOutputMB(cfg, 7); 0.2 >= min {
-		t.Fatalf("大幅收缩产物应仍被拦截,门槛=%v", min)
 	}
 }
 
 func TestMinimumOutputMBFallsBackToConfiguredFloor(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		cfg  *config.Config
-		sec  float64
-		want float64
+		name  string
+		cfg   *config.Config
+		codec string
+		sec   float64
+		want  float64
 	}{
-		{"门槛关闭(e2e 夹具同款)", sizeGateCfg(0, "4000k", "128k"), 7, 0},
-		{"码率缺失", sizeGateCfg(5, "", ""), 7, 5},
-		{"码率不可解析", sizeGateCfg(5, "auto", "auto"), 7, 5},
-		{"时长未知", sizeGateCfg(5, "4000k", "128k"), 0, 5},
-		{"时长为负", sizeGateCfg(5, "4000k", "128k"), -1, 5},
+		{"门槛关闭(e2e 夹具同款)", sizeGateCfg(0, "4000k", "128k"), ffmpeg.GPUCodec, 7, 0},
+		{"码率缺失", sizeGateCfg(5, "", ""), ffmpeg.GPUCodec, 7, 5},
+		{"码率不可解析", sizeGateCfg(5, "auto", "auto"), ffmpeg.GPUCodec, 7, 5},
+		{"CRF 路径音频码率缺失", sizeGateCfg(5, "4000k", ""), ffmpeg.CPUCodec, 7, 5},
+		{"时长未知", sizeGateCfg(5, "4000k", "128k"), ffmpeg.GPUCodec, 0, 5},
+		{"时长为负", sizeGateCfg(5, "4000k", "128k"), ffmpeg.GPUCodec, -1, 5},
 	} {
-		if got := minimumOutputMB(tc.cfg, tc.sec); got != tc.want {
+		if got := minimumOutputMB(tc.cfg, tc.codec, tc.sec); got != tc.want {
 			t.Fatalf("%s: 门槛=%v want %v", tc.name, got, tc.want)
 		}
 	}

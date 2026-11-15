@@ -942,14 +942,24 @@ func bitrateKbps(s string) float64 {
 	return v * mul / 1000
 }
 
-// minimumOutputMB 体积门槛:配置值是长视频的绝对下限,短片按标称码率折算后取较小值。
+// minimumOutputMB 体积门槛:配置值是长视频的绝对下限,短片按码率折算后取较小值。
 // 门槛的意图是守住 GOP 随机化导致的体积收缩(相对量),固定 MB 只在长视频上近似成立;
 // 高光允许 3–60 秒,绝对门槛会把正常短片全部判失败。折算取标称的一半,只拦大幅收缩。
+// codec 须传本次真正使用的编码器(trace.codec):只有码率驱动的 NVENC/MF 才能用标称
+// 视频码率预测体积;libx264 被 encodeTail 加了 -crf,CRF 覆盖 -b:v(实测),体积随内容
+// 浮动——静态画面 7 秒可低到 0.125MB——此时唯一恒定下限是音频码率,视频不参与折算。
+// 产物有效性另由 ffprobe 校验(engine.ValidateOutput),体积门槛不承担判废职责。
 // 码率或时长缺失时退回配置的绝对下限(原行为)。
-func minimumOutputMB(cfg *config.Config, durationSec float64) float64 {
+func minimumOutputMB(cfg *config.Config, codec string, durationSec float64) float64 {
 	floor := float64(cfg.Spec.OutputSpec.MinimumFileSizeMB)
-	kbps := bitrateKbps(cfg.Spec.OutputSpec.VideoTargetBitrate) + bitrateKbps(cfg.Spec.OutputSpec.AudioBitrate)
-	if floor <= 0 || kbps <= 0 || durationSec <= 0 {
+	if floor <= 0 || durationSec <= 0 {
+		return floor
+	}
+	kbps := bitrateKbps(cfg.Spec.OutputSpec.AudioBitrate)
+	if codec != ffmpeg.CPUCodec {
+		kbps += bitrateKbps(cfg.Spec.OutputSpec.VideoTargetBitrate)
+	}
+	if kbps <= 0 {
 		return floor
 	}
 	if scaled := kbps * 1000 / 8 * durationSec / 1024 / 1024 * 0.5; scaled < floor {
@@ -1226,7 +1236,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物缺失: %v", err)
 	}
 	sizeMB := float64(st.Size()) / 1024 / 1024
-	if minMB := minimumOutputMB(cfg, p.Duration()); sizeMB < minMB {
+	if minMB := minimumOutputMB(cfg, trace.codec, p.Duration()); sizeMB < minMB {
 		os.Remove(outPath)
 		return "", fmt.Errorf("产物过小 (%.1fMB < %.1fMB)", sizeMB, minMB)
 	}
