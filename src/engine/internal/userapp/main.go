@@ -605,7 +605,7 @@ func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleFonts GET /api/fonts — 列出引擎 fonts/ 目录的字体文件(色带文字字体下拉用);
-// 目录不存在时返回空列表(跟随 env.font 全局字体)。
+// 目录不存在时返回空列表(渲染回落 env.font,再回落系统雅黑)。
 func (s *server) handleFonts(w http.ResponseWriter, r *http.Request) {
 	fonts := []string{}
 	if entries, err := os.ReadDir(assetDirOr(s.fontsDir, s.exeDir, "fonts")); err == nil {

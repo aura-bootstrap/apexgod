@@ -2,11 +2,14 @@ package textimg
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,10 +86,44 @@ func ExtractTTF(ttc []byte, index int) ([]byte, error) {
 
 func pad4(n int) int { return (n + 3) &^ 3 }
 
+// FallbackFont 未显式指定字体时的解析链:fontsDir 内任一真实字体(文件名排序首个)
+// → fallback → Windows 系统雅黑;全部缺失返回空串。
+// 依赖检查与出片渲染共用此链,避免检查用的字体与出片用的字体不是同一个。
+func FallbackFont(fontsDir, fallback string) string {
+	if entries, err := os.ReadDir(fontsDir); err == nil {
+		var names []string
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			switch strings.ToLower(filepath.Ext(e.Name())) {
+			case ".ttf", ".ttc", ".otf":
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+		if len(names) > 0 {
+			return filepath.Join(fontsDir, names[0])
+		}
+	}
+	for _, candidate := range []string{fallback, `C:\Windows\Fonts\msyh.ttc`} {
+		if strings.TrimSpace(candidate) == "" {
+			continue
+		}
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
 // parsedFonts 按路径缓存解析后的字体(渲染每版本一次,并发版本共享)。
 var parsedFonts sync.Map // map[string]*opentype.Font
 
 func parseFont(fontPath string) (*opentype.Font, error) {
+	if fontPath == "" {
+		return nil, errors.New("未解析到可用字体(fonts/ 目录与系统字体均缺失)")
+	}
 	if f, ok := parsedFonts.Load(fontPath); ok {
 		return f.(*opentype.Font), nil
 	}

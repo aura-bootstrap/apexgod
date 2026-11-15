@@ -884,28 +884,28 @@ var assetsFontsDir string
 // of exeDir/fonts.
 func SetFontsDir(dir string) { assetsFontsDir = dir }
 
-// resolveFont 解析色带字体:fontFile 非空时取字体目录下的 <fontFile>;
-// 文件不存在时回退全局字体并告警(渲染期兜底,配置期由 validate 拒绝路径分隔符)。
+// resolveFont 解析色带字体:fontFile 非空时取字体目录下的 <fontFile>;留空或该文件
+// 不存在时走 textimg.FallbackFont(内置字体目录 → env.font → 系统雅黑),与依赖检查同一口径。
+// 配置期由 validate 拒绝路径分隔符。
 func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) string {
-	if fontFile == "" {
-		return cfg.Env.Font
-	}
 	dir := assetsFontsDir
 	if dir == "" {
 		if exe, err := os.Executable(); err == nil {
 			dir = filepath.Join(filepath.Dir(exe), "fonts")
 		}
 	}
-	if dir != "" {
-		p := filepath.Join(dir, fontFile)
-		if _, err := os.Stat(p); err == nil {
-			return p
+	if fontFile != "" {
+		if dir != "" {
+			p := filepath.Join(dir, fontFile)
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+		if onLog != nil {
+			onLog(fmt.Sprintf("字体 %s 不存在，回退内置默认字体", fontFile))
 		}
 	}
-	if onLog != nil {
-		onLog(fmt.Sprintf("字体 %s 不存在，回退全局字体", fontFile))
-	}
-	return cfg.Env.Font
+	return textimg.FallbackFont(dir, cfg.Env.Font)
 }
 
 type outputValidatorKey struct{}

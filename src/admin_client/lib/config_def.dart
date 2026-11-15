@@ -113,9 +113,9 @@ const bundledFontFiles = [
   '钟齐志莽行书.ttf',
 ];
 
-/// 字体下拉选项值 → 显示名;'' 是「留空跟随全局字体」。
+/// 字体下拉选项值 → 显示名;'' 是「留空用内置默认字体」。
 const bundledFontLabels = {
-  '': '默认(全局字体)',
+  '': '默认(内置字体)',
   'SourceHanSansCN-Regular.otf': '思源黑体 Regular',
   'SourceHanSansCN-Bold.otf': '思源黑体 Bold',
   'SourceHanSerifCN-Regular.ttf': '思源宋体 Regular',
@@ -989,7 +989,7 @@ final configPages = <ConfigPage>[
         FieldKind.dropdown,
         options: ['', ...bundledFontFiles],
         optionLabels: bundledFontLabels,
-        hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
+        hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体',
       ),
       FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
       FieldDef(
@@ -1051,7 +1051,7 @@ final configPages = <ConfigPage>[
         FieldKind.dropdown,
         options: ['', ...bundledFontFiles],
         optionLabels: bundledFontLabels,
-        hint: '预植字体随安装包进引擎 fonts/ 目录;留空跟随全局字体',
+        hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体',
       ),
       FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
       FieldDef(

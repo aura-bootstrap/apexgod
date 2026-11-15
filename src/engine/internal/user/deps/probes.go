@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -196,33 +195,10 @@ func fontsProbe(fontsDir, fallbackFont string) Probe {
 	}
 }
 
-// pickFont 字体候选:优先字体目录下任一真实字体文件(与 /api/fonts 同扩展名约定),
-// 其次全局 env.font 回落,最后 Windows 系统雅黑。
+// pickFont 字体候选:与出片渲染共用 textimg.FallbackFont 同一条链。
 func pickFont(fontsDir, fallbackFont string) (string, error) {
-	dir := fontsDir
-	if entries, err := os.ReadDir(dir); err == nil {
-		var names []string
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			switch strings.ToLower(filepath.Ext(e.Name())) {
-			case ".ttf", ".ttc", ".otf":
-				names = append(names, e.Name())
-			}
-		}
-		sort.Strings(names)
-		if len(names) > 0 {
-			return filepath.Join(dir, names[0]), nil
-		}
-	}
-	for _, candidate := range []string{fallbackFont, `C:\Windows\Fonts\msyh.ttc`} {
-		if strings.TrimSpace(candidate) == "" {
-			continue
-		}
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
+	if path := textimg.FallbackFont(fontsDir, fallbackFont); path != "" {
+		return path, nil
 	}
 	return "", errors.New("无可用字体(fonts/ 目录与系统字体均缺失)")
 }

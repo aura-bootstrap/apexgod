@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import 'param_field.dart';
 
-/// 字体文件下拉:选项 = 「默认(全局字体)」+ 引擎 fonts/ 目录扫描结果。
+/// 字体文件下拉:选项 = 「默认(内置字体)」+ 引擎 fonts/ 目录扫描结果。
 /// 扫描由后端 GET /api/fonts 提供(loader 注入,admin 等无本地引擎端不传则退化为文本框)。
 /// 存量值不在扫描结果里(字体被删)时保留显示并标"缺失",交由引擎渲染期回退兜底。
 class FontFileDropdown extends StatefulWidget {
   final FieldDef def;
-  final String value; // '' = 默认(全局字体)
+  final String value; // '' = 默认(内置字体)
   final ValueChanged<String> onChanged;
   final Future<List<String>> Function() fontsLoader;
   const FontFileDropdown({super.key, required this.def, required this.value,
@@ -49,11 +49,11 @@ class _FontFileDropdownState extends State<FontFileDropdown> {
       value: options.contains(widget.value) ? widget.value : null,
       options: options,
       labelOf: (o) {
-        if (o == defaultKey) return '默认(全局字体)';
+        if (o == defaultKey) return '默认(内置字体)';
         return o;
       },
       decoration: InputDecoration(
-        helperText: missing ? '当前值 ${widget.value} 不在 fonts/ 目录,渲染时将回退全局字体' : null,
+        helperText: missing ? '当前值 ${widget.value} 不在 fonts/ 目录,渲染时将回退内置默认字体' : null,
         helperMaxLines: 2,
       ),
       onChanged: (v) {
