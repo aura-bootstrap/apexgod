@@ -53,7 +53,6 @@ class Fixture {
           }, 409);
         }
         return jsonResponse({'task': {'id': 7, 'status': 'created'}});
-      case '/api/config/history': return jsonResponse([]);
       default: throw StateError('unexpected ${r.method} ${r.url.path}');
     }
   }))..attach('http://127.0.0.1:18100', 'test-token');
@@ -161,7 +160,7 @@ void main() {
         'master_file': 'master.mp4', 'out_dir': 'o', 'target': 2, 'run_now': false,
       });
       expect(f.requests.map((r) => '${r.method} ${r.url.path}'), [
-        'POST /api/tasks', 'GET /api/tasks', 'GET /api/config/history',
+        'POST /api/tasks', 'GET /api/tasks',
       ]);
     });
 
