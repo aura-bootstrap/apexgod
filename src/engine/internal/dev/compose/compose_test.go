@@ -1071,8 +1071,13 @@ func TestBuildArgsRuntimeDisablesGPUColorOnly(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Encoding.GPUColorPipeline.Enabled = true
 	workDir := t.TempDir()
-	gpu := strings.Join(buildArgsWithGPU(p, cfg, "h264_nvenc", "p6", `W:\w\master.mp4`, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{}, true), " ")
-	cpuColor := strings.Join(buildArgsWithGPU(p, cfg, "h264_nvenc", "p6", `W:\w\master.mp4`, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{}, false), " ")
+	gpuArgs, gpuOn := buildArgsWithGPU(p, cfg, "h264_nvenc", "p6", `W:\w\master.mp4`, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{}, true)
+	cpuArgs, cpuOn := buildArgsWithGPU(p, cfg, "h264_nvenc", "p6", `W:\w\master.mp4`, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{}, false)
+	if !gpuOn || cpuOn {
+		t.Fatalf("GPU 色彩事实标记错误: gpu=%v cpu=%v", gpuOn, cpuOn)
+	}
+	gpu := strings.Join(gpuArgs, " ")
+	cpuColor := strings.Join(cpuArgs, " ")
 	for _, want := range []string{"program_opencl", "hwupload", "-hwaccel cuda"} {
 		if !strings.Contains(gpu, want) {
 			t.Fatalf("GPU color args missing %q: %s", want, gpu)

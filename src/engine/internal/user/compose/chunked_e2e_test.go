@@ -97,7 +97,8 @@ func TestChunkedEncodeE2E(t *testing.T) {
 
 	encode := func(out string, chunked bool) {
 		build := func(codec, preset string, _ bool) []string {
-			return buildArgsWithGPU(p, cfg, codec, preset, master, master, out, dir, TextLayers{}, false)
+			args, _ := buildArgsWithGPU(p, cfg, codec, preset, master, master, out, dir, TextLayers{}, false)
+			return args
 		}
 		var cb ffmpeg.ChunkBuild
 		if chunked {

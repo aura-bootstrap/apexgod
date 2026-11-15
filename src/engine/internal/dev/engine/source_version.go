@@ -121,6 +121,9 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	validated := false
 	err = ffmpeg.RunWithMinRetry(ctx, func(attemptCtx context.Context) error {
 		validated = false
+		attemptCtx = compose.WithStageDebug(attemptCtx, func(msg string) {
+			logDbg(events, "[%d] %s", source.Seq, msg)
+		})
 		if opts.ValidateOutput != nil {
 			attemptCtx = compose.WithOutputValidator(attemptCtx, func(validationCtx context.Context, path string) error {
 				if err := opts.ValidateOutput(validationCtx, source, path); err != nil {

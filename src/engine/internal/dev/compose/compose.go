@@ -74,6 +74,12 @@ func buildSoftGlowPart(p *dedup.Params) string {
 
 // BuildVideoChain 视频滤镜链（裁边→缩放→fps→eq→色温/色调/噪点/旋转→上下色带）。
 func BuildVideoChain(p *dedup.Params) string {
+	return glitchGraphTail(p, strings.Join(buildVideoParts(p), ","))
+}
+
+// buildVideoParts 是 BuildVideoChain 的逐项形式,供流程痕迹精确计数:
+// 链串内含转义逗号(如 blackFrame 的 enable 表达式),按分隔符数会数错。
+func buildVideoParts(p *dedup.Params) []string {
 	var vf []string
 	// 音频微变速(atempo)只缩放音频时长;视频不按同一系数缩放时间轴会产生渐进性音画不同步
 	// Atempo 未设置时为 0,不能拼 setpts=PTS/0(除零,与 gpuchain 同款守卫)
@@ -147,7 +153,7 @@ func BuildVideoChain(p *dedup.Params) string {
 		vf = append(vf, "hflip")
 	}
 	vf = append(vf, buildBarParts(p)...)
-	return glitchGraphTail(p, strings.Join(vf, ","))
+	return vf
 }
 
 // glitchGraphTail 时变局部扰动的 CPU 链嵌图(任务 8.5,依赖任务 1.6 实测 enable= 可靠):
@@ -398,6 +404,11 @@ func overlayChainAt(p *dedup.Params, l TextLayers, cur string, baseIdx int, fram
 // 全链唯一一组 atempo(R12.3,串两套会与视频 setpts 补偿打架);视频侧 setpts=PTS/Atempo 只
 // 补偿微变速部分,变调时长中性不补偿。Asetrate 已取整,补偿系数按取整值推导,时长严格守恒。
 func BuildAudioChain(p *dedup.Params) string {
+	return strings.Join(buildAudioParts(p), ",")
+}
+
+// buildAudioParts 是 BuildAudioChain 的逐项形式,供流程痕迹精确计数。
+func buildAudioParts(p *dedup.Params) []string {
 	var af []string
 	pitchOn := p.Asetrate > 0 && p.Aresample > 0
 	if pitchOn {
@@ -465,7 +476,7 @@ func BuildAudioChain(p *dedup.Params) string {
 	if w := p.StereoWidth; w > 0 && math.Abs(w-1) >= 0.001 {
 		af = append(af, "extrastereo=m="+trimFloat(w, 3))
 	}
-	return strings.Join(af, ",")
+	return af
 }
 
 // BuildFilterComplex 完整 filter_complex（无任何文字层时回退为纯 vf 链）。
@@ -498,10 +509,13 @@ func BuildArgs(p *dedup.Params, cfg *config.Config, masterPath, outPath, workDir
 
 // buildArgs 同 BuildArgs,但编码器/档位显式传入:RunEncode 回退 CPU 软编时换参数重组。
 func buildArgs(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers) []string {
-	return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, true)
+	args, _ := buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, true)
+	return args
 }
 
-func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers, allowGPUColor bool) []string {
+// buildArgsWithGPU 第二个返回值为本次组装是否真走 GPU 色彩链(kernel 落盘成功),
+// 供流程痕迹按事实记录而非按配置开关推断。
+func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, masterPath, inputPath, outPath, workDir string, layers TextLayers, allowGPUColor bool) ([]string, bool) {
 	p = fitTextBars(p, layers)
 	// GPU 色彩流水线:服务端下发开启且这组参数有色彩变换可搬时启用(分段模式同样可搬)。
 	gpuKernel := ""
@@ -519,9 +533,9 @@ func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, master
 	}
 	if gpuKernel != "" {
 		if len(p.Segments) > 0 {
-			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, masterPath, outPath, layers, gpuKernel)
+			return buildGPUSegmentsArgs(p, cfg, codec, preset, inputPath, masterPath, outPath, layers, gpuKernel), true
 		}
-		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, layers, gpuKernel)
+		return buildGPUArgs(p, cfg, codec, preset, masterPath, outPath, layers, gpuKernel), true
 	}
 	vfStr := BuildVideoChain(p)
 	var head []string
@@ -547,7 +561,7 @@ func buildArgsWithGPU(p *dedup.Params, cfg *config.Config, codec, preset, master
 			}
 		}
 	}
-	return append(head, encodeTail(p, cfg, codec, preset, outPath)...)
+	return append(head, encodeTail(p, cfg, codec, preset, outPath)...), false
 }
 
 // sourceInputArgs 让 CPU/GPU 对 full 采用同一语义:不 seek、不按整数秒提前截尾。
@@ -1094,6 +1108,26 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		}
 	}
 
+	// 流程痕迹在色彩平衡注入之后起算:colorbalance 滤镜是否入链取决于刚注入的 CBR/CBG/CBB。
+	trace := &stageTrace{
+		clipMode:     cfg.Clip.Cropping.Mode,
+		videoParts:   len(buildVideoParts(p)),
+		audioParts:   len(buildAudioParts(p)),
+		videoChain:   BuildVideoChain(p),
+		audioChain:   BuildAudioChain(p),
+		textRendered: len(layers.PNGs()),
+	}
+	for _, text := range []string{p.TopText, p.TopScrollText, p.ScrollText, p.BottomTitleText} {
+		if text != "" {
+			trace.textRequested++
+		}
+	}
+	if finish != nil {
+		trace.bookendIntro = finish.intro != nil
+		trace.bookendOutro = finish.outro != nil
+		trace.template = finish.template != ""
+	}
+
 	inputPath := masterPath
 	if len(p.Segments) > 0 {
 		inputPath = filepath.Join(workDir, fmt.Sprintf("segments_%d.ffconcat", seq))
@@ -1106,7 +1140,10 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	// 参数组装走闭包:编码器回退与 OpenCL 色彩链回退均按当前状态重组。
 	// SM 门(仅高光选片并发时接线)在每次重组时实时判定:SM 饱和则该版本退避 CPU 色彩。
 	build := func(codec, preset string, allowGPUColor bool) []string {
-		return buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, gpuColorAllowed(ctx, allowGPUColor))
+		args, gpuColor := buildArgsWithGPU(p, cfg, codec, preset, masterPath, inputPath, outPath, workDir, layers, gpuColorAllowed(ctx, allowGPUColor))
+		// 回退梯子每次重组都覆盖:留下的是最终成功那次的编码器与色彩路径。
+		trace.codec, trace.gpuColor = codec, gpuColor
+		return args
 	}
 	// CPU 软编分段并行(仅完整视频模式;分段剪辑模式的 concat 清单输入无法 -ss 截段)。
 	// 分段链固定走 CPU 滤镜:OpenCL kernel 每段重写同名片会互踩,且段进程并发时
@@ -1114,6 +1151,8 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	var chunkBuild ffmpeg.ChunkBuild
 	if len(p.Segments) == 0 {
 		chunkBuild = func(codec, preset string, i, n int, totalSec float64, chunkOut string) []string {
+			// 只有 RunEncode 真决定分段才会调用本闭包,据此记录事实而非"可以分段"。
+			trace.chunked, trace.chunks = true, n
 			return buildChunkArgs(p, cfg, codec, preset, masterPath, chunkOut, layers, i, n, totalSec)
 		}
 	}
@@ -1163,6 +1202,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			os.Remove(outPath)
 			return "", fmt.Errorf("encoder 标签改写失败: %v", err)
 		}
+		trace.metaJitter = true
 	}
 	// 容器声明时长改写(去重):每版本在 [下限,上限] 内独立随机;
 	// 改写失败视同版本失败:删除产物,不把未伪装时长的视频遗留在输出目录;
@@ -1180,6 +1220,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			os.Remove(outPath)
 			return "", fmt.Errorf("声明时长改写失败: %v", err)
 		}
+		trace.declaredDur = true
 	}
 	// Apply after every encode/mux (including fusion and bookends), so the muxer
 	// cannot reset the movie/track display matrices. Off leaves headers untouched.
@@ -1191,13 +1232,19 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 			os.Remove(outPath)
 			return "", fmt.Errorf("显示矩阵关键值改写失败: %v", err)
 		}
+		trace.displayMatrix = true
 	}
+	trace.sizeMB = sizeMB
 	published, err := publishUnique(ctx, outPath, finalOutPath)
 	if err != nil {
 		return "", err
 	}
 	if onLog != nil {
+		onLog(trace.Summary())
 		onLog(fmt.Sprintf("%s done (%.1fMB)", filepath.Base(published), sizeMB))
+	}
+	for _, line := range trace.Details() {
+		stageDebug(ctx, line)
 	}
 	return published, nil
 }

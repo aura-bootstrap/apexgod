@@ -635,7 +635,8 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		cfg.Encoding.Encoder.Preset = "p4"
 		r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
 		build := func(codec, preset string, allowGPUColor bool) []string {
-			return buildArgsWithGPU(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{}, allowGPUColor)
+			args, _ := buildArgsWithGPU(p, cfg, codec, preset, master, listPath, out, dir, TextLayers{}, allowGPUColor)
+			return args
 		}
 		var pcts []float64
 		err := r.RunEncode(context.Background(), cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, build, nil,

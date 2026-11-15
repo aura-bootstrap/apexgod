@@ -573,6 +573,9 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 				}
 				started := time.Now()
 				err = ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
+					actx = compose.WithStageDebug(actx, func(msg string) {
+						logDbg(events, "[%d] %s", v, msg)
+					})
 					_, attemptErr := compose.Version(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
 						func(msg string) {
 							logEv(events, "[%d] %s", v, msg)
