@@ -62,7 +62,7 @@ void main() {
       state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
     }
     await pump(t, state, size: const Size(1280, 1600));
-    expect(find.text('跟随中'), findsOneWidget);
+    expect(find.byIcon(Icons.vertical_align_bottom), findsOneWidget);
     final logList = find.descendant(
         of: find.byKey(const Key('run-log-console')),
         matching: find.byType(Scrollable));
@@ -72,7 +72,7 @@ void main() {
 
     await t.drag(logList, const Offset(0, 120));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.byIcon(Icons.vertical_align_top), findsOneWidget);
     final pausedPixels = logPos().pixels;
     expect(pausedPixels, lessThan(logPos().maxScrollExtent));
 
@@ -81,11 +81,11 @@ void main() {
     }
     await pump(t, state, size: const Size(1280, 1600));
     expect(logPos().pixels, pausedPixels);
-    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.byIcon(Icons.vertical_align_top), findsOneWidget);
 
     await t.tap(find.byKey(const Key('run-log-follow')));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('跟随中'), findsOneWidget);
+    expect(find.byIcon(Icons.vertical_align_bottom), findsOneWidget);
     expect(logPos().pixels, logPos().maxScrollExtent);
   });
 
@@ -121,10 +121,10 @@ void main() {
     await t.drag(zoomList, const Offset(0, 200));
     await t.pump(const Duration(milliseconds: 100));
     expect(
-        find.descendant(of: find.byKey(zoomKey), matching: find.text('已暂停')),
+        find.descendant(of: find.byKey(zoomKey), matching: find.byIcon(Icons.vertical_align_top)),
         findsOneWidget);
     // 内嵌控制台不受放大窗内操作影响,仍在跟随
-    expect(find.text('跟随中'), findsOneWidget);
+    expect(find.byIcon(Icons.vertical_align_bottom), findsOneWidget);
     final paused = zoomPos().pixels;
     for (var i = 0; i < 5; i++) {
       state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));

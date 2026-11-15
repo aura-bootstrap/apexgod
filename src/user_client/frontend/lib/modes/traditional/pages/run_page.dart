@@ -678,31 +678,16 @@ class _LogConsoleState extends State<_LogConsole> {
 
   Widget _followToggle() {
     final on = _follow;
-    final color = on ? const Color(0xFF4ADE80) : const Color(0xFF9AA6BC);
-    return Tooltip(
-      message: on ? '暂停跟随,向上翻看历史日志' : '恢复跟随并滚到最新日志',
-      child: InkWell(
-        key: Key(zoomed ? 'run-log-follow-zoom' : 'run-log-follow'),
-        onTap: _toggleFollow,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
-            color: on ? const Color(0x1A4ADE80) : const Color(0x0FFFFFFF),
-            border: Border.all(
-                color: on ? const Color(0x594ADE80) : const Color(0x29FFFFFF)),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(on ? Icons.vertical_align_bottom : Icons.vertical_align_top,
-                size: 12, color: color),
-            const SizedBox(width: 4),
-            Text(on ? '跟随中' : '已暂停',
-                style: TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600, color: color)),
-          ]),
-        ),
-      ),
+    return IconButton(
+      key: Key(zoomed ? 'run-log-follow-zoom' : 'run-log-follow'),
+      onPressed: _toggleFollow,
+      icon: Icon(on ? Icons.vertical_align_bottom : Icons.vertical_align_top,
+          size: 14),
+      color: on ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
+      tooltip: on ? '暂停跟随,向上翻看历史日志' : '恢复跟随并滚到最新日志',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
     );
   }
 
