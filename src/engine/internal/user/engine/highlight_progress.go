@@ -9,6 +9,7 @@ type HighlightProgressEmitter struct {
 	mu              sync.Mutex
 	last            float64
 	stageID         string
+	total           int
 	sourceDone      map[int]struct{}
 	traditionalDone map[int]struct{}
 }
@@ -28,7 +29,7 @@ func (p *HighlightProgressEmitter) Analysis(stage, message string, percent int) 
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.emitStageLocked(stage, message, float64(percent)/100, float64(percent)/200)
+	p.emitStageLocked(stage, message, float64(percent)/100, p.outputFraction())
 }
 
 func (p *HighlightProgressEmitter) Select() {
@@ -38,7 +39,8 @@ func (p *HighlightProgressEmitter) Select() {
 func (p *HighlightProgressEmitter) StartSourceExport(total int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.emitStageLocked("highlight_source_export", "高光母版导出", sourceFraction(len(p.sourceDone), total), 0.5+0.1*sourceFraction(len(p.sourceDone), total))
+	p.setTotalLocked(total)
+	p.emitStageLocked("highlight_source_export", "高光母版导出", sourceFraction(len(p.sourceDone), total), p.outputFraction())
 }
 
 func (p *HighlightProgressEmitter) SourceDone(seq, total int) {
@@ -48,8 +50,9 @@ func (p *HighlightProgressEmitter) SourceDone(seq, total int) {
 		return
 	}
 	p.sourceDone[seq] = struct{}{}
+	p.setTotalLocked(total)
 	fraction := sourceFraction(len(p.sourceDone), total)
-	p.emitStageLocked("highlight_source_export", "高光母版导出", fraction, 0.5+0.1*fraction)
+	p.emitStageLocked("highlight_source_export", "高光母版导出", fraction, p.outputFraction())
 }
 
 func (p *HighlightProgressEmitter) Forward(ev Event, total int) {
@@ -62,22 +65,23 @@ func (p *HighlightProgressEmitter) Forward(ev Event, total int) {
 			ev.StageID = "highlight_source_export"
 		}
 		p.stageID = ev.StageID
-		p.emitLocked(ev, p.last)
+		p.setTotalLocked(total)
+		p.emitLocked(ev, p.outputFraction())
 	case EvStageProgress:
 		ev.StageID = p.stageID
 		if ev.StageID == "" {
 			ev.StageID = HighlightStageTraditional
 		}
-		p.emitLocked(ev, p.last)
+		p.setTotalLocked(total)
+		p.emitLocked(ev, p.outputFraction())
 	case EvTaskDone:
-		overall := p.last
-		if ev.Msg != "中断" {
+		p.setTotalLocked(total)
+		if ev.Msg == "成功" {
 			if _, exists := p.traditionalDone[ev.TaskID]; !exists {
 				p.traditionalDone[ev.TaskID] = struct{}{}
 			}
-			overall = 0.6 + 0.4*sourceFraction(len(p.traditionalDone), total)
 		}
-		p.emitLocked(ev, overall)
+		p.emitLocked(ev, p.outputFraction())
 	case EvAllDone:
 		p.emitLocked(ev, 1)
 	default:
@@ -103,6 +107,20 @@ func (p *HighlightProgressEmitter) emitLocked(ev Event, overall float64) {
 	p.last = overall
 	ev.OverallPct = &overall
 	emit(p.events, ev)
+}
+
+func (p *HighlightProgressEmitter) setTotalLocked(total int) {
+	if total > 0 {
+		p.total = total
+	}
+}
+
+// 总进度只按已产出切片数/目标数折算,分析/选片/母版导出不占权重段,未出片恒 0。
+func (p *HighlightProgressEmitter) outputFraction() float64 {
+	if p.total <= 0 {
+		return 0
+	}
+	return sourceFraction(len(p.traditionalDone), p.total)
 }
 
 func sourceFraction(done, total int) float64 {

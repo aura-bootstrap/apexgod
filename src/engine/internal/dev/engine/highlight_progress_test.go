@@ -55,3 +55,46 @@ func TestHighlightProgressEmitterStagesAndMonotonicOverall(t *testing.T) {
 		t.Fatalf("进度事件不完整: version=%v overall=%d last=%v", versionProgressChecked, overallEvents, last)
 	}
 }
+
+func TestHighlightProgressOverallTracksOutputCount(t *testing.T) {
+	events := make(chan Event, 128)
+	progress := NewHighlightProgressEmitter(events)
+	progress.Analysis("highlight_transcribe", "第 1 集转写", 80)
+	progress.Select()
+	progress.StartSourceExport(10)
+	progress.SourceDone(1, 10)
+	progress.Forward(Event{Type: EvStage, Msg: "出片"}, 10)
+	progress.Forward(Event{Type: EvTaskDone, TaskID: 1, Msg: "成功"}, 10)
+	progress.Forward(Event{Type: EvTaskDone, TaskID: 2, Msg: "失败: injected"}, 10)
+	progress.Forward(Event{Type: EvTaskDone, TaskID: 3, Msg: "中断"}, 10)
+	progress.Analysis("highlight_transcribe", "第 2 集转写", 10)
+	close(events)
+
+	last := 0.0
+	sawSuccess := false
+	for ev := range events {
+		if ev.OverallPct == nil {
+			continue
+		}
+		v := *ev.OverallPct
+		if v < last {
+			t.Fatalf("总进度回退: %v -> %v", last, v)
+		}
+		last = v
+		if ev.StageID == "highlight_source_export" && v != 0 {
+			t.Fatalf("单集母版导出抬高总进度: %v", v)
+		}
+		if ev.Type == EvTaskDone && ev.Msg == "成功" {
+			sawSuccess = true
+			if v != 0.1 {
+				t.Fatalf("1/10 出片总进度=%v, 期望 0.1", v)
+			}
+		}
+		if sawSuccess && v != 0.1 {
+			t.Fatalf("失败/中断/后续分析推进了总进度: %v", v)
+		}
+	}
+	if !sawSuccess || last != 0.1 {
+		t.Fatalf("出片计数口径失效: sawSuccess=%v last=%v", sawSuccess, last)
+	}
+}

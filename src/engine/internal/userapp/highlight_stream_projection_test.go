@@ -111,12 +111,13 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	if dones == 0 {
 		t.Fatalf("离线出片队列未产生版本完成事件: err=%v", err)
 	}
-	if want := 0.6 + 0.4*(float64(1)/float64(2)); last != want {
-		t.Fatalf("1/2 出片总进度=%v, 期望 %v", last, want)
+	// 模拟环境缺 ffprobe,唯一终态版本是失败:失败不得计入总进度,
+	// 母版导出也不占固定权重段,故无成功出片时中途总进度恒 0。
+	if last != 0 {
+		t.Fatalf("无成功出片但总进度=%v, 期望 0", last)
 	}
-	// 母版导出段同样按目标折算:0/2 起于 50%,1/2 到 55%,不得因分母 0 直接满段。
-	if len(export) != 2 || export[0] != 0.5 || export[1] != 0.5+0.1*(float64(1)/float64(2)) {
-		t.Fatalf("母版导出段总进度=%v, 期望 [0.5 0.55]", export)
+	if len(export) != 2 || export[0] != 0 || export[1] != 0 {
+		t.Fatalf("母版导出段总进度=%v, 期望 [0 0]", export)
 	}
 }
 
