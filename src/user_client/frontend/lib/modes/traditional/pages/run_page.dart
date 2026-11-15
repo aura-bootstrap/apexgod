@@ -683,7 +683,7 @@ class _LogConsoleState extends State<_LogConsole> {
       onPressed: _toggleFollow,
       icon: Icon(on ? Icons.vertical_align_bottom : Icons.vertical_align_top,
           size: 14),
-      color: on ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
+      color: const Color(0xFF9AA6BC),
       tooltip: on ? '暂停跟随,向上翻看历史日志' : '恢复跟随并滚到最新日志',
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
