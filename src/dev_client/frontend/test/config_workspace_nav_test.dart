@@ -200,6 +200,23 @@ void main() {
     expect(configPages.first.groups.every((g) => g.section.isEmpty), isTrue);
     expect(_clusterLabels(), findsNothing);
   });
+
+  testWidgets('单项簇不出簇头,多项簇照常出', (t) async {
+    await pumpWide(
+      t,
+      page: const ConfigPage('mixed', '混排', '单项簇与多项簇混排', [
+        FieldGroup('裁剪', '', [], section: '取段'),
+        FieldGroup('片头片尾拼接', '', [], section: '拼接'),
+        FieldGroup('段间转场', '', [], section: '拼接'),
+      ]),
+    );
+    expect(
+        find.byKey(const ValueKey('config-nav-cluster-mixed-取段')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('config-nav-cluster-mixed-拼接')), findsOneWidget);
+    expect(_clusterLabels(), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }
 
 Finder _clusterLabels() => find.byWidgetPredicate((widget) {

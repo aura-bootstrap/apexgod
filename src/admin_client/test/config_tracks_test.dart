@@ -945,6 +945,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('单项簇不出簇头:宽屏列表与窄屏胶囊两分支一致', (tester) async {
+    for (final size in [const Size(1440, 1000), const Size(520, 900)]) {
+      _viewport(tester, size);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: ConfigWorkspace(
+            icon: Icons.content_cut,
+            title: '混排',
+            sectionLabel: '用户配置',
+            subtitle: '单项簇与多项簇混排',
+            sections: const [
+              ConfigWorkspaceSection(
+                  id: 'm-0',
+                  title: '裁剪',
+                  caption: '',
+                  icon: Icons.tune,
+                  navSection: '取段',
+                  child: SizedBox(height: 40)),
+              ConfigWorkspaceSection(
+                  id: 'm-1',
+                  title: '片头片尾拼接',
+                  caption: '',
+                  icon: Icons.tune,
+                  navSection: '拼接',
+                  child: SizedBox(height: 40)),
+              ConfigWorkspaceSection(
+                  id: 'm-2',
+                  title: '段间转场',
+                  caption: '',
+                  icon: Icons.tune,
+                  navSection: '拼接',
+                  child: SizedBox(height: 40)),
+            ],
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('config-nav-cluster-取段')), findsNothing,
+          reason: '$size 单项簇不应出簇头');
+      expect(find.byKey(const Key('config-nav-cluster-拼接')), findsOneWidget,
+          reason: '$size 多项簇应出簇头');
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('状态栏三个功能入口按序排列并同步工作模式', (tester) async {
     _viewport(tester, const Size(1280, 900));
     final api = _TrackApi();

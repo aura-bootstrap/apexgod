@@ -164,14 +164,23 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   List<Widget> _navEntries(ConfigPage page) {
     final out = <Widget>[];
     var cluster = '';
-    for (final g in page.groups) {
+    for (var i = 0; i < page.groups.length; i++) {
+      final g = page.groups[i];
       if (g.section.isNotEmpty && g.section != cluster) {
         cluster = g.section;
-        out.add(_NavClusterLabel(
-          key: ValueKey('config-nav-cluster-${page.navId}-$cluster'),
-          label: cluster,
-          first: out.isEmpty,
-        ));
+        // 簇内只有一项时簇头凭空多一层层级,退化为与未分簇页相同的平铺形态。
+        var size = 0;
+        while (i + size < page.groups.length &&
+            page.groups[i + size].section == cluster) {
+          size++;
+        }
+        if (size > 1) {
+          out.add(_NavClusterLabel(
+            key: ValueKey('config-nav-cluster-${page.navId}-$cluster'),
+            label: cluster,
+            first: out.isEmpty,
+          ));
+        }
       }
       out.add(_NavTile(
         key: ValueKey('config-group-nav-${page.navId}-${g.title}'),

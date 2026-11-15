@@ -163,13 +163,22 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
   List<Widget> _navEntries(bool compact) {
     final out = <Widget>[];
     var cluster = '';
-    for (final section in widget.sections) {
+    for (var i = 0; i < widget.sections.length; i++) {
+      final section = widget.sections[i];
       if (section.navSection.isNotEmpty && section.navSection != cluster) {
         cluster = section.navSection;
-        final label = _navClusterLabel(cluster, out.isEmpty);
-        out.add(compact
-            ? SizedBox(width: double.infinity, child: label)
-            : label);
+        // 簇内只有一项时簇头凭空多一层层级,退化为与未分簇页相同的平铺形态。
+        var size = 0;
+        while (i + size < widget.sections.length &&
+            widget.sections[i + size].navSection == cluster) {
+          size++;
+        }
+        if (size > 1) {
+          final label = _navClusterLabel(cluster, out.isEmpty);
+          out.add(compact
+              ? SizedBox(width: double.infinity, child: label)
+              : label);
+        }
       }
       out.add(_navItem(section, compact));
     }

@@ -219,7 +219,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('用户版剪辑页导航分取段/拼接两簇', (t) async {
+  testWidgets('用户版剪辑页两簇各仅一项,导航平铺不出簇头', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -234,16 +234,15 @@ void main() {
     await t.pump();
 
     expect(find.text('剪辑'), findsOneWidget);
+    // 声明层保留两簇语义,渲染层因每簇仅一项而退化为平铺。
     expect(page.groups.map((g) => g.section), ['取段', '拼接']);
-    final take = find.byKey(const ValueKey('config-nav-cluster-clip-取段'));
-    final join = find.byKey(const ValueKey('config-nav-cluster-clip-拼接'));
-    expect(take, findsOneWidget);
-    expect(join, findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('config-nav-cluster-clip-取段')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('config-nav-cluster-clip-拼接')), findsNothing);
     double top(String title) =>
         t.getTopLeft(find.byKey(ValueKey('config-group-nav-clip-$title'))).dy;
-    expect(t.getTopLeft(take).dy, lessThan(top('裁剪')));
-    expect(top('裁剪'), lessThan(t.getTopLeft(join).dy));
-    expect(t.getTopLeft(join).dy, lessThan(top('片头片尾拼接')));
+    expect(top('裁剪'), lessThan(top('片头片尾拼接')));
     expect(t.takeException(), isNull);
   });
 }
