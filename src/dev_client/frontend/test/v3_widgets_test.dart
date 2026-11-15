@@ -400,6 +400,58 @@ void main() {
     expect(find.text('任务状态变化和引擎日志会显示在这里'), findsOneWidget);
   });
 
+  testWidgets('RunPage log follow toggle pauses on scroll-up and resumes on tap',
+      (tester) async {
+    setSurface(tester);
+    tester.view.physicalSize = const Size(1440, 1600);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    harness.state.taskList = [
+      TaskInfo(
+        sequence: 1,
+        id: 'job-follow',
+        name: '跟随任务',
+        status: 'running',
+        remoteStatus: 'running',
+        runRequested: true,
+        createdAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+        updatedAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
+      ),
+    ];
+    harness.state.selectedTaskId = 'job-follow';
+    for (var i = 0; i < 80; i++) {
+      harness.state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
+    }
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('跟随中'), findsOneWidget);
+    final logList = find.descendant(
+        of: find.byKey(const Key('run-log-console')),
+        matching: find.byType(Scrollable));
+    // pumpWidget 会重建 ScrollPosition,逐次实时取,避免持有失效对象
+    ScrollPosition logPos() => tester.state<ScrollableState>(logList).position;
+    expect(logPos().pixels, logPos().maxScrollExtent);
+
+    await tester.drag(logList, const Offset(0, 120));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('已暂停'), findsOneWidget);
+    final pausedPixels = logPos().pixels;
+    expect(pausedPixels, lessThan(logPos().maxScrollExtent));
+
+    for (var i = 0; i < 5; i++) {
+      harness.state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));
+    }
+    await tester.pumpWidget(testApp(RunPage(state: harness.state)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(logPos().pixels, pausedPixels);
+    expect(find.text('已暂停'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('run-log-follow')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('跟随中'), findsOneWidget);
+    expect(logPos().pixels, logPos().maxScrollExtent);
+  });
+
   testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
     setSurface(tester);
     final detail = detailWith(

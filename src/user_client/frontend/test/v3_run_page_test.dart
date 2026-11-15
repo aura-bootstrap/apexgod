@@ -54,6 +54,41 @@ void main() {
     expect(cancel.onPressed, isNotNull);
   });
 
+  testWidgets('运行日志:跟随开关——向上翻暂停不拽回,点击恢复滚到底', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 'job-follow', status: 'running')];
+    state.selectedTaskId = 'job-follow';
+    for (var i = 0; i < 80; i++) {
+      state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
+    }
+    await pump(t, state, size: const Size(1280, 1600));
+    expect(find.text('跟随中'), findsOneWidget);
+    final logList = find.descendant(
+        of: find.byKey(const Key('run-log-console')),
+        matching: find.byType(Scrollable));
+    // pumpWidget 会重建 ScrollPosition,逐次实时取,避免持有失效对象
+    ScrollPosition logPos() => t.state<ScrollableState>(logList).position;
+    expect(logPos().pixels, logPos().maxScrollExtent);
+
+    await t.drag(logList, const Offset(0, 120));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('已暂停'), findsOneWidget);
+    final pausedPixels = logPos().pixels;
+    expect(pausedPixels, lessThan(logPos().maxScrollExtent));
+
+    for (var i = 0; i < 5; i++) {
+      state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));
+    }
+    await pump(t, state, size: const Size(1280, 1600));
+    expect(logPos().pixels, pausedPixels);
+    expect(find.text('已暂停'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('run-log-follow')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('跟随中'), findsOneWidget);
+    expect(logPos().pixels, logPos().maxScrollExtent);
+  });
+
   testWidgets('运行页:关闭自动下载后显示待下载并退出活动任务', (t) async {
     final state = makeState();
     state.taskList = [

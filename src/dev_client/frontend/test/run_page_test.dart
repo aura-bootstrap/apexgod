@@ -288,6 +288,51 @@ void main() {
     await t.pump(const Duration(seconds: 3));
   });
 
+  testWidgets('运行日志:跟随开关——向上翻暂停不拽回,翻回底部或点击恢复跟随', (t) async {
+    final state = makeState();
+    state.taskList = [demoTask(id: 9, status: 'running')];
+    state.selectedTaskId = 9;
+    for (var i = 0; i < 80; i++) {
+      state.logs.add(LogLine('12:50:00', '日志行 $i', LogKind.plain));
+    }
+    await pump(t, state);
+    expect(find.text('跟随中'), findsOneWidget);
+    final logList = find.descendant(
+        of: find.byKey(const Key('run-log-console')),
+        matching: find.byType(Scrollable));
+    // pumpWidget 会重建 ScrollPosition,逐次实时取,避免持有失效对象
+    ScrollPosition logPos() => t.state<ScrollableState>(logList).position;
+    expect(logPos().pixels, logPos().maxScrollExtent);
+
+    await t.drag(logList, const Offset(0, 120));
+    await t.pumpAndSettle();
+    expect(find.text('已暂停'), findsOneWidget);
+    final pausedPixels = logPos().pixels;
+    expect(pausedPixels, lessThan(logPos().maxScrollExtent));
+
+    for (var i = 0; i < 5; i++) {
+      state.logs.add(LogLine('12:50:01', '新日志 $i', LogKind.plain));
+    }
+    await pump(t, state);
+    expect(logPos().pixels, pausedPixels);
+    expect(find.text('已暂停'), findsOneWidget);
+
+    for (var i = 0; i < 8; i++) {
+      await t.drag(logList, const Offset(0, -150));
+    }
+    await t.pumpAndSettle();
+    expect(find.text('跟随中'), findsOneWidget);
+    expect(logPos().pixels, logPos().maxScrollExtent);
+
+    await t.drag(logList, const Offset(0, 120));
+    await t.pumpAndSettle();
+    expect(find.text('已暂停'), findsOneWidget);
+    await t.tap(find.byKey(const Key('run-log-follow')));
+    await t.pumpAndSettle();
+    expect(find.text('跟随中'), findsOneWidget);
+    expect(logPos().pixels, logPos().maxScrollExtent);
+  });
+
   test('版本卡相位消息:pct<0 只更新状态文本,正常进度顺带清除', () {
     final st = makeState();
     st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));

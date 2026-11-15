@@ -22,11 +22,20 @@ class RunPage extends StatefulWidget {
 
 class _RunPageState extends State<RunPage> {
   final _logScroll = ScrollController();
+  bool _followLogs = true;
+  double _lastLogPixels = 0;
 
   AppState get st => widget.state;
 
   @override
+  void initState() {
+    super.initState();
+    _logScroll.addListener(_onLogScroll);
+  }
+
+  @override
   void dispose() {
+    _logScroll.removeListener(_onLogScroll);
     _logScroll.dispose();
     super.dispose();
   }
@@ -91,9 +100,25 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
+  /// 向上翻暂停跟随、翻回底部恢复。只认真实位移:新日志撑大
+  /// maxScrollExtent 时 pixels 不变,不能据此误暂停跟随。
+  void _onLogScroll() {
+    if (!_logScroll.hasClients) return;
+    final pos = _logScroll.position;
+    if (pos.pixels == _lastLogPixels) return;
+    _lastLogPixels = pos.pixels;
+    final atBottom = pos.pixels >= pos.maxScrollExtent - 8;
+    if (atBottom != _followLogs) setState(() => _followLogs = atBottom);
+  }
+
+  void _toggleFollow() {
+    setState(() => _followLogs = !_followLogs);
+    if (_followLogs) _scrollLogToEnd();
+  }
+
   @override
   Widget build(BuildContext context) {
-    _scrollLogToEnd();
+    if (_followLogs) _scrollLogToEnd();
     final tk = st.selectedTask;
     final showLogs = st.logs.isNotEmpty || (tk != null && !tk.canRun);
     return CenteredContent(
@@ -508,8 +533,10 @@ class _RunPageState extends State<RunPage> {
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF9AA6BC))),
               const Spacer(),
-              Text('自动滚动 · 最近 ${AppState.maxLogs} 行',
+              Text('最近 ${AppState.maxLogs} 行',
                   style: const TextStyle(fontSize: 11, color: Color(0xFF5C6A85))),
+              const SizedBox(width: 8),
+              _followToggle(),
               IconButton(
                 onPressed: _copyLogs,
                 icon: const Icon(Icons.copy_all, size: 14),
@@ -532,43 +559,75 @@ class _RunPageState extends State<RunPage> {
                           style: TextStyle(fontSize: 12, color: Color(0xFF5C6A85))),
                     ),
                   )
-                : ListView.builder(
+                : ListView(
                     controller: _logScroll,
                     shrinkWrap: true,
+                    // 全量布局:懒布局的估算高度会让跟随跳底/回底判定失准
+                    cacheExtent: 1000000,
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                    itemCount: st.logs.length,
-                    itemBuilder: (context, i) {
-                      final l = st.logs[i];
-                      final color = switch (l.kind) {
-                        LogKind.stage => const Color(0xFF7EA4FF),
-                        LogKind.ok => const Color(0xFF4ADE80),
-                        LogKind.err => const Color(0xFFF87171),
-                        LogKind.warn => const Color(0xFFFBBF24),
-                        LogKind.debug => const Color(0xFF6B7A94),
-                        LogKind.plain => const Color(0xFFC6D0E2),
-                      };
-                      return Text.rich(
-                        TextSpan(children: [
-                          TextSpan(
-                              text: '[${l.ts}] ',
-                              style: const TextStyle(color: Color(0xFF5C6A85))),
-                          TextSpan(text: l.text),
-                        ]),
-                        style: TextStyle(
-                            fontFamily: AppConst.fontMono,
-                            fontSize: 12,
-                            height: 1.85,
-                            color: color,
-                            fontWeight: l.kind == LogKind.stage
-                                ? FontWeight.w700
-                                : FontWeight.w400),
-                      );
-                    },
+                    children: [for (final l in st.logs) _logLine(l)],
                   ),
           ),
         ]),
       );
     });
+  }
+
+  Widget _logLine(LogLine l) {
+    final color = switch (l.kind) {
+      LogKind.stage => const Color(0xFF7EA4FF),
+      LogKind.ok => const Color(0xFF4ADE80),
+      LogKind.err => const Color(0xFFF87171),
+      LogKind.warn => const Color(0xFFFBBF24),
+      LogKind.debug => const Color(0xFF6B7A94),
+      LogKind.plain => const Color(0xFFC6D0E2),
+    };
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(
+            text: '[${l.ts}] ',
+            style: const TextStyle(color: Color(0xFF5C6A85))),
+        TextSpan(text: l.text),
+      ]),
+      style: TextStyle(
+          fontFamily: AppConst.fontMono,
+          fontSize: 12,
+          height: 1.85,
+          color: color,
+          fontWeight: l.kind == LogKind.stage
+              ? FontWeight.w700
+              : FontWeight.w400),
+    );
+  }
+
+  Widget _followToggle() {
+    final on = _followLogs;
+    final color = on ? const Color(0xFF4ADE80) : const Color(0xFF9AA6BC);
+    return Tooltip(
+      message: on ? '暂停跟随,向上翻看历史日志' : '恢复跟随并滚到最新日志',
+      child: InkWell(
+        key: const Key('run-log-follow'),
+        onTap: _toggleFollow,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            color: on ? const Color(0x1A4ADE80) : const Color(0x0FFFFFFF),
+            border: Border.all(
+                color: on ? const Color(0x594ADE80) : const Color(0x29FFFFFF)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(on ? Icons.vertical_align_bottom : Icons.vertical_align_top,
+                size: 12, color: color),
+            const SizedBox(width: 4),
+            Text(on ? '跟随中' : '已暂停',
+                style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+          ]),
+        ),
+      ),
+    );
   }
 
   Widget _dot(Color c) => Container(
