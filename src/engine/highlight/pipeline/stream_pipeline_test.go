@@ -393,7 +393,7 @@ func TestAnalyzeStreamingFirstHighlightSelectedBeforeTranscriptionCompletes(t *t
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
-func TestAnalyzeStreamingScoringSelectionDisabledAdmitsAllCandidates(t *testing.T) {
+func TestAnalyzeStreamingScoringSelectionDisabledStopsAtTarget(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, workers: 1, target: 2})
 	h.options.ScoringSelectionDisabled = true
@@ -401,13 +401,13 @@ func TestAnalyzeStreamingScoringSelectionDisabledAdmitsAllCandidates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
+	if outcome.Exhausted || !outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
 		outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
 		t.Fatalf("unexpected disabled outcome: %+v", outcome)
 	}
 	selected := h.selectedItems()
-	if len(selected) != 4 {
-		t.Fatalf("关闭评分选择未全量直裁候选(忽略目标2): %+v", selected)
+	if len(selected) != 2 {
+		t.Fatalf("直裁未在全局目标处停止: %+v", selected)
 	}
 	for index, item := range selected {
 		if item.Seq != index+1 || item.EpisodeNumber != 1 || !item.CandidateFallback || item.SourceCut != nil || item.Title != "保底候选" {
@@ -417,27 +417,28 @@ func TestAnalyzeStreamingScoringSelectionDisabledAdmitsAllCandidates(t *testing.
 	if requests := len(h.scorer.orderedRequests()); requests != 0 {
 		t.Fatalf("关闭评分选择仍提交了评分: %d", requests)
 	}
-	if h.targetFlag.Load() || h.coordinator.TargetReached() {
-		t.Fatal("关闭评分选择不应触发目标达成停止")
+	if !h.targetFlag.Load() || !h.coordinator.TargetReached() {
+		t.Fatal("直裁达标未触发目标达成停止")
 	}
 	summary := h.coordinator.Summary(true)
-	if summary.CandidateFallbackEvents != 4 || summary.SelectedEvents != 4 || summary.TargetShortfall != 0 {
+	if summary.CandidateFallbackEvents != 2 || summary.SelectedEvents != 2 || summary.TargetShortfall != 0 {
 		t.Fatalf("直裁候选汇总错误: %+v", summary)
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
 func TestAnalyzeStreamingScoringSelectionDisabledExportBoundsConstrainDirectCuts(t *testing.T) {
-	// 夹具语句各 10 秒、彼此隔离：宽区间全量直裁，下限高于语句长或上限低于
-	// 语句长时召回归零（直裁成片即候选窗口，不得超出导出上下限）。
+	// 夹具语句各 10 秒、彼此隔离：宽区间直裁到目标即停，下限高于语句长或
+	// 上限低于语句长时召回归零（直裁成片即候选窗口，不得超出导出上下限）。
 	cases := []struct {
 		name         string
 		min, max     int
 		wantSelected int
+		wantReached  bool
 	}{
-		{name: "宽区间保留全量", min: 3, max: 15, wantSelected: 4},
-		{name: "下限拒绝短语句", min: 12, max: 20, wantSelected: 0},
-		{name: "上限拒绝长语句", min: 3, max: 8, wantSelected: 0},
+		{name: "宽区间达标即停", min: 3, max: 15, wantSelected: 2, wantReached: true},
+		{name: "下限拒绝短语句", min: 12, max: 20, wantSelected: 0, wantReached: false},
+		{name: "上限拒绝长语句", min: 3, max: 8, wantSelected: 0, wantReached: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -450,7 +451,7 @@ func TestAnalyzeStreamingScoringSelectionDisabledExportBoundsConstrainDirectCuts
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
+			if outcome.TargetReached != tc.wantReached || outcome.Exhausted != !tc.wantReached || outcome.ProcessedEpisodes != 1 ||
 				outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
 				t.Fatalf("unexpected outcome: %+v", outcome)
 			}

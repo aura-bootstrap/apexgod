@@ -649,7 +649,7 @@ func TestTopUpEpisodeFromCandidatesStopsAtGlobalTarget(t *testing.T) {
 	}
 }
 
-func TestAdmitAllCandidatesIgnoresTargetCapAndDedup(t *testing.T) {
+func TestAdmitAllCandidatesAppliesTargetCapAndDedup(t *testing.T) {
 	var outputCalls atomic.Int32
 	var store *catalog.StreamStore
 	coordinator, persistedStore, source := newStreamTargetTest(t, TargetCoordinatorOptions{
@@ -677,8 +677,8 @@ func TestAdmitAllCandidatesIgnoresTargetCapAndDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(selected) != 4 || outputCalls.Load() != 4 {
-		t.Fatalf("关闭评分选择未按候选全量出片(忽略目标/上限/去重): %+v calls=%d", selected, outputCalls.Load())
+	if len(selected) != 1 || outputCalls.Load() != 1 {
+		t.Fatalf("直裁未受每集上限/去重约束: %+v calls=%d", selected, outputCalls.Load())
 	}
 	for index, item := range selected {
 		if !item.CandidateFallback || item.SourceCut != nil || item.Title != "保底候选" {
@@ -689,19 +689,19 @@ func TestAdmitAllCandidatesIgnoresTargetCapAndDedup(t *testing.T) {
 		}
 	}
 	if coordinator.TargetReached() {
-		t.Fatal("关闭评分选择不应触发目标达成停止")
+		t.Fatal("直裁未达目标却触发了目标达成停止")
 	}
 	persisted, err := store.Load()
-	if err != nil || len(persisted.Selected) != 4 {
+	if err != nil || len(persisted.Selected) != 1 {
 		t.Fatalf("直裁候选目录持久化错误: %+v %v", persisted, err)
 	}
 	summary := coordinator.Summary(true)
-	if summary.CandidateFallbackEvents != 4 || summary.SelectedEvents != 4 || summary.DuplicateEvents != 0 || summary.LimitedEvents != 0 {
-		t.Fatalf("直裁候选汇总错误(去重/上限不应生效): %+v", summary)
+	if summary.CandidateFallbackEvents != 1 || summary.SelectedEvents != 1 || summary.DuplicateEvents != 1 || summary.LimitedEvents != 2 || summary.TargetShortfall != 1 {
+		t.Fatalf("直裁候选汇总错误(去重/上限/缺口应生效): %+v", summary)
 	}
 }
 
-func TestAdmitAllCandidatesNeverTripsTargetReached(t *testing.T) {
+func TestAdmitAllCandidatesStopsAtGlobalTarget(t *testing.T) {
 	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{Target: 1, EpisodeCount: 1, MaxHighlightsPerEpisode: 1})
 	candidates := []domain.CandidateSegment{
 		{EpisodeNumber: 1, StartSec: 10, EndSec: 20},
@@ -709,13 +709,13 @@ func TestAdmitAllCandidatesNeverTripsTargetReached(t *testing.T) {
 		{EpisodeNumber: 1, StartSec: 50, EndSec: 60},
 	}
 	selected, err := coordinator.AdmitAllCandidates(context.Background(), 1, source, candidates)
-	if err != nil || len(selected) != 3 {
-		t.Fatalf("关闭评分选择未越过目标/上限全量出片: %+v %v", selected, err)
+	if err != nil || len(selected) != 1 {
+		t.Fatalf("直裁未在全局目标处停止: %+v %v", selected, err)
 	}
-	if coordinator.TargetReached() {
-		t.Fatal("直裁候选数超过目标却触发了目标达成停止")
+	if !coordinator.TargetReached() {
+		t.Fatal("直裁达标未触发目标达成停止")
 	}
-	if summary := coordinator.Summary(false); summary.SelectedEvents != 3 || summary.TargetShortfall != 0 {
+	if summary := coordinator.Summary(false); summary.SelectedEvents != 1 || summary.TargetShortfall != 0 || summary.LimitedEvents != 0 {
 		t.Fatalf("直裁候选汇总错误: %+v", summary)
 	}
 }

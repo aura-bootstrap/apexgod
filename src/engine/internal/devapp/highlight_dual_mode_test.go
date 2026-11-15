@@ -93,12 +93,12 @@ func TestHighlightDualModeLocalAudioTextPipeline(t *testing.T) {
 
 			records := sim.mock.records()
 			if mode.skipScoring {
-				// 直裁:零评分调用,且忽略每集上限(=1)与全局目标(=1)。
+				// 直裁:零评分调用,但数量策略与评分路径一致(目标 1/每集上限 1)。
 				if len(records) != 0 {
 					t.Fatalf("直裁仍调用评分: %+v", records)
 				}
-				if len(catalogValue.Selected) <= 1 {
-					t.Fatalf("直裁应突破每集上限与全局目标,selected=%d", len(catalogValue.Selected))
+				if len(catalogValue.Selected) != 1 {
+					t.Fatalf("直裁应受全局目标与每集上限约束,selected=%d", len(catalogValue.Selected))
 				}
 				if summary := readHighlightSummary(t, task, len(catalogValue.Selected)); summary.TargetShortfall != 0 {
 					t.Fatalf("直裁不应记目标缺口: %+v", summary)

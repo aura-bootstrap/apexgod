@@ -225,8 +225,8 @@ func AnalyzeStreaming(
 		// Settle this episode's resolved reviews, then fill its minimum guarantee
 		// from raw candidate windows when scoring left it short. The fallback cuts
 		// candidate windows directly (no scoring, no safe-cut planning). When
-		// scoring selection is disabled nothing was submitted, so admit every
-		// candidate window directly, ignoring the target and per-episode cap.
+		// scoring selection is disabled nothing was submitted, so admit the
+		// candidate windows directly under the same dedup/cap/target policy.
 		if result.status == streamEpisodeProcessed && !loopStopped {
 			if options.ScoringSelectionDisabled {
 				if analysisCtx.Err() == nil && taskCtx.Err() == nil {

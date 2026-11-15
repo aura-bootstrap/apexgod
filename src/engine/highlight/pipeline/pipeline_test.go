@@ -323,7 +323,7 @@ func TestAnalyzeSelectsSourcesWithoutExportOrSave(t *testing.T) {
 	}
 }
 
-func TestAnalyzeScoringSelectionDisabledAdmitsAllCandidatesWithoutScoring(t *testing.T) {
+func TestAnalyzeScoringSelectionDisabledRespectsTargetAndCaps(t *testing.T) {
 	mediaClient := &fakeMedia{duration: 150}
 	scorer := &orderedScorer{workers: 1, barrier: &sync.WaitGroup{}}
 	result, err := Analyze(context.Background(), []domain.Episode{{EpisodeNumber: 1, VideoPath: "E01.mp4"}}, Options{
@@ -345,8 +345,8 @@ func TestAnalyzeScoringSelectionDisabledAdmitsAllCandidatesWithoutScoring(t *tes
 	if mediaClient.exports != 0 {
 		t.Fatalf("纯分析不应出片: exports=%d", mediaClient.exports)
 	}
-	if len(result.Selected) <= 1 {
-		t.Fatalf("关闭评分选择未忽略目标/每集上限全量直裁候选: %+v", result.Selected)
+	if len(result.Selected) != 1 {
+		t.Fatalf("直裁未受目标/每集上限约束: %+v", result.Selected)
 	}
 	for _, selected := range result.Selected {
 		if !selected.Highlight.CandidateFallback || selected.Highlight.SourceCut != nil || selected.Highlight.Title != "保底候选" {
@@ -357,8 +357,8 @@ func TestAnalyzeScoringSelectionDisabledAdmitsAllCandidatesWithoutScoring(t *tes
 	if summary.SelectedEvents != len(result.Selected) || summary.CandidateFallbackEvents != len(result.Selected) {
 		t.Fatalf("直裁候选汇总错误: %+v", summary)
 	}
-	if summary.TargetShortfall != 0 || summary.DuplicateEvents != 0 || summary.LimitedEvents != 0 {
-		t.Fatalf("关闭评分选择不应报缺口/去重/上限: %+v", summary)
+	if summary.TargetShortfall != 0 || summary.DuplicateEvents != 0 || summary.LimitedEvents != 3 {
+		t.Fatalf("直裁应记上限裁剪且无缺口/去重: %+v", summary)
 	}
 }
 

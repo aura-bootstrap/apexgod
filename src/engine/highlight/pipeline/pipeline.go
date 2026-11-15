@@ -380,7 +380,6 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 			for _, candidate := range candidates {
 				episodeHighlights = append(episodeHighlights, candidateFallbackHighlight(candidate))
 			}
-			summary.CandidateFallbackEvents += len(episodeHighlights)
 		} else {
 			completed := 0
 			var completedMu sync.Mutex
@@ -422,35 +421,34 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 	}
 
 	var selected []domain.HighlightSegment
-	if options.ScoringSelectionDisabled {
-		// All candidates are admitted verbatim; the global target and per-episode
-		// cap deliberately do not apply when scoring selection is disabled.
-		selected = highlightsFromPending(pending)
-	} else {
-		target := options.Target
-		if target == 0 {
-			target = len(pending)
-		}
-		var duplicates, limited int
-		selected, duplicates, limited = analysis.SelectGlobalWithEpisodeMinimum(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, options.MinHighlightsPerEpisode, target, options.Analysis)
-		summary.DuplicateEvents += duplicates
-		summary.LimitedEvents += limited
+	target := options.Target
+	if target == 0 {
+		target = len(pending)
 	}
+	var duplicates, limited int
+	selected, duplicates, limited = analysis.SelectGlobalWithEpisodeMinimum(highlightsFromPending(pending), options.MaxHighlightsPerEpisode, options.MinHighlightsPerEpisode, target, options.Analysis)
+	summary.DuplicateEvents += duplicates
+	summary.LimitedEvents += limited
 	summary.SelectedEvents = len(selected)
-	if !options.ScoringSelectionDisabled {
-		if options.Target > len(selected) {
-			summary.TargetShortfall = options.Target - len(selected)
-			state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", options.Target-len(selected)))
-		}
-		if options.MinHighlightsPerEpisode > 0 {
-			perEpisode := map[int]int{}
-			for _, highlight := range selected {
-				perEpisode[highlight.EpisodeNumber]++
+	if options.ScoringSelectionDisabled {
+		for _, highlight := range selected {
+			if highlight.CandidateFallback {
+				summary.CandidateFallbackEvents++
 			}
-			for _, currentEpisode := range episodes {
-				if missing := options.MinHighlightsPerEpisode - perEpisode[currentEpisode.EpisodeNumber]; missing > 0 {
-					state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", currentEpisode.EpisodeNumber, missing))
-				}
+		}
+	}
+	if options.Target > len(selected) {
+		summary.TargetShortfall = options.Target - len(selected)
+		state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("合格高光不足目标，缺少 %d 个；不会重复或未审核补足", options.Target-len(selected)))
+	}
+	if options.MinHighlightsPerEpisode > 0 {
+		perEpisode := map[int]int{}
+		for _, highlight := range selected {
+			perEpisode[highlight.EpisodeNumber]++
+		}
+		for _, currentEpisode := range episodes {
+			if missing := options.MinHighlightsPerEpisode - perEpisode[currentEpisode.EpisodeNumber]; missing > 0 {
+				state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", currentEpisode.EpisodeNumber, missing))
 			}
 		}
 	}
