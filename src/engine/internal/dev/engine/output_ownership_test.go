@@ -38,7 +38,10 @@ func TestSourceVersionOutputOwnership(t *testing.T) {
 			cfg.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"25"}
 			cfg.Dedup.EncodingVariation.CRFCandidates = []int{23}
 			target := filepath.Join(dir, "movie-001.mp4")
+			published := target
 			if mode == "collision" {
+				// 重名避让:target 被占时发布到 -2,仍是成功出片,不是失败模式。
+				published = filepath.Join(dir, "movie-001-2.mp4")
 				if err := os.WriteFile(target, []byte("sentinel"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -72,7 +75,7 @@ func TestSourceVersionOutputOwnership(t *testing.T) {
 				},
 				OnOutput: func(_ context.Context, _ SourceVersion, path string) error {
 					outputs++
-					if path != target {
+					if path != published {
 						t.Fatalf("OnOutput got private path: %s", path)
 					}
 					if _, err := os.Stat(path); err != nil {
@@ -90,7 +93,7 @@ func TestSourceVersionOutputOwnership(t *testing.T) {
 			if !completed || fatal != nil {
 				t.Fatalf("unexpected execution: %v %v", completed, fatal)
 			}
-			success := mode == "success" || mode == "probe_retry"
+			success := mode == "success" || mode == "probe_retry" || mode == "collision"
 			if success {
 				if outputs != 1 || len(st.doneSeqs) != 1 || len(st.skipSeqs) != 0 {
 					t.Fatalf("completion/output state: outputs=%d done=%v skipped=%v", outputs, st.doneSeqs, st.skipSeqs)
@@ -109,13 +112,14 @@ func TestSourceVersionOutputOwnership(t *testing.T) {
 				if mode == "probe_failure" && failedStage != SourceStageOutput {
 					t.Fatalf("stage=%s", failedStage)
 				}
-				if mode == "collision" {
-					b, err := os.ReadFile(target)
-					if err != nil || string(b) != "sentinel" {
-						t.Fatalf("sentinel changed: %q %v", b, err)
-					}
-				} else if _, err := os.Stat(target); !os.IsNotExist(err) {
+				if _, err := os.Stat(target); !os.IsNotExist(err) {
 					t.Fatalf("failed target remains: %v", err)
+				}
+			}
+			if mode == "collision" {
+				b, err := os.ReadFile(target)
+				if err != nil || string(b) != "sentinel" {
+					t.Fatalf("sentinel changed: %q %v", b, err)
 				}
 			}
 			leftovers, _ := filepath.Glob(filepath.Join(dir, ".compose-*"))
