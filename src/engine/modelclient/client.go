@@ -28,6 +28,27 @@ const DefaultBaseURL = "http://127.0.0.1:18120"
 // BaseURLEnv overrides the address for tests and for a non-default listen port.
 const BaseURLEnv = "FENGSHEN_MODEL_CENTER_URL"
 
+// ChannelPort 按端独立中心的监听端口:客户端共用二进制但进程不共用,各端独立端口。
+// admin 本轮仍连 run.bat 独立实例(18120),迁移后同构。
+func ChannelPort(ch string) int {
+	switch ch {
+	case "user":
+		return 18121
+	case "dev":
+		return 18122
+	default:
+		return 18120
+	}
+}
+
+// ChannelBaseURL 解析按端独立中心地址;env 覆盖优先(测试/沙盒)。
+func ChannelBaseURL(ch string) string {
+	if v := strings.TrimSpace(os.Getenv(BaseURLEnv)); v != "" {
+		return v
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(ChannelPort(ch))
+}
+
 type processIdentity struct {
 	PID                    uint32
 	Created, Image, FileID string

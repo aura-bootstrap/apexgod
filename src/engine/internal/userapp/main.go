@@ -29,6 +29,7 @@ import (
 	"fengshen-slicer/engine/highlight/secret"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/channel"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/shared/dataroot"
 	"fengshen-slicer/engine/internal/shared/pidfile"
@@ -121,6 +122,13 @@ func Run() {
 	if assetsErr != nil {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
+	}
+	// 按端独立中心:共用二进制不共用进程,退出经 Job 整树回收。
+	centerSup, centerErr := centerproc.Start(string(channel.User), configRoot, assets.RuntimeBinDir, exeDir)
+	if centerErr != nil {
+		fmt.Fprintln(os.Stderr, "模型中心启动失败:", centerErr)
+	} else {
+		defer centerSup.Close()
 	}
 	srv := newServerWithAssets(exeDir, cfgPath, assets, assetsErr)
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)

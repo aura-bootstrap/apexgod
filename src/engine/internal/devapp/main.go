@@ -23,6 +23,7 @@ import (
 
 	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/channel"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/build"
 	"fengshen-slicer/engine/internal/shared/dataroot"
 	"fengshen-slicer/engine/internal/shared/pidfile"
@@ -122,6 +123,13 @@ func Run() {
 		fmt.Fprintln(os.Stderr, "PID 文件写入失败:", err)
 	}
 	defer pidfile.Remove(pidPath)
+	// 按端独立中心:共用二进制不共用进程,退出经 Job 整树回收。
+	centerSup, centerErr := centerproc.Start(string(channel.Dev), configRoot, assets.RuntimeBinDir, exeDir)
+	if centerErr != nil {
+		fmt.Fprintln(os.Stderr, "模型中心启动失败:", centerErr)
+	} else {
+		defer centerSup.Close()
+	}
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug, Msg: "构建变体: " + build.Flavor})
 	// 传统模式(V2 切片链)启动迁移:旧全量 config.json 拆分 seeding 必须先于命名模板迁移

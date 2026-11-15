@@ -37,6 +37,7 @@ if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"
 if not defined ENGINE_PID (
     echo [info] %CHANNEL%: not running: pid file missing
     if exist "%PIDFILE%" del /q "%PIDFILE%" >nul 2>nul
+    del /q "%CONFIG_ROOT%\model-center-%CHANNEL%.pid" "%CONFIG_ROOT%\model-shim-%CHANNEL%.pid" "%CONFIG_ROOT%\shim-*.pid" "%CONFIG_ROOT%\component-*.pid" >nul 2>nul
     exit /b 0
 )
 
@@ -44,6 +45,7 @@ call :is_running "%ENGINE_PID%"
 if errorlevel 1 (
     echo [info] %CHANNEL%: not running: stale pid %ENGINE_PID%
     del /q "%PIDFILE%" >nul 2>nul
+    del /q "%CONFIG_ROOT%\model-center-%CHANNEL%.pid" "%CONFIG_ROOT%\model-shim-%CHANNEL%.pid" "%CONFIG_ROOT%\shim-*.pid" "%CONFIG_ROOT%\component-*.pid" >nul 2>nul
     exit /b 0
 )
 
@@ -60,6 +62,9 @@ if errorlevel 1 (
     exit /b 1
 )
 del /q "%PIDFILE%" >nul 2>nul
+rem 中心随引擎树经 Job 回收;强杀不走 defer,清陈旧 PID 副本供重启检查。
+del /q "%CONFIG_ROOT%\model-center-%CHANNEL%.pid" "%CONFIG_ROOT%\model-shim-%CHANNEL%.pid" >nul 2>nul
+del /q "%CONFIG_ROOT%\shim-*.pid" "%CONFIG_ROOT%\component-*.pid" >nul 2>nul
 echo [info] %CHANNEL%: stopped
 exit /b 0
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/engine/internal/channel"
 	integration "fengshen-slicer/engine/modelclient"
 )
 
@@ -28,7 +29,7 @@ type modelCenterClient interface {
 func (s *server) modelCenter() (modelCenterClient, error) {
 	s.modelCenterOnce.Do(func() {
 		if s.modelCenterClient == nil {
-			s.modelCenterClient, s.modelCenterErr = integration.NewFromEnv()
+			s.modelCenterClient, s.modelCenterErr = integration.New(integration.ChannelBaseURL(string(channel.User)))
 		}
 	})
 	return s.modelCenterClient, s.modelCenterErr
