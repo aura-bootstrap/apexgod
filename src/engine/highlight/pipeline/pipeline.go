@@ -139,12 +139,12 @@ type candidateResult struct {
 func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.CandidateSegment, evaluation domain.CandidateEvaluation) string {
 	prefix := fmt.Sprintf("第 %d 集候选 %d 评分 [%.1f-%.1fs]", episodeNumber, candidateNumber, candidate.StartSec, candidate.EndSec)
 	if evaluation.Failure != "" {
-		return prefix + "：失败（" + evaluation.Failure + "）"
+		return prefix + "：失败（" + candidateFailureText(evaluation.Failure) + "）"
 	}
 	parts := make([]string, 0, len(evaluation.Decisions)+2)
 	for _, decision := range evaluation.Decisions {
 		parts = append(parts, fmt.Sprintf("事件%d 高光 %s 完整 %s %s", decision.EventIndex,
-			candidateScoreText(decision.HighlightScore), candidateScoreText(decision.CompletenessScore), decision.Outcome))
+			candidateScoreText(decision.HighlightScore), candidateScoreText(decision.CompletenessScore), candidateOutcomeText(decision.Outcome)))
 	}
 	if len(parts) == 0 {
 		parts = append(parts, "AI 未返回事件")
@@ -162,6 +162,50 @@ func candidateScoreText(score *float64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.2f", *score)
+}
+
+func candidateOutcomeText(outcome string) string {
+	switch outcome {
+	case "accepted":
+		return "达标"
+	case "low_score":
+		return "高光分不足"
+	case "incomplete":
+		return "完整度不足"
+	case "ai_excluded":
+		return "AI 排除"
+	case "invalid_event":
+		return "事件无效"
+	case "boundary_error":
+		return "边界不安全"
+	case "highlight_export_unachievable":
+		return "无可行导出区间"
+	default:
+		return outcome
+	}
+}
+
+func candidateFailureText(failure string) string {
+	switch failure {
+	case "ai_error":
+		return "AI 精评失败"
+	case "ai_unavailable":
+		return "AI 不可用"
+	case "local_vision_unavailable":
+		return "本地视觉不可用"
+	case "local_vision_failed":
+		return "本地视觉失败"
+	case "audio_features_invalid":
+		return "音频特征无效"
+	case "invalid_scoring_request":
+		return "评分请求无效"
+	case "invalid_options":
+		return "配置无效"
+	case "missing_transcript":
+		return "缺少转写"
+	default:
+		return failure
+	}
 }
 
 type pendingExport struct {

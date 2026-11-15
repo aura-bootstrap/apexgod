@@ -46,7 +46,7 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					HighlightScore: audioTextFloatPointer(0.95), CompletenessScore: audioTextFloatPointer(0.9),
 				}},
 			},
-			want: []string{"第 1 集候选 3 评分 [12.4-19.0s]", "事件1 高光 0.95 完整 0.90 accepted", "入选 1 条"},
+			want: []string{"第 1 集候选 3 评分 [12.4-19.0s]", "事件1 高光 0.95 完整 0.90 达标", "入选 1 条"},
 		},
 		{
 			name: "threshold rejected event keeps its numbers and fallback pool",
@@ -57,20 +57,31 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					HighlightScore: audioTextFloatPointer(0.42), CompletenessScore: audioTextFloatPointer(0.8),
 				}},
 			},
-			want: []string{"事件1 高光 0.42 完整 0.80 low_score", "入选 0 条", "保底备选 1 条"},
+			want: []string{"事件1 高光 0.42 完整 0.80 高光分不足", "入选 0 条", "保底备选 1 条"},
 		},
 		{
 			name: "invalid event has no scores to print",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{EventIndex: 2, Outcome: "invalid_event"}},
 			},
-			want: []string{"事件2 高光 - 完整 - invalid_event", "入选 0 条"},
+			want: []string{"事件2 高光 - 完整 - 事件无效", "入选 0 条"},
 		},
 		{
-			name:       "scoring failure reports the stable code only",
+			name:       "scoring failure reports the stable label only",
 			evaluation: domain.CandidateEvaluation{Failure: "ai_error"},
-			want:       []string{"第 1 集候选 3 评分 [12.4-19.0s]：失败（ai_error）"},
+			want:       []string{"第 1 集候选 3 评分 [12.4-19.0s]：失败（AI 精评失败）"},
 			notWant:    []string{"事件", "入选"},
+		},
+		{
+			name: "export rejection reads as a reason, not an error code",
+			evaluation: domain.CandidateEvaluation{
+				Decisions: []domain.EventDecision{{
+					EventIndex: 1, Outcome: "highlight_export_unachievable",
+					HighlightScore: audioTextFloatPointer(0.75), CompletenessScore: audioTextFloatPointer(0.85),
+				}},
+			},
+			want:    []string{"事件1 高光 0.75 完整 0.85 无可行导出区间", "入选 0 条"},
+			notWant: []string{"highlight_export_unachievable"},
 		},
 		{
 			name:       "empty model answer is stated explicitly",
@@ -109,7 +120,7 @@ func TestAnalyzeStreamingLogsCandidateScores(t *testing.T) {
 	t.Logf("stream score log:\n%s", strings.Join(lines, "\n"))
 	for index, line := range lines {
 		want := fmt.Sprintf("第 1 集候选 %d 评分", index+1)
-		if !strings.Contains(line, want) || !strings.Contains(line, "高光 0.95 完整 0.90 accepted") ||
+		if !strings.Contains(line, want) || !strings.Contains(line, "高光 0.95 完整 0.90 达标") ||
 			!strings.Contains(line, "入选 1 条") {
 			t.Fatalf("candidate %d score line missing numbers: %q", index+1, line)
 		}
@@ -155,7 +166,7 @@ func TestAnalyzeLogsCandidateScores(t *testing.T) {
 	}
 	for index, line := range lines {
 		if !strings.Contains(line, fmt.Sprintf("第 1 集候选 %d 评分", index+1)) ||
-			!strings.Contains(line, "高光 0.95 完整 0.90 accepted") {
+			!strings.Contains(line, "高光 0.95 完整 0.90 达标") {
 			t.Fatalf("candidate %d score line missing numbers: %q", index+1, line)
 		}
 	}
@@ -175,7 +186,7 @@ func TestAnalyzeLogsScoringFailureCode(t *testing.T) {
 	if len(lines) != 4 {
 		t.Fatalf("scored candidates logged = %d, want 4: %v", len(lines), lines)
 	}
-	if !strings.Contains(lines[1], "第 1 集候选 2 评分") || !strings.Contains(lines[1], "失败（ai_error）") {
+	if !strings.Contains(lines[1], "第 1 集候选 2 评分") || !strings.Contains(lines[1], "失败（AI 精评失败）") {
 		t.Fatalf("failed candidate did not log its failure code: %q", lines[1])
 	}
 	for _, line := range lines {
