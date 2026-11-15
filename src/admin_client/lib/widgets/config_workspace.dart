@@ -63,6 +63,8 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
   final Set<String> _collapsed = {};
   String _activeId = '';
   bool _navigationVisible = true;
+  // 导航跳转瞬时折叠:折叠动画与滚动动画并行时 ensureVisible 按中途布局算落点,动画结束后目标已偏离视口顶部。
+  bool _snapCollapse = false;
 
   @override
   void initState() {
@@ -109,6 +111,7 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
 
   void _goTo(String id) {
     setState(() {
+      _snapCollapse = true;
       _activeId = id;
       _collapsed.remove(id);
       for (final section in widget.sections) {
@@ -116,8 +119,10 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _snapCollapse = false);
       final target = _sectionKeys[id]?.currentContext;
-      if (target == null || !mounted) return;
+      if (target == null) return;
       Scrollable.ensureVisible(
         target,
         duration: const Duration(milliseconds: 260),
@@ -270,6 +275,9 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
             icon: widget.sections[i].icon,
             accent: widget.sections[i].accent,
             collapsed: _collapsed.contains(widget.sections[i].id),
+            collapseDuration: _snapCollapse
+                ? Duration.zero
+                : const Duration(milliseconds: 240),
             onToggle: () => _toggle(widget.sections[i].id),
             action: widget.sections[i].action,
             child: widget.sections[i].child,

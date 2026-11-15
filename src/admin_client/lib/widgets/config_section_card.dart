@@ -9,6 +9,7 @@ class ConfigSectionCard extends StatelessWidget {
   final IconData icon;
   final AppAccent accent;
   final bool collapsed;
+  final Duration collapseDuration;
   final VoidCallback onToggle;
   final Widget child;
   final Widget? action;
@@ -21,6 +22,7 @@ class ConfigSectionCard extends StatelessWidget {
     required this.icon,
     this.accent = AppAccent.primary,
     required this.collapsed,
+    required this.collapseDuration,
     required this.onToggle,
     required this.child,
     this.action,
@@ -108,7 +110,7 @@ class ConfigSectionCard extends StatelessWidget {
           ClipRect(
             child: AnimatedAlign(
               key: Key('config-section-body-$id'),
-              duration: const Duration(milliseconds: 240),
+              duration: collapseDuration,
               curve: Curves.easeInOutCubic,
               alignment: Alignment.topCenter,
               heightFactor: collapsed ? 0 : 1,

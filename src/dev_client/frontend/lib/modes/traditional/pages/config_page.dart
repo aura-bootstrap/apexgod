@@ -70,6 +70,8 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   final Set<String> _collapsed = {};
   bool _navVisible = true;
   String _activeGroup = '';
+  // 导航跳转瞬时折叠:折叠动画与滚动动画并行时 ensureVisible 按中途布局算落点,动画结束后目标已偏离视口顶部。
+  bool _snapCollapse = false;
 
   @override
   void initState() {
@@ -111,6 +113,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 
   void _go(String title) {
     setState(() {
+      _snapCollapse = true;
       _activeGroup = title;
       _collapsed.remove(title);
       for (final group in widget.page.groups) {
@@ -118,8 +121,10 @@ class _ConfigPageViewState extends State<ConfigPageView> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _snapCollapse = false);
       final target = _groupKeys[title]?.currentContext;
-      if (target == null || !mounted) return;
+      if (target == null) return;
       Scrollable.ensureVisible(
         target,
         duration: const Duration(milliseconds: 260),
@@ -246,25 +251,32 @@ class _ConfigPageViewState extends State<ConfigPageView> {
                     ),
                   ),
                 Expanded(
-                  child: ListView(
+                  // 正文非懒布局:懒布局下远处分组没有 element,导航定位会静默失败。
+                  child: SingleChildScrollView(
                     key: ValueKey('config-body-${active.navId}'),
                     padding: showNav
                         ? const EdgeInsets.fromLTRB(4, 14, 24, 24)
                         : const EdgeInsets.fromLTRB(24, 14, 24, 24),
-                    children: [
-                      for (final g in active.groups) ...[
-                        _GroupCard(
-                          key: _groupKeys[g.title],
-                          group: g,
-                          state: widget.state,
-                          icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
-                          accent: _groupAccent(g.title),
-                          collapsed: _collapsed.contains(g.title),
-                          onToggle: () => _toggle(g.title),
-                        ),
-                        const SizedBox(height: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final g in active.groups) ...[
+                          _GroupCard(
+                            key: _groupKeys[g.title],
+                            group: g,
+                            state: widget.state,
+                            icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
+                            accent: _groupAccent(g.title),
+                            collapsed: _collapsed.contains(g.title),
+                            collapseDuration: _snapCollapse
+                                ? Duration.zero
+                                : const Duration(milliseconds: 240),
+                            onToggle: () => _toggle(g.title),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -369,6 +381,7 @@ class _GroupCard extends StatelessWidget {
   final IconData icon;
   final AppAccent accent;
   final bool collapsed;
+  final Duration collapseDuration;
   final VoidCallback onToggle;
   const _GroupCard({
     super.key,
@@ -377,6 +390,7 @@ class _GroupCard extends StatelessWidget {
     required this.icon,
     required this.accent,
     required this.collapsed,
+    required this.collapseDuration,
     required this.onToggle,
   });
 
@@ -457,7 +471,7 @@ class _GroupCard extends StatelessWidget {
         ClipRect(
           child: AnimatedAlign(
             key: Key('config-group-body-${group.title}'),
-            duration: const Duration(milliseconds: 240),
+            duration: collapseDuration,
             curve: Curves.easeInOutCubic,
             alignment: Alignment.topCenter,
             heightFactor: collapsed ? 0 : 1,

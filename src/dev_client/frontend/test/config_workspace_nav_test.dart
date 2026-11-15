@@ -217,7 +217,78 @@ void main() {
     expect(_clusterLabels(), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('导航跳转把目标分组顶到视口顶部,不落在折叠动画中途算出的旧位置', (t) async {
+    final page = _tallPage();
+    await _pumpPage(t, page);
+    final target = page.groups[4].title;
+    await t.tap(find.byKey(ValueKey('config-group-nav-${page.navId}-$target')));
+    await t.pumpAndSettle();
+    expect(
+      _cardTop(t, target),
+      closeTo(_viewportTop(t, page.navId, target), 40),
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('滚到底后点第一项仍能定位:远处分组不得静默失败', (t) async {
+    final page = _tallPage();
+    await _pumpPage(t, page);
+    final scrollable = find
+        .descendant(
+          of: _body(page.navId),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable && widget.axisDirection == AxisDirection.down,
+          ),
+        )
+        .first;
+    final position = t.state<ScrollableState>(scrollable).position;
+    position.jumpTo(position.maxScrollExtent);
+    await t.pumpAndSettle();
+
+    final first = page.groups.first.title;
+    await t.tap(find.byKey(ValueKey('config-group-nav-${page.navId}-$first')));
+    await t.pumpAndSettle();
+    expect(_cardTop(t, first), closeTo(_viewportTop(t, page.navId, first), 40));
+    expect(t.takeException(), isNull);
+  });
 }
+
+/// 12 组 × 18 字段:保证目标上下都有足够内容,落点不受「滚到底即到底」夹取影响。
+ConfigPage _tallPage() => ConfigPage('navtest', '落点回归', '', [
+      for (var g = 0; g < 12; g++)
+        FieldGroup('区块 $g', '', [
+          for (var f = 0; f < 18; f++)
+            FieldDef('navtest.g$g.f$f', '字段 $f', FieldKind.integer),
+        ]),
+    ]);
+
+Future<void> _pumpPage(WidgetTester t, ConfigPage page) async {
+  t.view.physicalSize = const Size(1400, 900);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  final state = AppState(_NoNetworkClient());
+  addTearDown(state.dispose);
+  await t.pumpWidget(MaterialApp(
+    theme: buildAppTheme(),
+    home: Scaffold(body: ConfigPageView(state: state, page: page)),
+  ));
+  await t.pumpAndSettle();
+}
+
+Finder _body(String navId) => find.byKey(ValueKey('config-body-$navId'));
+
+double _cardTop(WidgetTester t, String title) =>
+    t.getRect(find.byKey(Key('config-group-toggle-$title'))).top;
+
+double _viewportTop(WidgetTester t, String navId, String title) => t
+    .getRect(find.ancestor(
+      of: find.byKey(Key('config-group-toggle-$title')),
+      matching: _body(navId),
+    ))
+    .top;
 
 Finder _clusterLabels() => find.byWidgetPredicate((widget) {
       final key = widget.key;
