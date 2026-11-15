@@ -204,7 +204,7 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 		max   int
 		field string
 	}{
-		{name: "zero minimum", min: 0, max: 3, field: "min_highlights_per_episode"},
+		{name: "negative minimum", min: -1, max: 3, field: "min_highlights_per_episode"},
 		{name: "minimum above range", min: 10000, max: 10000, field: "min_highlights_per_episode"},
 		{name: "minimum exceeds maximum", min: 4, max: 3, field: "min_highlights_per_episode"},
 	} {
@@ -216,6 +216,11 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 				t.Fatalf("每集保底校验应指出字段 %s: %v", test.field, err)
 			}
 		})
+	}
+	cfg = DefaultHighlightConfig()
+	cfg.MinHighlightsPerEpisode = 0
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("每集保底 0(不保底)被拒绝: %v", err)
 	}
 }
 
@@ -649,12 +654,24 @@ func TestStoredAudioTextConfigWithoutMinimumKeepsHistoricalHashAndDefaultsToOne(
 			cfg := DefaultHighlightConfig()
 			cfg.AnalysisChain = analysisChain
 			cfg.MinHighlightsPerEpisode = 0
-			payload, err := json.Marshal(cfg)
+			// 历史 bytes 显式构造:当前 wire 恒输出 min(0 已是合法保底值),
+			// 不能再用它生成"该字段加入前"的载荷。
+			payload, err := marshalHistoricalHighlightConfig(cfg)
 			if err != nil {
 				t.Fatalf("marshal historical config: %v", err)
 			}
 			if strings.Contains(string(payload), "min_highlights_per_episode") {
 				t.Fatalf("historical payload unexpectedly contains minimum: %s", payload)
+			}
+			// 独立钉住字节:历史载荷必须等于当前 canonical 去掉 min 这一项,
+			// 其余字段顺序逐字不变——否则已存配置的哈希会被悄悄改写。
+			current, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Replace(string(current), `"min_highlights_per_episode":0,`, "", 1)
+			if string(payload) != want {
+				t.Fatalf("历史 canonical bytes 漂移:\n got=%s\nwant=%s", payload, want)
 			}
 			digest := sha256.Sum256(payload)
 			decoded, err := decodeStoredHighlightConfig(payload, hex.EncodeToString(digest[:]))
@@ -663,6 +680,32 @@ func TestStoredAudioTextConfigWithoutMinimumKeepsHistoricalHashAndDefaultsToOne(
 			}
 			if decoded.MinHighlightsPerEpisode != 1 {
 				t.Fatalf("MinHighlightsPerEpisode = %d, want 1", decoded.MinHighlightsPerEpisode)
+			}
+		})
+	}
+}
+
+// 保底 0 现在可持久化:显式 0 必须扛住 marshal→decode 往返,且不得被当成
+// "缺项=旧配置"补成 1。
+func TestStoredAudioTextConfigKeepsExplicitZeroMinimum(t *testing.T) {
+	for _, analysisChain := range []string{HighlightAnalysisChainAudioTextV1, HighlightAnalysisChainAudioTextStreamV1} {
+		t.Run(analysisChain, func(t *testing.T) {
+			cfg := DefaultHighlightConfig()
+			cfg.AnalysisChain = analysisChain
+			cfg.MinHighlightsPerEpisode = 0
+			canonical, hash, err := CanonicalHighlightConfig(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(canonical), `"min_highlights_per_episode":0`) {
+				t.Fatalf("显式保底 0 未落进 canonical bytes: %s", canonical)
+			}
+			decoded, err := decodeStoredHighlightConfig(canonical, hash)
+			if err != nil {
+				t.Fatalf("decode explicit zero: %v", err)
+			}
+			if decoded.MinHighlightsPerEpisode != 0 {
+				t.Fatalf("MinHighlightsPerEpisode = %d, want 0", decoded.MinHighlightsPerEpisode)
 			}
 		})
 	}

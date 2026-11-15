@@ -290,7 +290,7 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 		{"long shot above target", func(a *AnalysisConfig) { a.LongShotStepSec = 61 }, "long_shot_step_sec"},
 		{"candidates negative", func(a *AnalysisConfig) { a.MaxCandidatesPerEpisode = -1 }, "max_candidates_per_episode"},
 		{"candidates above max", func(a *AnalysisConfig) { a.MaxCandidatesPerEpisode = 10000 }, "max_candidates_per_episode"},
-		{"minimum zero", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = 0 }, "min_highlights_per_episode"},
+		{"minimum negative", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = -1 }, "min_highlights_per_episode"},
 		{"minimum above max range", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = 10000 }, "min_highlights_per_episode"},
 		{"minimum exceeds maximum", func(a *AnalysisConfig) { a.MinHighlightsPerEpisode = a.MaxHighlightsPerEpisode + 1 }, "min_highlights_per_episode"},
 	} {
@@ -322,6 +322,13 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 	edge.Analysis.LongShotStepSec = 12
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法流式边界值被拒绝: %v", err)
+	}
+
+	// 保底 0 = 不保底,是合法下界。
+	noMinimum := validStreamTestConfig()
+	noMinimum.Analysis.MinHighlightsPerEpisode = 0
+	if err := noMinimum.Validate(); err != nil {
+		t.Fatalf("保底 0 被拒绝: %v", err)
 	}
 
 	// audio_text_v1 不做流式校验，旧值不被拒绝或迁移。

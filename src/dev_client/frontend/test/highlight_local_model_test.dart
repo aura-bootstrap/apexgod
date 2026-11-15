@@ -260,7 +260,8 @@ void main() {
       withExport.export,
     );
 
-    // 显式零值同样省略，与管理版默认表缺项回显互不影响。
+    // 扩展键显式零值仍省略;每集保底 0 是合法值(不保底),音频文本链必须保留,
+    // 与后端 MarshalJSON 的 canonical 投影一致。
     final zeroed = fresh.copyWith(analysis: const {
       'min_highlights_per_episode': 0,
       'stream_window_sec': 0,
@@ -268,9 +269,15 @@ void main() {
     });
     final zeroedAnalysis =
         zeroed.publicReferenceJson()['analysis'] as Map<String, dynamic>;
-    expect(zeroedAnalysis.containsKey('min_highlights_per_episode'), isFalse);
+    expect(zeroedAnalysis['min_highlights_per_episode'], 0);
     expect(zeroedAnalysis.containsKey('stream_window_sec'), isFalse);
     expect(zeroedAnalysis['max_candidates_per_episode'], 4);
-    expect(zeroedAnalysis.length, 36);
+    expect(zeroedAnalysis.length, 37);
+
+    // 旧视觉链沿用零值省略:保底 0 不进投影,历史档身份不漂移。
+    final legacyZeroed = zeroed.copyWith(analysisChain: '');
+    final legacyAnalysis =
+        legacyZeroed.publicReferenceJson()['analysis'] as Map<String, dynamic>;
+    expect(legacyAnalysis.containsKey('min_highlights_per_episode'), isFalse);
   });
 }

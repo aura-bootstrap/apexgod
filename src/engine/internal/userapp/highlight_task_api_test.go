@@ -317,3 +317,61 @@ func TestPublicHighlightConfigCarriesScoringSelectionDisabled(t *testing.T) {
 		t.Fatal("关闭态被误读为开启")
 	}
 }
+
+// 每集保底 0(不保底)是合法值:显式 0 必须穿过 PUT 覆盖层、config.json、GET 回显、
+// 任务快照与执行域固化。任何一跳把 0 当"未设置"都会静默恢复成保底 1。
+func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
+	s := newHighlightTaskTestServer(t)
+	put := httptest.NewRecorder()
+	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config",
+		strings.NewReader(`{"highlight":{"analysis":{"min_highlights_per_episode":0}}}`)))
+	if put.Code != 200 {
+		t.Fatalf("PUT 保底 0 失败: %d %s", put.Code, put.Body.String())
+	}
+	disk, err := os.ReadFile(s.cfgPath)
+	if err != nil || !strings.Contains(string(disk), `"min_highlights_per_episode":0`) {
+		t.Fatalf("config.json 未落盘显式 0: %s err=%v", disk, err)
+	}
+	get := httptest.NewRecorder()
+	s.routes().ServeHTTP(get, httptest.NewRequest("GET", "/api/config", nil))
+	var projection struct {
+		Highlight struct {
+			Analysis map[string]json.RawMessage `json:"analysis"`
+		} `json:"highlight"`
+	}
+	if err := json.Unmarshal(get.Body.Bytes(), &projection); err != nil {
+		t.Fatal(err)
+	}
+	if raw, present := projection.Highlight.Analysis["min_highlights_per_episode"]; !present || string(raw) != "0" {
+		t.Fatalf("GET 投影未回显显式 0: %s", get.Body.String())
+	}
+	loaded, err := s.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.HighlightOverride.MinHighlightsPerEpisode == nil || *loaded.HighlightOverride.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("覆盖层把 0 当成未设置: %+v", loaded.HighlightOverride)
+	}
+	public := engineLocalHighlightConfig()
+	public.Version = 1
+	public.Analysis.MinHighlightsPerEpisode = 3
+	overlaid := s.applyLocalHighlightOverlay(public)
+	if overlaid.Analysis.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("本地覆盖 0 未胜过服务器底值: %+v", overlaid.Analysis)
+	}
+	params, err := config.MarshalTaskSnapshot(loaded, store.TaskModeHighlight, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozenJSON, err := config.WithLocalHighlightExecution(string(params), overlaid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := config.HighlightExecutionFromTask(frozenJSON)
+	if err != nil || frozen == nil {
+		t.Fatalf("执行域固化失败: %v", err)
+	}
+	if frozen.Analysis.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("执行快照把保底 0 恢复成 %d", frozen.Analysis.MinHighlightsPerEpisode)
+	}
+}

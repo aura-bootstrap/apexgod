@@ -122,8 +122,19 @@ func TestCenterExecutionDefaultsMissingEpisodeMinimum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodeFrozenCenterExecution(explicitZero); err == nil {
-		t.Fatal("explicit zero episode minimum was accepted")
+	zeroDecoded, err := DecodeFrozenCenterExecution(explicitZero)
+	if err != nil || zeroDecoded.Analysis.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("explicit zero episode minimum was not preserved: %+v %v", zeroDecoded.Analysis, err)
+	}
+	// 显式 0 必须扛住 marshal→decode 往返:omitempty 会丢字段,解码侧再按
+	// "缺项=旧配置"补 1,保底 0 就被静默改写成 1。
+	roundTrip, err := MarshalFrozenCenterExecution(zeroDecoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := DecodeFrozenCenterExecution(roundTrip)
+	if err != nil || again.Analysis.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("explicit zero episode minimum lost on round trip: %+v %v", again.Analysis, err)
 	}
 }
 

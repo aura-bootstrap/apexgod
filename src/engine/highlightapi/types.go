@@ -78,7 +78,7 @@ type PublicConfig struct {
 	MinMeanWordProbability      float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability  float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio       float64 `json:"duplicate_overlap_ratio"`
-	MinHighlightsPerEpisode     int     `json:"min_highlights_per_episode,omitempty"`
+	MinHighlightsPerEpisode     int     `json:"min_highlights_per_episode"`
 	MaxHighlightsPerEpisode     int     `json:"max_highlights_per_episode"`
 	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode"`
 	CandidateWorkers            int     `json:"candidate_workers"`
@@ -192,7 +192,7 @@ type legacyPublicConfigWire struct {
 type audioTextPublicConfigWire struct {
 	AnalysisChain           string `json:"analysis_chain"`
 	AudioFeatureSchema      string `json:"audio_feature_schema"`
-	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode,omitempty"`
+	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode"`
 	legacyPublicConfigWire
 }
 
@@ -327,7 +327,7 @@ func (c PublicConfig) Validate() error {
 		return errors.New("highlight analysis worker or output limits are invalid")
 	}
 	if c.analysisChain() == domain.AnalysisChainAudioTextV1 || c.analysisChain() == domain.AnalysisChainAudioTextStreamV1 {
-		if c.MinHighlightsPerEpisode < 1 || c.MinHighlightsPerEpisode > 9999 {
+		if c.MinHighlightsPerEpisode < 0 || c.MinHighlightsPerEpisode > 9999 {
 			return errors.New("highlight min_highlights_per_episode is invalid")
 		}
 		if c.MinHighlightsPerEpisode > c.MaxHighlightsPerEpisode {

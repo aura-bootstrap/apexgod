@@ -174,8 +174,9 @@ const highlightAnalysisDefaults = <String, Object>{
   'overlap_min_confidence': 0.60,
 };
 
-/// 仅属于完整音频文本配置的扩展键；后端 AnalysisConfig 对这些键与
-/// min_highlights_per_episode 使用 omitempty，零值不进入公开投影。
+/// 仅属于完整音频文本配置的扩展键；后端 AnalysisConfig 对这些键使用 omitempty，
+/// 零值不进入公开投影。每集保底例外：音频文本链的 0 是合法值（不保底），恒进投影，
+/// 只有旧视觉链省略零值。
 const highlightExtendedConfigKeys = <String>[
   'max_candidates_per_episode',
   'stream_window_sec',
@@ -458,10 +459,11 @@ class HighlightConfig {
       'scene_threshold': localValue('scene_threshold', 0.3),
     };
     final analysisRef = <String, dynamic>{};
-    // 后端对 min_highlights_per_episode 与全部扩展键使用 omitempty：
-    // 零值不进入 canonical 投影，旧配置（无流式字段）的哈希语义保持不变。
+    // 后端对全部扩展键使用 omitempty：零值不进入 canonical 投影，旧配置（无流式
+    // 字段）的哈希语义保持不变。每集保底只在旧视觉链省略零值：音频文本链的 0 是
+    // 合法值（不保底），必须进投影，否则与后端 Ref() 身份不一致。
     final omitZeroKeys = <String>{
-      'min_highlights_per_episode',
+      if (isLegacy) 'min_highlights_per_episode',
       ...highlightExtendedConfigKeys,
     };
     for (final entry in highlightAnalysisDefaults.entries) {

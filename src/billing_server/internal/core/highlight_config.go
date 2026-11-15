@@ -89,7 +89,7 @@ type HighlightConfig struct {
 	MinMeanWordProbability      float64           `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability  float64           `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio       float64           `json:"duplicate_overlap_ratio"`
-	MinHighlightsPerEpisode     int               `json:"min_highlights_per_episode,omitempty"`
+	MinHighlightsPerEpisode     int               `json:"min_highlights_per_episode"`
 	MaxHighlightsPerEpisode     int               `json:"max_highlights_per_episode"`
 	MaxCandidatesPerEpisode     int               `json:"max_candidates_per_episode"`
 	CandidateWorkers            int               `json:"candidate_workers"`
@@ -199,7 +199,7 @@ type legacyHighlightConfigWire struct {
 type audioTextHighlightConfigWire struct {
 	AnalysisChain           string `json:"analysis_chain"`
 	AudioFeatureSchema      string `json:"audio_feature_schema"`
-	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode,omitempty"`
+	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode"`
 	legacyHighlightConfigWire
 }
 
@@ -377,9 +377,11 @@ func decodeStoredHighlightConfig(payload json.RawMessage, expectedSHA256 string)
 	}
 	if audioText && !minimumPresent {
 		// 验证旧快照时按加入该字段前的 canonical bytes 计算哈希；返回值仍带默认值 1。
+		// 历史 bytes 必须显式省略 min,不能依赖当前 wire 的 omitempty:0 现在是
+		// 合法保底值,当前 wire 恒输出该字段。
 		historical := cfg
 		historical.MinHighlightsPerEpisode = 0
-		canonical, marshalErr := json.Marshal(historical)
+		canonical, marshalErr := marshalHistoricalHighlightConfig(historical)
 		digest := sha256.Sum256(canonical)
 		if marshalErr != nil || hex.EncodeToString(digest[:]) != expectedSHA256 {
 			return HighlightConfig{}, fmt.Errorf("高光配置规范哈希不匹配")
@@ -391,6 +393,23 @@ func decodeStoredHighlightConfig(payload json.RawMessage, expectedSHA256 string)
 		return HighlightConfig{}, fmt.Errorf("高光配置规范哈希不匹配")
 	}
 	return cfg, nil
+}
+
+// marshalHistoricalHighlightConfig 复现 min_highlights_per_episode 加入前的
+// canonical bytes:两条音频文本链都整字段缺席,其余字段顺序逐字不变。
+func marshalHistoricalHighlightConfig(c HighlightConfig) ([]byte, error) {
+	if c.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1 {
+		type plainHighlightConfig HighlightConfig
+		return json.Marshal(struct {
+			plainHighlightConfig
+			MinHighlightsPerEpisode *int `json:"min_highlights_per_episode,omitempty"`
+		}{plainHighlightConfig: plainHighlightConfig(c)})
+	}
+	return json.Marshal(struct {
+		AnalysisChain      string `json:"analysis_chain"`
+		AudioFeatureSchema string `json:"audio_feature_schema"`
+		legacyHighlightConfigWire
+	}{AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema, legacyHighlightConfigWire: c.legacyWire()})
 }
 
 func rejectDuplicateHighlightFields(payload []byte) error {
@@ -441,8 +460,8 @@ func (c HighlightConfig) validateAudioText() error {
 	if c.VisionEnabled {
 		return fmt.Errorf("音频文本链不得开启 vision_enabled")
 	}
-	if c.MinHighlightsPerEpisode < 1 || c.MinHighlightsPerEpisode > 9999 {
-		return fmt.Errorf("min_highlights_per_episode 须为 1..9999 的整数")
+	if c.MinHighlightsPerEpisode < 0 || c.MinHighlightsPerEpisode > 9999 {
+		return fmt.Errorf("min_highlights_per_episode 须为 0..9999 的整数(0=不保底)")
 	}
 	if err := c.validateCommon(); err != nil {
 		return err

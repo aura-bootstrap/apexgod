@@ -12,9 +12,10 @@ import (
 
 func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	local := DefaultLocal()
+	two := 2
 	local.HighlightOverride = HighlightLocalOverrideCfg{
-		MinHighlightsPerEpisode: 2,
-		CandidateMaxSec:         15,
+		MinHighlightsPerEpisode:  &two,
+		CandidateMaxSec:          15,
 		ScoringSelectionDisabled: true,
 	}
 	local.HighlightExportOverride = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}}
@@ -48,7 +49,7 @@ func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("本地覆盖投影解码失败: %v", err)
 	}
-	if decoded.HighlightOverride.MinHighlightsPerEpisode != 2 || decoded.HighlightOverride.CandidateMaxSec != 15 || !decoded.HighlightOverride.ScoringSelectionDisabled {
+	if decoded.HighlightOverride.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.MinHighlightsPerEpisode != 2 || decoded.HighlightOverride.CandidateMaxSec != 15 || !decoded.HighlightOverride.ScoringSelectionDisabled {
 		t.Fatalf("覆盖子集往返丢失: %+v", decoded.HighlightOverride)
 	}
 	if decoded.HighlightExportOverride == nil || decoded.HighlightExportOverride.ExportDurationSeconds.Max != 15 {
@@ -87,7 +88,7 @@ func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("含残留门槛覆盖的旧配置应可解码: %v", err)
 	}
-	if decoded.HighlightOverride.MinHighlightsPerEpisode != 2 {
+	if decoded.HighlightOverride.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("合法覆盖项丢失: %+v", decoded.HighlightOverride)
 	}
 	core := DefaultCoreProfile()
@@ -254,7 +255,7 @@ func TestHighlightValidationFieldPaths(t *testing.T) {
 		{"score", func(c *Config) { c.Highlight.Analysis.MinHighlightScore = 1.1 }, "highlight.analysis.min_highlight_score"},
 		{"candidate order", func(c *Config) { c.Highlight.Analysis.CandidateTargetSec = 10 }, "highlight.analysis.candidate_target_sec"},
 		{"workers", func(c *Config) { c.Highlight.Analysis.CandidateWorkers = 5 }, "highlight.analysis.candidate_workers"},
-		{"minimum zero", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = 0 }, "highlight.analysis.min_highlights_per_episode"},
+		{"minimum negative", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = -1 }, "highlight.analysis.min_highlights_per_episode"},
 		{"minimum above range", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = 10000 }, "highlight.analysis.min_highlights_per_episode"},
 		{"minimum exceeds maximum", func(c *Config) {
 			c.Highlight.Analysis.MinHighlightsPerEpisode = c.Highlight.Analysis.MaxHighlightsPerEpisode + 1
@@ -270,6 +271,43 @@ func TestHighlightValidationFieldPaths(t *testing.T) {
 			errs := cfg.Validate()
 			if !hasField(errs, test.field) {
 				t.Fatalf("缺少唯一字段路径 %s: %v", test.field, errs)
+			}
+		})
+	}
+}
+
+// 覆盖层保底用指针表达"已设":显式 0 合法(不保底),未设沿用底值,
+// 负值/越界/大于本地每集上限仍须拒绝。
+func TestHighlightOverrideEpisodeMinimumBounds(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		set       bool
+		minimum   int
+		maximum   int
+		wantField string
+	}{
+		{name: "unset"},
+		{name: "explicit zero", set: true, minimum: 0},
+		{name: "negative", set: true, minimum: -1, wantField: "highlight.analysis.min_highlights_per_episode"},
+		{name: "above range", set: true, minimum: 10000, wantField: "highlight.analysis.min_highlights_per_episode"},
+		{name: "exceeds maximum", set: true, minimum: 4, maximum: 3, wantField: "highlight.analysis.min_highlights_per_episode"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := Default()
+			if test.set {
+				minimum := test.minimum
+				cfg.HighlightOverride.MinHighlightsPerEpisode = &minimum
+			}
+			cfg.HighlightOverride.MaxHighlightsPerEpisode = test.maximum
+			errs := cfg.Validate()
+			if test.wantField == "" {
+				if hasField(errs, "highlight.analysis.min_highlights_per_episode") {
+					t.Fatalf("合法保底覆盖被拒绝: %v", errs)
+				}
+				return
+			}
+			if !hasField(errs, test.wantField) {
+				t.Fatalf("错误 %v 未指出字段 %s", errs, test.wantField)
 			}
 		})
 	}

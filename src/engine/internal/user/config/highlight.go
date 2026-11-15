@@ -53,9 +53,12 @@ type HighlightAnalysisCfg struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
-	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
-	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
-	CandidateWorkers           int     `json:"candidate_workers"`
+	// 每集保底不带 omitempty:0 是合法值(不保底),被省略后解码侧会按"缺项=旧
+	// 配置"补 1,显式 0 就丢了。旧视觉快照由 MarshalHighlightExecution 显式省略
+	// 该字段,字节与升级前一致。
+	MinHighlightsPerEpisode int `json:"min_highlights_per_episode"`
+	MaxHighlightsPerEpisode int `json:"max_highlights_per_episode"`
+	CandidateWorkers        int `json:"candidate_workers"`
 	// ScoringSelectionDisabled 由管理版 highlight.analysis 下发，本地覆盖层可再开启：
 	// true 时跳过 llama 评分，把候选窗口直裁当高光；总目标、每集上限与去重仍生效；
 	// 候选窗口上下限统一由导出时长区间推算。
@@ -107,21 +110,26 @@ type HighlightCfg struct {
 // HighlightLocalOverrideCfg 是用户版本地高光覆盖层,取管理版 analysis 的子集
 // (每集选取数量 + 音频候选窗口)外加评分选择开关。质量/完整度门槛不下放用户版,
 // 恒用服务器值,故不在覆盖层内。与剪辑页同款层级叠加:
-// 运行时以服务器/base 高光配置为底,本地非零字段恒胜同名字段(见 MergeCore /
-// ApplyHighlightLocalOverride);零值表示未覆盖,沿用底值。omitempty 保证未编辑
+// 运行时以服务器/base 高光配置为底,本地已设字段恒胜同名字段(见 MergeCore /
+// ApplyHighlightLocalOverride);未设字段沿用底值。omitempty 保证未编辑
 // 时不落盘、不改变既有配置字节。成片时长上下限另由 HighlightExportCfg 承载。
+// 每集保底用指针:0 是合法值(不保底),不能兼作"未覆盖"哨兵。每集上限没有合法
+// 0,仍用零值哨兵,保持既有"提交 0=沿用底值"语义。
 type HighlightLocalOverrideCfg struct {
 	CandidateMinSec          float64 `json:"candidate_min_sec,omitempty"`
 	CandidateTargetSec       float64 `json:"candidate_target_sec,omitempty"`
 	CandidateMaxSec          float64 `json:"candidate_max_sec,omitempty"`
-	MinHighlightsPerEpisode  int     `json:"min_highlights_per_episode,omitempty"`
+	MinHighlightsPerEpisode  *int    `json:"min_highlights_per_episode,omitempty"`
 	MaxHighlightsPerEpisode  int     `json:"max_highlights_per_episode,omitempty"`
 	ScoringSelectionDisabled bool    `json:"scoring_selection_disabled,omitempty"`
 }
 
-func (o HighlightLocalOverrideCfg) IsZero() bool { return o == HighlightLocalOverrideCfg{} }
+func (o HighlightLocalOverrideCfg) IsZero() bool {
+	return o.CandidateMinSec == 0 && o.CandidateTargetSec == 0 && o.CandidateMaxSec == 0 &&
+		o.MinHighlightsPerEpisode == nil && o.MaxHighlightsPerEpisode == 0 && !o.ScoringSelectionDisabled
+}
 
-// ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅非零本地字段
+// ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅已设本地字段
 // 恒胜,其余沿用底值(宽松覆盖)。评分开关取或:本地 true 恒胜,本地 false 不撤销
 // 管理版已开启的直裁。
 func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOverrideCfg) HighlightAnalysisCfg {
@@ -134,8 +142,8 @@ func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOver
 	if o.CandidateMaxSec != 0 {
 		base.CandidateMaxSec = o.CandidateMaxSec
 	}
-	if o.MinHighlightsPerEpisode != 0 {
-		base.MinHighlightsPerEpisode = o.MinHighlightsPerEpisode
+	if o.MinHighlightsPerEpisode != nil {
+		base.MinHighlightsPerEpisode = *o.MinHighlightsPerEpisode
 	}
 	if o.MaxHighlightsPerEpisode != 0 {
 		base.MaxHighlightsPerEpisode = o.MaxHighlightsPerEpisode
@@ -265,13 +273,33 @@ func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// legacyHighlightAnalysisWire 省略每集保底:该字段属音频文本链,不得写入旧视觉
+// 执行快照。nil 指针在嵌入遮蔽下整字段消失,其余字段顺序与字节保持不变。
+type legacyHighlightAnalysisWire struct {
+	HighlightAnalysisCfg
+	MinHighlightsPerEpisode *int `json:"min_highlights_per_episode,omitempty"`
+}
+
+// legacyHighlightExecutionWire 只含旧视觉快照实际携带的字段:audio_text 身份域
+// 全为零值且带 omitempty,故字节与升级前逐字一致。
+type legacyHighlightExecutionWire struct {
+	Local       HighlightLocalCfg           `json:"local"`
+	Analysis    legacyHighlightAnalysisWire `json:"analysis"`
+	Scoring     HighlightScoringCfg         `json:"scoring"`
+	ConfigRef   HighlightConfigRef          `json:"config_ref"`
+	LocalVision HighlightLocalVisionCfg     `json:"local_vision"`
+}
+
 func MarshalHighlightExecution(snapshot HighlightExecutionSnapshot) ([]byte, error) {
-	if IsLegacyHighlightExecution(snapshot) {
-		// 每集保底是音频文本字段，不得写入旧视觉执行快照。
-		snapshot.Analysis.MinHighlightsPerEpisode = 0
-	}
 	if err := snapshot.Validate(); err != nil {
 		return nil, err
+	}
+	if IsLegacyHighlightExecution(snapshot) {
+		snapshot.Analysis.MinHighlightsPerEpisode = 0
+		return json.Marshal(legacyHighlightExecutionWire{
+			Local: snapshot.Local, Analysis: legacyHighlightAnalysisWire{HighlightAnalysisCfg: snapshot.Analysis},
+			Scoring: snapshot.Scoring, ConfigRef: snapshot.ConfigRef, LocalVision: snapshot.LocalVision,
+		})
 	}
 	return json.Marshal(snapshot)
 }
@@ -400,8 +428,8 @@ func (c *Config) validateHighlight() []FieldError {
 		if a.MaxHighlightsPerEpisode < 1 || a.MaxHighlightsPerEpisode > 9999 {
 			add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
 		}
-		if a.MinHighlightsPerEpisode < 1 || a.MinHighlightsPerEpisode > 9999 {
-			add("highlight.analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+		if a.MinHighlightsPerEpisode < 0 || a.MinHighlightsPerEpisode > 9999 {
+			add("highlight.analysis.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
 		} else if a.MinHighlightsPerEpisode > a.MaxHighlightsPerEpisode {
 			add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
 		}
@@ -459,13 +487,13 @@ func (c *Config) validateHighlightOverride() []FieldError {
 	if o.CandidateTargetSec != 0 && o.CandidateMaxSec != 0 && o.CandidateTargetSec > o.CandidateMaxSec {
 		add("highlight.analysis.candidate_max_sec", "候选目标不得大于最长秒数")
 	}
-	if o.MinHighlightsPerEpisode != 0 && (o.MinHighlightsPerEpisode < 1 || o.MinHighlightsPerEpisode > 9999) {
-		add("highlight.analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+	if o.MinHighlightsPerEpisode != nil && (*o.MinHighlightsPerEpisode < 0 || *o.MinHighlightsPerEpisode > 9999) {
+		add("highlight.analysis.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
 	}
 	if o.MaxHighlightsPerEpisode != 0 && (o.MaxHighlightsPerEpisode < 1 || o.MaxHighlightsPerEpisode > 9999) {
 		add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
 	}
-	if o.MinHighlightsPerEpisode != 0 && o.MaxHighlightsPerEpisode != 0 && o.MinHighlightsPerEpisode > o.MaxHighlightsPerEpisode {
+	if o.MinHighlightsPerEpisode != nil && o.MaxHighlightsPerEpisode != 0 && *o.MinHighlightsPerEpisode > o.MaxHighlightsPerEpisode {
 		add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
 	}
 	if c.HighlightExportOverride != nil {

@@ -66,9 +66,12 @@ type AnalysisConfig struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
-	MinHighlightsPerEpisode    int     `json:"min_highlights_per_episode,omitempty"`
-	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
-	CandidateWorkers           int     `json:"candidate_workers"`
+	// 每集保底不带 omitempty:0 是合法值(不保底),被省略后 decodeStored 会按
+	// "缺项=旧档"补 1,显式 0 就丢了。旧视觉档由 MarshalJSON 显式省略该字段,
+	// canonical 字节与 Ref() 身份保持不变。
+	MinHighlightsPerEpisode int `json:"min_highlights_per_episode"`
+	MaxHighlightsPerEpisode int `json:"max_highlights_per_episode"`
+	CandidateWorkers        int `json:"candidate_workers"`
 	// ScoringSelectionDisabled 是本机执行模式开关：true 时跳过 llama 评分，把候选
 	// 窗口直裁当高光；总目标、每集上限与去重仍生效。候选窗口上下限统一由导出时长
 	// 区间推算。反向 bool + omitempty 保证旧配置
@@ -171,6 +174,54 @@ type Config struct {
 }
 
 var ErrCenterExecutionNotIntegrated = errors.New("highlight_center_execution_not_integrated")
+
+// legacyAnalysisWire 只服务"旧视觉档 + 保底为 0"这一种组合:nil 指针在嵌入遮蔽
+// 下让该字段整体缺席,其余字段顺序逐字不变。保底非 0 时走原始结构体,字段留在原位。
+type legacyAnalysisWire struct {
+	AnalysisConfig
+	MinHighlightsPerEpisode *int `json:"min_highlights_per_episode,omitempty"`
+}
+
+// legacyConfigWire 逐字镜像 Config 的字段顺序,只把 analysis 换成省略保底的线型。
+type legacyConfigWire struct {
+	Version            int64                  `json:"version"`
+	Local              LocalConfig            `json:"local"`
+	Analysis           legacyAnalysisWire     `json:"analysis"`
+	Export             *ExportConfig          `json:"export,omitempty"`
+	Scoring            ScoringConfig          `json:"scoring"`
+	SecretRevision     string                 `json:"secret_revision"`
+	AnalysisChain      string                 `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string                 `json:"audio_feature_schema,omitempty"`
+	PromptVersion      string                 `json:"prompt_version,omitempty"`
+	ModelExecution     string                 `json:"model_execution,omitempty"`
+	ScoreRoute         string                 `json:"score_route,omitempty"`
+	LocalVision        LocalVisionConfig      `json:"local_vision"`
+	CenterExecution    *FrozenCenterExecution `json:"center_execution,omitempty"`
+}
+
+// MarshalJSON 让音频文本链恒输出每集保底(0 是合法值,省略会被 decodeStored 补回
+// 1)。旧视觉档沿用零值省略:保底为 0 时整字段缺席,非 0 时留在原位,历史档的
+// canonical 字节与 Ref() 身份都不被改写。
+func (c Config) MarshalJSON() ([]byte, error) {
+	type plainConfig Config
+	if domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) || c.Analysis.MinHighlightsPerEpisode != 0 {
+		return json.Marshal(plainConfig(c))
+	}
+	return json.Marshal(legacyConfigWire{
+		Version: c.Version, Local: c.Local,
+		Analysis:           legacyAnalysisWire{AnalysisConfig: c.Analysis},
+		Export:             c.Export,
+		Scoring:            c.Scoring,
+		SecretRevision:     c.SecretRevision,
+		AnalysisChain:      c.AnalysisChain,
+		AudioFeatureSchema: c.AudioFeatureSchema,
+		PromptVersion:      c.PromptVersion,
+		ModelExecution:     c.ModelExecution,
+		ScoreRoute:         c.ScoreRoute,
+		LocalVision:        c.LocalVision,
+		CenterExecution:    c.CenterExecution,
+	})
+}
 
 type CenterExecutionBinding struct {
 	Binding   integration.ExecutionBindingRef   `json:"binding"`
@@ -539,8 +590,8 @@ func (c Config) Validate() error {
 		return fieldError("analysis.candidate_workers", "每集限额须为 1..9999，candidate_workers 须为 1..4")
 	}
 	if domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) {
-		if a.MinHighlightsPerEpisode < 1 || a.MinHighlightsPerEpisode > 9999 {
-			return fieldError("analysis.min_highlights_per_episode", "须为 1..9999 的整数")
+		if a.MinHighlightsPerEpisode < 0 || a.MinHighlightsPerEpisode > 9999 {
+			return fieldError("analysis.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
 		}
 		if a.MinHighlightsPerEpisode > a.MaxHighlightsPerEpisode {
 			return fieldError("analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
