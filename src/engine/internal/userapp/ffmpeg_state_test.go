@@ -173,6 +173,71 @@ func TestFFSnapshotEncodeModeFallbackFromLast(t *testing.T) {
 	}
 }
 
+// 用户版本地配置不含秘方核心域(Save 投影 + Load 末尾 ZeroizeCore),codec 恒空。
+// 此时既不能判成 CPU 软编,也不能把空模式覆盖进 kv 记忆——状态条与客服排查都靠这份记忆。
+func TestResolveEncodeModeEmptyCodecKeepsMemory(t *testing.T) {
+	s := newFFTestServer(t)
+	if cfg, err := s.loadConfig(); err != nil || cfg == nil || cfg.Encoding.Encoder.Codec != "" {
+		t.Fatalf("用户版本地 codec 应为空: cfg=%v err=%v", cfg, err)
+	}
+	s.ffSet(ffReady, "")
+	rec := map[string]any{
+		"phase": ffReady, "encode_mode": "gpu",
+		"encode_codec": ffmpeg.GPUCodec, "encode_requested_codec": ffmpeg.GPUCodec,
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskDB.SetKV("ffmpeg_state", string(b)); err != nil {
+		t.Fatal(err)
+	}
+
+	events := make(chan engine.Event, 8)
+	s.hub.mu.Lock()
+	s.hub.clients[events] = struct{}{}
+	s.hub.mu.Unlock()
+	defer func() {
+		s.hub.mu.Lock()
+		delete(s.hub.clients, events)
+		s.hub.mu.Unlock()
+	}()
+
+	s.resolveEncodeMode()
+
+	got, err := s.taskDB.GetKV("ffmpeg_state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(b) {
+		t.Fatalf("空 codec 不得改写 kv 记忆:\n before=%s\n after =%s", b, got)
+	}
+	var logs []string
+drain:
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type == engine.EvLog {
+				logs = append(logs, ev.Msg)
+			}
+		default:
+			break drain
+		}
+	}
+	joined := strings.Join(logs, "\n")
+	if strings.Contains(joined, "CPU 软编") {
+		t.Fatalf("空 codec 不应判定为 CPU 软编: %s", joined)
+	}
+	if !strings.Contains(joined, "待任务参数下发") {
+		t.Fatalf("应说明待任务参数下发后判定: %s", joined)
+	}
+	// 判定不改记忆,状态条仍须回退到上次真实模式而非空白
+	snap := s.ffSnapshot()
+	if snap["encode_mode"] != "gpu" || snap["encode_codec"] != ffmpeg.GPUCodec {
+		t.Fatalf("启动判定后快照应保留上次 GPU 模式: %v", snap)
+	}
+}
+
 func TestEncodeModeChangePersistsBeforeEvent(t *testing.T) {
 	s := newFFTestServer(t)
 	s.ffSet(ffReady, "")

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"fengshen-slicer/engine/internal/user/config"
@@ -120,6 +121,13 @@ func (s *server) resolveEncodeMode() {
 	}
 	defer s.hub.publish(engine.Event{Type: engine.EvFfmpeg})
 	codec, preset := cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset
+	// 用户版本地配置不含秘方核心域(DecodeLocal 末尾 ZeroizeCore),编码器由服务端在
+	// 任务期下发。此处 codec 恒空,既不能据此判定模式,也不能把空模式写进 kv 记忆。
+	if strings.TrimSpace(codec) == "" {
+		s.hub.publish(engine.Event{Type: engine.EvLog,
+			Msg: "编码模式判定: 待任务参数下发后判定(本地配置不含编码器)"})
+		return
+	}
 	if !ffmpeg.IsHardwareCodec(codec) {
 		s.hub.publish(engine.Event{Type: engine.EvLog,
 			Msg: fmt.Sprintf("编码模式判定: CPU 软编(%s)", codec)})
