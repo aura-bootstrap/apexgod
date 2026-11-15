@@ -58,6 +58,11 @@ func TestPickLock(t *testing.T) {
 	}
 }
 
+// TestPickLockV22RoutingBoundary 是 v2.12.13 断供事故的回归线,禁止改动。
+// 事故形态:删旧 schema 键后未先建锁定线,在网 2.12.13 客户端读到零值静默失效。
+// 本用例锁死「阈值闭区间上界命中、越过阈值不命中」这一路由判据;任何断代删除
+// (含模型中心唯一入口删 highlight.scoring/device)都必须先建锁定线再删字段,
+// 不得为了让新用例通过而修改这里的期望值。
 func TestPickLockV22RoutingBoundary(t *testing.T) {
 	locks := []ParamLockEntry{
 		{ID: 1, MaxClientVersion: "2.12.13", Version: 22},

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	redimo "github.com/aura-studio/redimo/v2"
+
 	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
 )
@@ -258,5 +260,215 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	}
 	if row.Version != 1 || targetDuration(routed) != 900 {
 		t.Fatalf("老客户端仍应拿 v1 锁定快照: version=%d payload=%s", row.Version, row.Payload)
+	}
+}
+
+// legacyModelSchemaPayload 冻结「模型中心唯一入口」断代删除前的在网 schema:
+// highlight.scoring 五字段与 dedup.audio_timbre.stem_separation.device 都还在。
+// 用字面量而不是当前结构体构造——锁定线的价值正是「服务端已不再认识这些键,旧客户端仍须
+// 原样拿到」,若跟着 DefaultHighlightConfig 走,删字段后本用例会连同守护对象一起消失。
+func legacyModelSchemaPayload(targetDuration float64) map[string]any {
+	p := currentParamsPayload(targetDuration)
+	p["highlight"] = map[string]any{
+		"analysis_chain":       "audio_text_stream_v1",
+		"audio_feature_schema": "audio_features_v1",
+		"analysis":             map[string]any{"min_highlight_score": 0.6, "min_completeness_score": 0.7},
+		"scoring": map[string]any{
+			"provider": "deepseek", "base_url": "https://api.deepseek.com/v1",
+			"model": "deepseek-chat", "timeout_sec": 120, "vision_enabled": false,
+		},
+		"export": map[string]any{
+			"schema":                  1,
+			"export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60},
+		},
+	}
+	p["dedup"].(map[string]any)["audio_timbre"] = map[string]any{
+		"enabled":  false,
+		"fallback": "dsp",
+		"dsp_coloring": map[string]any{
+			"eq_tilt_preset": "off", "chorus_probability": 0, "reverb_probability": 0,
+		},
+		"stem_separation": map[string]any{
+			"enabled": false, "model": "htdemucs", "device": "auto", "bgm_eq_tilt": "off",
+		},
+		"voice_conversion": map[string]any{
+			"enabled": false, "engine": "seed_vc", "voice_library_dir": "voices", "voice_pick": "random",
+		},
+	}
+	return p
+}
+
+// removedModelSchemaPayload 是删字段后的同形 payload:scoring 整子域与 device 均不存在,
+// 保留面(域根身份/analysis/export/dsp_coloring/音色业务字段)逐项不变。
+func removedModelSchemaPayload(targetDuration float64) map[string]any {
+	p := legacyModelSchemaPayload(targetDuration)
+	delete(p["highlight"].(map[string]any), "scoring")
+	timbre := p["dedup"].(map[string]any)["audio_timbre"].(map[string]any)
+	delete(timbre["stem_separation"].(map[string]any), "device")
+	return p
+}
+
+// assertModelSchemaShape 断言直连模型字段的存在性,并守护保留面不被删除动作牵连。
+func assertModelSchemaShape(t *testing.T, payload map[string]any, wantLegacy bool) {
+	t.Helper()
+	highlight, ok := payload["highlight"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload 缺 highlight 域: %v", payload)
+	}
+	scoring, hasScoring := highlight["scoring"].(map[string]any)
+	if hasScoring != wantLegacy {
+		t.Fatalf("highlight.scoring 存在性=%v,期望 %v", hasScoring, wantLegacy)
+	}
+	if wantLegacy {
+		for _, field := range []string{"provider", "base_url", "model", "timeout_sec", "vision_enabled"} {
+			if _, present := scoring[field]; !present {
+				t.Fatalf("旧 schema 缺 scoring.%s: %v", field, scoring)
+			}
+		}
+	}
+	for _, field := range []string{"analysis_chain", "audio_feature_schema", "analysis", "export"} {
+		if _, present := highlight[field]; !present {
+			t.Fatalf("保留面 highlight.%s 被牵连删除", field)
+		}
+	}
+	timbre, ok := payload["dedup"].(map[string]any)["audio_timbre"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload 缺 dedup.audio_timbre: %v", payload)
+	}
+	stem, ok := timbre["stem_separation"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload 缺 stem_separation: %v", timbre)
+	}
+	if _, hasDevice := stem["device"]; hasDevice != wantLegacy {
+		t.Fatalf("stem_separation.device 存在性=%v,期望 %v", hasDevice, wantLegacy)
+	}
+	for _, field := range []string{"enabled", "model"} {
+		if _, present := stem[field]; !present {
+			t.Fatalf("保留面 stem_separation.%s 被牵连删除", field)
+		}
+	}
+	for _, field := range []string{"enabled", "fallback", "dsp_coloring", "voice_conversion"} {
+		if _, present := timbre[field]; !present {
+			t.Fatalf("保留面 audio_timbre.%s 被牵连删除", field)
+		}
+	}
+}
+
+// TestParamLockFreezesRemovedModelFieldsForOldClients 断代删除的锁定线护栏:
+// 同一参数源下,旧客户端版本命中锁定线取得含 scoring/device 的完整旧 schema,
+// 新版本取得删字段后的 schema;V3 索引命中但 detail 缺失时 fail-closed,不跨轨回退。
+//
+// 两侧 payload 都直接落库而不走 PutParams:本用例的被测对象是**锁定路由**,不是补全/校验层。
+// 删字段前 completeParamsPayload 会从默认表把 scoring 补回新 payload,删字段后
+// completeHighlightDomain 又会拒绝旧 payload 里的 scoring——走 PutParams 会让本用例
+// 在删除前后各红一次,而真实锁定线取的正是删字段前已入库的历史字节。
+func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
+	s := testutil.NewServer(t)
+	admin := seedAdmin(t, s)
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+
+	legacyRaw := mustJSON(t, legacyModelSchemaPayload(900))
+	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(1, legacyRaw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SET("fengshen-slicer:params:hist:1",
+		core.MarshalStoredParamsHist(1, legacyRaw, s.Now().Unix(), "legacy-admin")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 阈值 2.14.4 = 最后一版仍读直连字段的在网客户端
+	if r := lockCall(t, s, admin, 1, "2.14.4"); !r.OK {
+		t.Fatalf("建立在网旧版本锁定线: %+v", r)
+	}
+
+	removedRaw := mustJSON(t, removedModelSchemaPayload(1200))
+	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(2, removedRaw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SET("fengshen-slicer:params:hist:2",
+		core.MarshalStoredParamsHist(2, removedRaw, s.Now().Unix(), "admin")); err != nil {
+		t.Fatal(err)
+	}
+
+	route := func(clientVer string) (int64, map[string]any) {
+		t.Helper()
+		row, err := s.GetParamsForClient(ctx(), clientVer, core.ConfigTrackV2)
+		if err != nil {
+			t.Fatalf("路由 ver=%s: %v", clientVer, err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(row.Payload, &got); err != nil {
+			t.Fatal(err)
+		}
+		return row.Version, got
+	}
+
+	// 不上报版本的存量老客户端 → 0.0.0 → 命中锁定线,旧字段一个不少
+	ver, got := route("0.0.0")
+	if ver != 1 {
+		t.Fatalf("无 ver 应命中锁定线 v1,实得 v%d", ver)
+	}
+	assertModelSchemaShape(t, got, true)
+	if targetDuration(got) != 900 {
+		t.Fatalf("锁定线快照被当前线污染: target_duration_sec=%v", targetDuration(got))
+	}
+
+	// 闭区间上界本身命中;越过阈值即取删字段后的当前线
+	for _, c := range []struct {
+		ver        string
+		wantVer    int64
+		wantLegacy bool
+	}{
+		{"2.12.13", 1, true},
+		{"2.14.4", 1, true},
+		{"2.14.5", 2, false},
+		{"3.13.0", 2, false},
+	} {
+		ver, got := route(c.ver)
+		if ver != c.wantVer {
+			t.Fatalf("ver=%s 应取 v%d,实得 v%d", c.ver, c.wantVer, ver)
+		}
+		assertModelSchemaShape(t, got, c.wantLegacy)
+	}
+
+	// 锁定线只读:当前线换成新 schema 后,快照仍是旧字节
+	detail, err := s.GetParamLock(ctx(), 1, core.ConfigTrackV2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locked map[string]any
+	if err := json.Unmarshal(detail.Payload, &locked); err != nil {
+		t.Fatal(err)
+	}
+	assertModelSchemaShape(t, locked, true)
+
+	// 阈值重复 → CONFLICT;来源版本不得 ≤ 已锁版本 → BAD_REQUEST
+	if r := lockCall(t, s, admin, 2, "2.14.4"); r.OK || r.Code != core.CodeConflict {
+		t.Fatalf("重复阈值应 CONFLICT: %+v", r)
+	}
+	if r := lockCall(t, s, admin, 1, "3.13.0"); r.OK || r.Code != core.CodeBadRequest {
+		t.Fatalf("锁已锁过的版本应 BAD_REQUEST: %+v", r)
+	}
+
+	// V3 独立命名空间:索引命中但 detail 缺失必须 fail-closed,不回退 V3 current 也不跨轨取 V2
+	if _, err := s.PutParams(ctx(), json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-current"}}}`),
+		"admin", 0, core.ConfigTrackV3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateParamLock(ctx(), 1, "3.13.0", "admin", core.ConfigTrackV3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.DEL("fengshen-slicer:params:v3:lock:1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetParamsForClient(ctx(), "3.13.0", core.ConfigTrackV3); err == nil {
+		t.Fatal("V3 锁 detail 缺失必须 fail-closed")
+	} else if !strings.Contains(err.Error(), core.CodeNoParams) {
+		t.Fatalf("V3 应返回 NO_PARAMS,实得 %v", err)
+	}
+	if ver, got := route("2.14.4"); ver != 1 {
+		t.Fatalf("V3 锁缺失不得影响 V2 锁定路由: v%d", ver)
+	} else {
+		assertModelSchemaShape(t, got, true)
 	}
 }

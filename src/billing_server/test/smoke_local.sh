@@ -19,7 +19,8 @@ export SESSION_KEY=${SESSION_KEY:-smoke-session-key-0123456789abcd}
 export MASTER_KEY=${MASTER_KEY:-0123456789abcdef0123456789abcdef}
 # root 初始密码(EnsureRoot 幂等种入;重复运行不覆盖,故须与首跑一致)。
 export ADMIN_ROOT_PASSWORD=${ADMIN_ROOT_PASSWORD:-fengshen_slicer}
-BASE="http://127.0.0.1:18090"
+# 端口可覆盖:本脚本自起 devlocal 并写库,验证时须能避开正在跑的沙盒实例。
+BASE="${CARDKEY_BASE_URL:-http://127.0.0.1:18090}"
 ADMIN_PW="Smoke-Admin-123"
 ADMIN_PW2="Smoke-Admin-456"
 
@@ -147,7 +148,9 @@ P2=$(echo "$r" | python -c "import sys,json;d=json.load(sys.stdin);m=json.loads(
 echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
-PAYLOAD=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));d['master']['assembly']['target_duration_sec']=3600;print(json.dumps(d,separators=(',',':'),ensure_ascii=False))" ../../fengshen-config-v2.example.json)
+# payload 取服务端内置默认表(八域齐全、与 schema 同源)。原先引用的
+# ../../fengshen-config-v2.example.json 已不在仓内,脚本从此处起整段不可达。
+PAYLOAD=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));d['master']['assembly']['target_duration_sec']=3600;print(json.dumps(d,separators=(',',':'),ensure_ascii=False))" internal/core/params_defaults.json)
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi
 echo "   当前版本 V=$V"
@@ -293,6 +296,77 @@ d = json.load(sys.stdin)
 assert d['master']['assembly']['target_duration_sec'] == 4200, d
 print('   新客户端拿到最新配置 target_duration_sec=4200')
 "
+
+say "锁定线冻结 highlight 域:当前线改 schema 后旧客户端仍取快照"
+# 「模型中心唯一入口」属断代删除:删 highlight.scoring 五字段与 stem_separation.device。
+# 本段形状无关——先记下锁定快照的 highlight 域与 device 存在性,再改当前线 highlight,
+# 断言旧客户端解包结果与快照逐字节一致、且确实不同于新当前线。删字段前后都成立,
+# 不会像「断言新 schema 无 scoring」那样在删除前先红一次。
+SNAP=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID" \
+  | jget "json.dumps(json.loads(d['message'])['payload'],sort_keys=True,separators=(',',':'),ensure_ascii=False)")
+NEWHL=$(python -c "
+import json,sys
+d=json.loads(sys.argv[1])
+d['highlight']['analysis']['min_highlight_score']=0.42
+print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
+" "$NEWP")
+r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
+  -d "{\"payload\":$NEWHL,\"base_version\":$NEWVER}"); assert "$r" OK
+HLVER=$(echo "$r" | jget "d['param_version']")
+N8=$(nonce); r=$(vt "$N8" '{"band":true,"target":100,"ver":"2.12.16"}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$LOCK_VER" ] || fail "改当前线后 ver=2.12.16 仍应命中锁定线 v$LOCK_VER: $r"
+echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N8" "$LOCK_VER" | python -c "
+import sys, json
+got = json.load(sys.stdin)
+snap = json.loads(sys.argv[1])
+submitted = json.loads(sys.argv[2])
+canon = lambda o: json.dumps(o, sort_keys=True, separators=(',',':'), ensure_ascii=False)
+assert canon(got['highlight']) == canon(snap['highlight']), 'highlight 域被当前线污染'
+assert canon(got['highlight']) != canon(submitted['highlight']), '当前线未真正改动,本段失去判别力'
+print('   旧客户端 highlight 域与锁定快照逐字节一致(scoring 随快照冻结)')
+" "$SNAP" "$NEWHL"
+
+# device 归 dedup.audio_timbre,而 adaptParamsForClient 对 <2.13.0 的客户端整块剥掉该域,
+# 故须在 >=2.13.0 的阈值上另建一条锁定线才验得到。来源取刚推进的 HLVER(严格大于已锁的
+# LOCK_VER,满足服务端「来源须新于所有已锁版本」),阈值 2.14.4 与 2.12.16 不撞车。
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
+  -d "{\"version\":$HLVER,\"max_client_version\":\"2.14.4\"}"); assert "$r" OK
+LOCK2_ID=$(echo "$r" | jget "json.loads(d['message'])['id']")
+LOCK2_VER=$(echo "$r" | jget "d['param_version']")
+SNAP2=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK2_ID" \
+  | jget "json.dumps(json.loads(d['message'])['payload'],sort_keys=True,separators=(',',':'),ensure_ascii=False)")
+# 第二条锁定线的快照就是建线时的当前线,故须再推进一次当前线才有判别力
+NEWHL2=$(python -c "
+import json,sys
+d=json.loads(sys.argv[1])
+d['highlight']['analysis']['min_highlight_score']=0.55
+print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
+" "$NEWHL")
+r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
+  -d "{\"payload\":$NEWHL2,\"base_version\":$HLVER}"); assert "$r" OK
+HL2VER=$(echo "$r" | jget "d['param_version']")
+N9=$(nonce); r=$(vt "$N9" '{"band":true,"target":100,"ver":"2.14.4"}'); assert "$r" OK
+[ "$(echo "$r" | jget "d['param_version']")" = "$LOCK2_VER" ] || fail "ver=2.14.4 应命中第二条锁定线 v$LOCK2_VER: $r"
+echo "$r" | jget "json.dumps(d['param_pack'])" | go run ./cmd/unpack "$PKEY" "$KEY" "$N9" "$LOCK2_VER" | python -c "
+import sys, json
+got = json.load(sys.stdin)
+snap = json.loads(sys.argv[1])
+submitted = json.loads(sys.argv[2])
+canon = lambda o: json.dumps(o, sort_keys=True, separators=(',',':'), ensure_ascii=False)
+assert canon(got['highlight']) == canon(snap['highlight']), 'highlight 域被当前线污染'
+assert canon(got['highlight']) != canon(submitted['highlight']), '取到的是当前线而非锁定快照'
+gs = got['dedup']['audio_timbre']['stem_separation']
+ss = snap['dedup']['audio_timbre']['stem_separation']
+assert ('device' in gs) == ('device' in ss), 'device 存在性与快照不一致'
+if 'device' in ss:
+    assert gs['device'] == ss['device'], 'device 取值被改写'
+print('   2.14.4 客户端 highlight 与 stem_separation.device 均取自锁定快照')
+" "$SNAP2" "$NEWHL2"
+# 本段自建的锁定线就地清掉,下游「解除锁定」段仍只见 LOCK_ID 一条
+r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK2_ID/delete"); assert "$r" OK
+# 下游「删锁后回落最新配置」断言须对齐本次推进后的当前版本
+NEWVER=$HL2VER
+
 # ver 类型不对 → TASK_INFO_INVALID(不静默当 0.0.0)
 r=$(vt "$(nonce)" '{"band":true,"target":100,"ver":212}'); assert "$r" TASK_INFO_INVALID
 
