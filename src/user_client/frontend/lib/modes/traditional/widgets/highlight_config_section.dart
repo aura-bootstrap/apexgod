@@ -11,7 +11,7 @@ import 'param_field.dart';
 /// 候选窗口上下限由成片时长区间推算,用户版不呈现;流式 ASR 与本地音频检测属
 /// 服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
 /// 稀疏覆盖语义保留:缺项=沿用服务器,界面以默认表回显(与管理版同形态,不淡化不留空);
-/// 一旦拖动/输入即产生本地覆盖,右上角"恢复沿用"可清回缺项。
+/// 一旦拖动/输入即产生本地覆盖并恒胜服务器下发,不提供清回缺项的入口。
 
 /// 高光数值指标的滑杆定义:管理版 highlight_config_section.highlightFieldDefs 的
 /// 用户版子集,条目逐字一致。sliderMin/Max 是推荐行程,hardMin/Max 放宽到物理极限。
@@ -119,24 +119,10 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget _numberField(String key) {
     final def = highlightFieldDefs[key]!;
     final disabled = highlightIsLegacy(state.config);
-    final override = asDouble(highlightAnalysisOverride(state.config, key));
     final value =
         asDouble(highlightAnalysisValue(state.config, key)) ?? def.sliderMin;
     final control = FieldShell(
       def: def,
-      // 与管理版同形态:无覆盖不挂 trailing;有覆盖才露"恢复沿用"以便清回缺项。
-      trailing: override == null
-          ? null
-          : IconButton(
-              icon: Icon(Icons.undo, size: 16, color: context.tokens.dim),
-              tooltip: '恢复沿用服务器',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: disabled
-                  ? null
-                  : () => state.editConfig(highlightAnalysisPath(key), null),
-            ),
       child: SliderNumberField(
         key: ValueKey('hl-user-$key'),
         def: def,

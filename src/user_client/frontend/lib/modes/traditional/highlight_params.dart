@@ -7,7 +7,6 @@ const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
 const highlightAnalysisChainLegacyContactSheetV1 = 'legacy_contact_sheet_v1';
 
 const highlightChainPath = 'highlight.analysis_chain';
-const highlightExportDomainPath = 'highlight.export';
 const highlightExportDurationPath = 'highlight.export.export_duration_seconds';
 
 String highlightAnalysisPath(String key) => 'highlight.analysis.$key';

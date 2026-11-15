@@ -127,6 +127,11 @@ void main() {
     ));
     await t.pumpAndSettle();
 
+    // 已有本地覆盖(max_highlights_per_episode=5)也不挂"恢复沿用服务器":
+    // 本地值恒胜服务器下发,不提供清回缺项的入口。
+    expect(find.byTooltip('恢复沿用服务器'), findsNothing);
+    expect(find.byIcon(Icons.undo), findsNothing);
+
     // 每集最少高光数 + 成片时长上下限:编辑只改显式项。
     await t.enterText(
         find.byKey(const Key('highlight-field-min_highlights_per_episode')), '2');

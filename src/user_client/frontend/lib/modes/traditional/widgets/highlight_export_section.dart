@@ -8,8 +8,8 @@ import 'param_field.dart';
 
 /// 成片时长上下限(管理版 HighlightExportSection 的用户版副本):highlight.export
 /// 子域投影,双滑头区间控件与管理版逐字同构,与其余高光配置共用一次自动保存。
-/// 稀疏覆盖:缺项=沿用服务器,界面以默认表回显(不淡化不留空);编辑即写本地覆盖,
-/// 有覆盖时右上角"恢复沿用"可清回缺项。
+/// 稀疏覆盖:缺项=沿用服务器,界面以默认表回显(不淡化不留空);编辑即写本地覆盖
+/// 并恒胜服务器下发,不提供清回缺项的入口。
 class HighlightExportSection extends StatefulWidget {
   final AppState state;
   const HighlightExportSection({super.key, required this.state});
@@ -78,26 +78,12 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
         asDouble(getPath(state.config, highlightExportPath('min')));
     final overrideMax =
         asDouble(getPath(state.config, highlightExportPath('max')));
-    final overridden = overrideMin != null || overrideMax != null;
     final value = {
       'min': overrideMin ?? asDouble(highlightExportDefaults['min'])!,
       'max': overrideMax ?? asDouble(highlightExportDefaults['max'])!,
     };
     final control = FieldShell(
       def: _exportDef,
-      // 与管理版同形态:无覆盖不挂 trailing;有覆盖才露"恢复沿用"。
-      trailing: overridden
-          ? IconButton(
-              icon: Icon(Icons.undo, size: 16, color: t.dim),
-              tooltip: '恢复沿用服务器',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              onPressed: disabled
-                  ? null
-                  : () => state.editConfig(highlightExportDomainPath, null),
-            )
-          : null,
       child: RangeField(
         key: const ValueKey('hl-user-export'),
         def: _exportDef,
