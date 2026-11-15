@@ -1559,3 +1559,76 @@ func TestPublishUniquePropagatesNonConflictError(t *testing.T) {
 		t.Fatalf("published=%q err=%v calls=%d", got, err, calls)
 	}
 }
+
+func TestBitrateKbpsParsesSISuffixes(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want float64
+	}{
+		{"4000k", 4000}, {"128k", 128}, {"4500K", 4500},
+		{"8M", 8000}, {"1.5m", 1500}, {"4000000", 4000},
+		{" 4000k ", 4000}, {"", 0}, {"abc", 0}, {"0", 0}, {"-5k", 0}, {"k", 0},
+	} {
+		if got := bitrateKbps(tc.in); got != tc.want {
+			t.Fatalf("bitrateKbps(%q)=%v want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func sizeGateCfg(floorMB int, video, audio string) *config.Config {
+	cfg := config.Default()
+	cfg.Spec.OutputSpec.MinimumFileSizeMB = floorMB
+	cfg.Spec.OutputSpec.VideoTargetBitrate = video
+	cfg.Spec.OutputSpec.AudioBitrate = audio
+	return cfg
+}
+
+// 实测事故:7 秒高光按 4000k+128k 出片 3.8MB,被固定 5MB 门槛连判三次失败。
+// 门槛须按标称码率折算,短片不再被误杀,长视频仍守配置的绝对下限。
+func TestMinimumOutputMBScalesForShortHighlight(t *testing.T) {
+	cfg := sizeGateCfg(5, "4000k", "128k")
+	for _, tc := range []struct {
+		sec  float64
+		want float64
+	}{
+		{3, 0.738144}, {7, 1.722336}, {10, 2.460480}, {15, 3.690720},
+		{60, 5}, {900, 5},
+	} {
+		got := minimumOutputMB(cfg, tc.sec)
+		if math.Abs(got-tc.want) > 1e-4 {
+			t.Fatalf("%.0fs 门槛=%v want %v", tc.sec, got, tc.want)
+		}
+	}
+	// 事故里被误杀的三个真实产物,现在都必须放行
+	for _, tc := range []struct {
+		sec    float64
+		sizeMB float64
+	}{{7, 3.8}, {10, 5.1}, {15, 7.8}} {
+		if min := minimumOutputMB(cfg, tc.sec); tc.sizeMB < min {
+			t.Fatalf("%.0fs 产物 %.1fMB 仍被门槛 %.4fMB 误杀", tc.sec, tc.sizeMB, min)
+		}
+	}
+	// 折算不等于放行一切:7 秒真收缩到 0.2MB 仍须判失败
+	if min := minimumOutputMB(cfg, 7); 0.2 >= min {
+		t.Fatalf("大幅收缩产物应仍被拦截,门槛=%v", min)
+	}
+}
+
+func TestMinimumOutputMBFallsBackToConfiguredFloor(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  *config.Config
+		sec  float64
+		want float64
+	}{
+		{"门槛关闭(e2e 夹具同款)", sizeGateCfg(0, "4000k", "128k"), 7, 0},
+		{"码率缺失", sizeGateCfg(5, "", ""), 7, 5},
+		{"码率不可解析", sizeGateCfg(5, "auto", "auto"), 7, 5},
+		{"时长未知", sizeGateCfg(5, "4000k", "128k"), 0, 5},
+		{"时长为负", sizeGateCfg(5, "4000k", "128k"), -1, 5},
+	} {
+		if got := minimumOutputMB(tc.cfg, tc.sec); got != tc.want {
+			t.Fatalf("%s: 门槛=%v want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -922,6 +922,42 @@ func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) st
 	return textimg.FallbackFont(dir, cfg.Env.Font)
 }
 
+// bitrateKbps 解析 ffmpeg 码率串(SI 后缀:k=1e3,M=1e6,无后缀=bit/s);无法解析返回 0。
+func bitrateKbps(s string) float64 {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	mul := 1.0
+	switch s[len(s)-1] {
+	case 'k', 'K':
+		mul, s = 1e3, s[:len(s)-1]
+	case 'M', 'm':
+		mul, s = 1e6, s[:len(s)-1]
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	return v * mul / 1000
+}
+
+// minimumOutputMB 体积门槛:配置值是长视频的绝对下限,短片按标称码率折算后取较小值。
+// 门槛的意图是守住 GOP 随机化导致的体积收缩(相对量),固定 MB 只在长视频上近似成立;
+// 高光允许 3–60 秒,绝对门槛会把正常短片全部判失败。折算取标称的一半,只拦大幅收缩。
+// 码率或时长缺失时退回配置的绝对下限(原行为)。
+func minimumOutputMB(cfg *config.Config, durationSec float64) float64 {
+	floor := float64(cfg.Spec.OutputSpec.MinimumFileSizeMB)
+	kbps := bitrateKbps(cfg.Spec.OutputSpec.VideoTargetBitrate) + bitrateKbps(cfg.Spec.OutputSpec.AudioBitrate)
+	if floor <= 0 || kbps <= 0 || durationSec <= 0 {
+		return floor
+	}
+	if scaled := kbps * 1000 / 8 * durationSec / 1024 / 1024 * 0.5; scaled < floor {
+		return scaled
+	}
+	return floor
+}
+
 type outputValidatorKey struct{}
 
 type outputValidationError struct{ err error }
@@ -1190,9 +1226,9 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		return "", fmt.Errorf("产物缺失: %v", err)
 	}
 	sizeMB := float64(st.Size()) / 1024 / 1024
-	if sizeMB < float64(cfg.Spec.OutputSpec.MinimumFileSizeMB) {
+	if minMB := minimumOutputMB(cfg, p.Duration()); sizeMB < minMB {
 		os.Remove(outPath)
-		return "", fmt.Errorf("产物过小 (%.1fMB < %dMB)", sizeMB, cfg.Spec.OutputSpec.MinimumFileSizeMB)
+		return "", fmt.Errorf("产物过小 (%.1fMB < %.1fMB)", sizeMB, minMB)
 	}
 	// 容器元数据伪装(R5.4):encoder 标签被 muxer 强制写成 Lavf 版本串,
 	// 出产后等长二进制替换;失败视同版本失败:删除产物,不把未伪装的视频遗留在输出目录。
