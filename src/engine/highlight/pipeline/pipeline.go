@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 
 	"fengshen-slicer/engine/highlight/analysis"
@@ -74,6 +75,9 @@ const (
 
 type StageProgressFunc func(stage Stage, message string, percent int)
 
+// LogFunc receives one info-level line per scored candidate; direct-cut candidates carry no score and emit none.
+type LogFunc func(message string)
+
 type ClipSaver interface {
 	Save(context.Context, catalog.SaveRequest) (catalog.SaveResult, error)
 }
@@ -95,6 +99,7 @@ type Dependencies struct {
 	OpenWorkspace               func(string) (*workspace.Workspace, error)
 	Progress                    ProgressFunc
 	StageProgress               StageProgressFunc
+	Log                         LogFunc
 }
 
 // SelectedSource associates a globally selected highlight with its original
@@ -127,6 +132,36 @@ type Result struct {
 type candidateResult struct {
 	evaluation  domain.CandidateEvaluation
 	diagnostics []string
+}
+
+// candidateScoreMessage takes a 1-based candidateNumber so the line matches the
+// "候选 N 审核中" progress message the user already sees.
+func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.CandidateSegment, evaluation domain.CandidateEvaluation) string {
+	prefix := fmt.Sprintf("第 %d 集候选 %d 评分 [%.1f-%.1fs]", episodeNumber, candidateNumber, candidate.StartSec, candidate.EndSec)
+	if evaluation.Failure != "" {
+		return prefix + "：失败（" + evaluation.Failure + "）"
+	}
+	parts := make([]string, 0, len(evaluation.Decisions)+2)
+	for _, decision := range evaluation.Decisions {
+		parts = append(parts, fmt.Sprintf("事件%d 高光 %s 完整 %s %s", decision.EventIndex,
+			candidateScoreText(decision.HighlightScore), candidateScoreText(decision.CompletenessScore), decision.Outcome))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "AI 未返回事件")
+	}
+	accepted := fmt.Sprintf("入选 %d 条", len(evaluation.Highlights))
+	if len(evaluation.FallbackHighlights) > 0 {
+		accepted += fmt.Sprintf("，保底备选 %d 条", len(evaluation.FallbackHighlights))
+	}
+	parts = append(parts, accepted)
+	return prefix + "：" + strings.Join(parts, "；")
+}
+
+func candidateScoreText(score *float64) string {
+	if score == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", *score)
 }
 
 type pendingExport struct {
@@ -405,6 +440,9 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 			}
 			for index, candidate := range candidates {
 				current := evaluations[index]
+				if dependencies.Log != nil {
+					dependencies.Log(candidateScoreMessage(currentEpisode.EpisodeNumber, index+1, candidate, current.evaluation))
+				}
 				summary.Record(currentEpisode.EpisodeNumber, index, candidate, current.evaluation)
 				for _, diagnostic := range current.diagnostics {
 					state.result.Warnings = append(state.result.Warnings, fmt.Sprintf("第 %d 集候选 %d：%s", currentEpisode.EpisodeNumber, index+1, diagnostic))

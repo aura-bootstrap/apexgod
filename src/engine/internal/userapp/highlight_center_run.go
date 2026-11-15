@@ -189,6 +189,9 @@ func (s *server) runCenterHighlightTask(
 			StageProgress: func(stage pipeline.Stage, message string, percent int) {
 				progress.Analysis(string(stage), message, percent)
 			},
+			Log: func(message string) {
+				events <- engine.Event{Type: engine.EvLog, Msg: message}
+			},
 		}
 		if snapshot.VisionEnabled {
 			dependencies.LocalVision = adapter.Scorer("highlight.vision")

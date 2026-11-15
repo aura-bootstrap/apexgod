@@ -1029,6 +1029,24 @@ func TestHighlightTaskSimulationTextAndVisualFullChain(t *testing.T) {
 			}
 			assertHighlightSimSourcesRemoved(t, stored)
 			assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
+			var scoreLines []string
+			scored := 0
+			for _, event := range run.snapshotEvents() {
+				if event.Type != engine.EvLog || !strings.Contains(event.Msg, "评分 [") {
+					continue
+				}
+				scoreLines = append(scoreLines, event.Msg)
+				if strings.Contains(event.Msg, "失败（") {
+					continue
+				}
+				if !strings.Contains(event.Msg, "高光 ") || !strings.Contains(event.Msg, "完整 ") || !strings.Contains(event.Msg, "入选 ") {
+					t.Fatalf("评分日志缺少分数数字: %q", event.Msg)
+				}
+				scored++
+			}
+			if len(scoreLines) != value.AnalysisSummary.Candidates || scored == 0 {
+				t.Fatalf("评分日志行数 = %d（含分数 %d）, want %d: %v", len(scoreLines), scored, value.AnalysisSummary.Candidates, scoreLines)
+			}
 			auditCount := len(fixture.auth.snapshotAudits())
 			fixture.createStandardTask(t)
 			if len(fixture.auth.snapshotAudits()) != auditCount || len(fixture.mock.Records()) != wantScores {

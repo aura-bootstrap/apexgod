@@ -793,6 +793,31 @@ func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(t *test
 	if catalog.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 || catalog.Execution.ScoreRoute != domain.ScoreRouteLoopback {
 		t.Fatalf("audio-text execution identity mismatch: %+v", catalog.Execution)
 	}
+	assertHighlightScoreLogLines(t, events, catalog.AnalysisSummary.Candidates)
+}
+
+// assertHighlightScoreLogLines requires one info log line per candidate: scored
+// ones carry the actual numbers, failed ones carry only the stable failure code.
+func assertHighlightScoreLogLines(t *testing.T, events []engine.Event, candidates int) {
+	t.Helper()
+	var lines []string
+	scored := 0
+	for _, event := range events {
+		if event.Type != engine.EvLog || !strings.Contains(event.Msg, "评分 [") {
+			continue
+		}
+		lines = append(lines, event.Msg)
+		if strings.Contains(event.Msg, "失败（") {
+			continue
+		}
+		if !strings.Contains(event.Msg, "高光 ") || !strings.Contains(event.Msg, "完整 ") || !strings.Contains(event.Msg, "入选 ") {
+			t.Fatalf("评分日志缺少分数数字: %q", event.Msg)
+		}
+		scored++
+	}
+	if len(lines) != candidates || scored == 0 {
+		t.Fatalf("评分日志行数 = %d（含分数 %d）, want %d: %v", len(lines), scored, candidates, lines)
+	}
 }
 
 func TestHighlightAudioTextTaskUsesIndependentLocalVisionScorer(t *testing.T) {

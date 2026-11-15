@@ -133,6 +133,9 @@ func AnalyzeStreaming(
 			if aborted {
 				continue
 			}
+			if dependencies.Log != nil {
+				dependencies.Log(candidateScoreMessage(result.Order.EpisodeNumber, result.Order.CandidateIndex+1, result.Candidate, result.Evaluation))
+			}
 			if _, commitErr := coordinator.Commit(taskCtx, result); commitErr != nil {
 				if !aborted {
 					aborted = true

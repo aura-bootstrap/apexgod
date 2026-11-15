@@ -276,6 +276,9 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		StageProgress: func(stage pipeline.Stage, message string, percent int) {
 			progress.Analysis(string(stage), message, percent)
 		},
+		Log: func(message string) {
+			events <- engine.Event{Type: engine.EvLog, Msg: message}
+		},
 	}
 	return s.runPreparedHighlight(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, *execution, nil, nil, nil)
 }

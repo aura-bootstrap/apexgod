@@ -171,6 +171,9 @@ func (s *server) runHighlightTask(ctx context.Context, tk *store.Task, cfg *conf
 		StageProgress: func(stage pipeline.Stage, message string, percent int) {
 			progress.Analysis(string(stage), message, percent)
 		},
+		Log: func(message string) {
+			events <- engine.Event{Type: engine.EvLog, Msg: message}
+		},
 	}
 	// 注意：audio_text_stream_v1 快照走流式入口 RunStreaming；批处理链继续
 	// 使用 plan.Run。旧链沿用 RunSources(vf=nil) 的就地合并态语义。
