@@ -208,7 +208,6 @@
       "stem_separation": {
         "enabled": false,
         "model": "htdemucs",
-        "device": "auto",
         "vocal_gain": {
           "min": 0.9,
           "max": 1.1
@@ -516,13 +515,6 @@
       "pitch_max_zero_crossing_rate": 0.3,
       "overlap_min_consecutive_frames": 3,
       "overlap_min_confidence": 0.6
-    },
-    "scoring": {
-      "provider": "deepseek",
-      "base_url": "https://api.deepseek.com/v1",
-      "model": "deepseek-chat",
-      "timeout_sec": 120,
-      "vision_enabled": false
     },
     "export": {
       "schema": 1,

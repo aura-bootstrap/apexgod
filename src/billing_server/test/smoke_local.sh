@@ -43,6 +43,14 @@ assert() {
 login() { curl -s -X POST "$BASE/admin/login" -d "{\"username\":\"$1\",\"password\":\"$2\"}"; }
 # tokof <响应> → 取会话令牌
 tokof() { echo "$1" | jget "json.loads(d['message'])['token']"; }
+# 管理端 IP 限频是固定 60 秒窗口 60 次(admin.go),本脚本 admin 调用共 67 处。
+# 冷构建整跑 >60s 自然跨窗;热构建 <60s 会全落一窗,尾部被 RATE_LIMITED 打断。
+# 在后半段前对齐到下一个窗口边界,把调用劈成两窗——不放宽生产闸门。
+fresh_admin_window() {
+  local wait=$((60 - $(date +%s) % 60 + 1))
+  echo "   对齐管理端限频新窗口(等待 ${wait}s)"
+  sleep "$wait"
+}
 
 say "建表(幂等,含 dynamo_fengshen_admin_user)"
 go run ./cmd/mktables
@@ -238,6 +246,7 @@ say "task_info 缺 band → TASK_INFO_INVALID"
 r=$(curl -s "$BASE/" -d "{\"action\":\"verify-task\",\"task_info\":{\"target\":100},\"auth\":{\"card_key\":\"$KEY\",\"machine_hash\":\"$MH\",\"ts\":$TS,\"nonce\":\"$(nonce)\"}}")
 assert "$r" TASK_INFO_INVALID
 
+fresh_admin_window
 say "配置版本锁定:锁指定历史版本 → 老客户端拿快照,新客户端拿最新"
 CV=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params" | jget "d['param_version']")
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \

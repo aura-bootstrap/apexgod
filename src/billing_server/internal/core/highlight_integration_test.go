@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,50 @@ const (
 	highlightDeepSeekARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:traditional-highlight-deepseek"
 
 	legacyDefaultHighlightConfigJSON = `{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"max_highlights_per_episode":3,"candidate_workers":2,"provider":"volcano","base_url":"https://ark.cn-beijing.volces.com/api/v3","model":"doubao-vision-pro-32k","timeout_sec":120,"vision_enabled":true}`
+
+	// 模型直连五字段已从下发面删除,DefaultHighlightConfig 不再带它们。仍走云端直连的
+	// 旧客户端路径(resolve/score + 秘密)由锁定线冻结的历史快照承载,故这些用例必须显式
+	// 种入历史 wire 值,不能依赖默认值。
+	legacyHighlightProvider = core.HighlightProviderVolcano
+	legacyHighlightBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
+	legacyHighlightModel    = "doubao-vision-pro-32k"
 )
+
+// legacyCloudHighlightConfig 是断代删除前签发的云端直连档位,只用于旧客户端路径用例。
+func legacyCloudHighlightConfig() core.HighlightConfig {
+	cfg := core.DefaultHighlightConfig()
+	cfg.Provider = legacyHighlightProvider
+	cfg.BaseURL = legacyHighlightBaseURL
+	cfg.Model = legacyHighlightModel
+	cfg.TimeoutSec = 120
+	return cfg
+}
+
+// seedHighlightParamsVersion 把带 scoring 的历史档位以原始字节种进传统 params 库。
+// 新写入面已拒绝这五个字段,历史档位只能像线上那样绕过 completeParamsPayload 种入,
+// 由 highlightConfigFromDomain 的 scoring 只读分支解析。
+func seedHighlightParamsVersion(t *testing.T, s *core.Server, cfg core.HighlightConfig, version int64) core.HighlightConfigVersion {
+	t.Helper()
+	domain := mustHighlightDomain(t, cfg)
+	domain["scoring"] = map[string]any{
+		"provider": cfg.Provider, "base_url": cfg.BaseURL, "model": cfg.Model,
+		"timeout_sec": cfg.TimeoutSec, "vision_enabled": cfg.VisionEnabled,
+	}
+	payload := mustJSON(t, map[string]any{"highlight": domain})
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(version, payload)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SET("fengshen-slicer:params:hist:"+strconv.FormatInt(version, 10),
+		core.MarshalStoredParamsHist(version, payload, s.Now().Unix(), "legacy-cloud")); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.GetHighlightConfig(context.Background(), version)
+	if err != nil {
+		t.Fatalf("读取种入的历史档位 version=%d: %v", version, err)
+	}
+	return saved
+}
 
 // mustHighlightDomain 构造统一 payload 里的 highlight 域。
 func mustHighlightDomain(t *testing.T, cfg core.HighlightConfig) map[string]any {
@@ -71,11 +115,11 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
 	configureHighlightSecrets(s)
 
-	v1 := saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 0)
+	v1 := seedHighlightParamsVersion(t, s, legacyCloudHighlightConfig(), 1)
 	if v1.Version != 1 || len(v1.SHA256) != 64 {
 		t.Fatalf("unexpected first version: %+v", v1)
 	}
-	provider := core.DefaultHighlightConfig().Provider
+	provider := legacyHighlightProvider
 	if _, err := s.SetHighlightSecret(context.Background(), provider, "highlight-key-one", "root"); err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +131,9 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 		t.Fatalf("first execution did not pin exact metadata: %+v", first)
 	}
 
-	updated := core.DefaultHighlightConfig()
+	updated := legacyCloudHighlightConfig()
 	updated.MinHighlightScore = 0.75
-	v2 := saveHighlightConfig(t, s, updated, v1.Version)
+	v2 := seedHighlightParamsVersion(t, s, updated, 2)
 	if v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("second immutable version is invalid: %+v", v2)
 	}
@@ -202,9 +246,9 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 		t.Fatalf("旧管理历史 JSON 被迁移: %s", projected)
 	}
 
-	newConfig := core.DefaultHighlightConfig()
-	newConfig.BaseURL = legacy.Config.BaseURL // New revision must preserve the hidden historical endpoint.
-	newVersion := saveHighlightConfig(t, s, newConfig, 0)
+	// 断代删除后新档位不再携带模型直连字段:首次统一保存只沿用历史档位的分析参数,
+	// 五个历史 wire 字段一律清零;旧快照本身仍逐字节只读。
+	newVersion := saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 0)
 	// 统一后首个传统参数版本就是 1，与旧独立高光版本号撞号；哈希才是权威。
 	if newVersion.Version != 1 || newVersion.SHA256 == legacyHash {
 		t.Fatalf("新版本写入错误: %+v", newVersion)
@@ -217,19 +261,20 @@ func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *test
 		t.Fatalf("旧存储记录被原地迁移:\n got=%s\nwant=%s err=%v", storedAfter.String(), storedRecord, err)
 	}
 	current, err := s.GetHighlightConfig(ctx, 0)
-	if err != nil || current.Version != 1 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 || current.Config.VisionEnabled {
+	if err != nil || current.Version != 1 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextStreamV1 || current.Config.VisionEnabled {
 		t.Fatalf("当前新版本投影错误: current=%+v err=%v", current, err)
 	}
-	if current.Config.BaseURL != legacy.Config.BaseURL {
-		t.Fatalf("首次统一保存丢失历史服务地址: %+v", current.Config)
+	if current.Config.Provider != "" || current.Config.BaseURL != "" || current.Config.Model != "" ||
+		current.Config.TimeoutSec != 0 || current.Config.VisionEnabled {
+		t.Fatalf("首次统一保存仍下发模型直连字段: %+v", current.Config)
 	}
 }
 
-func TestHighlightAdminSaveHistoricalEndpointAndSecretPreservation(t *testing.T) {
+func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T) {
 	s := testutil.NewServer(t)
 	configureHighlightSecrets(s)
 	ctx := context.Background()
-	cfg := core.DefaultHighlightConfig()
+	cfg := legacyCloudHighlightConfig()
 	cfg.BaseURL = "http://127.0.0.1:11434/historical/v1"
 	canonical, hash, err := core.CanonicalHighlightConfig(cfg)
 	if err != nil {
@@ -258,30 +303,35 @@ func TestHighlightAdminSaveHistoricalEndpointAndSecretPreservation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := json.RawMessage(`{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"volcano","model":"updated-model","timeout_sec":42}}}`)
-	version, err := s.PutParams(ctx, payload, "root", 0, core.ConfigTrackV2)
+	// 新写入面不再接受模型直连字段:scoring 子域与 analysis 夹带五个历史 wire 名都必须拒。
+	for _, payload := range []string{
+		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"volcano","model":"updated-model","timeout_sec":42}}}`,
+		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","analysis":{"provider":"volcano"}}}`,
+	} {
+		if _, err := s.PutParams(ctx, json.RawMessage(payload), "root", 0, core.ConfigTrackV2); err == nil {
+			t.Fatalf("模型直连字段被接受: %s", payload)
+		}
+	}
+	version, err := s.PutParams(ctx, highlightParamsPayload(t, core.DefaultHighlightConfig()), "root", 0, core.ConfigTrackV2)
 	if err != nil {
 		t.Fatalf("首次统一保存失败: %v", err)
 	}
 	saved, err := s.GetHighlightConfig(ctx, version)
-	if err != nil || saved.Version != 1 || saved.Config.BaseURL != cfg.BaseURL || saved.Config.Model != "updated-model" || saved.Config.TimeoutSec != 42 {
-		t.Fatalf("management save lost historical endpoint or cloud edits: %+v err=%v", saved, err)
+	if err != nil || saved.Version != 1 || saved.Config.Provider != "" || saved.Config.BaseURL != "" ||
+		saved.Config.Model != "" || saved.Config.TimeoutSec != 0 || saved.Config.VisionEnabled {
+		t.Fatalf("新档位仍带模型直连字段: %+v err=%v", saved, err)
 	}
 	after, err := s.ResolveHighlightExecution(ctx, &before.ConfigRef)
 	if err != nil || after.ConfigRef != before.ConfigRef || after.SecretVersionID != before.SecretVersionID || after.Config != before.Config {
 		t.Fatalf("old execution or secret changed: %+v err=%v", after, err)
 	}
 	statuses, err := s.HighlightSecretStatuses(ctx)
-	if err != nil || !statuses.DeepSeek.IsSet {
+	if err != nil || !statuses.Volcano.IsSet {
 		t.Fatalf("config save cleared secret: %+v err=%v", statuses, err)
 	}
 	stored, err := cli.GET("fengshen-slicer:params:traditional:highlight:hist:1")
 	if err != nil || stored.String() != string(record) {
 		t.Fatal("historical record was rewritten")
-	}
-	cfg.BaseURL = "https://custom.example/v1"
-	if _, err := s.PutParams(ctx, highlightParamsPayload(t, cfg), "root", 1, core.ConfigTrackV2); err == nil {
-		t.Fatal("hidden endpoint edit accepted")
 	}
 	current, err := s.GetHighlightConfig(ctx, 0)
 	if err != nil || current.Version != 1 || current.SHA256 != saved.SHA256 {
@@ -352,8 +402,8 @@ func newHighlightDeviceFixture(t *testing.T) *highlightDeviceFixture {
 	t.Helper()
 	s := testutil.NewServer(t)
 	configureHighlightSecrets(s)
-	version := saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 0)
-	if _, err := s.SetHighlightSecret(context.Background(), core.DefaultHighlightConfig().Provider, "signed-highlight-secret", "root"); err != nil {
+	version := seedHighlightParamsVersion(t, s, legacyCloudHighlightConfig(), 1)
+	if _, err := s.SetHighlightSecret(context.Background(), legacyHighlightProvider, "signed-highlight-secret", "root"); err != nil {
 		t.Fatal(err)
 	}
 	execution, err := s.ResolveHighlightExecution(context.Background(), nil)
@@ -404,7 +454,7 @@ func TestAuthorizeHighlightDeviceTaskRefQuotaAndRedactedUsage(t *testing.T) {
 	if !resolve.OK || resolve.Execution == nil || resolve.ConfigRef == nil || resolve.DeviceID == "" {
 		t.Fatalf("signed highlight resolve failed: %+v", resolve)
 	}
-	if resolve.Execution.SecretVersionID != "version-1" || resolve.Execution.SecretARN != highlightSecretARN(core.DefaultHighlightConfig().Provider) {
+	if resolve.Execution.SecretVersionID != "version-1" || resolve.Execution.SecretARN != highlightSecretARN(legacyHighlightProvider) {
 		t.Fatalf("internal execution snapshot lacks exact secret version: %+v", resolve.Execution)
 	}
 
@@ -450,7 +500,7 @@ func TestAuthorizeHighlightDeviceTaskRefQuotaAndRedactedUsage(t *testing.T) {
 
 	const requestID = "highlight-request-1"
 	usage := &core.HighlightUsage{
-		Provider: core.DefaultHighlightConfig().Provider, Model: core.DefaultHighlightConfig().Model,
+		Provider: legacyHighlightProvider, Model: legacyHighlightModel,
 		Episode: 1, CandidateIndex: 2, CandidateID: "candidate-2", Result: "accepted",
 		DurationMS: 125, Retries: 1, ImageBytes: 0, InputTokens: 20, OutputTokens: 8,
 		AnalysisChain: core.HighlightAnalysisChainAudioTextV1, AudioFeatureSchema: core.HighlightAudioFeatureSchemaV1,
@@ -586,9 +636,10 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if createdProjection.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextV1 ||
+	if createdProjection.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextStreamV1 ||
 		createdProjection.Config.AudioFeatureSchema != core.HighlightAudioFeatureSchemaV1 ||
-		createdProjection.Config.Model != "deepseek-chat" || createdProjection.Config.VisionEnabled {
+		createdProjection.Config.Provider != "" || createdProjection.Config.BaseURL != "" ||
+		createdProjection.Config.Model != "" || createdProjection.Config.TimeoutSec != 0 || createdProjection.Config.VisionEnabled {
 		t.Fatalf("管理接口新音频文本投影错误: %+v", createdProjection.Config)
 	}
 	conflict := putHighlight(newDomain(), 0)
@@ -599,24 +650,53 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	if invalid.OK || invalid.Code != core.CodeBadRequest {
 		t.Fatalf("unknown/secret config fields must be rejected: %+v", invalid)
 	}
+	currentBase := func() int64 {
+		t.Helper()
+		current, err := s.GetHighlightConfig(context.Background(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return current.Version
+	}
 	for _, test := range []struct {
 		name   string
 		mutate func(map[string]any)
 	}{
-		{"missing chain", func(domain map[string]any) { delete(domain, "analysis_chain") }},
 		{"legacy chain", func(domain map[string]any) {
 			domain["analysis_chain"] = core.HighlightAnalysisChainLegacyContactSheetV1
 		}},
-		{"invalid schema", func(domain map[string]any) { domain["audio_feature_schema"] = "audio_features_v2" }},
-		{"cloud vision", func(domain map[string]any) { domain["scoring"].(map[string]any)["vision_enabled"] = true }},
+		{"cloud vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["vision_enabled"] = true }},
+		{"scoring subdomain", func(domain map[string]any) { domain["scoring"] = map[string]any{"vision_enabled": true} }},
 		{"local vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["local_vision_enabled"] = true }},
 		{"local subdomain", func(domain map[string]any) { domain["local"] = map[string]any{"vision_enabled": true} }},
 	} {
 		domain := newDomain()
 		test.mutate(domain)
-		response := putHighlight(domain, 1)
+		response := putHighlight(domain, currentBase())
 		if response.OK || response.Code != core.CodeBadRequest {
 			t.Errorf("%s 必须在管理写入边界拒绝: %+v", test.name, response)
+		}
+	}
+	// 补全语义不是拒绝面:缺身份字段由已存当前线补回,陈旧 schema 由保存唯一改写点收敛。
+	for _, test := range []struct {
+		name   string
+		mutate func(map[string]any)
+		want   func(core.HighlightConfig) bool
+	}{
+		{"missing chain", func(domain map[string]any) { delete(domain, "analysis_chain") },
+			func(cfg core.HighlightConfig) bool { return cfg.AnalysisChain == core.HighlightAnalysisChainAudioTextStreamV1 }},
+		{"stale schema", func(domain map[string]any) { domain["audio_feature_schema"] = "audio_features_v2" },
+			func(cfg core.HighlightConfig) bool { return cfg.AudioFeatureSchema == core.HighlightAudioFeatureSchemaV1 }},
+	} {
+		domain := newDomain()
+		test.mutate(domain)
+		response := putHighlight(domain, currentBase())
+		if !response.OK {
+			t.Fatalf("%s 应被补全/收敛后接受: %+v", test.name, response)
+		}
+		saved, err := s.GetHighlightConfig(context.Background(), response.ParamVersion)
+		if err != nil || !test.want(saved.Config) {
+			t.Fatalf("%s 补全/收敛结果错误: %+v %v", test.name, saved, err)
 		}
 	}
 	wrongProviderField := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"provider": "volcano", "key": "s3cr-highlight-key"}, bearer)
@@ -624,7 +704,7 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		t.Fatalf("V3 provider field must not address highlight secrets: %+v", wrongProviderField)
 	}
 	const audioTextKey = "s3cr-audio-text-9Z8"
-	provider := core.DefaultHighlightConfig().Provider
+	provider := legacyHighlightProvider
 	set := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": provider, "key": audioTextKey}, bearer)
 	if !set.OK || !set.IsSet || set.MaskedKey != "********" {
 		t.Fatalf("set highlight secret over HTTP: %+v", set)
@@ -649,33 +729,15 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 	if !detail.OK || detail.ParamVersion != 1 {
 		t.Fatalf("highlight history detail route failed: %+v", detail)
 	}
-	// Admin uses per-provider secret pointers, not the device revision carried
-	// in dev/user payloads. A full UI-shaped provider switch must stay independent.
-	oldExecution, err := s.ResolveHighlightExecution(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nextConfig := createdProjection.Config
-	nextConfig.Provider, nextConfig.Model = core.HighlightProviderVolcano, "ep-new-cloud"
-	newKey := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": nextConfig.Provider, "key": "new-volcano-cloud-key"}, bearer)
-	if !newKey.OK {
-		t.Fatalf("new provider key: %+v", newKey)
-	}
-	switched := putHighlight(mustHighlightDomain(t, nextConfig), 1)
-	if !switched.OK || switched.ParamVersion != 2 {
-		t.Fatalf("UI-shaped provider switch: %+v", switched)
-	}
-	newExecution, err := s.ResolveHighlightExecution(context.Background(), nil)
-	if err != nil || newExecution.Config.Provider != nextConfig.Provider || newExecution.Config.BaseURL != createdProjection.Config.BaseURL || newExecution.ConfigRef.SecretRevision == oldExecution.ConfigRef.SecretRevision {
-		t.Fatalf("provider switch lost history or reused other provider secret: %+v %v", newExecution, err)
-	}
-	oldAgain, err := s.ResolveHighlightExecution(context.Background(), &oldExecution.ConfigRef)
-	if err != nil || oldAgain.Config != oldExecution.Config || oldAgain.ConfigRef != oldExecution.ConfigRef || oldAgain.SecretVersionID != oldExecution.SecretVersionID {
-		t.Fatalf("provider switch changed historical execution: %+v %v", oldAgain, err)
+	// 模型直连字段已下线:新档位不再带 provider。云端秘密轮换只服务锁定线冻结的历史快照,
+	// 且不得改写任何已入库历史。
+	rotated := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": legacyHighlightProvider, "key": "new-volcano-cloud-key"}, bearer)
+	if !rotated.OK || !rotated.IsSet {
+		t.Fatalf("rotate historical provider secret: %+v", rotated)
 	}
 	detailAgain := callAdmin("GET", "/admin/params/history/1?track=v2", nil, bearer)
 	if !detailAgain.OK || detailAgain.Message != detail.Message {
-		t.Fatal("provider switch rewrote old config history")
+		t.Fatal("secret rotation rewrote old config history")
 	}
 	cleared := callAdmin("POST", "/admin/params/highlight-secret/clear", map[string]any{"highlight_provider": provider}, bearer)
 	if !cleared.OK || cleared.IsSet || cleared.MaskedKey != "" {

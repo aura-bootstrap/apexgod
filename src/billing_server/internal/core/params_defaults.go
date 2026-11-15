@@ -65,14 +65,15 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	if err != nil {
 		return nil, err
 	}
-	// highlight 域的服务地址基线须在补全前取:冻结只认显式提交值与已存值,不认默认表补出来的值。
-	baseline, err := newHighlightEndpointBaseline(cur, prev)
-	if err != nil {
-		return nil, err
-	}
+	// 已存历史当前线可能仍带模型直连字段,补全前先摘掉,否则 fillMissing 会把它们
+	// 补进每一次新提交,让白名单拒绝所有写入。
+	pruneLegacyModelFields(prev)
 	fillMissing(cur, prev)
 	fillMissing(cur, def)
-	if err := completeHighlightDomain(cur, baseline); err != nil {
+	if err := completeHighlightDomain(cur); err != nil {
+		return nil, err
+	}
+	if err := rejectStemSeparationDevice(cur); err != nil {
 		return nil, err
 	}
 	return json.Marshal(cur)

@@ -29,50 +29,45 @@ func completedHighlightDomain(t *testing.T, payload, previous string) map[string
 	return domain
 }
 
-func TestHighlightDomainFreezesHiddenEndpoint(t *testing.T) {
+// TestHighlightDomainDropsLegacyScoring 断代删除后:已存历史当前线仍带 scoring,
+// 但补全不得把它带进新提交,显式提交则一律拒绝。
+func TestHighlightDomainDropsLegacyScoring(t *testing.T) {
 	const historical = "http://127.0.0.1:11434/historical/v1"
 	previous := `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek","base_url":"` + historical + `","model":"deepseek-chat","timeout_sec":120,"vision_enabled":false}}}`
+	domain := completedHighlightDomain(t, `{"master":{}}`, previous)
+	if _, present := domain["scoring"]; present {
+		t.Fatalf("已存历史 scoring 被补进新提交: %v", domain)
+	}
 	for _, scoring := range []string{
 		`{"provider":"volcano","model":"new-model","timeout_sec":42}`,
 		`{"provider":"volcano","model":"new-model","timeout_sec":42,"base_url":"` + historical + `"}`,
 		`{"provider":"volcano","model":"new-model","timeout_sec":42,"base_url":null}`,
 	} {
-		domain := completedHighlightDomain(t, `{"highlight":{"scoring":`+scoring+`}}`, previous)
-		got, ok := domain["scoring"].(map[string]any)
-		if !ok {
-			t.Fatalf("scoring 子域丢失: %v", domain)
-		}
-		if got["base_url"] != historical || got["provider"] != "volcano" || got["model"] != "new-model" || got["timeout_sec"] != json.Number("42") {
-			t.Fatalf("隐藏服务地址或可编辑云端字段被改写: %v", got)
-		}
-	}
-	// 统一 params 契约里 null 视为未填(补已存值)，故只有显式改地址才算编辑。
-	for _, endpoint := range []string{`""`, `"https://custom.example/v1"`, `"https://api.deepseek.com/v1"`} {
-		payload := json.RawMessage(`{"highlight":{"scoring":{"base_url":` + endpoint + `}}}`)
+		payload := json.RawMessage(`{"highlight":{"scoring":` + scoring + `}}`)
 		if _, err := completeParamsPayload(payload, json.RawMessage(previous)); err == nil {
-			t.Fatalf("隐藏服务地址编辑被接受: %s", endpoint)
+			t.Fatalf("显式提交 scoring 被接受: %s", scoring)
 		}
 	}
 }
 
-func TestHighlightDomainNewProviderDefaultsAndStrictFields(t *testing.T) {
-	for _, provider := range []HighlightProvider{HighlightProviderDeepSeek, HighlightProviderVolcano} {
-		payload := `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"` + string(provider) + `"}}}`
-		domain := completedHighlightDomain(t, payload, "")
-		scoring, ok := domain["scoring"].(map[string]any)
-		if !ok || scoring["base_url"] != highlightProviderBaseURL(provider) {
-			t.Fatalf("新 provider 规范地址未补全: %v", domain)
-		}
-	}
+func TestHighlightDomainRejectsModelDirectFields(t *testing.T) {
+	const identity = `"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1"`
 	for _, extra := range []string{
 		`,"base_url":"https://custom.example/v1"`,
 		`,"local_vision_enabled":false`,
 		`,"local_vision_base_url":""`,
 		`,"api_key":"secret"`,
 	} {
-		payload := json.RawMessage(`{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"` + extra + `}}}`)
+		payload := json.RawMessage(`{"highlight":{` + identity + `,"scoring":{"provider":"deepseek"` + extra + `}}}`)
 		if _, err := completeParamsPayload(payload, nil); err == nil {
 			t.Fatalf("非法或非公开字段被接受: %s", extra)
+		}
+	}
+	// 五个历史 wire 字段夹带进 analysis 同样拒,否则绕过域根白名单。
+	for _, field := range []string{"provider", "base_url", "model", "timeout_sec", "vision_enabled"} {
+		payload := json.RawMessage(`{"highlight":{` + identity + `,"analysis":{"` + field + `":"x"}}}`)
+		if _, err := completeParamsPayload(payload, nil); err == nil {
+			t.Fatalf("analysis 夹带模型直连字段被接受: %s", field)
 		}
 	}
 }
@@ -81,9 +76,12 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	cfg := DefaultHighlightConfig()
 	if cfg.AnalysisChain != HighlightAnalysisChainAudioTextV1 ||
 		cfg.AudioFeatureSchema != HighlightAudioFeatureSchemaV1 ||
-		cfg.Provider != HighlightProviderDeepSeek || cfg.BaseURL != "https://api.deepseek.com/v1" ||
-		cfg.Model != "deepseek-chat" || cfg.VisionEnabled || cfg.CandidateWorkers != 2 || cfg.MinHighlightsPerEpisode != 1 {
+		cfg.CandidateWorkers != 2 || cfg.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("高光音频文本默认值错误: %+v", cfg)
+	}
+	// 模型直连字段不再有默认值,但本体必须留在 canonical wire 上(历史哈希保真)。
+	if cfg.Provider != "" || cfg.BaseURL != "" || cfg.Model != "" || cfg.TimeoutSec != 0 || cfg.VisionEnabled {
+		t.Fatalf("模型直连字段不得再有默认值: %+v", cfg)
 	}
 	first, hash, err := CanonicalHighlightConfig(cfg)
 	if err != nil {
@@ -95,6 +93,11 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	}
 	if object["analysis_chain"] != HighlightAnalysisChainAudioTextV1 || object["audio_feature_schema"] != HighlightAudioFeatureSchemaV1 {
 		t.Fatalf("新公开字段未进入 canonical JSON: %s", first)
+	}
+	for _, field := range []string{"provider", "base_url", "model", "timeout_sec", "vision_enabled"} {
+		if _, present := object[field]; !present {
+			t.Errorf("历史 wire 字段 %s 不得从 canonical JSON 消失: %s", field, first)
+		}
 	}
 	for _, field := range []string{
 		"candidate_min_sec", "candidate_target_sec", "candidate_max_sec", "long_shot_step_sec",
@@ -404,7 +407,7 @@ func TestHighlightUsageAnalysisMetadataValidation(t *testing.T) {
 	legacyConfig.AnalysisChain = HighlightAnalysisChainLegacyContactSheetV1
 	legacyConfig.AudioFeatureSchema = ""
 	base := HighlightUsage{
-		Provider: audioConfig.Provider, Model: audioConfig.Model, CandidateIndex: 1,
+		Provider: HighlightProviderVolcano, Model: "doubao-vision-pro-32k", CandidateIndex: 1,
 		Result: "accepted", AnalysisChain: HighlightAnalysisChainAudioTextV1,
 		AudioFeatureSchema: HighlightAudioFeatureSchemaV1,
 	}
@@ -737,8 +740,8 @@ func TestStoredStreamHighlightConfigRejectsMissingRequiredFields(t *testing.T) {
 
 // 界面不再提供分析链选择，身份字段走内置流式档：保存是唯一改写点，且必须幂等。
 func TestHighlightIdentityNormalizesToBuiltinStream(t *testing.T) {
-	const batch = `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`
-	const stream = `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`
+	const batch = `{"highlight":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1"}}`
+	const stream = `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1"}}`
 	for _, payload := range []string{batch, stream} {
 		domain := completedHighlightDomain(t, payload, "")
 		if domain["analysis_chain"] != HighlightAnalysisChainAudioTextStreamV1 ||
@@ -751,7 +754,7 @@ func TestHighlightIdentityNormalizesToBuiltinStream(t *testing.T) {
 		t.Fatalf("已存批处理档未在保存时收敛: %v", domain)
 	}
 	// 陈旧 schema 一并补正。
-	stale := completedHighlightDomain(t, `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"stale_schema","scoring":{"provider":"deepseek"}}}`, "")
+	stale := completedHighlightDomain(t, `{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"stale_schema"}}`, "")
 	if stale["audio_feature_schema"] != HighlightAudioFeatureSchemaV1 {
 		t.Fatalf("陈旧 schema 未被补正: %v", stale)
 	}
@@ -768,7 +771,7 @@ func TestHighlightIdentityNormalizesToBuiltinStream(t *testing.T) {
 	}
 	// legacy 与空链不得被静默迁移,仍由严格解码拒绝,迫使显式修订。
 	for _, chain := range []string{`"legacy_contact_sheet_v1"`, `""`} {
-		payload := json.RawMessage(`{"highlight":{"analysis_chain":` + chain + `,"audio_feature_schema":"audio_features_v1","scoring":{"provider":"deepseek"}}}`)
+		payload := json.RawMessage(`{"highlight":{"analysis_chain":` + chain + `,"audio_feature_schema":"audio_features_v1"}}`)
 		if _, err := completeParamsPayload(payload, nil); err == nil {
 			t.Errorf("legacy/空链被静默接受: %s", chain)
 		}
@@ -827,12 +830,11 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	analysis, _ := domain["analysis"].(map[string]any)
-	scoring, _ := domain["scoring"].(map[string]any)
 	if analysis["scoring_selection_disabled"] != true {
 		t.Fatalf("开关未落 analysis 子域: %v", domain)
 	}
-	if _, present := scoring["scoring_selection_disabled"]; present {
-		t.Fatalf("开关不得落 scoring 子域: %v", scoring)
+	if _, present := domain["scoring"]; present {
+		t.Fatalf("scoring 子域已下线,不得再构造: %v", domain)
 	}
 	for _, value := range []string{"true", "false"} {
 		payload := `{"highlight":{"analysis":{"scoring_selection_disabled":` + value + `}}}`

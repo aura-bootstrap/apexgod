@@ -9,11 +9,8 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
-	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 )
 
 const (
@@ -115,11 +112,15 @@ type HighlightConfig struct {
 	PitchMaxZeroCrossingRate    float64           `json:"pitch_max_zero_crossing_rate"`
 	OverlapMinConsecutiveFrames int               `json:"overlap_min_consecutive_frames"`
 	OverlapMinConfidence        float64           `json:"overlap_min_confidence"`
-	Provider                    HighlightProvider `json:"provider"`
-	BaseURL                     string            `json:"base_url"`
-	Model                       string            `json:"model"`
-	TimeoutSec                  int               `json:"timeout_sec"`
-	VisionEnabled               bool              `json:"vision_enabled"`
+	// 以下五字段是只读历史 wire,不再下发也不再有默认值:模型推理一律经客户端模型中心。
+	// 本体必须保留——历史快照解码走 DisallowUnknownFields,且 canonical SHA256 就是
+	// json.Marshal(cfg),删字段会让迁移前签发的执行引用全部失配。新写入由
+	// completeHighlightDomain 的域根白名单拒绝,构造域时由 highlightLegacyWireFields 跳过。
+	Provider      HighlightProvider `json:"provider"`
+	BaseURL       string            `json:"base_url"`
+	Model         string            `json:"model"`
+	TimeoutSec    int               `json:"timeout_sec"`
+	VisionEnabled bool              `json:"vision_enabled"`
 	// ScoringSelectionDisabled 开启后跳过评分，把每个候选窗口直裁当高光，忽略总目标
 	// 与每集上限。候选窗口上下限由引擎按导出时长区间统一推算。
 	// 反向 bool + omitempty：关闭时不出现在 wire 上，历史哈希与旧客户端
@@ -146,9 +147,6 @@ func DefaultHighlightConfig() HighlightConfig {
 		PitchMinHz: 70, PitchMaxHz: 350, PitchMinRMS: 0.003,
 		PitchMinConfidence: 0.55, PitchMaxZeroCrossingRate: 0.30,
 		OverlapMinConsecutiveFrames: 3, OverlapMinConfidence: 0.60,
-		Provider: HighlightProviderDeepSeek,
-		BaseURL:  "https://api.deepseek.com/v1", Model: "deepseek-chat",
-		TimeoutSec: 120, VisionEnabled: false,
 	}
 }
 
@@ -626,41 +624,12 @@ func (c HighlightConfig) validateCommon() error {
 	if c.CandidateWorkers < 1 || c.CandidateWorkers > 4 {
 		return fmt.Errorf("candidate_workers 须为 1..4 的整数")
 	}
-	if c.Provider != HighlightProviderVolcano && c.Provider != HighlightProviderDeepSeek {
-		return fmt.Errorf("provider 须为 volcano 或 deepseek")
-	}
-	if !highlightModelPattern.MatchString(c.Model) {
-		return fmt.Errorf("model 须为 1..256 位合法模型标识")
-	}
-	if c.TimeoutSec < 1 || c.TimeoutSec > 600 {
-		return fmt.Errorf("timeout_sec 须为 1..600 的整数")
-	}
-	if err := validateHighlightBaseURL(c.BaseURL); err != nil {
-		return err
-	}
 	return nil
 }
 
 func highlightFiniteRange(path string, value, min, max float64) error {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < min || value > max {
 		return fmt.Errorf("%s 须在 %s..%s 之间", path, strconv.FormatFloat(min, 'f', -1, 64), strconv.FormatFloat(max, 'f', -1, 64))
-	}
-	return nil
-}
-
-func validateHighlightBaseURL(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.TrimSpace(raw) != raw {
-		return fmt.Errorf("base_url 须为合法 HTTPS 地址")
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("base_url 须为合法 HTTPS 地址")
-	}
-	if parsed.Scheme == "http" && net.ParseIP(parsed.Hostname()).IsLoopback() {
-		return nil
-	}
-	if parsed.Scheme != "https" {
-		return fmt.Errorf("base_url 须为合法 HTTPS 地址")
 	}
 	return nil
 }
@@ -740,11 +709,4 @@ func (s *Server) legacyHighlightConfigVersion(ctx context.Context, version int64
 		return HighlightConfigVersion{}, cerr(HighlightConfigChanged, "高光配置内容无效")
 	}
 	return HighlightConfigVersion{Version: stored.Version, SHA256: stored.SHA256, Config: cfg, SavedAt: stored.SavedAt, Actor: stored.Actor}, nil
-}
-
-func highlightProviderBaseURL(provider HighlightProvider) string {
-	if provider == HighlightProviderVolcano {
-		return "https://ark.cn-beijing.volces.com/api/v3"
-	}
-	return "https://api.deepseek.com/v1"
 }

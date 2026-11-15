@@ -14,8 +14,11 @@ import (
 // highlight-secret，永不进入 payload。
 const highlightDomainKey = "highlight"
 
-// highlightScoringFields 归 scoring 子域；链标识挂域根；其余公开字段归 analysis。
-var highlightScoringFields = map[string]bool{
+// highlightLegacyWireFields 是只读历史 wire 字段。HighlightConfig 仍保留它们,因为
+// 历史快照解码走 DisallowUnknownFields、且 canonical SHA256 就是 json.Marshal(cfg);
+// 删字段会让迁移前签发的执行引用全部失配。新配置一律不下发,构造域时显式跳过,
+// 否则它们会落进 analysis。历史域的 scoring 读取分支保留在 highlightConfigFromDomain。
+var highlightLegacyWireFields = map[string]bool{
 	"provider": true, "base_url": true, "model": true,
 	"timeout_sec": true, "vision_enabled": true,
 }
@@ -34,7 +37,7 @@ func highlightDomainValue(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
-// HighlightParamsDomain 把扁平公开配置拆成 analysis/scoring 子域，是 highlight 域的唯一构造入口。
+// HighlightParamsDomain 把扁平公开配置拆成 analysis 子域，是 highlight 域的唯一构造入口。
 func HighlightParamsDomain(cfg HighlightConfig, policy HighlightExportPolicy) (map[string]any, error) {
 	raw, err := json.Marshal(cfg)
 	if err != nil {
@@ -46,7 +49,6 @@ func HighlightParamsDomain(cfg HighlightConfig, policy HighlightExportPolicy) (m
 	}
 	domain := map[string]any{}
 	analysis := map[string]any{}
-	scoring := map[string]any{}
 	for name, field := range flat {
 		value, err := highlightDomainValue(field)
 		if err != nil {
@@ -55,8 +57,8 @@ func HighlightParamsDomain(cfg HighlightConfig, policy HighlightExportPolicy) (m
 		switch {
 		case highlightRootFields[name]:
 			domain[name] = value
-		case highlightScoringFields[name]:
-			scoring[name] = value
+		case highlightLegacyWireFields[name]:
+			continue
 		default:
 			analysis[name] = value
 		}
@@ -70,7 +72,6 @@ func HighlightParamsDomain(cfg HighlightConfig, policy HighlightExportPolicy) (m
 		return nil, err
 	}
 	domain["analysis"] = analysis
-	domain["scoring"] = scoring
 	domain["export"] = export
 	return domain, nil
 }
@@ -136,42 +137,6 @@ func highlightExportFromDomain(domain map[string]any) (HighlightExportPolicy, bo
 	return policy, true, nil
 }
 
-// highlightBaseURL 取 scoring 子域的服务地址；缺键返回 false(null 视为未填)。
-func highlightBaseURL(domain map[string]any) (string, bool) {
-	scoring, ok := domain["scoring"].(map[string]any)
-	if !ok {
-		return "", false
-	}
-	raw, present := scoring["base_url"]
-	if !present || raw == nil {
-		return "", false
-	}
-	text, _ := raw.(string)
-	return text, true
-}
-
-// highlightEndpointBaseline 是补全前的服务地址基线。fillMissing 按引用下钻改写子域，
-// 补全后再读就会把默认表补出的地址误判成显式提交值，故必须在补全前取快照。
-type highlightEndpointBaseline struct {
-	submitted string
-	edited    bool
-	stored    string
-}
-
-func newHighlightEndpointBaseline(cur, prev map[string]any) (highlightEndpointBaseline, error) {
-	submittedDomain, _, err := highlightDomainOf(cur)
-	if err != nil {
-		return highlightEndpointBaseline{}, err
-	}
-	previousDomain, _, err := highlightDomainOf(prev)
-	if err != nil {
-		return highlightEndpointBaseline{}, err
-	}
-	text, present := highlightBaseURL(submittedDomain)
-	stored, _ := highlightBaseURL(previousDomain)
-	return highlightEndpointBaseline{submitted: text, edited: present, stored: stored}, nil
-}
-
 // normalizeHighlightIdentity 把分析链身份收敛到内置原生流式档：界面不再提供链选择，
 // 已存批处理档在保存时统一改写。legacy 与空串保持原样，仍由 DecodeHighlightConfig 拒绝，
 // 迫使旧 Contact Sheet 配置走显式修订而不是被静默迁移。
@@ -195,17 +160,25 @@ func normalizeHighlightIdentity(payload, domain map[string]any) map[string]any {
 	return next
 }
 
-// completeHighlightDomain 校验补全后的 highlight 域，并冻结 Provider 服务地址：
-// 显式提交只允许沿用已存地址(无已存值时为 Provider 规范地址)，缺省则补规范地址。
-func completeHighlightDomain(payload map[string]any, baseline highlightEndpointBaseline) error {
+// completeHighlightDomain 校验补全后的 highlight 域。模型直连字段已不下发:域根出现
+// scoring 即拒,analysis 里夹带五个历史 wire 字段名同样拒(否则会绕过域根白名单)。
+// 历史快照只经 highlightConfigFromDomain 读,不走本函数。
+func completeHighlightDomain(payload map[string]any) error {
 	domain, present, err := highlightDomainOf(payload)
 	if err != nil || !present {
 		return err
 	}
-	// 域根只允许身份字段与三个子域：未知键(尤其 api_key 一类秘密材料)不得随 params 透传入库。
+	// 域根只允许身份字段与两个子域：未知键(尤其 api_key 一类秘密材料)不得随 params 透传入库。
 	for name := range domain {
-		if !highlightRootFields[name] && name != "analysis" && name != "scoring" && name != "export" {
+		if !highlightRootFields[name] && name != "analysis" && name != "export" {
 			return fmt.Errorf("highlight 域含未知字段: %s", name)
+		}
+	}
+	if analysis, ok := domain["analysis"].(map[string]any); ok {
+		for name := range analysis {
+			if highlightLegacyWireFields[name] {
+				return fmt.Errorf("highlight.analysis 含已下线的模型直连字段: %s", name)
+			}
 		}
 	}
 	domain = normalizeHighlightIdentity(payload, domain)
@@ -221,29 +194,34 @@ func completeHighlightDomain(payload map[string]any, baseline highlightEndpointB
 	} else if !present {
 		return fmt.Errorf("highlight.export 必填:导出时长策略须显式给出")
 	}
-	endpoint := highlightProviderBaseURL(cfg.Provider)
-	if baseline.stored != "" {
-		endpoint = baseline.stored
+	return nil
+}
+
+// pruneLegacyModelFields 从已存 payload 摘掉模型直连字段。断代删除前的历史当前线仍带
+// highlight.scoring 与 stem_separation.device,而 fillMissing 会把已存值补进每一次新提交,
+// 不先摘掉就会让白名单拒绝所有写入。摘掉后补全结果里仍出现这些键,只可能来自显式提交,
+// 由 completeHighlightDomain 与 rejectStemSeparationDevice 拒绝。
+// 入参是 decodeParamsObject 新解出的 map,不是共享只读源,可就地改写。
+func pruneLegacyModelFields(stored map[string]any) {
+	if domain, ok := stored[highlightDomainKey].(map[string]any); ok {
+		delete(domain, "scoring")
+		if analysis, ok := domain["analysis"].(map[string]any); ok {
+			for name := range highlightLegacyWireFields {
+				delete(analysis, name)
+			}
+		}
 	}
-	if baseline.edited && baseline.submitted != endpoint {
-		return fmt.Errorf("base_url 当前版本仅保留历史地址或新配置的 Provider 规范地址，不允许编辑")
+	if stem := objectAt(objectAt(objectAt(stored, "dedup"), "audio_timbre"), "stem_separation"); stem != nil {
+		delete(stem, "device")
 	}
-	scoring, _ := domain["scoring"].(map[string]any)
-	if text, _ := scoring["base_url"].(string); text == endpoint {
-		return nil
+}
+
+// rejectStemSeparationDevice 拒绝显式提交音色分离设备:设备改由中心 BindingView.Device 承载。
+func rejectStemSeparationDevice(payload map[string]any) error {
+	stem := objectAt(objectAt(objectAt(payload, "dedup"), "audio_timbre"), "stem_separation")
+	if _, present := stem["device"]; present {
+		return fmt.Errorf("dedup.audio_timbre.stem_separation.device 已下线:分离设备由模型中心绑定决定")
 	}
-	// 域与子域可能是默认表/已存 payload 的引用副本,写回前先复制,避免污染只读源。
-	nextScoring := make(map[string]any, len(scoring)+1)
-	for key, value := range scoring {
-		nextScoring[key] = value
-	}
-	nextScoring["base_url"] = endpoint
-	nextDomain := make(map[string]any, len(domain)+1)
-	for key, value := range domain {
-		nextDomain[key] = value
-	}
-	nextDomain["scoring"] = nextScoring
-	payload[highlightDomainKey] = nextDomain
 	return nil
 }
 

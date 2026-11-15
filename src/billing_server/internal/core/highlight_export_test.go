@@ -181,7 +181,7 @@ func TestHighlightExportAdminAuthAndHistory(t *testing.T) {
 func TestHighlightExportAuthorizedWithoutSecret(t *testing.T) {
 	f := newHighlightDeviceFixture(t)
 	s := f.server
-	if _, err := s.ClearHighlightSecret(context.Background(), core.DefaultHighlightConfig().Provider, "root"); err != nil {
+	if _, err := s.ClearHighlightSecret(context.Background(), legacyHighlightProvider, "root"); err != nil {
 		t.Fatal(err)
 	}
 	putExportPolicy(t, s, exportDraft, 1)
