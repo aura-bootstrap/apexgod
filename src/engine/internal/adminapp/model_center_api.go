@@ -86,6 +86,10 @@ func modelCenterDiagnostic(err error) (string, string) {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "center_start_timeout", "模型中心确认超时，可再次尝试"
 	}
+	// centerproc.ResolveBin 的二进制缺席错误归入稳定码 center_missing(未交付)。
+	if strings.HasPrefix(err.Error(), "center_binary_missing") {
+		return "center_missing", "模型中心二进制未交付"
+	}
 	for _, item := range []struct{ code, message string }{
 		{"center_unbuilt", "缺少受信中心或交付摘要，尚未交付；请完成显式构建"},
 		{"center_missing", "模型中心二进制未安装"},

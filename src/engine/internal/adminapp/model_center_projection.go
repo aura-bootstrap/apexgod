@@ -65,9 +65,10 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (Snapshot, err
 			Manifest: evidence.Packaging == "go" || evidence.Packaging == "native" || evidence.Packaging == "pyinstaller-onedir",
 			Platform: evidence.Platform == "matched", Files: evidence.Files == "complete",
 			Integrity: evidence.Integrity == "matched",
-			// Startup reports bind a build, never prove streaming protocol execution.
-			Startup: evidence.StartupTest == "passed", BuildBound: evidence.StartupBuildBound, ProtocolVerified: false,
-			Stale: evidence.Integrity == "stale",
+			Startup:   evidence.StartupTest == "passed", BuildBound: evidence.StartupBuildBound,
+			ProtocolDeclared: evidence.ProtocolEvidence == "declared_not_tested" || evidence.ProtocolEvidence == "verified",
+			ProtocolVerified: evidence.ProtocolEvidence == "verified",
+			Stale:            evidence.Integrity == "stale",
 		})
 		if evidence.Integrity == "stale" {
 			out.ComponentStale = true

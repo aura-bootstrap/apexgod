@@ -3,6 +3,7 @@ package deps
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,7 @@ func goodSnapshot() Snapshot {
 	now := time.Now().UTC()
 	s := Snapshot{Schema: 1, InstanceID: "instance", Build: "build", Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true, RegistryRevision: 2, InventoryRevision: 2}
 	for _, id := range []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "haar-consumer", "llama-runtime"} {
-		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
+		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolDeclared: true, ProtocolVerified: true})
 	}
 	for _, id := range []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "haar-frontal", "haar-profile", "local-text"} {
 		s.Models = append(s.Models, ModelSummary{ID: id, Discovered: true, NonEmpty: true, CompositionComplete: true, DependenciesComplete: true})
@@ -115,7 +116,8 @@ func TestModelCenterNonGatingNotes(t *testing.T) {
 		{"hash unverified", "摘要未验证，不阻断", func(s *Snapshot) { s.Components[0].Integrity = false }},
 		{"startup unverified", "入口测试未验证，不阻断", func(s *Snapshot) { s.Components[0].Startup = false }},
 		{"build unbound", "入口测试未验证，不阻断", func(s *Snapshot) { s.Components[0].BuildBound = false }},
-		{"stream protocol", "流式协议未实测，不阻断", func(s *Snapshot) { s.Components[3].ProtocolVerified = false }},
+		{"stream protocol declared", "流式协议已声明未实测，不阻断", func(s *Snapshot) { s.Components[3].ProtocolVerified = false }},
+		{"stream protocol undeclared", "流式协议未声明，不阻断", func(s *Snapshot) { s.Components[3].ProtocolVerified = false; s.Components[3].ProtocolDeclared = false }},
 		{"duplicate full", "证据重复，取交付齐全记录", func(s *Snapshot) { s.Components = append(s.Components, s.Components[0]) }},
 		{"duplicate partial first", "证据重复，取交付齐全记录", func(s *Snapshot) {
 			partial := s.Components[0]
@@ -332,5 +334,39 @@ func TestModelCenterTimeoutAndCancel(t *testing.T) {
 	cancel()
 	for range NewProductionRegistry(env).Run(ctx, []string{IDModelCenter, IDModelComponents, IDModelWeights}) {
 		t.Fatal("result after cancel")
+	}
+}
+
+// 中心不可达诊断分流:二进制缺席≠进程未运行;user/dev 自动拉起与 admin 外部连接
+// 的语义文案按版如实区分;未知错误不得泄漏原始 err 文本。
+func TestModelCenterReadFailureCodes(t *testing.T) {
+	cases := []struct {
+		name  string
+		err   error
+		user  string
+		admin string
+	}{
+		{"missing", fmt.Errorf("center_missing: 模型中心二进制未交付: %w", errors.New("center_binary_missing")), "中心二进制未交付；启动期自动拉起失败", "中心二进制未交付；连接外部中心，不自动拉起"},
+		{"unbuilt", errors.New("center_unbuilt: 缺少受信中心或交付摘要"), "中心二进制未交付；启动期自动拉起失败", "中心二进制未交付；连接外部中心，不自动拉起"},
+		{"unavailable", fmt.Errorf("center_unavailable: 模型中心未运行: %w", errors.New("dial tcp refused")), "中心未运行或不可达；启动期已尝试自动拉起", "中心未运行或不可达；连接外部中心，不自动拉起"},
+		{"generic", errors.New("SECRET unknown"), "中心只读快照不可访问（未知/未检查）；引擎启动期自动拉起按端中心", "中心只读快照不可访问（未知/未检查）；连接外部中心，不自动拉起"},
+		{"callback", errors.New("center_callback_missing"), "中心只读检查未接线（未知/未检查）", "中心只读检查未接线（未知/未检查）"},
+		{"cancelled", fmt.Errorf("center_start_cancelled: 已取消: %w", context.Canceled), "中心只读检查已取消（未检查）", "中心只读检查已取消（未检查）"},
+		{"timeout", fmt.Errorf("center_start_timeout: 超时: %w", context.DeadlineExceeded), "中心只读检查超时（3秒）", "中心只读检查超时（3秒）"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, ed := range []struct {
+				edition Edition
+				want    string
+			}{{EditionUser, tc.user}, {EditionAdmin, tc.admin}} {
+				env := Env{Mode: ModeTraditional, Edition: ed.edition, ModelCenter: func(context.Context) (Snapshot, error) { return Snapshot{}, tc.err }}
+				for _, res := range runCenter(t, env) {
+					if res.Status != StatusDegraded || res.Detail != ed.want || strings.Contains(res.Detail, "SECRET") {
+						t.Fatalf("edition=%s: %+v", ed.edition, res)
+					}
+				}
+			}
+		})
 	}
 }

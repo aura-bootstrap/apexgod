@@ -2,6 +2,8 @@ package adminapp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -53,7 +55,7 @@ func TestAdminModelCenterEvidence(t *testing.T) {
 	now := time.Now().UTC()
 	s := Snapshot{Schema: 1, Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true}
 	for _, id := range []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer", "llama-runtime"} {
-		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
+		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolDeclared: true, ProtocolVerified: true})
 	}
 	for _, id := range []string{"whisper-asr", "whisper-vad", "local-text", "local-vision", "demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "haar-frontal", "haar-profile"} {
 		s.Models = append(s.Models, ModelSummary{ID: id, Discovered: true, NonEmpty: true, CompositionComplete: true, DependenciesComplete: true})
@@ -99,6 +101,19 @@ func TestAdminModelCenterEvidence(t *testing.T) {
 	if res.Status != StatusPass || !strings.Contains(res.Detail, "不阻断") {
 		t.Fatal(res)
 	}
+	// 流式协议注记区分「已声明未实测」与「未声明」,均不阻断。
+	bad = s
+	bad.Components = append([]ComponentSummary(nil), s.Components...)
+	bad.Components[2].ProtocolVerified = false
+	res = projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now, false, false)
+	if res.Status != StatusPass || !strings.Contains(res.Detail, "流式协议已声明未实测，不阻断") {
+		t.Fatal(res)
+	}
+	bad.Components[2].ProtocolDeclared = false
+	res = projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now, false, false)
+	if res.Status != StatusPass || !strings.Contains(res.Detail, "流式协议未声明，不阻断") {
+		t.Fatal(res)
+	}
 	// demucs/seedvc 属可选扩展:缺席不阻断只读交付盘点。
 	bad = s
 	bad.Components = []ComponentSummary{s.Components[0], s.Components[1], s.Components[2], s.Components[5], s.Components[6]}
@@ -125,6 +140,33 @@ func TestAdminModelCenterTimeout(t *testing.T) {
 	}
 	if strings.Count(w.Body.String(), "event: dep-result") != 5 || strings.Count(w.Body.String(), "event: done") != 1 || !strings.Contains(w.Body.String(), "超时") {
 		t.Fatal(w.Body.String())
+	}
+}
+
+// 中心不可达诊断分流(admin 变体):连接外部中心不自动拉起,文案如实;未知错误不泄漏原文。
+func TestAdminModelCenterReadFailureCodes(t *testing.T) {
+	now := time.Now().UTC()
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"missing", fmt.Errorf("center_missing: 模型中心二进制未交付: %w", errors.New("center_binary_missing")), "中心二进制未交付；连接外部中心，不自动拉起"},
+		{"unavailable", fmt.Errorf("center_unavailable: 模型中心未运行: %w", errors.New("dial tcp refused")), "中心未运行或不可达；连接外部中心，不自动拉起"},
+		{"generic", errors.New("SECRET unknown"), "中心只读快照不可访问（未知/未检查）；连接外部中心，不自动拉起"},
+		{"callback", errors.New("center_callback_missing"), "中心只读检查未接线（未知/未检查）"},
+		{"cancelled", fmt.Errorf("center_start_cancelled: 已取消: %w", context.Canceled), "中心只读检查已取消（未检查）"},
+		{"timeout", fmt.Errorf("center_start_timeout: 超时: %w", context.DeadlineExceeded), "中心只读检查超时（3秒）"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, id := range []string{IDModelCenter, IDModelComponents, IDModelWeights} {
+				res := projectModelCenter(id, ModeTraditional, EditionAdmin, Snapshot{}, tc.err, now, false, false)
+				if res.Status != StatusDegraded || res.Detail != tc.want || strings.Contains(res.Detail, "SECRET") {
+					t.Fatalf("%s: %+v", id, res)
+				}
+			}
+		})
 	}
 }
 

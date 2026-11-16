@@ -39,9 +39,9 @@ type Snapshot struct {
 // All positive facts must be independently evidenced, not inferred from a venv,
 // manifest declaration or an unbound startup report. Unknown values stay false.
 type ComponentSummary struct {
-	ID                                                                          string
-	Manifest, Platform, Files, Integrity, Startup, BuildBound, ProtocolVerified bool
-	Stale                                                                       bool
+	ID                                                                                            string
+	Manifest, Platform, Files, Integrity, Startup, BuildBound, ProtocolDeclared, ProtocolVerified bool
+	Stale                                                                                         bool
 }
 
 type ModelSummary struct {
@@ -227,20 +227,43 @@ func pickComponent(list []ComponentSummary, want string) (*ComponentSummary, boo
 	return found, duplicated
 }
 
+// centerAutoStartNote 按版如实陈述中心拉起语义:user/dev 引擎启动期经 centerproc
+// 自动拉起按端中心;admin 只连接外部中心,不自动拉起。
+func centerAutoStartNote(edition Edition) string {
+	if edition == EditionAdmin {
+		return "；连接外部中心，不自动拉起"
+	}
+	return "；引擎启动期自动拉起按端中心"
+}
+
+// centerReadFailureDetail 按稳定诊断码分流中心不可达原因(projection 以
+// "code: message: cause" 包装)。二进制缺席与进程未运行是两类根因,不得笼统报「未安装」。
+func centerReadFailureDetail(err error, edition Edition) string {
+	switch {
+	case err.Error() == "center_callback_missing":
+		return "中心只读检查未接线（未知/未检查）"
+	case errors.Is(err, context.Canceled):
+		return "中心只读检查已取消（未检查）"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "中心只读检查超时（3秒）"
+	case strings.HasPrefix(err.Error(), "center_missing:"), strings.HasPrefix(err.Error(), "center_unbuilt:"):
+		if edition == EditionAdmin {
+			return "中心二进制未交付" + centerAutoStartNote(edition)
+		}
+		return "中心二进制未交付；启动期自动拉起失败"
+	case strings.HasPrefix(err.Error(), "center_unavailable:"):
+		if edition == EditionAdmin {
+			return "中心未运行或不可达" + centerAutoStartNote(edition)
+		}
+		return "中心未运行或不可达；启动期已尝试自动拉起"
+	}
+	return "中心只读快照不可访问（未知/未检查）" + centerAutoStartNote(edition)
+}
+
 func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error, now time.Time, timbreSeparation, timbreConvert bool) Result {
 	degraded := func(detail string) Result { return Result{ID: id, Status: StatusDegraded, Detail: detail} }
 	if err != nil {
-		reason := "中心只读快照不可访问（未知/未检查）"
-		if err.Error() == "center_callback_missing" {
-			reason = "中心只读检查未接线（未知/未检查）"
-		}
-		if errors.Is(err, context.Canceled) {
-			reason = "中心只读检查已取消（未检查）"
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			reason = "中心只读检查超时（3秒）"
-		}
-		return degraded(reason + "；不自动启动中心")
+		return degraded(centerReadFailureDetail(err, edition))
 	}
 	if id != IDModelCenter && id != IDModelComponents && id != IDModelWeights {
 		return degraded("未知投影，未检查")
@@ -252,14 +275,14 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		return degraded("中心快照版本或数量不符，未检查")
 	}
 	if !s.Installed {
-		return degraded("模型管理中心未安装；不自动安装或启动")
+		return degraded("中心未安装或二进制未交付（离线判定）" + centerAutoStartNote(edition))
 	}
 	if id == IDModelCenter {
 		if !s.Accessible {
 			if s.ProcessState == "not_running" {
-				return degraded("中心已安装但未运行；不自动启动")
+				return degraded("中心已安装但未运行" + centerAutoStartNote(edition))
 			}
-			return degraded("中心已安装但不可访问，运行状态未确认；不自动启动")
+			return degraded("中心已安装但不可访问，运行状态未确认" + centerAutoStartNote(edition))
 		}
 		if s.Identity == "mismatch" {
 			return degraded("中心实例身份不符，不连接未知实例")
@@ -318,7 +341,11 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 						unverified = append(unverified, "入口测试未验证")
 					}
 					if want == "whisper-stream" && !c.ProtocolVerified {
-						unverified = append(unverified, "流式协议未实测")
+						if c.ProtocolDeclared {
+							unverified = append(unverified, "流式协议已声明未实测")
+						} else {
+							unverified = append(unverified, "流式协议未声明")
+						}
 					}
 					if len(unverified) > 0 {
 						state += "(" + strings.Join(unverified, "、") + "，不阻断)"

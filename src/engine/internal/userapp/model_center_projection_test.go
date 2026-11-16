@@ -52,7 +52,7 @@ func TestProjectionReadsAndBindsEvidence(t *testing.T) {
 	if !reflect.DeepEqual(f.calls, []string{"inspect", "dependencies"}) {
 		t.Fatal(f.calls)
 	}
-	if got.Schema != 1 || !got.Installed || !got.Accessible || got.Identity != "confirmed" || got.Health != "healthy" {
+	if got.Schema != 1 || !got.Installed || !got.Accessible || got.Identity != "confirmed" || got.Health != "healthy" || got.ProcessState != "running" {
 		t.Fatalf("status: %+v", got)
 	}
 	if got.InstanceID != f.snapshot.InstanceID || got.Build != f.snapshot.Build || got.InventoryInstanceID != got.InstanceID || got.InventoryRevision != 7 || got.RegistryRevision != 7 || got.InventoryID != "inventory" {
@@ -62,7 +62,7 @@ func TestProjectionReadsAndBindsEvidence(t *testing.T) {
 		t.Fatalf("time/completeness: %+v", got)
 	}
 	c := got.Components[0]
-	if !c.Manifest || !c.Platform || !c.Files || !c.Integrity || !c.Startup || !c.BuildBound || c.ProtocolVerified {
+	if !c.Manifest || !c.Platform || !c.Files || !c.Integrity || !c.Startup || !c.BuildBound || c.ProtocolVerified || !c.ProtocolDeclared {
 		t.Fatalf("invented component evidence: %+v", c)
 	}
 	m := got.Models[0]
@@ -107,6 +107,9 @@ func TestProjectionRejectsUnconfirmedAndInvalidBindings(t *testing.T) {
 			if tc.name == "inspect_error" && !errors.Is(err, errProjectionInspect) {
 				t.Fatalf("lost cause: %v", err)
 			}
+			if tc.name == "stopped" && got.ProcessState != "not_running" {
+				t.Fatalf("process state lost: %+v", got)
+			}
 			if tc.name == "dependencies_error" && !strings.Contains(err.Error(), "dependencies_invalid") {
 				t.Fatalf("lost cause: %v", err)
 			}
@@ -130,7 +133,7 @@ func TestProjectionPreservesPartialStaleAndUnknownFacts(t *testing.T) {
 		t.Fatalf("rewritten facts: %+v", got)
 	}
 	c := got.Components[0]
-	if c.Manifest || c.Platform || c.Files || c.Integrity || c.Startup || c.BuildBound || c.ProtocolVerified || !c.Stale {
+	if c.Manifest || c.Platform || c.Files || c.Integrity || c.Startup || c.BuildBound || c.ProtocolDeclared || c.ProtocolVerified || !c.Stale {
 		t.Fatal(c)
 	}
 	m := got.Models[0]
@@ -163,5 +166,49 @@ func TestProjectionCancellationSkipsClient(t *testing.T) {
 	_, err := (&server{modelCenterClient: f}).readModelCenterDependencies(ctx)
 	if !errors.Is(err, context.Canceled) || len(f.calls) != 0 {
 		t.Fatalf("calls=%v err=%v", f.calls, err)
+	}
+}
+
+// 协议证据接线:verified 才是实测;declared_not_tested 只算已声明;其余一律双 false。
+func TestProjectionProtocolEvidenceWiring(t *testing.T) {
+	for _, tc := range []struct {
+		evidence                   string
+		wantDeclared, wantVerified bool
+	}{
+		{"verified", true, true},
+		{"declared_not_tested", true, false},
+		{"not_declared", false, false},
+		{"", false, false},
+	} {
+		f := projectionFixture()
+		f.snapshot.Components[0].ProtocolEvidence = tc.evidence
+		got, err := (&server{modelCenterClient: f}).readModelCenterDependencies(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := got.Components[0]
+		if c.ProtocolDeclared != tc.wantDeclared || c.ProtocolVerified != tc.wantVerified {
+			t.Fatalf("evidence=%q: %+v", tc.evidence, c)
+		}
+	}
+}
+
+// 启动期拉起失败归因:Inspect 只报不可达,centerStartErr 提供根因(二进制缺席=未交付)。
+func TestProjectionStartErrAttribution(t *testing.T) {
+	for _, tc := range []struct {
+		startErr error
+		wantCode string
+	}{
+		{errors.New("center_binary_missing"), "center_missing:"},
+		{errors.New("create log: permission denied"), "center_unavailable:"},
+		{nil, "center_unavailable:"},
+	} {
+		f := projectionFixture()
+		f.inspectErr = errProjectionInspect
+		s := &server{modelCenterClient: f, centerStartErr: tc.startErr}
+		_, err := s.readModelCenterDependencies(context.Background())
+		if err == nil || !strings.HasPrefix(err.Error(), tc.wantCode) {
+			t.Fatalf("startErr=%v: %v", tc.startErr, err)
+		}
 	}
 }

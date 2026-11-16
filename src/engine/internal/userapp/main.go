@@ -130,6 +130,8 @@ func Run() {
 		defer centerSup.Close()
 	}
 	srv := newServerWithAssets(exeDir, cfgPath, assets, assetsErr)
+	// 启动期拉起失败留痕:deps 投影据此把「不可达」归因为「未交付」等根因。
+	srv.centerStartErr = centerErr
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug,
 		Msg: "构建变体: " + build.Flavor})
@@ -236,6 +238,7 @@ type server struct {
 	modelCenterOnce               sync.Once
 	modelCenterClient             modelCenterClient
 	modelCenterErr                error
+	centerStartErr                error
 	exeDir                        string
 	cfgPath                       string
 	configRoot                    string

@@ -130,6 +130,8 @@ func Run() {
 	} else {
 		defer centerSup.Close()
 	}
+	// 启动期拉起失败留痕:deps 投影据此把「不可达」归因为「未交付」等根因。
+	srv.centerStartErr = centerErr
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
 	srv.hub.publish(engine.Event{Type: engine.EvLog, Level: engine.LevelDebug, Msg: "构建变体: " + build.Flavor})
 	// 传统模式(V2 切片链)启动迁移:旧全量 config.json 拆分 seeding 必须先于命名模板迁移
@@ -189,9 +191,10 @@ func localToken() (string, error) {
 var appVersion string
 
 type server struct {
-	modelCenterOnce sync.Once
+	modelCenterOnce   sync.Once
 	modelCenterClient modelCenterClient
-	modelCenterErr error
+	modelCenterErr    error
+	centerStartErr    error
 	exeDir     string
 	dataRoot   string
 	configRoot string

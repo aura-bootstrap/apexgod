@@ -19,6 +19,7 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (deps.Snapshot
 	}
 	status, err := s.modelCenterStatus(ctx)
 	out.Installed = status.Installed
+	out.ProcessState = status.ProcessState
 	out.Identity, out.Health = status.IdentityState, status.HealthState
 	out.InstanceID, out.Build = status.InstanceID, status.Build
 	out.ObservedAt = status.ObservedAt
@@ -27,6 +28,10 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (deps.Snapshot
 	}
 	if err != nil {
 		code, message := modelCenterDiagnostic(err)
+		// Inspect 只报不可达;启动期拉起失败(如二进制缺席)才是根因,优先归因。
+		if code == "center_unavailable" && s.centerStartErr != nil {
+			code, message = modelCenterDiagnostic(s.centerStartErr)
+		}
 		return out, fmt.Errorf("%s: %s: %w", code, message, err)
 	}
 	if !status.Installed || status.ProcessState != "running" {
@@ -66,9 +71,10 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (deps.Snapshot
 			Manifest: evidence.Packaging == "go" || evidence.Packaging == "native" || evidence.Packaging == "pyinstaller-onedir",
 			Platform: evidence.Platform == "matched", Files: evidence.Files == "complete",
 			Integrity: evidence.Integrity == "matched",
-			// Startup reports bind a build, never prove streaming protocol execution.
-			Startup: evidence.StartupTest == "passed", BuildBound: evidence.StartupBuildBound, ProtocolVerified: false,
-			Stale: evidence.Integrity == "stale",
+			Startup:   evidence.StartupTest == "passed", BuildBound: evidence.StartupBuildBound,
+			ProtocolDeclared: evidence.ProtocolEvidence == "declared_not_tested" || evidence.ProtocolEvidence == "verified",
+			ProtocolVerified: evidence.ProtocolEvidence == "verified",
+			Stale:            evidence.Integrity == "stale",
 		})
 		if evidence.Integrity == "stale" {
 			out.ComponentStale = true
