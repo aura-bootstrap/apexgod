@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"time"
 
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
@@ -169,7 +170,7 @@ func (s *server) runCenterHighlightTask(
 		}
 		runtime := integration.NewRuntimeClient(client)
 		defer runtime.CloseIdleConnections()
-		adapter, err := highlightclient.New(runtime, session, bindings, journal.record, journal.recordCompletion)
+		adapter, err := highlightclient.New(runtime, session, bindings, journal.record, journal.recordCompletion, journal.recordRejection)
 		if err != nil {
 			return err
 		}
@@ -229,6 +230,19 @@ type centerJobJournalData struct {
 	Active         bool                          `json:"active"`
 	Jobs           []integration.RuntimeSnapshot `json:"jobs"`
 	MediaRequests  []centerMediaReceipt          `json:"media_requests,omitempty"`
+	Rejected       []centerJobRejection          `json:"rejected,omitempty"`
+}
+
+// centerJobRejection accounts for a center job that succeeded but whose result
+// the client rejected (per-episode failure). It is a terminal disposition: the
+// result was fetched and judged unusable, so no completion receipt is stored and
+// the job must not be treated as an unresolved leak by the resume/finish gates.
+type centerJobRejection struct {
+	ID         string    `json:"id"`
+	SessionID  string    `json:"session_id"`
+	RequestID  string    `json:"request_id"`
+	Code       string    `json:"code"`
+	RejectedAt time.Time `json:"rejected_at"`
 }
 
 func openCenterJobJournal(workDir, taskID, snapshotHash string) (*centerJobJournal, error) {
@@ -268,6 +282,9 @@ func openCenterJobJournalFile(workDir, filename, taskID, snapshotHash string) (*
 	if !validCenterMediaJournal(saved) {
 		return nil, errors.New("center_job_receipt_invalid")
 	}
+	if !validCenterRejections(saved) {
+		return nil, errors.New("center_job_receipt_invalid")
+	}
 	j.data = saved
 	for _, s := range saved.Jobs {
 		if s.Acknowledged {
@@ -293,7 +310,7 @@ func (j *centerJobJournal) allowAnalysisResume(workDir string, identity catalog.
 		return errors.New("center_job_outcome_unresolved")
 	}
 	for _, s := range j.data.Jobs {
-		if s.State == "succeeded" && !s.Acknowledged {
+		if s.State == "succeeded" && !s.Acknowledged && !centerJobRejected(j.data, s.ID) {
 			return errors.New("center_job_outcome_unresolved")
 		}
 		if s.Acknowledged {
@@ -333,6 +350,37 @@ func validCenterReceipt(v integration.RuntimeSnapshot, taskID string) bool {
 	return (v.StartedAt.IsZero() || !v.StartedAt.Before(v.CreatedAt)) && (!v.State.Terminal() || !v.FinishedAt.IsZero() && !v.FinishedAt.Before(v.CreatedAt))
 }
 
+// validCenterRejections ensures every rejection points at a real succeeded,
+// unacknowledged job of this task, so a rejection can never mask an acked job or
+// a job that never reached the center.
+func validCenterRejections(data centerJobJournalData) bool {
+	byID := map[string]integration.RuntimeSnapshot{}
+	for _, s := range data.Jobs {
+		byID[s.ID] = s
+	}
+	seen := map[string]bool{}
+	for _, r := range data.Rejected {
+		if seen[r.ID] || !centerReceiptID.MatchString(r.ID) || !centerReceiptID.MatchString(r.SessionID) || !centerReceiptID.MatchString(r.RequestID) || !centerReceiptCode.MatchString(r.Code) || r.RejectedAt.IsZero() {
+			return false
+		}
+		s, ok := byID[r.ID]
+		if !ok || s.State != "succeeded" || s.Acknowledged || s.SessionID != r.SessionID || s.RequestID != r.RequestID {
+			return false
+		}
+		seen[r.ID] = true
+	}
+	return true
+}
+
+func centerJobRejected(data centerJobJournalData, id string) bool {
+	for _, r := range data.Rejected {
+		if r.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (j *centerJobJournal) write(data centerJobJournalData) error {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
@@ -369,7 +417,7 @@ func (j *centerJobJournal) finish() error {
 		return errors.New("center_job_outcome_unresolved")
 	}
 	for _, s := range j.data.Jobs {
-		if s.State == "succeeded" && !s.Acknowledged {
+		if s.State == "succeeded" && !s.Acknowledged && !centerJobRejected(j.data, s.ID) {
 			return errors.New("center_job_outcome_unresolved")
 		}
 		if s.Acknowledged {
@@ -399,6 +447,9 @@ func (j *centerJobJournal) record(snapshot integration.RuntimeSnapshot) error {
 	}
 	next := j.data
 	next.Jobs = append([]integration.RuntimeSnapshot{}, j.data.Jobs...)
+	if snapshot.Acknowledged {
+		next.Rejected = dropCenterRejection(next.Rejected, snapshot.ID)
+	}
 	for index, old := range next.Jobs {
 		if old.ID == snapshot.ID {
 			if old.SessionID != snapshot.SessionID || old.TaskID != snapshot.TaskID || old.Binding != snapshot.Binding || old.RequestID != snapshot.RequestID || old.BodySHA256 != snapshot.BodySHA256 || old.CreatedAt != snapshot.CreatedAt || old.State.Terminal() && old.State != snapshot.State || snapshot.Cursor < old.Cursor || old.Acknowledged && !snapshot.Acknowledged {
@@ -412,5 +463,46 @@ func (j *centerJobJournal) record(snapshot integration.RuntimeSnapshot) error {
 		}
 	}
 	next.Jobs = append(next.Jobs, snapshot)
+	return j.write(next)
+}
+
+func dropCenterRejection(rejections []centerJobRejection, id string) []centerJobRejection {
+	out := rejections[:0:0]
+	for _, r := range rejections {
+		if r.ID != id {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// recordRejection durably accounts for a succeeded center job whose result the
+// client rejected. It never applies to acked jobs (those already carry a
+// completion) and is idempotent per job so a retry cannot duplicate it.
+func (j *centerJobJournal) recordRejection(snapshot integration.RuntimeSnapshot, code string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if !validCenterReceipt(snapshot, j.data.TaskID) || snapshot.State != "succeeded" || snapshot.Acknowledged || !centerReceiptCode.MatchString(code) {
+		return errors.New("center_job_receipt_invalid")
+	}
+	var target *integration.RuntimeSnapshot
+	for i := range j.data.Jobs {
+		if j.data.Jobs[i].ID == snapshot.ID {
+			target = &j.data.Jobs[i]
+			break
+		}
+	}
+	if target == nil || target.State != "succeeded" || target.Acknowledged || target.SessionID != snapshot.SessionID || target.RequestID != snapshot.RequestID {
+		return errors.New("center_job_receipt_invalid")
+	}
+	for _, r := range j.data.Rejected {
+		if r.ID == snapshot.ID {
+			return nil
+		}
+	}
+	next := j.data
+	next.Rejected = append(append([]centerJobRejection{}, j.data.Rejected...), centerJobRejection{
+		ID: snapshot.ID, SessionID: snapshot.SessionID, RequestID: snapshot.RequestID, Code: code, RejectedAt: time.Now().UTC(),
+	})
 	return j.write(next)
 }

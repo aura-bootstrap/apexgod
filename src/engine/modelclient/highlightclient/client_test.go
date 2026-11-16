@@ -150,7 +150,7 @@ func setup(t *testing.T, scene, component string) (*Client, *fakeRuntime, *[]int
 			return e
 		}
 		return os.WriteFile(filepath.Join(t.TempDir(), "result.json"), raw, 0600)
-	})
+	}, func(integration.RuntimeSnapshot, string) error { return nil })
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -208,16 +208,16 @@ func cumulativeStream(events []integration.RuntimeEvent) *integration.RuntimeStr
 }
 
 func TestNewRejectsMissingSessionAndInvalidScope(t *testing.T) {
-	if _, e := New(nil, nil, nil, nil, nil); e == nil {
+	if _, e := New(nil, nil, nil, nil, nil, nil); e == nil {
 		t.Fatal("accepted missing runtime/session")
 	}
-	if _, e := New(integration.NewRuntimeClient(nil), &integration.RuntimeSessionHandle{}, []Binding{testBinding("highlight.score", "llama-runtime")}, func(integration.RuntimeSnapshot) error { return nil }, nil); e == nil {
+	if _, e := New(integration.NewRuntimeClient(nil), &integration.RuntimeSessionHandle{}, []Binding{testBinding("highlight.score", "llama-runtime")}, func(integration.RuntimeSnapshot) error { return nil }, nil, nil); e == nil {
 		t.Fatal("accepted empty credentials")
 	}
 	b := testBinding("highlight.score", "llama-runtime")
 	f := &fakeRuntime{}
 	for _, g := range []integration.SessionScope{{}, {SessionID: "session"}, {SessionID: "session", TaskID: "task", Bindings: []integration.ExecutionBindingRef{testBinding("highlight.vision", "llama-runtime").Binding}}} {
-		if _, e := newClient(f, func() integration.SessionScope { return g }, []Binding{b}, func(integration.RuntimeSnapshot) error { return nil }, nil); e == nil {
+		if _, e := newClient(f, func() integration.SessionScope { return g }, []Binding{b}, func(integration.RuntimeSnapshot) error { return nil }, nil, nil); e == nil {
 			t.Fatal("accepted unauthorized binding")
 		}
 	}
@@ -226,7 +226,7 @@ func TestCompletionRequiredAndFrozenSessionScope(t *testing.T) {
 	for _, mode := range []string{"recorder", "task", "session", "instance"} {
 		c, f, _ := setup(t, "highlight.score", "llama-runtime")
 		if mode == "recorder" {
-			if _, e := newClient(f, c.grant, []Binding{testBinding("highlight.score", "llama-runtime")}, c.record, nil); e == nil {
+			if _, e := newClient(f, c.grant, []Binding{testBinding("highlight.score", "llama-runtime")}, c.record, nil, func(integration.RuntimeSnapshot, string) error { return nil }); e == nil {
 				t.Fatal("optional completion recorder")
 			}
 			continue
@@ -288,6 +288,13 @@ func TestCompleteResultDurableBeforeAck(t *testing.T) {
 			durable := false
 			sentinel := errors.New("offline store failure")
 			path := filepath.Join(t.TempDir(), "receipt.json")
+			var rejections []integration.RuntimeSnapshot
+			var rejectionCodes []string
+			c.reject = func(s integration.RuntimeSnapshot, code string) error {
+				rejections = append(rejections, s)
+				rejectionCodes = append(rejectionCodes, code)
+				return nil
+			}
 			c.complete = func(r integration.RuntimeCompletion) error {
 				if mode == "durable-fails" {
 					return sentinel
@@ -324,6 +331,65 @@ func TestCompleteResultDurableBeforeAck(t *testing.T) {
 			}
 			if ((*records)[len(*records)-1].Acknowledged) != (mode == "success") {
 				t.Fatal("false Ack persistence")
+			}
+			// A failed durable store is a terminal client rejection of a succeeded
+			// job; a transport-level ack failure is not (the result was accepted).
+			wantRejections := 0
+			if mode == "durable-fails" {
+				wantRejections = 1
+			}
+			if len(rejections) != wantRejections || len(rejectionCodes) != wantRejections {
+				t.Fatalf("rejection disposition: got %d want %d", len(rejections), wantRejections)
+			}
+			if wantRejections == 1 {
+				if rejectionCodes[0] != "center_client_rejected" {
+					t.Fatalf("rejection code: %q", rejectionCodes[0])
+				}
+				if s := rejections[0]; s.State != "succeeded" || s.Acknowledged {
+					t.Fatalf("rejection snapshot not succeeded-unacked: %+v", s)
+				}
+			}
+		})
+	}
+}
+
+func TestRunRejectedResultRecordsTerminalRejection(t *testing.T) {
+	for _, trigger := range []string{"validate", "component"} {
+		t.Run(trigger, func(t *testing.T) {
+			b := testBinding("highlight.score", "llama-runtime")
+			f := &fakeRuntime{state: "succeeded", result: integration.RuntimeResult{Component: b.Component, Events: []*integration.RuntimeRawEvent{}}}
+			g := integration.SessionScope{SessionID: "session", TaskID: "task", Bindings: []integration.ExecutionBindingRef{b.Binding}}
+			validate := func(integration.RuntimeResult) error { return nil }
+			switch trigger {
+			case "validate":
+				validate = func(integration.RuntimeResult) error { return errResult }
+			case "component":
+				f.result.Component.ID = "other-component"
+			}
+			completed := 0
+			var rejections []integration.RuntimeSnapshot
+			var codes []string
+			c, e := newClient(f, func() integration.SessionScope { return g }, []Binding{b},
+				func(integration.RuntimeSnapshot) error { return nil },
+				func(integration.RuntimeCompletion) error { completed++; return nil },
+				func(s integration.RuntimeSnapshot, code string) error { rejections = append(rejections, s); codes = append(codes, code); return nil })
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, err := c.run(context.Background(), b, "req", integration.RuntimeBody{Component: b.Component}, nil, validate); err == nil {
+				t.Fatal("rejected result accepted")
+			}
+			if slices.Contains(f.calls, "ack") {
+				t.Fatal("acknowledged a rejected result")
+			}
+			if completed != 0 {
+				t.Fatalf("durable store attempted despite pre-store rejection: %d", completed)
+			}
+			if len(rejections) != 1 || len(codes) != 1 || codes[0] != "center_client_rejected" {
+				t.Fatalf("rejection not recorded once: %+v %+v", rejections, codes)
+			}
+			if s := rejections[0]; s.State != "succeeded" || s.Acknowledged {
+				t.Fatalf("rejection snapshot not succeeded-unacked: %+v", s)
 			}
 		})
 	}

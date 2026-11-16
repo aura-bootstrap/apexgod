@@ -121,6 +121,7 @@ type Client struct {
 	bindings                map[string]Binding
 	record                  func(integration.RuntimeSnapshot) error
 	complete                func(integration.RuntimeCompletion) error
+	reject                  func(integration.RuntimeSnapshot, string) error
 	task, session, instance string
 }
 
@@ -129,22 +130,22 @@ type Client struct {
 // called concurrently when the caller runs multiple operations concurrently.
 // complete is required: it must durably store the entire owned result receipt in
 // the task's private directory before returning. It can contain private dialogue.
-func New(runtime *integration.RuntimeClient, session *integration.RuntimeSessionHandle, bindings []Binding, record func(integration.RuntimeSnapshot) error, complete func(integration.RuntimeCompletion) error) (*Client, error) {
+func New(runtime *integration.RuntimeClient, session *integration.RuntimeSessionHandle, bindings []Binding, record func(integration.RuntimeSnapshot) error, complete func(integration.RuntimeCompletion) error, reject func(integration.RuntimeSnapshot, string) error) (*Client, error) {
 	if runtime == nil || session == nil {
 		return nil, errors.New("center_session_invalid")
 	}
-	return newClient(sessionTransport{runtime, session}, session.Scope, bindings, record, complete)
+	return newClient(sessionTransport{runtime, session}, session.Scope, bindings, record, complete, reject)
 }
 func bindingKey(scene, component string) string { return scene + "/" + component }
-func newClient(transport runtimeTransport, grant func() integration.SessionScope, bindings []Binding, record func(integration.RuntimeSnapshot) error, complete func(integration.RuntimeCompletion) error) (*Client, error) {
-	if transport == nil || grant == nil || record == nil || complete == nil || len(bindings) == 0 {
+func newClient(transport runtimeTransport, grant func() integration.SessionScope, bindings []Binding, record func(integration.RuntimeSnapshot) error, complete func(integration.RuntimeCompletion) error, reject func(integration.RuntimeSnapshot, string) error) (*Client, error) {
+	if transport == nil || grant == nil || record == nil || complete == nil || reject == nil || len(bindings) == 0 {
 		return nil, errInput
 	}
 	g := grant()
 	if g.SessionID == "" || g.TaskID == "" {
 		return nil, errors.New("center_session_denied")
 	}
-	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
+	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, reject: reject, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
 	for _, b := range bindings {
 		if !strings.HasPrefix(b.Binding.Scene, "highlight.") || b.Binding.Validate() != nil || b.Component.Validate(b.Binding.Scene) != nil || !g.Allows(g.TaskID, b.Binding) {
 			return nil, errors.New("center_session_denied")
@@ -277,29 +278,33 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 	if err == nil && result.Component != b.Component {
 		err = errResult
 	}
-	if err != nil {
-		return result, err
-	}
-	if validate == nil {
-		return result, errResult
-	}
-	if err = validate(result); err != nil {
-		return result, err
-	}
-	receipt := integration.RuntimeCompletion{Snapshot: snapshot, Body: body, Result: result, Commits: commits}
-	if err = receipt.Validate(); err != nil {
-		return result, err
-	}
-	raw, e := json.Marshal(receipt)
-	if e != nil {
-		return result, errResult
+	if err == nil {
+		if validate == nil {
+			err = errResult
+		} else {
+			err = validate(result)
+		}
 	}
 	var owned integration.RuntimeCompletion
-	if json.Unmarshal(raw, &owned) != nil {
-		return result, errResult
+	if err == nil {
+		receipt := integration.RuntimeCompletion{Snapshot: snapshot, Body: body, Result: result, Commits: commits}
+		if err = receipt.Validate(); err == nil {
+			raw, e := json.Marshal(receipt)
+			if e != nil {
+				err = errResult
+			} else if json.Unmarshal(raw, &owned) != nil {
+				err = errResult
+			}
+		}
 	}
-	if err = c.complete(owned); err != nil {
-		return result, err
+	if err == nil {
+		err = c.complete(owned)
+	}
+	if err != nil {
+		// The center succeeded but the client rejected the result or could not
+		// durably store it. Record a terminal rejection so the job is accounted
+		// for and the outcome gate does not treat it as an unresolved leak.
+		return result, errors.Join(err, c.reject(snapshot, "center_client_rejected"))
 	}
 	ack, e := c.transport.Acknowledge(ctx, j)
 	if e != nil {

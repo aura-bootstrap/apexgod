@@ -967,6 +967,111 @@ func TestCenterJournalSnapshotsWithoutCatalogRejectReplay(t *testing.T) {
 	}
 }
 
+func TestCenterJournalRejectedJobResolvesOutcome(t *testing.T) {
+	for _, chain := range []domain.AnalysisChain{domain.AnalysisChainAudioTextV1, domain.AnalysisChainAudioTextStreamV1} {
+		t.Run(string(chain), func(t *testing.T) {
+			work := t.TempDir()
+			identity := centerResumeExecution(t, chain)
+			centerResumeCatalog(t, work, identity, catalog.StreamStateTargetReached)
+			journal := centerActiveJournal(t, work, identity)
+			snapshot := integration.RuntimeSnapshot{
+				ID: "job", TaskID: "1", SessionID: "session", RequestID: "request", Binding: centerSessionBindings()[0],
+				BodySHA256: strings.Repeat("e", 64), State: "succeeded", Cursor: 1,
+				CreatedAt:  time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC),
+				FinishedAt: time.Date(2026, 11, 9, 0, 0, 1, 0, time.UTC),
+			}
+			if err := journal.record(snapshot); err != nil {
+				t.Fatal(err)
+			}
+			// Succeeded at the center but neither acked nor rejected: unresolved.
+			if err := journal.finish(); err == nil || err.Error() != "center_job_outcome_unresolved" {
+				t.Fatalf("unresolved succeeded job allowed finish: %v", err)
+			}
+			if err := journal.allowAnalysisResume(work, identity); err == nil || err.Error() != "center_job_outcome_unresolved" {
+				t.Fatalf("unresolved succeeded job allowed resume: %v", err)
+			}
+			// A terminal client rejection accounts for the job, idempotently.
+			if err := journal.recordRejection(snapshot, "center_client_rejected"); err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.recordRejection(snapshot, "center_client_rejected"); err != nil {
+				t.Fatalf("idempotent rejection: %v", err)
+			}
+			if len(journal.data.Rejected) != 1 {
+				t.Fatalf("rejection duplicated: %d", len(journal.data.Rejected))
+			}
+			if err := journal.allowAnalysisResume(work, identity); err != nil {
+				t.Fatalf("rejected job blocked resume: %v", err)
+			}
+			if err := journal.finish(); err != nil {
+				t.Fatalf("rejected job blocked finish: %v", err)
+			}
+			// The disposition survives reopen.
+			restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(restored.data.Rejected) != 1 {
+				t.Fatalf("rejection not durable: %d", len(restored.data.Rejected))
+			}
+			if err := restored.allowAnalysisResume(work, identity); err != nil {
+				t.Fatalf("reopened rejected job blocked resume: %v", err)
+			}
+		})
+	}
+}
+
+func TestCenterJournalRejectionGuards(t *testing.T) {
+	work := t.TempDir()
+	identity := centerResumeExecution(t, domain.AnalysisChainAudioTextStreamV1)
+	centerResumeCatalog(t, work, identity, catalog.StreamStateTargetReached)
+	journal := centerActiveJournal(t, work, identity)
+	base := integration.RuntimeSnapshot{
+		TaskID: "1", SessionID: "session", Binding: centerSessionBindings()[0],
+		BodySHA256: strings.Repeat("e", 64), State: "succeeded", Cursor: 1,
+		CreatedAt:  time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC),
+		FinishedAt: time.Date(2026, 11, 9, 0, 0, 1, 0, time.UTC),
+	}
+	rejected, leaked := base, base
+	rejected.ID, rejected.RequestID = "rejected-job", "request-rejected"
+	leaked.ID, leaked.RequestID = "leaked-job", "request-leaked"
+	if err := journal.record(rejected); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.record(leaked); err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.recordRejection(rejected, "center_client_rejected"); err != nil {
+		t.Fatal(err)
+	}
+	// Rejecting one job never masks a separate genuine leak.
+	if err := journal.finish(); err == nil || err.Error() != "center_job_outcome_unresolved" {
+		t.Fatalf("genuine leak masked by unrelated rejection: %v", err)
+	}
+	if err := journal.allowAnalysisResume(work, identity); err == nil || err.Error() != "center_job_outcome_unresolved" {
+		t.Fatalf("genuine leak masked on resume: %v", err)
+	}
+	// A rejection must target a recorded, succeeded, unacked job of this task.
+	unknown := base
+	unknown.ID, unknown.RequestID = "unknown-job", "request-unknown"
+	if err := journal.recordRejection(unknown, "center_client_rejected"); err == nil {
+		t.Fatal("rejection accepted for unrecorded job")
+	}
+	acked := base
+	acked.ID, acked.RequestID, acked.Acknowledged = "acked-job", "request-acked", true
+	if err := journal.recordRejection(acked, "center_client_rejected"); err == nil {
+		t.Fatal("rejection accepted for acked snapshot")
+	}
+	running := base
+	running.ID, running.RequestID, running.State, running.FinishedAt = "running-job", "request-running", "running", time.Time{}
+	if err := journal.recordRejection(running, "center_client_rejected"); err == nil {
+		t.Fatal("rejection accepted for non-succeeded snapshot")
+	}
+	if err := journal.recordRejection(rejected, "bad code!"); err == nil {
+		t.Fatal("rejection accepted invalid code")
+	}
+}
+
 func TestCenterJournalCatalogMediaUnresolved(t *testing.T) {
 	for _, kind := range []string{"batch", catalog.StreamStateRunning, catalog.StreamStateFailed, catalog.StreamStateTargetReached, catalog.StreamStateExhausted} {
 		for _, state := range []integration.RuntimeState{"", "queued", "loading", "running"} {

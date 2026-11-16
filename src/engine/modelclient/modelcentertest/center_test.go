@@ -76,7 +76,7 @@ func smokeClient(t *testing.T, center *Center, bindings ...highlightclient.Bindi
 	}
 	runtime := integration.NewRuntimeClient(shared)
 	t.Cleanup(runtime.CloseIdleConnections)
-	client, err := highlightclient.New(runtime, session, bindings, func(integration.RuntimeSnapshot) error { return nil }, func(integration.RuntimeCompletion) error { return nil })
+	client, err := highlightclient.New(runtime, session, bindings, func(integration.RuntimeSnapshot) error { return nil }, func(integration.RuntimeCompletion) error { return nil }, func(integration.RuntimeSnapshot, string) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
