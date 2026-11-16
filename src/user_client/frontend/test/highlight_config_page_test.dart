@@ -55,7 +55,7 @@ void main() {
     for (final label in [
       '成片时长区间',
       '每集最少高光数', '每集最多高光数',
-      '跳过评分（更快出片）',
+      '快速模式',
     ]) {
       expect(find.textContaining(label, findRichText: true), findsWidgets,
           reason: label);

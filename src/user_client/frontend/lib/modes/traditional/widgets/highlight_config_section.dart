@@ -69,12 +69,12 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _scoringSelectionToggle(),
+        const SizedBox(height: 16),
         _fields([
           _numberField('min_highlights_per_episode'),
           _numberField('max_highlights_per_episode'),
         ], key: const Key('highlight-config-section')),
-        const SizedBox(height: 16),
-        _scoringSelectionToggle(),
       ],
     );
   }
@@ -88,7 +88,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',
-        '跳过评分（更快出片）',
+        '快速模式',
         FieldKind.bool,
       ),
       child: Row(children: [

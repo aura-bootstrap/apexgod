@@ -200,12 +200,12 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _scoringSelectionToggle(),
+        const SizedBox(height: 16),
         _fields([
           for (final key in _groupFieldKeys[HighlightConfigGroup.quality]!)
             _numberField(key),
         ], key: const Key('highlight-config-section')),
-        const SizedBox(height: 16),
-        _scoringSelectionToggle(),
       ],
     );
     if (!highlightIsLegacy(store.data)) return fields;
@@ -252,7 +252,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',
-        '跳过评分（更快出片）',
+        '快速模式',
         FieldKind.bool,
         hint: '开启后每个候选窗口直裁当高光，跳过质量门槛；总目标、每集上限与去重仍生效。'
             '用户版本地开关只能再强制开启，不能撤销此处开启。',
