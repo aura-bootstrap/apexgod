@@ -169,6 +169,9 @@ func candidateDecisionText(decision domain.EventDecision) string {
 			return fmt.Sprintf("完整度低于标准 %.2f", *decision.ScoreGap)
 		}
 	}
+	if decision.Outcome == "highlight_export_unachievable" && decision.ExportDetail != nil && *decision.ExportDetail != "" {
+		return "无可行导出区间（" + *decision.ExportDetail + "）"
+	}
 	return candidateOutcomeText(decision.Outcome)
 }
 

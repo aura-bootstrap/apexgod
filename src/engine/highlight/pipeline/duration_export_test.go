@@ -360,7 +360,7 @@ func TestExportDurationRebuildsExpandedUnitsWithoutRescoring(t *testing.T) {
 	units := analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
 	c.EligibleUnits = []domain.SpeechUnit{units[1]}
 	c.ContextUnits = []domain.SpeechUnit{units[0], units[2]}
-	proposal, request, err := exportProposalInput(duration.Candidate{StartSeconds: 5, EndSeconds: 75}, units, c, tr, a, o, 0, "X000-P00")
+	proposal, request, _, err := exportProposalInput(duration.Candidate{StartSeconds: 5, EndSeconds: 75}, units, c, tr, a, o, 0, "X000-P00")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,9 +408,58 @@ func TestExportDurationStreamingSubmissionBoundsEvidence(t *testing.T) {
 func TestExportDurationProposalRejectsCrossingSpeechUnit(t *testing.T) {
 	o, tr, a, c := exportFixture(t)
 	units := analysis.BuildSpeechUnitsWithOptions(tr, o.Analysis)
-	_, _, err := exportProposalInput(duration.Candidate{StartSeconds: 36, EndSeconds: 44}, units, c, tr, a, o, 0, "X000-P00")
+	_, _, why, err := exportProposalInput(duration.Candidate{StartSeconds: 36, EndSeconds: 44}, units, c, tr, a, o, 0, "X000-P00")
 	if !errors.Is(err, duration.ErrUnachievable) {
 		t.Fatalf("crossing speech unit entered proposal evidence: %v", err)
+	}
+	if !strings.Contains(why, "切断语句") {
+		t.Fatalf("crossing rejection lost its parameter detail: %q", why)
+	}
+}
+
+// 拒绝详情必须带参数数值进文件日志,否则无法定位该调哪个参数。
+func TestExportRejectionDetailCarriesParameterGaps(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*Options, *audio.AudioAnalysis)
+		want  []string
+	}{
+		{name: "fixed_span_exceeds", setup: func(o *Options, _ *audio.AudioAnalysis) { o.ExportDurationSec = 5 },
+			want: []string{"事件跨度", "10.0s", "固定 5s"}},
+		{name: "variable_span_exceeds", setup: func(o *Options, _ *audio.AudioAnalysis) {
+			o.ExportDurationSec, o.ExportMinDurationSec, o.ExportMaxDurationSec = 0, 3, 8
+		},
+			want: []string{"事件跨度", "3-8s"}},
+		{name: "no_legal_cuts", setup: func(_ *Options, a *audio.AudioAnalysis) { a.Silence, a.Pauses = nil, nil },
+			want: []string{"无合法切点"}},
+		{name: "no_interval_fits", setup: func(o *Options, a *audio.AudioAnalysis) {
+			o.ExportDurationSec = 120
+			a.Silence = []domain.AudioInterval{{StartSec: 1, EndSec: 35}, {StartSec: 45, EndSec: 119}}
+			a.Pauses = nil
+		}, want: []string{"固定 120s", "可用切点"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, tr, a, c := exportFixture(t)
+			tc.setup(&o, &a)
+			r := exportRun(t, o, tr, a, c, Dependencies{})
+			exportUnachievable(t, r)
+			if len(r.evaluation.Decisions) == 0 {
+				t.Fatalf("no decision recorded: %+v", r.evaluation)
+			}
+			detail := r.evaluation.Decisions[0].ExportDetail
+			if detail == nil {
+				t.Fatalf("rejection missing parameter detail: %+v diagnostics=%v", r.evaluation.Decisions[0], r.diagnostics)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(*detail, want) {
+					t.Fatalf("detail %q missing %q", *detail, want)
+				}
+			}
+			message := candidateScoreMessage(1, 1, c.Segment, r.evaluation)
+			if !strings.Contains(message, "无可行导出区间（"+*detail+"）") {
+				t.Fatalf("score log line lost the detail: %q", message)
+			}
+		})
 	}
 }
 

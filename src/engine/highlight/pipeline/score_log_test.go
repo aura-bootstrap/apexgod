@@ -114,6 +114,17 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 			notWant: []string{"highlight_export_unachievable", "高光 0.75", "完整 0.85"},
 		},
 		{
+			name: "export rejection with detail states the parameter gap",
+			evaluation: domain.CandidateEvaluation{
+				Decisions: []domain.EventDecision{{
+					EventIndex: 1, Outcome: "highlight_export_unachievable",
+					ExportDetail: audioTextStringPointer("事件跨度 25.0s 超过成片时长上限（3-20s）"),
+				}},
+			},
+			want:    []string{"事件1 无可行导出区间（事件跨度 25.0s 超过成片时长上限（3-20s））", "入选 0 条"},
+			notWant: []string{"highlight_export_unachievable"},
+		},
+		{
 			name:       "empty model answer is stated explicitly",
 			evaluation: domain.CandidateEvaluation{},
 			want:       []string{"AI 未返回事件", "入选 0 条"},

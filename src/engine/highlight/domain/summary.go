@@ -9,8 +9,10 @@ type EventDecision struct {
 	CompletenessScore *float64 `json:"completeness_score,omitempty"`
 	// ScoreGap 仅 low_score/incomplete 有值:生效门槛减去被拒分数。
 	ScoreGap *float64 `json:"score_gap,omitempty"`
-	StartUnitID       *string  `json:"start_unit_id,omitempty"`
-	EndUnitID         *string  `json:"end_unit_id,omitempty"`
+	// ExportDetail 仅 highlight_export_unachievable 有值:具体参数差距,供调参。
+	ExportDetail *string `json:"export_detail,omitempty"`
+	StartUnitID  *string `json:"start_unit_id,omitempty"`
+	EndUnitID    *string `json:"end_unit_id,omitempty"`
 }
 
 type CandidateFailureDiagnostic struct {

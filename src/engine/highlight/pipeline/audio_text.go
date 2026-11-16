@@ -210,6 +210,9 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 	}
 
 	if hasExportDurationPlan(options) && (candidate.Segment.StartSec < episodeAudio.Coverage.StartSec || candidate.Segment.EndSec > episodeAudio.Coverage.EndSec) {
+		decision := domain.EventDecision{}
+		rejectExportDuration(&decision, &diagnostics, fmt.Sprintf("候选窗口 [%.1f-%.1fs] 超出已分析覆盖 [%.1f-%.1fs]", candidate.Segment.StartSec, candidate.Segment.EndSec, episodeAudio.Coverage.StartSec, episodeAudio.Coverage.EndSec))
+		evaluation.Decisions = append(evaluation.Decisions, decision)
 		return finish()
 	}
 	if candidate.VisualOnly {
@@ -354,7 +357,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		if err != nil {
 			if hasExportDurationPlan(options) {
-				rejectExportDuration(current, &diagnostics)
+				rejectExportDuration(current, &diagnostics, err.Error())
 			} else {
 				current.Outcome, current.Reason = "boundary_error", err.Error()
 				warn(err.Error())
@@ -382,9 +385,10 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		if hasExportDurationPlan(options) {
 			var confirmed bool
-			highlight, confirmed = acceptExportDuration(ctx, currentEpisode, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, features.Window)
+			var detail string
+			highlight, confirmed, detail = acceptExportDuration(ctx, currentEpisode, currentTranscript, candidate, episodeAudio, duration, candidateIndex, eventIndex, options, dependencies, highlight, features.Window)
 			if !confirmed {
-				rejectExportDuration(current, &diagnostics)
+				rejectExportDuration(current, &diagnostics, detail)
 				continue
 			}
 			current.HighlightScore = audioTextFloatPointer(highlight.FinalScore)
