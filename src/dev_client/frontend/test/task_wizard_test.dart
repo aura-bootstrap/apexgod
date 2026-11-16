@@ -755,4 +755,39 @@ void main() {
     expect(box, hasLength(1));
     expect(box.single!.runNow, isTrue);
   });
+
+  testWidgets('向导:提交进度条预留槽位,出现不改变对话框尺寸与内容位置', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final hang = Completer<void>();
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box, onSubmit: (r) => hang.future)();
+    // 自定义母版三步直达确认步
+    await t.tap(find.text('自定义母版'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, r'W:\母版\我的母带.mp4');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+
+    final panel = find
+        .descendant(of: find.byType(AlertDialog), matching: find.byType(Material))
+        .first;
+    final anchor = find.text('确认任务信息,选择创建方式:');
+    final sizeBefore = t.getSize(panel);
+    final anchorBefore = t.getTopLeft(anchor);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    await t.tap(find.text('立即开始运行'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(t.getSize(panel), sizeBefore);
+    expect(t.getTopLeft(anchor), anchorBefore);
+    hang.complete();
+    await t.pumpAndSettle();
+  });
 }

@@ -433,11 +433,23 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                 Text(_submitError, style: TextStyle(color: t.danger)),
                 const SizedBox(height: 10),
               ],
-              if (_submitting) ...[
-                const LinearProgressIndicator(),
-                const SizedBox(height: 10),
-                const Text('正在创建任务，请稍候'),
-              ],
+              // 提交进度条只可能出现在最后一步:该步常占位预留槽,仅提交时
+              // 可见;空闲以等高静态条替代动画条(无 ticker),出现/消失不引起
+              // 内容位移或对话框尺寸变化。
+              if (_step == _total - 1)
+                Opacity(
+                  opacity: _submitting ? 1 : 0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _submitting
+                          ? const LinearProgressIndicator(minHeight: 4)
+                          : const SizedBox(height: 4),
+                      const SizedBox(height: 10),
+                      const Text('正在创建任务，请稍候'),
+                    ],
+                  ),
+                ),
               switch (_step) {
                 0 => _stepDir(t),
                 1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
