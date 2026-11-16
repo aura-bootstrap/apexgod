@@ -80,7 +80,8 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// 配置/凭据/日志根=~/.fengshen/slicer/dev(FENGSHEN_DATA_DIR 可覆盖);不回落 exeDir。
+	// 配置/凭据/日志根=~/.fengshen/slicer/dev(FENGSHEN_DATA_DIR 可覆盖);
+	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Dev)
 	if cfgRootErr != nil {
 		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)
@@ -219,7 +220,7 @@ type server struct {
 	v3      *v3engine.Engine
 	v3Err   error
 
-	// —— 传统模式(原 V2 切片链)状态:数据根锚定 exeDir(config.json/tasks.db/workspace) ——
+	// —— 传统模式(原 V2 切片链)状态:数据根锚定 exeDir(tasks.db/workspace);config.json 落配置根 ——
 	cfgPath    string
 	binDir     string
 	fontsDir   string

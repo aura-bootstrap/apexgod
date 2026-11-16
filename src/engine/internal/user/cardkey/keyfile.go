@@ -40,7 +40,7 @@ type diskV2 struct {
 var ErrNotActivated = errors.New("未激活")
 var ErrCredentialInvalid = errors.New("本地授权数据无法读取")
 
-// KeyPath cardkey.json 路径(exe 旁)。
+// KeyPath cardkey.json 路径(配置根旁;调用方传 configRoot,参数名 exeDir 为历史遗留)。
 func KeyPath(exeDir string) string { return filepath.Join(exeDir, "cardkey.json") }
 
 // LoadKeyFile 读取 cardkey.json;缺失返回 ErrNotActivated。

@@ -40,7 +40,8 @@ type Env struct {
 }
 
 // LocalChecks 开发版本地就绪检查闭包;cmd 侧接真实本地子系统
-// (本地授权、V3 引擎/存储/开发模板仓库、V3 配置本地读、本地生成端点 Health)。
+// (本地授权、V3 引擎/存储/开发模板仓库、本地生成端点 Health)。
+// ModelConfig 消费 V3 本地 generation-config.json(数据根),非远端下发。
 type LocalChecks struct {
 	Auth        func(ctx context.Context) error
 	Generation  func(ctx context.Context) error

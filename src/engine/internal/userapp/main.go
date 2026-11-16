@@ -79,7 +79,8 @@ func Run() {
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
 	os.Chdir(exeDir) // 相对路径锚定 exe 旁(只读资源/任务/工作区),便携语义同主程序
-	// 配置/凭据/日志根=~/.fengshen/slicer/user(FENGSHEN_DATA_DIR 可覆盖);不回落 exeDir。
+	// 配置/凭据/日志根=~/.fengshen/slicer/user(FENGSHEN_DATA_DIR 可覆盖);
+	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.User)
 	if cfgRootErr != nil {
 		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)
@@ -348,8 +349,8 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	}
 	// 硬编真跑失败致模式切换时同步记忆并刷新 UI 徽章
 	s.runner.OnModeChange = s.encodeModeChanged
-	// 单程序双模式:两套子系统同时在线但数据根分轨——传统模式 tasks.db/config.json
-	// 落 exeDir，AI模式 v3_jobs.db 落 v3-data；冲突路由按 activeMode() 分发(见 mode.go)。
+	// 单程序双模式:两套子系统同时在线但数据根分轨——传统模式 tasks.db 落 exeDir、
+	// config.json 落配置根，AI模式 v3_jobs.db 落 v3-data；冲突路由按 activeMode() 分发(见 mode.go)。
 	s.initTaskDB()
 	s.initProductionV3()
 	return s
