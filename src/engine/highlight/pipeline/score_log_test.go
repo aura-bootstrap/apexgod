@@ -73,6 +73,15 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 			notWant:    []string{"事件", "入选"},
 		},
 		{
+			name: "scoring failure surfaces the diagnostic sub-code",
+			evaluation: domain.CandidateEvaluation{
+				Failure:           "ai_error",
+				FailureDiagnostic: &domain.CandidateFailureDiagnostic{Stage: "scoring", Code: "center_llama_inference_failed"},
+			},
+			want:    []string{"失败（AI 精评失败：center_llama_inference_failed）"},
+			notWant: []string{"事件", "入选"},
+		},
+		{
 			name: "export rejection reads as a reason, not an error code",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{
@@ -186,7 +195,7 @@ func TestAnalyzeLogsScoringFailureCode(t *testing.T) {
 	if len(lines) != 4 {
 		t.Fatalf("scored candidates logged = %d, want 4: %v", len(lines), lines)
 	}
-	if !strings.Contains(lines[1], "第 1 集候选 2 评分") || !strings.Contains(lines[1], "失败（AI 精评失败）") {
+	if !strings.Contains(lines[1], "第 1 集候选 2 评分") || !strings.Contains(lines[1], "失败（AI 精评失败：HIGHLIGHT_UNAUTHORIZED）") {
 		t.Fatalf("failed candidate did not log its failure code: %q", lines[1])
 	}
 	for _, line := range lines {

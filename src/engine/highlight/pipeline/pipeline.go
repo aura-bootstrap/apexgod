@@ -139,7 +139,11 @@ type candidateResult struct {
 func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.CandidateSegment, evaluation domain.CandidateEvaluation) string {
 	prefix := fmt.Sprintf("第 %d 集候选 %d 评分 [%.1f-%.1fs]", episodeNumber, candidateNumber, candidate.StartSec, candidate.EndSec)
 	if evaluation.Failure != "" {
-		return prefix + "：失败（" + candidateFailureText(evaluation.Failure) + "）"
+		text := candidateFailureText(evaluation.Failure)
+		if evaluation.FailureDiagnostic != nil && evaluation.FailureDiagnostic.Code != "" {
+			text += "：" + evaluation.FailureDiagnostic.Code
+		}
+		return prefix + "：失败（" + text + "）"
 	}
 	parts := make([]string, 0, len(evaluation.Decisions)+2)
 	for _, decision := range evaluation.Decisions {
