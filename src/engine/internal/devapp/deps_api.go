@@ -109,6 +109,12 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	if cfg, err := s.loadConfig(); err == nil && cfg != nil {
 		env.FontPath = cfg.Env.Font
 	}
+	// 音色开关在本地参数库(七域),不在 config.json 本地投影(loadConfig 秘方域恒清零);
+	// 取合成配置才反映当前真实开关,与 readCenterTimbre 的任务级判据同源。
+	if cfg, err := s.composedConfig(); err == nil && cfg != nil {
+		env.TimbreSeparationRequired = cfg.Dedup.AudioTimbre.NeedsSeparation()
+		env.TimbreConvertRequired = cfg.Dedup.AudioTimbre.Enabled && cfg.Dedup.AudioTimbre.VoiceConversion.Enabled
+	}
 	return env
 }
 

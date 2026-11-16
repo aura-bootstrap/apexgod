@@ -33,6 +33,10 @@ type Env struct {
 	Local       LocalChecks           // dev 版本地能力项闭包(不做远端往返)
 	Assets      assetclient.Assets    // 启动期资源清单解析结果;清单缺失时为 Fallback
 	AssetsErr   error                 // 清单不可用原因;nil = 清单就绪
+	// traditional 模式音色配置感知:启用后对应组件为任务必需(strict 不回落),
+	// 缺席/交付不全时在盘点注记里提示;分级仍 degraded,任务级门禁在创建期。
+	TimbreSeparationRequired bool
+	TimbreConvertRequired    bool
 }
 
 // LocalChecks 开发版本地就绪检查闭包;cmd 侧接真实本地子系统

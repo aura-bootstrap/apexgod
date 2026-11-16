@@ -142,7 +142,7 @@ func serveModelCenterDeps(w http.ResponseWriter, r *http.Request, env Env) {
 				res = sessionResult(env.Session)
 			default:
 				req.once.Do(func() { req.snapshot, req.err = readModelCenter(ctx, env.ModelCenter) })
-				res = projectModelCenter(id, env.Mode, env.Edition, req.snapshot, req.err, time.Now())
+				res = projectModelCenter(id, env.Mode, env.Edition, req.snapshot, req.err, time.Now(), false, false)
 			}
 			if ctx.Err() != nil {
 				return
@@ -227,7 +227,7 @@ func pickComponent(list []ComponentSummary, want string) (*ComponentSummary, boo
 	return found, duplicated
 }
 
-func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error, now time.Time) Result {
+func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error, now time.Time, timbreSeparation, timbreConvert bool) Result {
 	degraded := func(detail string) Result { return Result{ID: id, Status: StatusDegraded, Detail: detail} }
 	if err != nil {
 		reason := "中心只读快照不可访问（未知/未检查）"
@@ -289,7 +289,7 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 	}
 	if id == IDModelComponents {
 		ids := []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "llama-runtime"}
-		note := "音色组件可选；Whisper/VAD 为高光可选项；LLM（llama-runtime/local-text）为高光评分必需；VLM 视觉复核保留未启用"
+		note := "音色组件为可选扩展（启用后必需，失败即中止）；Whisper/VAD 为高光可选项；LLM（llama-runtime/local-text）为高光评分必需；VLM 视觉复核保留未启用"
 		if mode == ModeAI {
 			ids = []string{"haar-consumer"}
 			note = "Haar 数据由 Go 消费；其他本地组件非当前模式，不要求安装；不替代人脸服务探针"
@@ -302,8 +302,8 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		details := []string{}
 		for _, want := range ids {
 			found, duplicated := pickComponent(s.Components, want)
-			// 中心音色 VC 属可选扩展(从未随附离线构建锁);缺席/待构建不阻断,
-			// 音色链使用内置 DSP。在场但交付不全仍判降级。
+			// 中心音色属可选扩展(从未随附离线构建锁);缺席/待构建不阻断盘点。
+			// strict 语义:启用音色后为任务必需,任一环节失败即中止,不回落 DSP/原声。
 			optional := want == "demucs-runner" || want == "seedvc-runner"
 			state := "可选未安装/待构建或未检查"
 			if found != nil {
@@ -327,7 +327,7 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 						state += "(证据重复，取交付齐全记录)"
 					}
 				} else if optional && !c.Manifest {
-					state = "待构建(可选,音色使用内置 DSP)"
+					state = "待构建(可选扩展；启用音色后必需，strict 不回落)"
 				} else {
 					reasons := []string{}
 					if !c.Manifest {
@@ -346,9 +346,14 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 					ok = false
 				}
 			} else if optional {
-				state = "可选未安装,音色使用内置 DSP"
+				state = "可选扩展未安装；启用音色分离/变声后为必需，缺席将中止任务（不回落 DSP/原声）"
 			} else {
 				ok = false
+			}
+			if optional && !strings.HasPrefix(state, "交付证据齐全") {
+				if (want == "demucs-runner" && timbreSeparation) || (want == "seedvc-runner" && timbreConvert) {
+					state += "(当前配置已启用音色，本项为任务必需)"
+				}
 			}
 			details = append(details, want+": "+state)
 		}
@@ -366,7 +371,7 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		return degraded("上次盘点不完整或已失效（重启/登记变化/盘点缺失），权重未确认")
 	}
 	ids := []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "local-text"}
-	note := "音色可选（Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；local-text 为高光评分必需；VLM 视觉复核保留未启用；Haar 非当前模式"
+	note := "音色权重为可选扩展（启用分离/变声后必需；Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；local-text 为高光评分必需；VLM 视觉复核保留未启用；Haar 非当前模式"
 	if mode == ModeAI {
 		ids = []string{"haar-frontal", "haar-profile"}
 		note = "Haar 数据由 Go 消费，不替代远端/本地生成服务的人脸健康信号；其他本地模型非当前模式，不要求安装；LLM/VLM 本版不启用"

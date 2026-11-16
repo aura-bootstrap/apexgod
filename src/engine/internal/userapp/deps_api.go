@@ -99,6 +99,8 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	}
 	if cfg, err := config.Load(s.cfgPath); err == nil && cfg != nil {
 		env.FontPath = cfg.Env.Font
+		env.TimbreSeparationRequired = cfg.Dedup.AudioTimbre.NeedsSeparation()
+		env.TimbreConvertRequired = cfg.Dedup.AudioTimbre.Enabled && cfg.Dedup.AudioTimbre.VoiceConversion.Enabled
 	}
 	if s.v3 != nil {
 		env.GenAPI = s.v3.API

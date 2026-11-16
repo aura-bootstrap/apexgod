@@ -145,24 +145,61 @@ func TestModelCenterNonGatingNotes(t *testing.T) {
 }
 
 // demucs/seedvc 属中心音色可选扩展:缺席/待构建不阻断;在场但交付不全仍降级。
+// strict 语义文案:不得再出现「内置 DSP」回落假陈述。
 func TestModelCenterOptionalTimbreComponents(t *testing.T) {
 	env := func(s Snapshot) Env {
 		return Env{Mode: ModeTraditional, Edition: EditionUser, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }}
 	}
 	s := goodSnapshot()
 	s.Components = s.Components[2:]
-	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "可选未安装") {
+	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "可选扩展未安装") || strings.Contains(res.Detail, "内置 DSP") {
 		t.Fatal(res)
 	}
 	s = goodSnapshot()
 	s.Components[0].Manifest = false
 	s.Components[1].Manifest = false
-	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "待构建(可选") {
+	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusPass || !strings.Contains(res.Detail, "待构建(可选扩展") || strings.Contains(res.Detail, "内置 DSP") {
 		t.Fatal(res)
 	}
 	s = goodSnapshot()
 	s.Components[0].Files = false
 	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusDegraded {
+		t.Fatal(res)
+	}
+}
+
+// 配置感知注记:启用音色后缺席/交付不全的对应组件追加任务必需提示,分级不变;
+// 未启用则无注记;分离/变声分别只提示对应组件(VC 联动分离由 NeedsSeparation 表达)。
+func TestModelCenterTimbreConfigNote(t *testing.T) {
+	s := goodSnapshot()
+	s.Components = s.Components[2:]
+	env := Env{Mode: ModeTraditional, Edition: EditionUser, TimbreSeparationRequired: true, TimbreConvertRequired: true, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }}
+	res := runCenter(t, env)[IDModelComponents]
+	if res.Status != StatusPass || strings.Count(res.Detail, "当前配置已启用音色，本项为任务必需") != 2 {
+		t.Fatal(res)
+	}
+	env.TimbreSeparationRequired, env.TimbreConvertRequired = true, false
+	res = runCenter(t, env)[IDModelComponents]
+	if res.Status != StatusPass || strings.Count(res.Detail, "当前配置已启用音色，本项为任务必需") != 1 || !strings.Contains(res.Detail, "demucs-runner: 可选扩展未安装") {
+		t.Fatal(res)
+	}
+	env.TimbreSeparationRequired, env.TimbreConvertRequired = false, false
+	res = runCenter(t, env)[IDModelComponents]
+	if strings.Contains(res.Detail, "当前配置已启用音色") {
+		t.Fatal(res)
+	}
+	// 交付不全 + 配置启用:降级且带注记。
+	s = goodSnapshot()
+	s.Components[0].Files = false
+	env.TimbreSeparationRequired = true
+	res = runCenter(t, env)[IDModelComponents]
+	if res.Status != StatusDegraded || !strings.Contains(res.Detail, "当前配置已启用音色，本项为任务必需") {
+		t.Fatal(res)
+	}
+	// 交付齐全时不追加注记。
+	s = goodSnapshot()
+	res = runCenter(t, env)[IDModelComponents]
+	if res.Status != StatusPass || strings.Contains(res.Detail, "当前配置已启用音色") {
 		t.Fatal(res)
 	}
 }
@@ -224,7 +261,7 @@ func TestModelCenterBoundaryAndIsolation(t *testing.T) {
 	s.ObservedAt = now
 	// 盘点是持久状态:静止环境里陈旧完成时间不判过期。
 	s.FinishedAt = now.Add(-24 * time.Hour)
-	if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now); res.Status != StatusPass {
+	if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now, false, false); res.Status != StatusPass {
 		t.Fatal(res)
 	}
 	for _, change := range []func(*Snapshot){
@@ -234,7 +271,7 @@ func TestModelCenterBoundaryAndIsolation(t *testing.T) {
 	} {
 		s := goodSnapshot()
 		change(&s)
-		if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now); res.Status != StatusDegraded {
+		if res := projectModelCenter(IDModelWeights, ModeAI, EditionUser, s, nil, now, false, false); res.Status != StatusDegraded {
 			t.Fatal(res)
 		}
 	}
@@ -246,12 +283,12 @@ func TestModelCenterBoundaryAndIsolation(t *testing.T) {
 	} {
 		s := goodSnapshot()
 		change(&s)
-		if res := projectModelCenter(IDModelComponents, ModeTraditional, EditionUser, s, nil, time.Now()); res.Status != StatusDegraded {
+		if res := projectModelCenter(IDModelComponents, ModeTraditional, EditionUser, s, nil, time.Now(), false, false); res.Status != StatusDegraded {
 			t.Fatal(res)
 		}
 	}
 	for _, id := range []string{IDModelCenter, IDModelComponents, IDModelWeights, "unknown"} {
-		if res := projectModelCenter(id, ModeAI, Edition("unknown"), goodSnapshot(), nil, now); res.Status != StatusDegraded {
+		if res := projectModelCenter(id, ModeAI, Edition("unknown"), goodSnapshot(), nil, now, false, false); res.Status != StatusDegraded {
 			t.Fatal(res)
 		}
 	}

@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/deps"
+	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/v3"
 )
 
@@ -287,4 +289,51 @@ func keysOf(m map[string]deps.Result) []string {
 func jsonQuote(s string) string {
 	data, _ := json.Marshal(s)
 	return string(data)
+}
+
+// depsEnv 音色配置感知透传:dev 音色开关在本地参数库(config.json 本地投影秘方域恒清零),
+// 必须取合成配置。覆盖出厂全开/总开关关/仅分离/仅变声(VC 联动分离,AC4.5)四态。
+func TestDepsEnvTimbreFlagsFromParamsLibrary(t *testing.T) {
+	s := newParamsTestServer(t)
+	s.runner = &ffmpeg.Runner{}
+
+	env := s.depsEnv(deps.EditionDev)
+	if !env.TimbreSeparationRequired || !env.TimbreConvertRequired {
+		t.Fatalf("dev 出厂默认音色全开,两旗应 true: sep=%v convert=%v",
+			env.TimbreSeparationRequired, env.TimbreConvertRequired)
+	}
+
+	save := func(mutate func(*config.Config)) {
+		t.Helper()
+		cfg := config.Default()
+		mutate(cfg)
+		raw, err := config.MarshalParams(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.saveParams(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	save(func(c *config.Config) { c.Dedup.AudioTimbre.Enabled = false })
+	env = s.depsEnv(deps.EditionDev)
+	if env.TimbreSeparationRequired || env.TimbreConvertRequired {
+		t.Fatalf("音色总开关关闭,两旗应 false: sep=%v convert=%v",
+			env.TimbreSeparationRequired, env.TimbreConvertRequired)
+	}
+
+	save(func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.Enabled = false })
+	env = s.depsEnv(deps.EditionDev)
+	if !env.TimbreSeparationRequired || env.TimbreConvertRequired {
+		t.Fatalf("仅分离开启应 sep=true convert=false: sep=%v convert=%v",
+			env.TimbreSeparationRequired, env.TimbreConvertRequired)
+	}
+
+	save(func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.Enabled = false })
+	env = s.depsEnv(deps.EditionDev)
+	if !env.TimbreSeparationRequired || !env.TimbreConvertRequired {
+		t.Fatalf("仅变声开启应联动分离(AC4.5),两旗 true: sep=%v convert=%v",
+			env.TimbreSeparationRequired, env.TimbreConvertRequired)
+	}
 }
