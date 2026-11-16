@@ -24,7 +24,7 @@ const (
 type Snapshot struct {
 	Schema                               int
 	InstanceID, Build                    string
-	Installed, Accessible, UIAssetsReady bool
+	Installed, Accessible                bool
 	Identity, Health                     string // only confirmed / healthy are positive evidence
 	ProcessState                         string // running / not_running / unknown; never inferred by probing processes
 	ObservedAt                           time.Time
@@ -269,8 +269,8 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		if s.Identity != "confirmed" {
 			return degraded("中心启动身份未确认")
 		}
-		if s.Health != "healthy" || !s.UIAssetsReady {
-			return degraded("中心健康或管理界面资源未确认（可能处于只读错误态）")
+		if s.Health != "healthy" {
+			return degraded("中心健康未确认（可能处于只读错误态）")
 		}
 		if s.ObservedAt.IsZero() || s.ObservedAt.After(now) || now.Sub(s.ObservedAt) > 5*time.Minute {
 			return degraded("中心健康快照过期或未知")
@@ -284,7 +284,7 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		return degraded("组件元数据或快照已变化/过期，证据未确认")
 	}
 	// Offline integration may provide bounded component metadata, but never weights.
-	if s.Accessible && (s.Identity != "confirmed" || s.Health != "healthy" || !s.UIAssetsReady) {
+	if s.Accessible && (s.Identity != "confirmed" || s.Health != "healthy") {
 		return degraded("中心身份或健康未确认，证据未知")
 	}
 	if id == IDModelComponents {

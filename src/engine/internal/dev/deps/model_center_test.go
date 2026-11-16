@@ -11,7 +11,7 @@ import (
 
 func goodSnapshot() Snapshot {
 	now := time.Now().UTC()
-	s := Snapshot{Schema: 1, InstanceID: "instance", Build: "build", Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", UIAssetsReady: true, ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true, RegistryRevision: 2, InventoryRevision: 2}
+	s := Snapshot{Schema: 1, InstanceID: "instance", Build: "build", Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true, RegistryRevision: 2, InventoryRevision: 2}
 	for _, id := range []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "haar-consumer"} {
 		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
 	}
@@ -69,7 +69,6 @@ func TestModelCenterEvidenceMapping(t *testing.T) {
 		{"not running", IDModelCenter, func(s *Snapshot) { s.Accessible = false }},
 		{"identity", IDModelCenter, func(s *Snapshot) { s.Identity = "unknown" }},
 		{"health", IDModelCenter, func(s *Snapshot) { s.Health = "read_only_error" }},
-		{"ui", IDModelCenter, func(s *Snapshot) { s.UIAssetsReady = false }},
 		{"schema", IDModelCenter, func(s *Snapshot) { s.Schema = 2 }},
 		{"unbuilt", IDModelComponents, func(s *Snapshot) { s.Components[2].Manifest = false }},
 		{"platform", IDModelComponents, func(s *Snapshot) { s.Components[2].Platform = false }},

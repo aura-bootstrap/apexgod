@@ -51,7 +51,7 @@ func TestAdminModelCenterDeps(t *testing.T) {
 
 func TestAdminModelCenterEvidence(t *testing.T) {
 	now := time.Now().UTC()
-	s := Snapshot{Schema: 1, Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", UIAssetsReady: true, InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true}
+	s := Snapshot{Schema: 1, Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true}
 	for _, id := range []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer"} {
 		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
 	}

@@ -73,8 +73,9 @@ type Status struct {
 	Build         string `json:"build,omitempty"`
 	Protocol      string `json:"protocol,omitempty"`
 	URL           string `json:"url,omitempty"`
-	// UIAssetsReady keeps the engine's readiness shape stable. The external
-	// center ships no web UI, so a reachable service is always "assets ready".
+	// UIAssetsReady is a wire-compat bit for /api/model-center/status consumers.
+	// The external center ships no web UI, so a reachable service is always
+	// "assets ready"; deps no longer consumes it as a gate.
 	UIAssetsReady bool      `json:"ui_assets_ready"`
 	ObservedAt    time.Time `json:"observed_at"`
 	Reason        string    `json:"reason,omitempty"`

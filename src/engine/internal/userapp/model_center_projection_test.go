@@ -35,7 +35,7 @@ var errProjectionInspect = errors.New("center_unavailable")
 func projectionFixture() *projectionClient {
 	now := time.Now().UTC()
 	return &projectionClient{
-		status: integration.Status{Installed: true, ProcessState: "running", IdentityState: "confirmed", HealthState: "ready", UIAssetsReady: true, InstanceID: "instance", Build: "build", Protocol: integration.Protocol, ObservedAt: now.Add(-time.Second)},
+		status: integration.Status{Installed: true, ProcessState: "running", IdentityState: "confirmed", HealthState: "ready", InstanceID: "instance", Build: "build", Protocol: integration.Protocol, ObservedAt: now.Add(-time.Second)},
 		snapshot: integration.DependencySnapshot{Schema: 1, InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", FinishedAt: now.Add(-time.Minute), RegistryRevision: 7, InventoryRevision: 7, Complete: true,
 			Components: []integration.Evidence{{ID: "whisper-stream", Packaging: "native", Platform: "matched", Files: "complete", Integrity: "matched", StartupTest: "passed", StartupBuildBound: true, ProtocolEvidence: "declared_not_tested", Inference: "not_tested"}},
 			Models:     []integration.Evidence{{ID: "seed-vc", Discovery: "found", Composition: "complete", Dependency: "files_found", NonEmpty: true, Inference: "not_tested"}}},
@@ -52,7 +52,7 @@ func TestProjectionReadsAndBindsEvidence(t *testing.T) {
 	if !reflect.DeepEqual(f.calls, []string{"inspect", "dependencies"}) {
 		t.Fatal(f.calls)
 	}
-	if got.Schema != 1 || !got.Installed || !got.Accessible || got.Identity != "confirmed" || got.Health != "healthy" || !got.UIAssetsReady {
+	if got.Schema != 1 || !got.Installed || !got.Accessible || got.Identity != "confirmed" || got.Health != "healthy" {
 		t.Fatalf("status: %+v", got)
 	}
 	if got.InstanceID != f.snapshot.InstanceID || got.Build != f.snapshot.Build || got.InventoryInstanceID != got.InstanceID || got.InventoryRevision != 7 || got.RegistryRevision != 7 || got.InventoryID != "inventory" {
@@ -117,7 +117,6 @@ func TestProjectionRejectsUnconfirmedAndInvalidBindings(t *testing.T) {
 func TestProjectionPreservesPartialStaleAndUnknownFacts(t *testing.T) {
 	f := projectionFixture()
 	f.status.HealthState = "read_only"
-	f.status.UIAssetsReady = false
 	f.snapshot.Complete, f.snapshot.Stale = false, true
 	f.snapshot.FinishedAt = time.Time{}
 	f.snapshot.ObservedAt = time.Now().Add(-10 * time.Minute)
@@ -127,7 +126,7 @@ func TestProjectionPreservesPartialStaleAndUnknownFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Health != "read_only" || got.UIAssetsReady || got.Complete || !got.Stale || !got.ComponentStale || !got.FinishedAt.IsZero() || got.ObservedAt != f.snapshot.ObservedAt {
+	if got.Health != "read_only" || got.Complete || !got.Stale || !got.ComponentStale || !got.FinishedAt.IsZero() || got.ObservedAt != f.snapshot.ObservedAt {
 		t.Fatalf("rewritten facts: %+v", got)
 	}
 	c := got.Components[0]

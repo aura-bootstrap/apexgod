@@ -22,7 +22,7 @@ func (s *server) readModelCenterDependencies(ctx context.Context) (deps.Snapshot
 	out.ProcessState = status.ProcessState
 	out.Identity, out.Health = status.IdentityState, status.HealthState
 	out.InstanceID, out.Build = status.InstanceID, status.Build
-	out.UIAssetsReady, out.ObservedAt = status.UIAssetsReady, status.ObservedAt
+	out.ObservedAt = status.ObservedAt
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}

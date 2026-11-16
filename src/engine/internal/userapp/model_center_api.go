@@ -114,7 +114,7 @@ func (s *server) handleModelCenterStatus(w http.ResponseWriter, r *http.Request)
 	label := "degraded"
 	if err != nil {
 		state.Reason, message = modelCenterDiagnostic(err)
-	} else if state.IdentityState == "confirmed" && state.ProcessState == "running" && (state.HealthState == "ready" || state.HealthState == "healthy") && state.UIAssetsReady {
+	} else if state.IdentityState == "confirmed" && state.ProcessState == "running" && (state.HealthState == "ready" || state.HealthState == "healthy") {
 		label = "pass"
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -169,7 +169,7 @@ func (s *server) handleModelCenterOpen(w http.ResponseWriter, r *http.Request) {
 		state, err = c.EnsureRunning(r.Context())
 	}
 	if err == nil {
-		if state.IdentityState != "confirmed" || state.ProcessState != "running" || !state.UIAssetsReady || (state.HealthState != "ready" && state.HealthState != "healthy" && state.HealthState != "degraded" && state.HealthState != "read_only") {
+		if state.IdentityState != "confirmed" || state.ProcessState != "running" || (state.HealthState != "ready" && state.HealthState != "healthy" && state.HealthState != "degraded" && state.HealthState != "read_only") {
 			err = errors.New("center_identity_unconfirmed")
 		} else {
 			// The external center has no built-in web UI and reports no URL; an empty
