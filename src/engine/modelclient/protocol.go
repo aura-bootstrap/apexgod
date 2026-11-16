@@ -176,59 +176,6 @@ func safeCode(s string) bool {
 	}
 	return true
 }
-func validateSnapshot(s *DependencySnapshot, now time.Time) error {
-	if s.Schema != 1 || len(s.Components) > 64 || len(s.Models) > 64 || len(s.Diagnostics) > 256 {
-		return errors.New("dependencies_invalid")
-	}
-	for _, d := range s.Diagnostics {
-		if d == "" || !safeCode(d) {
-			return errors.New("dependencies_diagnostic_invalid")
-		}
-	}
-	if s.InventoryID != "" && !safeCode(s.InventoryID) {
-		return errors.New("dependencies_inventory_invalid")
-	}
-	for groupIndex, group := range [][]Evidence{s.Components, s.Models} {
-		seen := map[string]bool{}
-		for _, e := range group {
-			if seen[e.ID] {
-				return errors.New("dependencies_duplicate_id")
-			}
-			seen[e.ID] = true
-			if e.Dependency != "" && e.Dependency != "unknown" && e.Dependency != "not_checked" && e.Dependency != "not_applicable" && e.Dependency != "files_found" && e.Dependency != "incomplete" {
-				return errors.New("dependencies_dependency_invalid")
-			}
-			if groupIndex == 0 && (e.Dependency != "" || e.NonEmpty) || groupIndex == 1 && e.StartupBuildBound {
-				return errors.New("dependencies_evidence_kind_invalid")
-			}
-			if e.NonEmpty && (e.Discovery != "found" || e.Composition != "complete") {
-				return errors.New("dependencies_nonempty_invalid")
-			}
-			if e.StartupBuildBound && (e.StartupTest != "passed" || e.Integrity != "matched" || e.Platform != "matched" || e.Files != "complete" || (e.Packaging != "go" && e.Packaging != "native" && e.Packaging != "pyinstaller-onedir")) {
-				return errors.New("dependencies_startup_binding_invalid")
-			}
-			// The current build report carries declarations, not protocol execution.
-			if e.ProtocolEvidence != "" && e.ProtocolEvidence != "not_declared" && e.ProtocolEvidence != "declared_not_tested" && e.ProtocolEvidence != "missing_required_declaration" {
-				return errors.New("dependencies_protocol_invalid")
-			}
-			if e.ID == "" {
-				return errors.New("dependencies_id_invalid")
-			}
-			for _, v := range []string{e.ID, e.Packaging, e.Platform, e.Files, e.Integrity, e.StartupTest, e.ProtocolEvidence, e.Discovery, e.Composition} {
-				if !safeCode(v) {
-					return errors.New("dependencies_evidence_invalid")
-				}
-			}
-			if e.Inference != "not_tested" {
-				return errors.New("dependencies_inference_denied")
-			}
-		}
-	}
-	if s.FinishedAt.IsZero() || now.Sub(s.FinishedAt) > 5*time.Minute || s.FinishedAt.After(now) {
-		s.Stale = true
-	}
-	return nil
-}
 func identityError(e error) error {
 	return fmt.Errorf("center_identity_mismatch: 中心身份确认失败: %w", e)
 }
