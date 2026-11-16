@@ -12,10 +12,10 @@ import (
 func goodSnapshot() Snapshot {
 	now := time.Now().UTC()
 	s := Snapshot{Schema: 1, InstanceID: "instance", Build: "build", Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true, RegistryRevision: 2, InventoryRevision: 2}
-	for _, id := range []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "haar-consumer"} {
+	for _, id := range []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "haar-consumer", "llama-runtime"} {
 		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
 	}
-	for _, id := range []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "haar-frontal", "haar-profile"} {
+	for _, id := range []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "haar-frontal", "haar-profile", "local-text"} {
 		s.Models = append(s.Models, ModelSummary{ID: id, Discovered: true, NonEmpty: true, CompositionComplete: true, DependenciesComplete: true})
 	}
 	return s
@@ -164,6 +164,34 @@ func TestModelCenterOptionalTimbreComponents(t *testing.T) {
 	s.Components[0].Files = false
 	if res := runCenter(t, env(s))[IDModelComponents]; res.Status != StatusDegraded {
 		t.Fatal(res)
+	}
+}
+
+// llama-runtime/local-text 是高光评分必需链:缺席交付/权重降级预警;
+// AI 模式清单不含 LLM(V3 生成链不走本地评分)。
+func TestModelCenterLlamaScoringChain(t *testing.T) {
+	env := func(s Snapshot, mode string) Env {
+		return Env{Mode: mode, Edition: EditionUser, ModelCenter: func(context.Context) (Snapshot, error) { return s, nil }}
+	}
+	s := goodSnapshot()
+	s.Components = s.Components[:5]
+	if res := runCenter(t, env(s, ModeTraditional))[IDModelComponents]; res.Status != StatusDegraded || !strings.Contains(res.Detail, "llama-runtime") {
+		t.Fatal(res)
+	}
+	s = goodSnapshot()
+	s.Models = s.Models[:10]
+	if res := runCenter(t, env(s, ModeTraditional))[IDModelWeights]; res.Status != StatusDegraded || !strings.Contains(res.Detail, "local-text") {
+		t.Fatal(res)
+	}
+	s = goodSnapshot()
+	s.Components = s.Components[4:5]
+	s.Models = s.Models[8:10]
+	got := runCenter(t, env(s, ModeAI))
+	if got[IDModelComponents].Status != StatusPass || strings.Contains(got[IDModelComponents].Detail, "llama-runtime") {
+		t.Fatal(got[IDModelComponents])
+	}
+	if got[IDModelWeights].Status != StatusPass || strings.Contains(got[IDModelWeights].Detail, "local-text") {
+		t.Fatal(got[IDModelWeights])
 	}
 }
 

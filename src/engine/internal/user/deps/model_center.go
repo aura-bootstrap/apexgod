@@ -182,8 +182,8 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 		return degraded("中心身份或健康未确认，证据未知")
 	}
 	if id == IDModelComponents {
-		ids := []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream"}
-		note := "音色组件可选；Whisper/VAD 为高光可选项；LLM/VLM 本版不启用"
+		ids := []string{"demucs-runner", "seedvc-runner", "whisper-batch", "whisper-stream", "llama-runtime"}
+		note := "音色组件可选；Whisper/VAD 为高光可选项；LLM（llama-runtime/local-text）为高光评分必需；VLM 视觉复核保留未启用"
 		if mode == ModeAI {
 			ids = []string{"haar-consumer"}
 			note = "Haar 数据由 Go 消费；其他本地组件非当前模式，不要求安装；不替代人脸服务探针"
@@ -259,8 +259,8 @@ func projectModelCenter(id, mode string, edition Edition, s Snapshot, err error,
 	if s.InventoryInstanceID != s.InstanceID || !s.Complete || s.Stale || s.RegistryRevision != s.InventoryRevision || s.FinishedAt.IsZero() || s.FinishedAt.After(now) {
 		return degraded("上次盘点不完整或已失效（重启/登记变化/盘点缺失），权重未确认")
 	}
-	ids := []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad"}
-	note := "音色可选（Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；LLM/VLM 仅盘点、本版不启用；Haar 非当前模式"
+	ids := []string{"demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "whisper-asr", "whisper-vad", "local-text"}
+	note := "音色可选（Demucs FT 四组成；Seed-VC 需 Whisper Small/CAMPPlus/BigVGAN）；Whisper/VAD 高光可选；local-text 为高光评分必需；VLM 视觉复核保留未启用；Haar 非当前模式"
 	if mode == ModeAI {
 		ids = []string{"haar-frontal", "haar-profile"}
 		note = "Haar 数据由 Go 消费，不替代远端/本地生成服务的人脸健康信号；其他本地模型非当前模式，不要求安装；LLM/VLM 本版不启用"

@@ -52,7 +52,7 @@ func TestAdminModelCenterDeps(t *testing.T) {
 func TestAdminModelCenterEvidence(t *testing.T) {
 	now := time.Now().UTC()
 	s := Snapshot{Schema: 1, Installed: true, Accessible: true, Identity: "confirmed", Health: "healthy", InstanceID: "instance", Build: "build", ObservedAt: now, InventoryID: "inventory", InventoryInstanceID: "instance", FinishedAt: now, Complete: true}
-	for _, id := range []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer"} {
+	for _, id := range []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer", "llama-runtime"} {
 		s.Components = append(s.Components, ComponentSummary{ID: id, Manifest: true, Platform: true, Files: true, Integrity: true, Startup: true, BuildBound: true, ProtocolVerified: true})
 	}
 	for _, id := range []string{"whisper-asr", "whisper-vad", "local-text", "local-vision", "demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "haar-frontal", "haar-profile"} {
@@ -101,9 +101,16 @@ func TestAdminModelCenterEvidence(t *testing.T) {
 	}
 	// demucs/seedvc 属可选扩展:缺席不阻断只读交付盘点。
 	bad = s
-	bad.Components = []ComponentSummary{s.Components[0], s.Components[1], s.Components[2], s.Components[5]}
+	bad.Components = []ComponentSummary{s.Components[0], s.Components[1], s.Components[2], s.Components[5], s.Components[6]}
 	res = projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now)
 	if res.Status != StatusPass || !strings.Contains(res.Detail, "可选未安装") {
+		t.Fatal(res)
+	}
+	// llama-runtime 纳入只读交付盘点:缺席同样降级预警。
+	bad = s
+	bad.Components = append([]ComponentSummary(nil), s.Components[:6]...)
+	res = projectModelCenter(IDModelComponents, ModeAI, EditionAdmin, bad, nil, now)
+	if res.Status != StatusDegraded || !strings.Contains(res.Detail, "llama-runtime") {
 		t.Fatal(res)
 	}
 }
