@@ -747,6 +747,33 @@ func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
 	}
 }
 
+// window 校验下限取窗口下限而非上限:高光导出的短区间(3–20s)在窗口模式下
+// 不得被「小于裁剪下限=窗口上限」拦死。双端逐字一致。
+func TestRunSourcesWindowMinDurUsesWindowMin(t *testing.T) {
+	cfg := sourceTestConfig()
+	cfg.Clip.Cropping.Mode = "window"
+	cfg.Clip.Cropping.WindowDurationSec.Min = 3
+	cfg.Clip.Cropping.WindowDurationSec.Max = 20
+	st := newFakeSourceStore(1, nil, nil)
+	ops := newFakeSourceOps()
+	ops.probeDur["hl.mp4"] = 12
+	var gotMinDur float64
+	ops.validateMaster = func(_ context.Context, _ *ffmpeg.Runner, _ string, minDur float64) error {
+		gotMinDur = minDur
+		if 12 < minDur {
+			return fmt.Errorf("母带时长 12s 小于裁剪下限 %.0fs", minDur)
+		}
+		return nil
+	}
+	sources := []SourceVersion{{Seq: 1, Path: "hl.mp4"}}
+	if err := runQueueForTest(t, cfg, sources, SourceOptions{}, st, ops); err != nil {
+		t.Fatal(err)
+	}
+	if gotMinDur != 3 {
+		t.Fatalf("window 校验下限=%v, 期望窗口下限 3", gotMinDur)
+	}
+}
+
 func TestRunSourcesSingleVersionPerSeqAndPendingUsesSourceCount(t *testing.T) {
 	cfg := sourceTestConfig()
 	// only len(sources) drives Pending; there is no per-config version count here

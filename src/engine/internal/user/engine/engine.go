@@ -334,7 +334,8 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 	stageProgress(events, -1)
 	minDur := cfg.Clip.Cropping.MaxHeadTrimSec + 1
 	if cfg.Clip.Cropping.Mode == "window" {
-		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Max)
+		// window 校验下限取窗口下限:母带不超窗口上限时 dedup 回退片头微裁(等同 full)。
+		minDur = float64(cfg.Clip.Cropping.WindowDurationSec.Min)
 	}
 	if cfg.MasterFile != "" {
 		// 用户原文件:校验不合格只报错,绝不删除

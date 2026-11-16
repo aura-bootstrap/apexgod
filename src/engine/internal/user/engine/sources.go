@@ -239,7 +239,9 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	stageProgress(events, -1)
 	minDur := sourceCfg.Clip.Cropping.MaxHeadTrimSec + 1
 	if sourceCfg.Clip.Cropping.Mode == "window" {
-		minDur = float64(sourceCfg.Clip.Cropping.WindowDurationSec.Max)
+		// window 校验下限取窗口下限:母带不超窗口上限时 dedup 回退片头微裁(等同 full),
+		// 取 max 会把高光导出的 3–20s 短区间全部拦死。
+		minDur = float64(sourceCfg.Clip.Cropping.WindowDurationSec.Min)
 	}
 	// raw 由目录/重导出钩子管理，传统校验失败时引擎绝不删除它。
 	if err := ops.validateMaster(ctx, r, prepared.source.Path, minDur); err != nil {
