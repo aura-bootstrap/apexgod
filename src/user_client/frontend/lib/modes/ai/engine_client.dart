@@ -229,9 +229,6 @@ class EngineClient {
   /// 手动重试 ffmpeg 就绪流水线(检查/安装进行中时引擎回 409)。
   Future<void> ffmpegRecheck() async => _postJson('/api/ffmpeg/recheck');
 
-  Future<Map<String, dynamic>> openModelCenter() =>
-      _postJson('/api/model-center/open', const {});
-
   // ---- 授权码 ----
 
   /// 当前授权状态(授权码/机器码出参已脱敏)。

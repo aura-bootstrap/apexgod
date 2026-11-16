@@ -66,10 +66,6 @@ class HighlightParamsApi extends AdminApi {
       {'health_state': 'ready'};
 
   @override
-  Future<Map<String, dynamic>> openModelCenter() async =>
-      {'health_state': 'ready'};
-
-  @override
   Future<Session> login(String user, String password) async =>
       Session('token', user, 'admin');
 

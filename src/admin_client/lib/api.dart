@@ -325,9 +325,6 @@ class AdminApi {
   Future<Map<String, dynamic>> modelCenterStatus() =>
       _modelCenterRequest('GET', 'status');
 
-  Future<Map<String, dynamic>> openModelCenter() =>
-      _modelCenterRequest('POST', 'open');
-
   /// 整机资源占用(CPU/GPU/MEM),状态栏每秒轮询;原始 JSON,非 admin 信封。
   Future<Map<String, dynamic>> resourceUsage() async {
     final client = (clientFactory ?? http.Client.new)();

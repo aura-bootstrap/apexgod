@@ -34,7 +34,6 @@ class _FakeDeps {
 Widget _harness(
   WorkMode current,
   _FakeDeps fake, {
-  Future<void> Function()? onOpenModelCenter,
   VoidCallback? onManageLicense,
 }) =>
     MaterialApp(
@@ -45,7 +44,6 @@ Widget _harness(
           child: DepsCheckCapsule(
             currentMode: current,
             onCheckDeps: fake.handler,
-            onOpenModelCenter: onOpenModelCenter,
             onManageLicense: onManageLicense,
           ),
         ),
@@ -637,34 +635,20 @@ void main() {
 
   testWidgets('中心动作按钮按注入回调显示并触发', (tester) async {
     final fake = _FakeDeps();
-    var opens = 0;
     var manages = 0;
     await tester.pumpWidget(_harness(
       WorkMode.ai,
       fake,
-      onOpenModelCenter: () async {
-        opens++;
-      },
       onManageLicense: () {
         manages++;
       },
     ));
     await _openDialog(tester);
-    expect(find.byKey(const Key('deps-open-model-center')), findsNothing);
     expect(find.byKey(const Key('deps-manage-license')), findsNothing);
 
     await tester.tap(find.byKey(const Key('deps-tab-model')));
     await tester.pump();
-    final open = find.byKey(const Key('deps-open-model-center'));
-    expect(open, findsOneWidget);
-    expect(
-      find.descendant(of: open, matching: find.text('打开模型中心 ↗')),
-      findsOneWidget,
-    );
     expect(find.byKey(const Key('deps-manage-license')), findsNothing);
-    await tester.tap(open);
-    await tester.pump();
-    expect(opens, 1);
 
     await tester.tap(find.byKey(const Key('deps-tab-license')));
     await tester.pump();
@@ -674,14 +658,12 @@ void main() {
       find.descendant(of: manage, matching: find.text('管理授权')),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('deps-open-model-center')), findsNothing);
     await tester.tap(manage);
     await tester.pump();
     expect(manages, 1);
 
     await tester.tap(find.byKey(const Key('deps-tab-resource')));
     await tester.pump();
-    expect(find.byKey(const Key('deps-open-model-center')), findsNothing);
     expect(find.byKey(const Key('deps-manage-license')), findsNothing);
   });
 
@@ -692,7 +674,6 @@ void main() {
     for (final center in DepsCenter.values) {
       await tester.tap(find.byKey(Key('deps-tab-${center.name}')));
       await tester.pump();
-      expect(find.byKey(const Key('deps-open-model-center')), findsNothing);
       expect(find.byKey(const Key('deps-manage-license')), findsNothing);
     }
   });

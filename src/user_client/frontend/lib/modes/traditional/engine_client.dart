@@ -125,9 +125,6 @@ class EngineClient {
   Future<Map<String, dynamic>> modelCenterStatus() async =>
       decodeJsonObject(await _get('/api/model-center/status'));
 
-  Future<Map<String, dynamic>> openModelCenter() =>
-      _postJson('/api/model-center/open', const {});
-
   Future<HighlightExportPolicyResponse> highlightExportPolicy() async =>
       HighlightExportPolicyResponse.fromJson(
           decodeJsonObject(await _get('/api/highlight-export-policy')));

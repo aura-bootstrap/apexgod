@@ -23,15 +23,3 @@ Future<void> openModelCenterUrl(Object? value) async {
   final uri = validateModelCenterUrl(value);
   await system.openModelCenter(uri.toString());
 }
-
-/// 依赖检查「打开模型中心」动作:经引擎确认并取回回环 URL 后打开;
-/// 中心为外部服务(无 URL)时仅确认可用。失败抛错,由调用方提示。
-Future<void> openModelCenterViaEngine(
-  Future<Map<String, dynamic>> Function() open,
-) async {
-  final status = await open().timeout(const Duration(seconds: 25));
-  final url = status['url'];
-  if (url is String && url.isNotEmpty) {
-    await openModelCenterUrl(url);
-  }
-}

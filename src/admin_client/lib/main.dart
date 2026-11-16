@@ -5,7 +5,6 @@ import 'config_def.dart';
 import 'deps_check.dart';
 import 'engine_bootstrap.dart';
 import 'error_widget_capture.dart';
-import 'model_center.dart';
 import 'pages/audit_page.dart';
 import 'pages/cards_page.dart';
 import 'pages/change_password_page.dart';
@@ -584,13 +583,6 @@ class _AdminShellState extends State<AdminShell> {
           onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
           themeColor: widget.themeColor,
           onThemeColorChanged: widget.onThemeColorChanged,
-          onOpenModelCenter: () async {
-            try {
-              await openModelCenterViaEngine(st.api.openModelCenter);
-            } catch (e) {
-              if (context.mounted) TopToast.show(context, '打开模型中心失败：$e', error: true);
-            }
-          },
           onManageLicense: () {
             Navigator.of(context).pop();
             _onNav(st.isRoot ? 'users' : 'password');
@@ -614,13 +606,6 @@ class _AdminShellState extends State<AdminShell> {
         onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
         themeColor: widget.themeColor,
         onThemeColorChanged: widget.onThemeColorChanged,
-        onOpenModelCenter: () async {
-          try {
-            await openModelCenterViaEngine(st.api.openModelCenter);
-          } catch (e) {
-            if (context.mounted) TopToast.show(context, '打开模型中心失败：$e', error: true);
-          }
-        },
         onManageLicense: () {
           Navigator.of(context).pop();
           _onNav(st.isRoot ? 'users' : 'password');
@@ -765,7 +750,6 @@ class _StatusBar extends StatelessWidget {
   final DepsCheckHandler onCheckDeps;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
-  final Future<void> Function()? onOpenModelCenter;
   final VoidCallback? onManageLicense;
   final double cpuUsage;
   final double gpuUsage;
@@ -776,7 +760,6 @@ class _StatusBar extends StatelessWidget {
     required this.onCheckDeps,
     this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
-    this.onOpenModelCenter,
     this.onManageLicense,
     this.cpuUsage = 0,
     this.gpuUsage = 0,
@@ -810,7 +793,6 @@ class _StatusBar extends StatelessWidget {
           DepsCheckCapsule(
             currentMode: currentMode,
             onCheckDeps: onCheckDeps,
-            onOpenModelCenter: onOpenModelCenter,
             onManageLicense: onManageLicense,
           ),
           const SizedBox(width: 8),

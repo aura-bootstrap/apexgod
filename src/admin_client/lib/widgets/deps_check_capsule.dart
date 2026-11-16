@@ -34,14 +34,12 @@ const Map<DepsCenter, String> _kCenterDescriptions = {
 class DepsCheckCapsule extends StatelessWidget {
   final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
-  final Future<void> Function()? onOpenModelCenter;
   final VoidCallback? onManageLicense;
 
   const DepsCheckCapsule({
     super.key,
     required this.currentMode,
     required this.onCheckDeps,
-    this.onOpenModelCenter,
     this.onManageLicense,
   });
 
@@ -59,7 +57,6 @@ class DepsCheckCapsule extends StatelessWidget {
           context,
           currentMode: currentMode,
           onCheckDeps: onCheckDeps,
-          onOpenModelCenter: onOpenModelCenter,
           onManageLicense: onManageLicense,
         ),
         customBorder: const StadiumBorder(),
@@ -94,7 +91,6 @@ void showDepsCheckDialog(
   BuildContext context, {
   required WorkMode currentMode,
   required DepsCheckHandler onCheckDeps,
-  Future<void> Function()? onOpenModelCenter,
   VoidCallback? onManageLicense,
 }) {
   showDialog<void>(
@@ -102,7 +98,6 @@ void showDepsCheckDialog(
     builder: (_) => _DepsCheckDialog(
       currentMode: currentMode,
       onCheckDeps: onCheckDeps,
-      onOpenModelCenter: onOpenModelCenter,
       onManageLicense: onManageLicense,
     ),
   );
@@ -111,13 +106,11 @@ void showDepsCheckDialog(
 class _DepsCheckDialog extends StatefulWidget {
   final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
-  final Future<void> Function()? onOpenModelCenter;
   final VoidCallback? onManageLicense;
 
   const _DepsCheckDialog({
     required this.currentMode,
     required this.onCheckDeps,
-    this.onOpenModelCenter,
     this.onManageLicense,
   });
 
@@ -282,7 +275,6 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
                   center: _activeCenter,
                   rows: _centerRows(_activeCenter),
                   streaming: _streaming,
-                  onOpenModelCenter: widget.onOpenModelCenter,
                   onManageLicense: widget.onManageLicense,
                 ),
               ),
@@ -509,13 +501,11 @@ class _DepsCenterOverview extends StatelessWidget {
   final DepsCenter center;
   final List<DepsRow> rows;
   final bool streaming;
-  final Future<void> Function()? onOpenModelCenter;
   final VoidCallback? onManageLicense;
   const _DepsCenterOverview({
     required this.center,
     required this.rows,
     required this.streaming,
-    this.onOpenModelCenter,
     this.onManageLicense,
   });
 
@@ -634,22 +624,6 @@ class _DepsCenterOverview extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  if (center == DepsCenter.model && onOpenModelCenter != null)
-                    TextButton(
-                      key: const Key('deps-open-model-center'),
-                      onPressed: () => onOpenModelCenter!(),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 26),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        foregroundColor: color,
-                        textStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      child: const Text('打开模型中心 ↗'),
-                    ),
                   if (center == DepsCenter.license && onManageLicense != null)
                     TextButton(
                       key: const Key('deps-manage-license'),

@@ -62,18 +62,11 @@ class _TrackApi extends AdminApi {
   final detailRequests = <String>[];
   final rollbackRequests = <({ConfigTrack track, int version})>[];
   int modelCenterStatusCalls = 0;
-  int modelCenterOpenCalls = 0;
 
   @override
   Future<Map<String, dynamic>> modelCenterStatus() async {
     modelCenterStatusCalls++;
     throw StateError('模型中心状态暂不可用');
-  }
-
-  @override
-  Future<Map<String, dynamic>> openModelCenter() async {
-    modelCenterOpenCalls++;
-    throw StateError('模型中心未安装');
   }
 
   final locks = <ConfigTrack, List<ParamLockEntry>>{};
