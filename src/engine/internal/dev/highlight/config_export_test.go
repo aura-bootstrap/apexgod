@@ -40,14 +40,12 @@ func TestExportDefaultsAndValidation(t *testing.T) {
 		})
 	}
 	edge := DefaultConfig()
-	edge.Scoring.Model = "qwen2.5:3b"
 	edge.Export = &ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 3, Default: 3}}
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法导出边界值被拒绝: %v", err)
 	}
 	// 旧配置（无导出域）仍然合法：指针为空时跳过校验。
 	old := DefaultConfig()
-	old.Scoring.Model = "qwen2.5:3b"
 	old.Export = nil
 	if err := old.Validate(); err != nil {
 		t.Fatalf("无导出域的旧配置必须仍然合法: %v", err)
@@ -138,12 +136,10 @@ func TestAnalysisDefaultsAlignAdminTable(t *testing.T) {
 	batch := DefaultConfig()
 	batch.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 	batch.Analysis = legacy
-	batch.Scoring.Model = "qwen2.5:3b"
 	if err := batch.Validate(); err != nil {
 		t.Fatalf("管理版 legacy 默认值未通过批处理链校验: %v", err)
 	}
 	streamCfg := DefaultConfig()
-	streamCfg.Scoring.Model = "qwen2.5:3b"
 	if err := streamCfg.Validate(); err != nil {
 		t.Fatalf("管理版流式默认值未通过流式链校验: %v", err)
 	}

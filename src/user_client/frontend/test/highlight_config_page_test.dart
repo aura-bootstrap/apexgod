@@ -153,17 +153,37 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('历史解码与回环验证仍可用于旧快照，不改变默认路由', () {
-    final fresh = HighlightConfig.fromJson(const {'version': 0, 'scoring': {}});
-    expect(fresh.modelExecution, 'local');
-    expect(fresh.scoring.model, isEmpty);
+  test('历史解码只保留链路与只读引用，直连/云端字段不再是可配置面', () {
+    // 新档默认音频文本流式链;历史视觉链判为 legacy。
+    final fresh = HighlightConfig.fromJson(const {'version': 0});
+    expect(fresh.analysisChain, highlightAudioTextStreamChain);
+    expect(fresh.isLegacy, isFalse);
     final old = HighlightConfig.fromJson(const {
-      'version': 4, 'scoring': {'provider': 'volcano', 'vision_enabled': true},
+      'version': 4,
+      'analysis_chain': highlightLegacyChain,
+      'scoring': {'provider': 'volcano', 'vision_enabled': true},
+      'model_execution': 'cloud',
+      'score_route': 'highlight_api',
     });
-    expect(old.modelExecution, 'cloud');
     expect(old.isLegacy, isTrue);
-    expect(validateHighlightLoopbackUrl('http://[::1]:11434/v1'), isNull);
-    expect(validateHighlightLoopbackUrl('https://example.com/v1'), isNotNull);
-    expect(validateHighlightModel(''), isNotNull);
+    // 已删除的子域既不解析也不投影,历史字节只作证据。
+    expect(old.toJson().containsKey('scoring'), isFalse);
+    expect(old.toJson().containsKey('model_execution'), isFalse);
+    expect(old.toJson().containsKey('score_route'), isFalse);
+
+    // 历史执行档一律折叠为不可续跑的 legacy,ConfigRef 原样保留。
+    final legacy = HighlightTaskSnapshot.fromParams(jsonEncode({
+      'highlight_execution': {
+        'model_execution': 'local',
+        'score_route': 'loopback',
+        'config_ref': {
+          'track': 'traditional', 'version': 4,
+          'sha256': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        },
+      },
+    }));
+    expect(legacy.kind, HighlightSnapshotKind.legacy);
+    expect(legacy.configRef.version, 4);
+    expect(legacy.configRef.complete, isTrue);
   });
 }

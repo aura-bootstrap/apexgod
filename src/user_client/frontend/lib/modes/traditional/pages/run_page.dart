@@ -49,8 +49,6 @@ class _RunPageState extends State<RunPage> {
         task?.highlight == true
             ? highlightDiagnostic(
                 e,
-                execution: snapshot?.modelExecution ?? '',
-                localVision: snapshot?.localVision ?? false,
                 ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
               )
             : e.message,

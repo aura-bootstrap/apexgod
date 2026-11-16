@@ -16,8 +16,7 @@ void main() {
     }));
     client.attach('http://127.0.0.1:9999', 'local');
     await client.modelCenterStatus();
-    await client.modelCenterCapabilities();
     expect((await client.openModelCenter())['url'], 'http://127.0.0.1:12345/');
-    expect(calls, ['GET /api/model-center/status', 'GET /api/model-center/capabilities', 'POST /api/model-center/open']);
+    expect(calls, ['GET /api/model-center/status', 'POST /api/model-center/open']);
   });
 }

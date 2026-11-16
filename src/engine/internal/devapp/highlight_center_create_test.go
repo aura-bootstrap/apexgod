@@ -24,7 +24,6 @@ import (
 func saveCenterPolicyConfig(t *testing.T, s *server, export *highlight.ExportConfig) highlight.Config {
 	t.Helper()
 	cfg := highlight.DefaultConfig()
-	cfg.Scoring.Model = "ep-test-model"
 	cfg.Export = export
 	saved, _, err := s.highlightManager().Save(context.Background(), cfg, "")
 	if err != nil {
@@ -558,26 +557,25 @@ func TestCenterCreateVADRejectsBeforeWrites(t *testing.T) {
 	}
 }
 
-func TestCenterFreezeStreamVisionAndLegacy(t *testing.T) {
+func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 	s, p, caps := centerCreateFixture(t)
 	public, err := s.highlightManager().LoadPublic()
 	if err != nil {
 		t.Fatal(err)
 	}
-	public.Local.VADModelPath = `W:\private\vad.bin`
+	public.Local.SceneThreshold = 0.42
 	frozen, code := freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{})
 	if code != "" || frozen.VADEnabled || len(frozen.Bindings) != 2 {
 		t.Fatalf("%s %+v", code, frozen)
 	}
+	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Local.SubtitleEnabled {
+		t.Fatalf("冻结媒体未取本机值: %+v", frozen.Media)
+	}
+	// 视觉复核开关是代码常量:本机配置已无独立视觉直连子域,不得再被请求开启。
+	if frozen.VisionEnabled {
+		t.Fatal("视觉开关必须恒为代码常量 false")
+	}
 	caps.Capabilities[0].State = integration.CapabilityBusy
-	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "" {
-		t.Fatal(code)
-	}
-	public.LocalVision.Enabled = true
-	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "center_binding_missing" {
-		t.Fatal(code)
-	}
-	caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{Scene: "highlight.vision", State: integration.CapabilityAvailable, Binding: &integration.ExecutionBindingRef{Scene: "highlight.vision", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: &integration.ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: domain.CenterLlamaProtocol}})
 	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "" {
 		t.Fatal(code)
 	}

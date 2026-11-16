@@ -30,8 +30,7 @@ func newHighlightTaskTestServer(t *testing.T) *server {
 }
 
 func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
-	s := newHighlightTaskTestServer(t)
-	seedHighlightModel(t, s.highlightManager(), engineCloudHighlightConfig())
+	s, policy, _ := centerCreateFixture(t)
 
 	src := filepath.Join(s.exeDir, "episodes")
 	post := func(body string) *httptest.ResponseRecorder {
@@ -55,7 +54,8 @@ func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 		t.Fatalf("门禁失败仍写数据库: %+v", tasks)
 	}
 
-	response := post(`{"task_mode":"highlight","name":"高光项目","src_dir":` + jsonq(src) + `,"episode_files":["第1集.mp4"],"target":4}`)
+	ref, _ := json.Marshal(policy.PolicyRef)
+	response := post(`{"task_mode":"highlight","name":"高光项目","src_dir":` + jsonq(src) + `,"episode_files":["第1集.mp4"],"target":4,"model_execution":"center","export_policy_ref":` + string(ref) + `}`)
 	if response.Code != 201 {
 		t.Fatalf("高光创建失败: %d %s", response.Code, response.Body.String())
 	}
@@ -70,10 +70,13 @@ func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 		t.Fatalf("高光任务记录: %+v", tk)
 	}
 	mode, err := config.SnapshotTaskMode([]byte(tk.ParamsJSON))
-	if err != nil || mode != store.TaskModeHighlight || !strings.Contains(tk.ParamsJSON, `"task_target":4`) || !strings.Contains(tk.ParamsJSON, `"highlight":{"local":`) {
-		t.Fatalf("高光快照未固化模式/目标/本地配置: %s (%v)", tk.ParamsJSON, err)
+	if err != nil || mode != store.TaskModeHighlight || !strings.Contains(tk.ParamsJSON, `"task_target":4`) || !strings.Contains(tk.ParamsJSON, `"highlight_center_execution"`) {
+		t.Fatalf("高光快照未固化模式/目标/中心执行域: %s (%v)", tk.ParamsJSON, err)
 	}
-	for _, forbidden := range []string{"SecretARN", "SecretVersionID", "api_key", `"analysis"`, `"scoring"`} {
+	if strings.Contains(tk.ParamsJSON, `"highlight":`) {
+		t.Fatalf("中心任务仍固化本机高光块: %s", tk.ParamsJSON)
+	}
+	for _, forbidden := range []string{"SecretARN", "SecretVersionID", "api_key", `"scoring"`, "whisper_cli_path", "whisper_model_path", "vad_model_path"} {
 		if strings.Contains(tk.ParamsJSON, forbidden) {
 			t.Fatalf("创建时提前写入服务器域 %s: %s", forbidden, tk.ParamsJSON)
 		}
@@ -85,8 +88,7 @@ func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 }
 
 func TestHighlightTaskCreateDirectoryOnlyScansSupportedVideos(t *testing.T) {
-	s := newHighlightTaskTestServer(t)
-	seedHighlightModel(t, s.highlightManager(), engineCloudHighlightConfig())
+	s, policy, _ := centerCreateFixture(t)
 
 	src := filepath.Join(s.exeDir, "directory-only")
 	if err := os.MkdirAll(src, 0o700); err != nil {
@@ -97,7 +99,8 @@ func TestHighlightTaskCreateDirectoryOnlyScansSupportedVideos(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	body := `{"task_mode":"highlight","name":"目录高光","src_dir":` + jsonq(src) + `,"target":2}`
+	ref, _ := json.Marshal(policy.PolicyRef)
+	body := `{"task_mode":"highlight","name":"目录高光","src_dir":` + jsonq(src) + `,"target":2,"model_execution":"center","export_policy_ref":` + string(ref) + `}`
 	response := httptest.NewRecorder()
 	s.routes().ServeHTTP(response, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(body)))
 	if response.Code != 201 {
@@ -151,14 +154,23 @@ func TestStandardTaskLegacyRequestAndTaskInfoUnchanged(t *testing.T) {
 
 func TestTaskModeRestoreUsesSnapshotNotGlobalConfig(t *testing.T) {
 	local := config.DefaultLocal()
-	local.Highlight.Local.WhisperModelPath = `W:\global\changed.bin`
+	local.Highlight.Local.SceneThreshold = 0.9
 	standardParams, _ := config.MarshalTaskSnapshot(local, store.TaskModeStandard, 2)
 	standard := &store.Task{ID: 1, Mode: store.TaskModeStandard, ParamsJSON: string(standardParams)}
 	if mode, err := taskModeFromTask(standard); err != nil || mode != store.TaskModeStandard {
 		t.Fatalf("普通任务被全局高光配置污染: %s %v", mode, err)
 	}
-	highlightParams, _ := config.MarshalTaskSnapshot(local, store.TaskModeHighlight, 2)
-	highlight := &store.Task{ID: 2, Mode: store.TaskModeHighlight, ParamsJSON: string(highlightParams)}
+	highlightParams, err := config.MarshalTaskSnapshot(local, store.TaskModeHighlight, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := engineHighlightConfig()
+	public.Version = 1
+	frozenParams, err := config.WithCenterSnapshotHighlightExecution(string(highlightParams), public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	highlight := &store.Task{ID: 2, Mode: store.TaskModeHighlight, ParamsJSON: frozenParams}
 	if mode, err := taskModeFromTask(highlight); err != nil || mode != store.TaskModeHighlight {
 		t.Fatalf("高光快照恢复失败: %s %v", mode, err)
 	}
@@ -166,7 +178,7 @@ func TestTaskModeRestoreUsesSnapshotNotGlobalConfig(t *testing.T) {
 	if err := s.startTaskRun(highlight); !errors.Is(err, errFFmpegNotReady) {
 		t.Fatalf("高光应进入自身执行链并先通过 ffmpeg 就绪门禁: %v", err)
 	}
-	mismatch := &store.Task{ID: 3, Mode: store.TaskModeStandard, ParamsJSON: string(highlightParams)}
+	mismatch := &store.Task{ID: 3, Mode: store.TaskModeStandard, ParamsJSON: frozenParams}
 	if _, err := taskModeFromTask(mismatch); err == nil {
 		t.Fatal("列与快照模式不一致必须拒绝")
 	}
@@ -295,25 +307,27 @@ func TestTaskRunErrorMessagePreservesUnknownAndStandardErrors(t *testing.T) {
 }
 
 // 管理版经 resolve 下发的跳过评分开关必须落进执行分析配置，且本地覆盖层不得把它丢掉。
-func TestPublicHighlightConfigCarriesScoringSelectionDisabled(t *testing.T) {
+func TestPublicHighlightAnalysisCarriesScoringSelectionDisabled(t *testing.T) {
 	public := highlightapi.DefaultStreamPublicConfig()
 	public.ScoringSelectionDisabled = true
-	resolved, err := publicHighlightConfig(public)
+	analysis, err := publicHighlightAnalysis(public)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !resolved.Analysis.ScoringSelectionDisabled {
-		t.Fatalf("resolve 开关未进入执行分析配置: %+v", resolved.Analysis)
+	if !analysis.ScoringSelectionDisabled {
+		t.Fatalf("resolve 开关未进入执行分析配置: %+v", analysis)
 	}
 	s := newHighlightTaskTestServer(t)
+	resolved := engineHighlightConfig()
+	resolved.Analysis = analysis
 	if overlaid := s.applyLocalHighlightOverlay(resolved); !overlaid.Analysis.ScoringSelectionDisabled {
 		t.Fatalf("本地覆盖层丢掉了服务器下发的开关: %+v", overlaid.Analysis)
 	}
-	off, err := publicHighlightConfig(highlightapi.DefaultStreamPublicConfig())
+	off, err := publicHighlightAnalysis(highlightapi.DefaultStreamPublicConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if off.Analysis.ScoringSelectionDisabled {
+	if off.ScoringSelectionDisabled {
 		t.Fatal("关闭态被误读为开启")
 	}
 }
@@ -352,7 +366,7 @@ func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
 	if loaded.HighlightOverride.MinHighlightsPerEpisode == nil || *loaded.HighlightOverride.MinHighlightsPerEpisode != 0 {
 		t.Fatalf("覆盖层把 0 当成未设置: %+v", loaded.HighlightOverride)
 	}
-	public := engineLocalHighlightConfig()
+	public := engineHighlightConfig()
 	public.Version = 1
 	public.Analysis.MinHighlightsPerEpisode = 3
 	overlaid := s.applyLocalHighlightOverlay(public)
@@ -363,7 +377,7 @@ func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frozenJSON, err := config.WithLocalHighlightExecution(string(params), overlaid)
+	frozenJSON, err := config.WithCenterSnapshotHighlightExecution(string(params), overlaid)
 	if err != nil {
 		t.Fatal(err)
 	}

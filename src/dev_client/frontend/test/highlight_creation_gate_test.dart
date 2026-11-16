@@ -11,26 +11,14 @@ import 'package:fengshen_dev_client/modes/traditional/models.dart';
 
 import 'highlight_center_snapshot_test.dart' show policyJson;
 
-const _reason = '当前版本暂停自定义 URL 模型接入，中心本期仅提供盘点，尚未接通模型推理；不会自动切换到云端。';
-
+/// 模型推理一律经客户端模型中心:创建面只剩导出策略门禁,
+/// 公开高光配置与能力面都不再参与创建判定。
 class _Fixture {
   final requests = <http.Request>[];
-  Map<String, dynamic> publicConfig = {
-    'version': 3,
-    'scoring': {'provider': 'volcano'},
-    'model_execution': 'cloud',
-    'score_route': 'highlight_api',
-    'local_vision': {'enabled': false},
-  };
-  Map<String, dynamic> capabilities = {
-    'custom_url_model_configurable': false,
-    'center_inference_available': false,
-    'reason': _reason,
-  };
-  int? readFailure;
   int? policyFailure;
   Map<String, dynamic> policy = policyJson();
   bool rejectCreate = false;
+  bool rejectRun = false;
   late final EngineClient client;
   late final AppState state;
 
@@ -39,26 +27,33 @@ class _Fixture {
       requests.add(request);
       expect(request.headers['X-Fengshen-Token'], 'local-test-token');
       final path = request.url.path;
-      if (request.method == 'GET' && path == '/api/highlight-config') {
-        return _json({'config': publicConfig}, readFailure ?? 200);
-      }
-      if (request.method == 'GET' && path == '/api/model-center/capabilities') {
-        return _json(capabilities, readFailure ?? 200);
-      }
       if (request.method == 'GET' && path == '/api/highlight-export-policy') {
         return _json(policy, policyFailure ?? 200);
       }
       if (request.method == 'POST' && path == '/api/tasks') {
         if (rejectCreate) {
           return _json({
-            'code': 'center_inference_unavailable',
-            'error': {'code': 'center_inference_unavailable', 'message': _reason},
+            'code': 'highlight_analysis_chain_invalid',
+            'error': {
+              'code': 'highlight_analysis_chain_invalid',
+              'message': 'highlight_analysis_chain_invalid api_key=secret 台词原文',
+            },
           }, 422);
         }
         return _json({'task': {'id': 42, 'status': 'created'}});
       }
       if (request.method == 'POST' && path == '/api/tasks/17/run') {
         expect(jsonDecode(request.body), isEmpty);
+        if (rejectRun) {
+          return _json({
+            'code': 'highlight_legacy_snapshot_unsupported',
+            'error': {
+              'code': 'highlight_legacy_snapshot_unsupported',
+              'message':
+                  'highlight_legacy_snapshot_unsupported api_key=secret 台词原文 provider=volcano',
+            },
+          }, 422);
+        }
         return _json({'status': 'queued'});
       }
       if (request.method == 'GET' && path == '/api/tasks') {
@@ -82,20 +77,18 @@ class _Fixture {
   List<http.Request> get creates => requests.where((r) =>
       r.method == 'POST' && r.url.path == '/api/tasks').toList();
 
-  Future<TaskInfo> createHighlight({bool runNow = false, String name = ''}) =>
-      state.createTask(taskMode: TaskMode.highlight, srcDir: r'W:\fixture',
-          name: name, runNow: runNow);
-
   Future<TaskInfo> createCenter({
     int? seconds = 37,
     HighlightExportPolicyRef? ref,
     String name = '',
+    bool runNow = false,
   }) =>
       state.createTask(
           taskMode: TaskMode.highlight,
           modelExecution: 'center',
           srcDir: r'W:\fixture',
           name: name,
+          runNow: runNow,
           exportDurationSec: seconds,
           exportPolicyRef: ref ?? HighlightExportPolicyResponse.fromJson(policy).policyRef);
 }
@@ -104,123 +97,78 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
     jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
 
 void main() {
-  for (final provider in ['volcano', 'deepseek']) {
-    test('$provider cloud creates despite both center capabilities being false', () async {
-      final f = _Fixture();
-      f.publicConfig['scoring'] = {'provider': provider};
-      await f.createHighlight();
-      expect(f.creates, hasLength(1));
-      expect(f.requests.take(2).map((r) => r.url.path), [
-        '/api/highlight-config', '/api/model-center/capabilities',
-      ]);
-      expect(jsonDecode(f.creates.single.body)['task_mode'], 'highlight');
-      expect(jsonDecode(f.creates.single.body), isNot(contains('highlight_execution')));
-      expect(f.requests.every((r) => !r.url.path.endsWith('/cloud')), isTrue);
-    });
-  }
-
-  final localRoutes = <String, Map<String, dynamic>>{
-    'provider': {'scoring': {'provider': ' LOCAL '}},
-    'execution': {'model_execution': 'local'},
-    'score route': {'score_route': 'loopback'},
-    'vision on cloud': {'local_vision': {'enabled': true}},
-  };
-  for (final route in localRoutes.entries) {
-    for (final capability in ['custom_url_model_configurable', 'center_inference_available']) {
-      test('${route.key} refuses before POST when $capability is false', () async {
-        final f = _Fixture();
-        f.publicConfig.addAll(route.value);
-        f.capabilities.addAll({
-          'custom_url_model_configurable': true,
-          'center_inference_available': true,
-          capability: false,
-        });
-        final before = jsonEncode(f.publicConfig);
-        await expectLater(f.createHighlight(runNow: true, name: '复制新建'),
-            throwsA(isA<ApiException>().having((e) => e.status, 'status', 422)
-                .having((e) => highlightDiagnostic(e), 'reason', _reason)));
-        expect(f.creates, isEmpty);
-        expect(f.requests.any((r) => r.method == 'POST'), isFalse);
-        expect(f.state.selectedTaskId, 0);
-        expect(f.state.taskList, isEmpty);
-        expect(jsonEncode(f.publicConfig), before);
-      });
-    }
-  }
-
-  test('only false capabilities block local, not an unconditional local prohibition', () async {
+  test('中心高光创建只读导出策略,不读公开高光配置也不读能力面', () async {
     final f = _Fixture();
-    f.publicConfig['model_execution'] = 'local';
-    f.capabilities.addAll({
-      'custom_url_model_configurable': true,
-      'center_inference_available': true,
-    });
-    await f.createHighlight();
-    expect(f.creates, hasLength(1));
-  });
-
-  test('ordinary creation reads neither public highlight config nor capabilities', () async {
-    final f = _Fixture()..readFailure = 503;
-    await f.state.createTask(srcDir: r'W:\ordinary');
-    expect(f.creates, hasLength(1));
-    expect(jsonDecode(f.creates.single.body), isNot(contains('task_mode')));
-    expect(f.requests.any((r) => r.url.path.contains('highlight-config') ||
-        r.url.path.contains('capabilities')), isFalse);
-  });
-
-  for (final snapshot in [null, {'model_execution': 'local', 'local_vision': {'enabled': true}}]) {
-    test('old resume bypasses creation gate with snapshot=$snapshot', () async {
-      final f = _Fixture()..readFailure = 503;
-      final task = TaskInfo.fromJson({
-        'id': 17, 'task_mode': 'highlight', 'status': 'stopped',
-        'params_json': jsonEncode({if (snapshot != null) 'highlight_execution': snapshot}),
-      });
-      f.state.taskList = [task];
-      final before = task.highlightSnapshot;
-      expect(await f.state.runTask(17), 'queued');
-      expect(f.requests.any((r) => r.url.path.contains('highlight-config') ||
-          r.url.path.contains('capabilities')), isFalse);
-      expect(f.creates, isEmpty);
-      expect(task.highlightSnapshot, before);
-    });
-  }
-
-  test('failed preflight read never sends create', () async {
-    final f = _Fixture()..readFailure = 503;
-    await expectLater(f.createHighlight(), throwsA(isA<ApiException>()));
-    expect(f.creates, isEmpty);
-  });
-
-  test('backend rejection after cloud preflight retains inventory-only diagnostic', () async {
-    final f = _Fixture()..rejectCreate = true;
-    await expectLater(f.createHighlight(), throwsA(isA<ApiException>()
-        .having((e) => highlightDiagnostic(e), 'reason', _reason)));
-    expect(f.creates, hasLength(1));
-  });
-
-  test('capability diagnostic wins over local/vision/snapshot classification and redacts', () {
-    expect(highlightDiagnostic(
-      'center_inference_unavailable local_vision snapshot api_key=secret',
-      execution: 'local', localVision: true, ambiguousSnapshot: true,
-    ), _reason);
-  });
-
-  test('显式中心高光绕过 inventory-only 闸:本地路由+两项能力 false 仍放行', () async {
-    final f = _Fixture();
-    f.publicConfig['model_execution'] = 'local';
-    f.publicConfig['local_vision'] = {'enabled': true};
     await f.createCenter();
     expect(f.creates, hasLength(1));
     expect(f.requests.any((r) => r.url.path == '/api/highlight-config'), isFalse);
+    expect(f.requests.any((r) => r.url.path.contains('capabilities')), isFalse);
     expect(f.requests.take(2).map((r) => r.url.path),
-        ['/api/highlight-export-policy', '/api/model-center/capabilities']);
+        ['/api/highlight-export-policy', '/api/tasks']);
     final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
     expect(body['task_mode'], 'highlight');
     expect(body['model_execution'], 'center');
     expect(body['export_duration_sec'], 37);
     expect(body['export_policy_ref'],
         HighlightExportPolicyResponse.fromJson(f.policy).policyRef.toJson());
+    expect(body, isNot(contains('highlight_execution')));
     expect(f.state.selectedTaskId, 42);
+  });
+
+  test('普通任务创建不读任何高光面', () async {
+    final f = _Fixture()..policyFailure = 503;
+    await f.state.createTask(srcDir: r'W:\ordinary');
+    expect(f.creates, hasLength(1));
+    expect(jsonDecode(f.creates.single.body), isNot(contains('task_mode')));
+    expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
+  });
+
+  for (final snapshot in [
+    null,
+    {'version': 12, 'model_execution': 'local', 'score_route': 'loopback'},
+    {'version': 12, 'model_execution': 'cloud', 'score_route': 'direct'},
+  ]) {
+    test('续跑不读创建闸也不改写冻结快照 snapshot=$snapshot', () async {
+      final f = _Fixture()..policyFailure = 503;
+      final task = TaskInfo.fromJson({
+        'id': 17, 'task_mode': 'highlight', 'status': 'stopped',
+        'params_json': jsonEncode({if (snapshot != null) 'highlight': snapshot}),
+      });
+      f.state.taskList = [task];
+      final before = jsonEncode(task.highlightSnapshot?.version);
+      expect(await f.state.runTask(17), 'queued');
+      expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
+      expect(f.creates, isEmpty);
+      expect(jsonEncode(task.highlightSnapshot?.version), before);
+    });
+  }
+
+  test('历史执行档续跑被拒:稳定码与可读文案都认,秘密与台词不外泄', () async {
+    final f = _Fixture()..rejectRun = true;
+    final task = TaskInfo.fromJson({
+      'id': 17, 'task_mode': 'highlight', 'status': 'stopped',
+      'params_json': jsonEncode({
+        'highlight': {'version': 12, 'model_execution': 'cloud'},
+      }),
+    });
+    f.state.taskList = [task];
+    await expectLater(
+      f.state.runTask(17),
+      throwsA(isA<ApiException>()
+          .having((e) => e.status, 'status', 422)
+          .having((e) => highlightDiagnostic(e), 'reason',
+              highlightLegacySnapshotMessage)),
+    );
+    final diagnostic = diagnoseHighlightError(
+      ApiException(422, highlightLegacySnapshotMessage,
+          'highlight_legacy_snapshot_unsupported'),
+      ambiguousSnapshot: task.hasAmbiguousHighlightSnapshot,
+    );
+    expect(diagnostic.category, HighlightDiagnosticCategory.legacySnapshot);
+    expect(diagnostic.message, contains('请用当前版本重新创建高光任务'));
+    expect(diagnostic.message, isNot(contains('secret')));
+    expect(diagnostic.message, isNot(contains('volcano')));
+    expect(f.creates, isEmpty);
   });
 
   test('中心高光不传时长时省略 export_duration_sec,策略引用仍必带', () async {
@@ -254,7 +202,7 @@ void main() {
     expect(f.requests.any((r) => r.method == 'POST'), isFalse);
   });
 
-  test('中心策略读取失败:不发创建也不回落旧闸文案', () async {
+  test('中心策略读取失败:不发创建', () async {
     final f = _Fixture()..policyFailure = 503;
     await expectLater(f.createCenter(), throwsA(isA<ApiException>()
         .having((e) => e.status, 'status', 503)));
@@ -262,10 +210,12 @@ void main() {
     expect(f.requests.any((r) => r.url.path == '/api/highlight-config'), isFalse);
   });
 
-  test('中心创建被引擎拒绝时保留原始错误码,不改写为 inventory-only', () async {
+  test('中心创建被引擎拒绝时保留原始错误码并脱敏', () async {
     final f = _Fixture()..rejectCreate = true;
     await expectLater(f.createCenter(), throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'center_inference_unavailable')));
+        .having((e) => e.code, 'code', 'highlight_analysis_chain_invalid')
+        .having((e) => highlightDiagnostic(e), 'reason',
+            '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。')));
     expect(f.creates, hasLength(1));
   });
 }

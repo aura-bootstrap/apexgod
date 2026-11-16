@@ -53,12 +53,9 @@ class _RunPageState extends State<RunPage> {
     if (task?.isHighlight != true) {
       return error is ApiException ? error.message : error.toString();
     }
-    final snapshot = task!.highlightSnapshot;
     return highlightDiagnostic(
       error,
-      execution: snapshot?.modelExecution ?? '',
-      localVision: snapshot?.localVisionEnabled ?? false,
-      ambiguousSnapshot: task.hasAmbiguousHighlightSnapshot,
+      ambiguousSnapshot: task!.hasAmbiguousHighlightSnapshot,
     );
   }
 

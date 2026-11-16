@@ -16,6 +16,27 @@ import (
 	"fengshen-slicer/engine/highlight/scoring"
 )
 
+// centerExecutionFixture 构造唯一合法的执行身份:中心链 + schema2 冻结导出。
+func centerExecutionFixture(chain domain.AnalysisChain) catalog.Execution {
+	policy := domain.DraftExportPolicy()
+	_, hash, err := domain.CanonicalExportPolicy(policy)
+	if err != nil {
+		panic(err)
+	}
+	return catalog.Execution{
+		AnalysisChain: chain, AudioFeatureSchema: domain.AudioFeatureSchemaV1,
+		PromptVersion:  domain.AudioTextPromptV1,
+		ModelExecution: domain.ModelExecutionCenter, ScoreRoute: domain.ScoreRouteCenter,
+		Center: &catalog.CenterExecutionIdentity{
+			SnapshotSHA256: strings.Repeat("a", 64),
+			Export: domain.FrozenExport{
+				DurationSec: 60, Policy: policy,
+				PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 7, SHA256: hash},
+			},
+		},
+	}
+}
+
 func newStreamTargetTest(t *testing.T, options TargetCoordinatorOptions) (*TargetCoordinator, *catalog.StreamStore, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -24,16 +45,7 @@ func newStreamTargetTest(t *testing.T, options TargetCoordinatorOptions) (*Targe
 		t.Fatal(err)
 	}
 	store := catalog.NewStreamStore(root)
-	execution := catalog.Execution{
-		DevelopmentConfigVersion: 1,
-		AnalysisChain:            domain.AnalysisChainAudioTextStreamV1,
-		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
-		PromptVersion:            domain.AudioTextPromptV1,
-		ModelExecution:           domain.ModelExecutionLocal,
-		ScoreRoute:               domain.ScoreRouteLoopback,
-		LocalConfigVersion:       1,
-		LocalConfigSHA256:        strings.Repeat("a", 64),
-	}
+	execution := centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1)
 	if _, err := store.Create("stream-task", strings.Repeat("b", 64), execution); err != nil {
 		t.Fatal(err)
 	}

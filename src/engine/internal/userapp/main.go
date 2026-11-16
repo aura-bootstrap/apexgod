@@ -27,7 +27,6 @@ import (
 	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/secret"
-	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/build"
@@ -242,7 +241,6 @@ type server struct {
 	configRoot                    string
 	binDir                        string
 	fontsDir                      string
-	voicesDir                     string
 	assets                        assetclient.Assets
 	assetsErr                     error
 	runner                        *ffmpeg.Runner
@@ -296,12 +294,10 @@ type server struct {
 	highlightSecrets secret.Store
 	highlightConfig  *config.HighlightConfigManager
 
-	// 高光完整模拟的私有边界测试缝；nil 始终保持生产 FFmpeg、字幕/Whisper 和传统引擎实现。
-	highlightMediaFactory       func(string, string, float64) highlightTaskMedia
-	highlightTranscriberFactory func(config.HighlightLocalCfg, string, string) transcript.Transcriber
-	highlightAudioFactory       func(string, string) (audio.AudioPreparer, audio.Analyzer)
-	highlightRunSources         highlightRunSourcesFunc
-	highlightScorerFactory      highlightScorerFactoryFunc
+	// 高光完整模拟的私有边界测试缝；nil 始终保持生产 FFmpeg、音频与传统引擎实现。
+	highlightMediaFactory func(string, string, float64) highlightTaskMedia
+	highlightAudioFactory func(string, string) (audio.AudioPreparer, audio.Analyzer)
+	highlightRunSources   highlightRunSourcesFunc
 }
 
 func newServer(exeDir, cfgPath string) *server {
@@ -333,7 +329,7 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	configRoot := filepath.Dir(cfgPath)
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, configRoot: configRoot, binDir: binDir,
-		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
+		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
 		assets: assets, assetsErr: assetsErr,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),

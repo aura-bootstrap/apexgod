@@ -1,10 +1,10 @@
 package devapp
 
-// 高光双模式回归(tasks 7.1-7.9):跳过评分(直裁)与完整评分两条路径都必须能
-// 跑通。直裁语义来自共享 pipeline(ScoringSelectionDisabled):不评分、全部候选
-// 入选、忽略每集上限与全局目标;完整评分语义:门槛→安全切点→达标即停。
-// 开发版与用户版共用同一 pipeline,故本文件用本地链跑完整管线,中心链另验
-// 投影(导出区间→候选上下限派生、绑定门禁、export_override)。
+// 高光双模式回归:跳过评分(直裁)与完整评分两条路径都必须能跑通。直裁语义来自
+// 共享 pipeline(ScoringSelectionDisabled):不评分、全部候选入选、忽略每集上限与
+// 全局目标;完整评分语义:门槛→安全切点→达标即停。开发版与用户版共用同一
+// pipeline,故本文件直接跑管线验双模式,中心链另验投影(导出区间→候选上下限派生、
+// 绑定门禁、export_override)。
 
 import (
 	"context"
@@ -16,21 +16,20 @@ import (
 
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/pipeline"
-	"fengshen-slicer/engine/highlight/scoring/scoringtest"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/dev/config"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
 )
 
-// dualModeAudioTextConfig 把快照钉在本地音频文本批处理链:模拟夹具的转写/音频
+// dualModeAudioTextConfig 把快照钉在中心音频文本批处理链:模拟夹具的转写/音频
 // 钩子只覆盖批处理链,流式链需要真实 whisper-stream CLI(由实测覆盖)。
 func dualModeAudioTextConfig(skipScoring bool) func(*localhighlight.Config) {
 	return func(cfg *localhighlight.Config) {
 		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
 		cfg.PromptVersion = domain.AudioTextPromptV1
-		cfg.ModelExecution = string(domain.ModelExecutionLocal)
-		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
+		cfg.ModelExecution = string(domain.ModelExecutionCenter)
+		cfg.ScoreRoute = string(domain.ScoreRouteCenter)
 		cfg.Analysis.CandidateMinSec = 5
 		cfg.Analysis.CandidateTargetSec = 10
 		cfg.Analysis.CandidateMaxSec = 30
@@ -41,84 +40,6 @@ func dualModeAudioTextConfig(skipScoring bool) func(*localhighlight.Config) {
 		cfg.Analysis.MinHighlightsPerEpisode = 1
 		cfg.Analysis.MaxHighlightsPerEpisode = 1
 		cfg.Analysis.ScoringSelectionDisabled = skipScoring
-	}
-}
-
-// 直裁与完整评分跑同一夹具、同一素材、同一目标数,只有执行模式开关不同。
-func TestHighlightDualModeLocalAudioTextPipeline(t *testing.T) {
-	for _, mode := range []struct {
-		name        string
-		skipScoring bool
-	}{
-		{"direct_cut", true},
-		{"full_scoring", false},
-	} {
-		t.Run(mode.name, func(t *testing.T) {
-			sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-			saved := sim.saveConfigWith(t, localhighlight.ProviderLocal, "local-audio-text", scoringtest.TestAPIKey, false,
-				dualModeAudioTextConfig(mode.skipScoring))
-			if saved.Analysis.ScoringSelectionDisabled != mode.skipScoring {
-				t.Fatalf("执行模式开关未落快照: %+v", saved.Analysis)
-			}
-			episode := writeDualModeEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-			sim.media.duration = 150
-			task := sim.createTask(t, "dual-mode", "full", 1, episode)
-			events, err := sim.run(context.Background(), task)
-			if err != nil {
-				t.Fatalf("%s 运行失败: %v; events=%+v", mode.name, err, events)
-			}
-			catalogValue := readHighlightCatalog(t, task)
-			manifest := readHighlightManifest(t, task)
-			if len(catalogValue.Selected) == 0 || len(manifest.Highlights) != len(catalogValue.Selected) {
-				t.Fatalf("%s 未出片: selected=%d manifest=%d", mode.name, len(catalogValue.Selected), len(manifest.Highlights))
-			}
-			if catalogValue.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 ||
-				catalogValue.Execution.ScoreRoute != domain.ScoreRouteLoopback {
-				t.Fatalf("%s 执行身份漂移: %+v", mode.name, catalogValue.Execution)
-			}
-			// 转写与音频分析在两种模式下都必须执行(直裁只跳过评分,不跳过转写)。
-			if len(sim.audio.requests) == 0 || len(sim.analyzer.prepared) == 0 {
-				t.Fatalf("%s 转写/音频分析被跳过: prepare=%d analyze=%d", mode.name, len(sim.audio.requests), len(sim.analyzer.prepared))
-			}
-			if sim.traditional.invocationCount() == 0 || len(sim.media.exports) == 0 {
-				t.Fatalf("%s 出片链未执行: traditional=%d exports=%d", mode.name, sim.traditional.invocationCount(), len(sim.media.exports))
-			}
-			for _, export := range sim.media.exports {
-				if export.EndSec <= export.StartSec {
-					t.Fatalf("%s 导出区间非法: %+v", mode.name, export)
-				}
-			}
-			assertHighlightSourcesRemoved(t, task)
-			assertNoHighlightSecrets(t, sim)
-
-			records := sim.mock.records()
-			if mode.skipScoring {
-				// 直裁:零评分调用,但数量策略与评分路径一致(目标 1/每集上限 1)。
-				if len(records) != 0 {
-					t.Fatalf("直裁仍调用评分: %+v", records)
-				}
-				if len(catalogValue.Selected) != 1 {
-					t.Fatalf("直裁应受全局目标与每集上限约束,selected=%d", len(catalogValue.Selected))
-				}
-				if summary := readHighlightSummary(t, task, len(catalogValue.Selected)); summary.TargetShortfall != 0 {
-					t.Fatalf("直裁不应记目标缺口: %+v", summary)
-				}
-				return
-			}
-			// 完整评分:必须真的评分,且达标即停(目标 1 → 只选 1 条)。
-			if len(records) == 0 {
-				t.Fatal("完整评分未调用评分")
-			}
-			for _, record := range records {
-				if record.Model != "local-audio-text" {
-					t.Fatalf("评分模型漂移: %+v", record)
-				}
-			}
-			if len(catalogValue.Selected) != 1 {
-				t.Fatalf("完整评分应达标即停,selected=%d", len(catalogValue.Selected))
-			}
-			assertActualPlan(t, sim, task, 1, 1)
-		})
 	}
 }
 

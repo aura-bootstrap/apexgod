@@ -90,6 +90,9 @@ func TestStartTaskRunLegacySnapshotSkipsParamsLibrary(t *testing.T) {
 	}
 	legacy := config.Default()
 	legacy.OutName = "旧任务-{seq:03d}.mp4"
+	// 本例只验参数库链路:旧任务不开音色,故不需要中心音色绑定。需要模型却没有
+	// 冻结绑定的历史任务另有 fail-closed 用例覆盖。
+	legacy.Dedup.AudioTimbre.Enabled = false
 	raw, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +116,7 @@ func TestStartTaskRunLegacySnapshotSkipsParamsLibrary(t *testing.T) {
 	s.stopAllRunsForTest()
 }
 
-// legacy 高光快照(highlight 键 + local/loopback)行为逐字不变:直用快照、不碰
+// 旧全量高光快照(highlight 键,无 center_execution)行为逐字不变:直用快照、不碰
 // 参数库、不过授权闸、也不进中心分派。夹具同样把参数库写成损坏 payload。
 func TestStartTaskRunLegacyHighlightSnapshotUnchanged(t *testing.T) {
 	s, src := newChainTestServer(t, false)
@@ -123,7 +126,6 @@ func TestStartTaskRunLegacyHighlightSnapshotUnchanged(t *testing.T) {
 	legacy := config.Default()
 	legacy.SrcDir = src
 	exec := localhighlight.DefaultConfig()
-	exec.Scoring.Model = "local-audio-text"
 	exec.Version = 1 // 旧任务快照恒带冻结时的配置版本
 	execRaw, err := json.Marshal(exec)
 	if err != nil {

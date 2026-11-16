@@ -140,9 +140,17 @@ func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCre
 		modelCenterError(w, http.StatusBadRequest, "request_invalid", "中心契约包含重复、空值、未知字段或多余 JSON")
 		return false
 	}
-	if req.ModelExecution != "center" || req.TaskMode != "highlight" {
+	if req.ModelExecution != "center" {
 		modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "执行和导出字段仅适用于显式中心高光任务")
 		return false
+	}
+	if req.TaskMode != "highlight" {
+		// 传统任务只冻结音色绑定;导出时长与策略引用是高光专属契约。
+		if len(req.ExportDurationSec) > 0 || req.ExportPolicyRef != nil {
+			modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "导出字段仅适用于显式中心高光任务")
+			return false
+		}
+		return true
 	}
 	if len(req.ExportDurationSec) > 0 {
 		var seconds int
@@ -235,20 +243,14 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var centerExecution *highlight.FrozenCenterExecution
-	if mode == store.TaskModeHighlight && req.ModelExecution == "center" {
+	if mode == store.TaskModeHighlight {
+		if req.ModelExecution != "center" {
+			modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "高光任务的模型推理只支持中心执行位置")
+			return
+		}
 		var ok bool
 		centerExecution, ok = s.prepareCenterHighlight(w, r, req)
 		if !ok {
-			return
-		}
-	} else if mode == store.TaskModeHighlight {
-		public, err := s.highlightManager().LoadPublic()
-		if err != nil {
-			writeHighlightConfigError(w, err)
-			return
-		}
-		if customHighlightRoute(public) || public.LocalVision.Enabled {
-			writeModelCapabilityError(w, "center_inference_unavailable")
 			return
 		}
 	}
@@ -286,6 +288,16 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	if errs := cfg.Validate(); len(errs) > 0 {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
+	}
+	// 传统任务的音色分离/转换一律经中心:显式请求中心执行时先冻结绑定,再落快照。
+	// 与用户版同一请求驱动契约;未显式请求的历史任务在引擎侧 fail-closed。
+	var centerTimbre *highlight.FrozenCenterTimbre
+	if mode != store.TaskModeHighlight && req.ModelExecution == "center" {
+		var ok bool
+		centerTimbre, ok = s.prepareCenterTimbre(w, r, cfg)
+		if !ok {
+			return
+		}
 	}
 	// 快照只含本地投影(与用户版同构):七域参数运行时从本地参数库取,绝不落快照。
 	// 高光执行策略仅高光任务固化(来自 dataRoot highlightManager,不进参数库);
@@ -336,6 +348,17 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if snapErr != nil {
 			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_center_execution_invalid", "中心高光快照无效")
+			return
+		}
+	}
+	if centerTimbre != nil {
+		var encoded []byte
+		encoded, snapErr = highlight.MarshalFrozenCenterTimbre(*centerTimbre)
+		if snapErr == nil {
+			snap, snapErr = config.WithCenterTimbre(snap, encoded)
+		}
+		if snapErr != nil {
+			modelCenterError(w, http.StatusUnprocessableEntity, "center_timbre_invalid", "中心音色快照无效")
 			return
 		}
 	}
@@ -457,7 +480,19 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			}
 			cfg = local
 		} else {
-			local, err := config.DecodeLocal(raw)
+			if _, terr := config.CenterTimbreFromTask(tk.ParamsJSON); terr != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, terr)
+			}
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &object); err != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+			}
+			delete(object, "center_timbre")
+			localRaw, merr := json.Marshal(object)
+			if merr != nil {
+				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, merr)
+			}
+			local, err := config.DecodeLocal(localRaw)
 			if err != nil {
 				return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 			}
@@ -522,6 +557,22 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			}
 		} else if err := s.validateHighlightTaskStart(cfg); err != nil {
 			return err
+		}
+	}
+	// 传统任务的中心音色契约:启动期严格解码冻结绑定。需要模型却没有绑定的任务
+	// 由引擎侧 ProcessWithModels fail-closed,不回落 sidecar、不静默降级 DSP。
+	var centerTimbre *highlight.FrozenCenterTimbre
+	if mode != store.TaskModeHighlight {
+		timbreRaw, terr := config.CenterTimbreFromTask(tk.ParamsJSON)
+		if terr != nil {
+			return fmt.Errorf("任务 %d 音色执行快照损坏: %w", tk.ID, terr)
+		}
+		if timbreRaw != nil {
+			frozen, derr := highlight.DecodeFrozenCenterTimbre(timbreRaw)
+			if derr != nil {
+				return fmt.Errorf("任务 %d 中心音色快照无效: %w", tk.ID, derr)
+			}
+			centerTimbre = &frozen
 		}
 	}
 	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
@@ -636,6 +687,10 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			}
 			// 高光链就地用合并态运行,秘方域在 cfg 自身上,zeroize 只清投影副本
 			cfg.ZeroizeCore()
+		} else if centerTimbre != nil {
+			runErr = runCenterTaskToCompletion(events, func(inner chan<- engine.Event) error {
+				return s.runCenterTimbreTask(ctx, tk, cfg, vf, taskInfo, inner, *centerTimbre)
+			})
 		} else {
 			runErr = engine.Run(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, events)
 		}

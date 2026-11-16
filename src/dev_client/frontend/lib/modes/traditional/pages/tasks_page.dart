@@ -117,13 +117,10 @@ class _TasksPageState extends State<TasksPage> {
               : '任务 #${tk.id} 已开始运行');
       st.openTask(tk.id); // 跳运行页看详情
     } on ApiException catch (e) {
-      final snapshot = tk.highlightSnapshot;
       _toast(
         tk.isHighlight
             ? highlightDiagnostic(
                 e,
-                execution: snapshot?.modelExecution ?? '',
-                localVision: snapshot?.localVisionEnabled ?? false,
                 ambiguousSnapshot: tk.hasAmbiguousHighlightSnapshot,
               )
             : e.message,

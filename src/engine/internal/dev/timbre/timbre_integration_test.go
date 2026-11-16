@@ -35,7 +35,10 @@ func TestProcessMuxValidateIntegration(t *testing.T) {
 	}
 
 	cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
-	out, rep := Process(ctx, r, cfg, src, dir, "128k", func(string, ...any) {})
+	out, rep, err := ProcessWithModels(ctx, r, cfg, src, dir, "128k", func(string, ...any) {}, nil)
+	if err != nil {
+		t.Fatalf("DSP 直通路径失败: %v", err)
+	}
 	if out == src {
 		t.Fatalf("直通路径也应产出新文件: %s", out)
 	}

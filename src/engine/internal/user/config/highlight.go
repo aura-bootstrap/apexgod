@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -15,21 +13,11 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 )
 
-// HighlightLocalCfg 仅包含用户设备上的媒体、字幕、转写与缓存设置。
-// 模型 Provider 凭据永远不属于该结构，也不会进入用户版任务快照。
+// HighlightLocalCfg 仅包含用户设备上的媒体与字幕设置。转写/评分/视觉模型一律经
+// 客户端模型中心,本机不再承载任何模型路径、线程数或缓存目录。
 type HighlightLocalCfg struct {
-	SubtitleEnabled    bool   `json:"subtitle_enabled"`
-	TranscriptCacheDir string `json:"transcript_cache_dir"`
-	WhisperCLIPath     string `json:"whisper_cli_path"`
-	// WhisperStreamCLIPath 指向 audio_text_stream_v1 链专用的流式 whisper.cpp
-	// CLI；whisper_cli_path 继续仅供批处理转写。它是本机路径：不进入公开
-	// Ref() 哈希，也不进入任何服务器快照，仅随本机任务快照冻结供检查点恢复
-	// 校验流式后端与模型身份。omitempty 保证旧配置的 canonical 哈希不变。
-	WhisperStreamCLIPath string  `json:"whisper_stream_cli_path,omitempty"`
-	WhisperModelPath     string  `json:"whisper_model_path"`
-	VADModelPath         string  `json:"vad_model_path"`
-	WhisperThreads       int     `json:"whisper_threads"`
-	SceneThreshold       float64 `json:"scene_threshold"`
+	SubtitleEnabled bool    `json:"subtitle_enabled"`
+	SceneThreshold  float64 `json:"scene_threshold"`
 }
 
 // HighlightAnalysisCfg 与 highlightapi.PublicConfig / billing HighlightConfig
@@ -91,20 +79,9 @@ type HighlightAnalysisCfg struct {
 	OverlapMinConfidence        float64 `json:"overlap_min_confidence,omitempty"`
 }
 
-// HighlightScoringCfg 是服务器公开评分配置。密钥、SecretARN 和 SecretVersionID
-// 有意不在用户版类型系统中出现。
-type HighlightScoringCfg struct {
-	Provider      string `json:"provider"`
-	BaseURL       string `json:"base_url"`
-	Model         string `json:"model"`
-	TimeoutSec    int    `json:"timeout_sec"`
-	VisionEnabled bool   `json:"vision_enabled"`
-}
-
 type HighlightCfg struct {
 	Local    HighlightLocalCfg    `json:"local"`
 	Analysis HighlightAnalysisCfg `json:"analysis"`
-	Scoring  HighlightScoringCfg  `json:"scoring"`
 }
 
 // HighlightLocalOverrideCfg 是用户版本地高光覆盖层,取管理版 analysis 的子集
@@ -162,10 +139,7 @@ type HighlightConfigRef struct {
 	SecretRevision string `json:"secret_revision"`
 }
 
-var (
-	highlightRevisionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	highlightModelPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
-)
+var highlightRevisionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 func (r HighlightConfigRef) Validate() error {
 	if r.Track != "traditional" {
@@ -189,17 +163,17 @@ func (r HighlightConfigRef) Validate() error {
 type HighlightExecutionSnapshot struct {
 	Local     HighlightLocalCfg    `json:"local"`
 	Analysis  HighlightAnalysisCfg `json:"analysis"`
-	Scoring   HighlightScoringCfg  `json:"scoring"`
 	ConfigRef HighlightConfigRef   `json:"config_ref"`
 
-	AnalysisChain      string                  `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema string                  `json:"audio_feature_schema,omitempty"`
-	PromptVersion      string                  `json:"prompt_version,omitempty"`
-	ModelExecution     string                  `json:"model_execution,omitempty"`
-	ScoreRoute         string                  `json:"score_route,omitempty"`
-	LocalConfigVersion int64                   `json:"local_config_version,omitempty"`
-	LocalConfigSHA256  string                  `json:"local_config_sha256,omitempty"`
-	LocalVision        HighlightLocalVisionCfg `json:"local_vision"`
+	AnalysisChain      string `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
+	PromptVersion      string `json:"prompt_version,omitempty"`
+	ModelExecution     string `json:"model_execution,omitempty"`
+	ScoreRoute         string `json:"score_route,omitempty"`
+	// 本机配置身份翻档机制已删除,这两字段只为历史任务快照字节保留可读落点:
+	// 新快照恒不写入,历史值原样解码留证,不参与任何运行判定。
+	LocalConfigVersion int64  `json:"local_config_version,omitempty"`
+	LocalConfigSHA256  string `json:"local_config_sha256,omitempty"`
 }
 
 // CenterExecutionBinding freezes opaque binding and component identities, not
@@ -273,33 +247,9 @@ func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// legacyHighlightAnalysisWire 省略每集保底:该字段属音频文本链,不得写入旧视觉
-// 执行快照。nil 指针在嵌入遮蔽下整字段消失,其余字段顺序与字节保持不变。
-type legacyHighlightAnalysisWire struct {
-	HighlightAnalysisCfg
-	MinHighlightsPerEpisode *int `json:"min_highlights_per_episode,omitempty"`
-}
-
-// legacyHighlightExecutionWire 只含旧视觉快照实际携带的字段:audio_text 身份域
-// 全为零值且带 omitempty,故字节与升级前逐字一致。
-type legacyHighlightExecutionWire struct {
-	Local       HighlightLocalCfg           `json:"local"`
-	Analysis    legacyHighlightAnalysisWire `json:"analysis"`
-	Scoring     HighlightScoringCfg         `json:"scoring"`
-	ConfigRef   HighlightConfigRef          `json:"config_ref"`
-	LocalVision HighlightLocalVisionCfg     `json:"local_vision"`
-}
-
 func MarshalHighlightExecution(snapshot HighlightExecutionSnapshot) ([]byte, error) {
 	if err := snapshot.Validate(); err != nil {
 		return nil, err
-	}
-	if IsLegacyHighlightExecution(snapshot) {
-		snapshot.Analysis.MinHighlightsPerEpisode = 0
-		return json.Marshal(legacyHighlightExecutionWire{
-			Local: snapshot.Local, Analysis: legacyHighlightAnalysisWire{HighlightAnalysisCfg: snapshot.Analysis},
-			Scoring: snapshot.Scoring, ConfigRef: snapshot.ConfigRef, LocalVision: snapshot.LocalVision,
-		})
 	}
 	return json.Marshal(snapshot)
 }
@@ -318,12 +268,7 @@ func DecodeHighlightExecution(data []byte) (HighlightExecutionSnapshot, error) {
 }
 
 func DefaultHighlightLocal() HighlightLocalCfg {
-	return HighlightLocalCfg{
-		SubtitleEnabled:    true,
-		TranscriptCacheDir: "highlight-cache",
-		WhisperThreads:     4,
-		SceneThreshold:     0.3,
-	}
+	return HighlightLocalCfg{SubtitleEnabled: true, SceneThreshold: 0.3}
 }
 
 func DefaultHighlightCore() HighlightCfg {
@@ -338,50 +283,19 @@ func DefaultHighlightCore() HighlightCfg {
 			DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3,
 			CandidateWorkers: 2,
 		},
-		Scoring: HighlightScoringCfg{
-			Provider: "volcano", BaseURL: "https://ark.cn-beijing.volces.com/api/v3",
-			Model: "doubao-vision-pro-32k", TimeoutSec: 120, VisionEnabled: true,
-		},
 	}
 }
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
-
-// validateHighlightLocalPaths 校验本机 Whisper 路径配对。prefix 区分两个入口的
-// 字段命名：config.json 用 highlight.local.，高光档案用 local.。
-func validateHighlightLocalPaths(local HighlightLocalCfg, prefix string) []FieldError {
-	cli := strings.TrimSpace(local.WhisperCLIPath)
-	stream := strings.TrimSpace(local.WhisperStreamCLIPath)
-	model := strings.TrimSpace(local.WhisperModelPath)
-	var errs []FieldError
-	add := func(field, msg string) { errs = append(errs, FieldError{Field: prefix + field, Msg: msg}) }
-	if cli != "" && model == "" {
-		add("whisper_cli_path", "Whisper CLI 与模型路径须同时填写")
-	}
-	if stream != "" && model == "" {
-		add("whisper_stream_cli_path", "流式 Whisper CLI 需要同时填写 whisper_model_path")
-	}
-	if model != "" && cli == "" && stream == "" {
-		add("whisper_model_path", "Whisper 模型路径须搭配批处理或流式 Whisper CLI")
-	}
-	if strings.TrimSpace(local.VADModelPath) != "" && cli == "" && stream == "" {
-		add("vad_model_path", "配置 VAD 前须同时填写 Whisper CLI 与模型路径")
-	}
-	return errs
-}
 
 func (c *Config) validateHighlight() []FieldError {
 	var errs []FieldError
 	add := func(field, msg string) { errs = append(errs, FieldError{Field: field, Msg: msg}) }
 	local := c.Highlight.Local
 	if local != (HighlightLocalCfg{}) {
-		if local.WhisperThreads < 0 || local.WhisperThreads > 64 {
-			add("highlight.local.whisper_threads", "须为 0..64 的整数(0=自动)")
-		}
 		if !finite(local.SceneThreshold) || local.SceneThreshold < 0.05 || local.SceneThreshold > 0.95 {
 			add("highlight.local.scene_threshold", "镜头阈值须为 0.05..0.95 的有限数")
 		}
-		errs = append(errs, validateHighlightLocalPaths(local, "highlight.local.")...)
 	}
 
 	a := c.Highlight.Analysis
@@ -441,24 +355,6 @@ func (c *Config) validateHighlight() []FieldError {
 		}
 	}
 
-	s := c.Highlight.Scoring
-	if s != (HighlightScoringCfg{}) {
-		if s.Provider != "volcano" && s.Provider != "deepseek" {
-			add("highlight.scoring.provider", "只能是 volcano 或 deepseek")
-		}
-		if err := validateHighlightBaseURL(s.BaseURL); err != nil {
-			add("highlight.scoring.base_url", err.Error())
-		}
-		if !highlightModelPattern.MatchString(s.Model) {
-			add("highlight.scoring.model", "须为 1..256 位合法模型标识")
-		}
-		if s.TimeoutSec < 1 || s.TimeoutSec > 600 {
-			add("highlight.scoring.timeout_sec", "须为 1..600 的整数")
-		}
-		if s.Provider == "deepseek" && s.VisionEnabled {
-			add("highlight.scoring.vision_enabled", "DeepSeek 文本模型不能启用视觉输入")
-		}
-	}
 	errs = append(errs, c.validateHighlightOverride()...)
 	return errs
 }
@@ -502,23 +398,6 @@ func (c *Config) validateHighlightOverride() []FieldError {
 		}
 	}
 	return errs
-}
-
-func validateHighlightBaseURL(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.TrimSpace(raw) != raw {
-		return fmt.Errorf("须为合法 HTTPS 地址")
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("须为合法 HTTPS 地址")
-	}
-	if parsed.Scheme == "http" && (net.ParseIP(parsed.Hostname()).IsLoopback() || strings.EqualFold(parsed.Hostname(), "localhost")) {
-		return nil
-	}
-	if parsed.Scheme != "https" {
-		return fmt.Errorf("须为合法 HTTPS 地址")
-	}
-	return nil
 }
 
 func (a HighlightAnalysisCfg) IsZero() bool { return a == (HighlightAnalysisCfg{}) }

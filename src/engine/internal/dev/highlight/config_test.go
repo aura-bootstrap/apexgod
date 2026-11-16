@@ -8,54 +8,36 @@ import (
 	"strings"
 	"sync"
 	"testing"
-)
 
-func validTestConfig() Config {
-	config := DefaultConfig()
-	config.Scoring = ScoringConfig{Provider: ProviderVolcano, BaseURL: VolcanoBaseURL, Model: "ep-test-model", TimeoutSec: DefaultTimeout}
-	config.ModelExecution = "cloud"
-	config.ScoreRoute = "direct"
-	return config
-}
+	"fengshen-slicer/engine/highlight/domain"
+)
 
 func TestDefaultConfigAndValidation(t *testing.T) {
 	config := DefaultConfig()
-	if config.Local.TranscriptCacheDir != "highlight-cache" {
+	if config.Local != (LocalConfig{SubtitleEnabled: true, SceneThreshold: 0.3}) {
 		t.Fatalf("local defaults: %+v", config.Local)
 	}
-	if config.Scoring.Provider != ProviderLocal || config.Scoring.BaseURL != LocalBaseURL || config.Scoring.TimeoutSec != 120 || config.Scoring.VisionEnabled || config.Scoring.Model != "" {
-		t.Fatalf("defaults: %+v", config.Scoring)
-	}
-	if config.AnalysisChain != "audio_text_stream_v1" || config.AudioFeatureSchema != "audio_features_v1" || config.PromptVersion != "audio_text_prompt_v1" || config.ModelExecution != "local" || config.ScoreRoute != "loopback" {
+	if config.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || config.AudioFeatureSchema != domain.AudioFeatureSchemaV1 || config.PromptVersion != domain.AudioTextPromptV1 || config.ModelExecution != string(domain.ModelExecutionCenter) || config.ScoreRoute != string(domain.ScoreRouteCenter) {
 		t.Fatalf("execution defaults: %+v", config)
 	}
 	if config.Analysis != StreamAnalysisDefaults() {
 		t.Fatalf("全新安装默认分析配置须携带完整流式默认值: %+v", config.Analysis)
 	}
-	if err := config.Validate(); err == nil {
-		t.Fatal("local default accepted without an explicit model")
-	}
-	config.Scoring.Model = "qwen2.5:3b"
+	// 模型名与推理地址不再是本机配置项:默认档无需任何显式模型即可运行。
 	if err := config.Validate(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("center default rejected: %v", err)
 	}
 	for _, tc := range []struct {
 		name   string
 		mutate func(*Config)
 		field  string
 	}{
-		{"model", func(c *Config) { c.Scoring.Model = "" }, "scoring.model"},
-		{"url", func(c *Config) { c.Scoring.BaseURL = "http://example.com" }, "scoring.base_url"},
-		{"timeout", func(c *Config) { c.Scoring.TimeoutSec = 0 }, "scoring.timeout_sec"},
-		{"deepseek vision", func(c *Config) {
-			c.Scoring.Provider = ProviderDeepSeek
-			c.Scoring.BaseURL = DeepSeekBaseURL
-			c.Scoring.Model = "deepseek-chat"
-			c.Scoring.VisionEnabled = true
-		}, "scoring.vision_enabled"},
+		{"scene threshold", func(c *Config) { c.Local.SceneThreshold = 0 }, "local.scene_threshold"},
+		{"identity", func(c *Config) { c.ModelExecution = "cloud" }, "model_execution"},
+		{"chain", func(c *Config) { c.AnalysisChain = "" }, "analysis_chain"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			candidate := validTestConfig()
+			candidate := localTestConfig()
 			tc.mutate(&candidate)
 			err := candidate.Validate()
 			if err == nil || !strings.Contains(err.Error(), tc.field) {
@@ -63,36 +45,25 @@ func TestDefaultConfigAndValidation(t *testing.T) {
 			}
 		})
 	}
-	loopback := validTestConfig()
-	loopback.Scoring.BaseURL = "http://127.0.0.1:18090"
-	if err := loopback.Validate(); err != nil {
-		t.Fatalf("loopback development URL rejected: %v", err)
-	}
 }
 
 func TestHighlightLocalValidationBoundaries(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		threads   int
 		threshold float64
 		wantField string
 	}{
-		{"automatic threads", 0, 0.3, ""},
-		{"maximum threads", 64, 0.3, ""},
-		{"minimum scene threshold", 4, 0.05, ""},
-		{"maximum scene threshold", 4, 0.95, ""},
-		{"negative threads", -1, 0.3, "local.whisper_threads"},
-		{"threads above maximum", 65, 0.3, "local.whisper_threads"},
-		{"scene threshold below minimum", 4, 0.049999, "local.scene_threshold"},
-		{"scene threshold above maximum", 4, 0.950001, "local.scene_threshold"},
-		{"zero scene threshold", 4, 0, "local.scene_threshold"},
-		{"one scene threshold", 4, 1, "local.scene_threshold"},
-		{"NaN scene threshold", 4, math.NaN(), "local.scene_threshold"},
-		{"infinite scene threshold", 4, math.Inf(1), "local.scene_threshold"},
+		{"minimum scene threshold", 0.05, ""},
+		{"maximum scene threshold", 0.95, ""},
+		{"scene threshold below minimum", 0.049999, "local.scene_threshold"},
+		{"scene threshold above maximum", 0.950001, "local.scene_threshold"},
+		{"zero scene threshold", 0, "local.scene_threshold"},
+		{"one scene threshold", 1, "local.scene_threshold"},
+		{"NaN scene threshold", math.NaN(), "local.scene_threshold"},
+		{"infinite scene threshold", math.Inf(1), "local.scene_threshold"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := localTestConfig()
-			candidate.Local.WhisperThreads = test.threads
 			candidate.Local.SceneThreshold = test.threshold
 			err := candidate.Validate()
 			if test.wantField != "" {
@@ -122,7 +93,7 @@ func TestHighlightLocalValidationBoundaries(t *testing.T) {
 
 func TestConfigManagerLoadDefaultsMissingLocalFields(t *testing.T) {
 	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
-	config := validTestConfig()
+	config := localTestConfig()
 	config.Version = 1
 	raw, err := json.Marshal(config)
 	if err != nil {
@@ -133,7 +104,7 @@ func TestConfigManagerLoadDefaultsMissingLocalFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := object["local"].(map[string]any)
-	for _, field := range []string{"subtitle_enabled", "transcript_cache_dir", "whisper_threads", "scene_threshold"} {
+	for _, field := range []string{"subtitle_enabled", "scene_threshold"} {
 		delete(local, field)
 	}
 	raw, err = json.Marshal(object)
@@ -145,8 +116,7 @@ func TestConfigManagerLoadDefaultsMissingLocalFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("缺少本地字段的旧配置无法加载: %v", err)
 	}
-	defaults := DefaultConfig().Local
-	if loaded.Local.SubtitleEnabled != defaults.SubtitleEnabled || loaded.Local.TranscriptCacheDir != "highlight-cache" || loaded.Local.WhisperThreads != defaults.WhisperThreads || loaded.Local.SceneThreshold != defaults.SceneThreshold {
+	if loaded.Local != DefaultConfig().Local {
 		t.Fatalf("旧配置缺省字段未保留默认语义: %+v", loaded.Local)
 	}
 }
@@ -166,7 +136,7 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 		t.Fatalf("first version/revision: %+v", first)
 	}
 	updated := localTestConfig()
-	updated.Scoring.Model = "ep-new-model"
+	updated.Analysis.CandidateTargetSec = 14
 	second, set, err := manager.Save(ctx, updated, "")
 	if err != nil || !set || second.Version != 2 || second.SecretRevision != firstRevision {
 		t.Fatalf("blank key must retain revision: %+v set=%v err=%v", second, set, err)
@@ -179,16 +149,13 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 	if err != nil || oldSnapshot.SecretRevision != third.SecretRevision {
 		t.Fatalf("current snapshot: %+v err=%v", oldSnapshot, err)
 	}
-	oldKey, err := manager.ResolveSecret(ctx, first)
-	if err != nil || string(oldKey) != "sk-first-secret" {
-		t.Fatalf("old task key resolution changed: err=%v", err)
+	// 明文解析归模型中心;这里只校验历史修订未被轮换删除。
+	if ok, err := secrets.Status(ctx, firstRevision); err != nil || !ok {
+		t.Fatalf("old task revision dropped: ok=%v err=%v", ok, err)
 	}
-	clear(oldKey)
-	currentKey, err := manager.ResolveSecret(ctx, third)
-	if err != nil || string(currentKey) != "sk-replacement-secret" {
-		t.Fatalf("current key resolution: err=%v", err)
+	if ok, err := secrets.Status(ctx, third.SecretRevision); err != nil || !ok {
+		t.Fatalf("current revision unavailable: ok=%v err=%v", ok, err)
 	}
-	clear(currentKey)
 
 	encoded, err := json.Marshal(first)
 	if err != nil {
@@ -214,20 +181,19 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 func TestConfigManagerFailureDoesNotPartiallyUpdate(t *testing.T) {
 	ctx := context.Background()
 	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
-	if _, _, err := manager.Save(ctx, validTestConfig(), ""); err == nil {
-		t.Fatal("initial save without key accepted")
+	unknownChain := localTestConfig()
+	unknownChain.AnalysisChain = ""
+	if _, _, err := manager.Save(ctx, unknownChain, ""); err == nil {
+		t.Fatal("unknown analysis chain accepted")
 	}
 	if _, _, err := manager.Save(ctx, localTestConfig(), "sk-old"); err != nil {
 		t.Fatal(err)
 	}
 	before := readManagerConfig(t, manager)
-	invalid := validTestConfig()
-	invalid.Scoring.Provider = ProviderDeepSeek
-	invalid.Scoring.BaseURL = DeepSeekBaseURL
-	invalid.Scoring.Model = "deepseek-reasoner"
-	invalid.Scoring.VisionEnabled = true
+	invalid := localTestConfig()
+	invalid.Local.SceneThreshold = 0
 	if _, _, err := manager.Save(ctx, invalid, "sk-new"); err == nil {
-		t.Fatal("invalid provider/vision saved")
+		t.Fatal("invalid local media saved")
 	}
 	after := readManagerConfig(t, manager)
 	if string(after) != string(before) {
@@ -273,54 +239,27 @@ func (s *putCountingSecretStore) Put(ctx context.Context, revision string, plain
 	return s.MemorySecretStore.Put(ctx, revision, plaintext)
 }
 
-func TestLocalVisionSecretLifecycleAndNoCloudWrites(t *testing.T) {
+func TestInvalidConfigWritesNoSecret(t *testing.T) {
 	ctx := context.Background()
 	secrets := &putCountingSecretStore{MemorySecretStore: NewMemorySecretStore()}
 	manager := NewConfigManager(t.TempDir(), secrets)
-	initial := DefaultConfig()
-	initial.Scoring.Model = "qwen2.5:7b"
-	initial.LocalVision.Enabled = true
-	initial.LocalVision.Model = "qwen2.5vl:7b"
-	saved, textSet, visionSet, err := manager.SaveWithKeys(ctx, initial, "sk-text-old", "sk-vision-old")
-	if err != nil || !textSet || !visionSet || saved.SecretRevision == saved.LocalVision.SecretRevision {
-		t.Fatalf("双秘密保存失败: %+v text=%t vision=%t err=%v", saved, textSet, visionSet, err)
+	saved, set, err := manager.Save(ctx, localTestConfig(), "sk-text-old")
+	if err != nil || !set || saved.SecretRevision == "" {
+		t.Fatalf("首次保存失败: %+v set=%t err=%v", saved, set, err)
 	}
-	withoutRevision := saved.LocalVision
-	withoutRevision.SecretRevision = ""
-	changedModel := saved
-	changedModel.LocalVision.Model = "qwen2.5vl:32b"
-	if saved.LocalVision.PublicSHA256() != withoutRevision.PublicSHA256() || saved.Ref().SHA256 == changedModel.Ref().SHA256 {
-		t.Fatal("视觉公开身份或秘密哈希边界错误")
-	}
-	frozen, err := manager.Snapshot(ctx)
-	if err != nil {
+	if _, err := manager.Snapshot(ctx); err != nil {
 		t.Fatal(err)
 	}
-	rotated := saved
-	rotated.LocalVision.Model = "qwen2.5vl:32b"
-	if _, _, _, err := manager.SaveWithKeys(ctx, rotated, "sk-text-new", "sk-vision-new"); err != nil {
-		t.Fatal(err)
-	}
-	vision, err := manager.ResolveLocalVisionSecret(ctx, frozen)
-	if err != nil || string(vision) != "sk-vision-old" {
-		t.Fatalf("固定视觉秘密被轮换: %q err=%v", vision, err)
-	}
-	clear(vision)
 	beforePuts := secrets.puts
-	cloud := validTestConfig()
-	if _, _, _, err := manager.SaveWithKeys(ctx, cloud, "sk-cloud-text", "sk-cloud-vision"); err == nil {
-		t.Fatal("云端视觉 Key 未被拒绝")
+	invalid := localTestConfig()
+	invalid.Local.SceneThreshold = 0
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("非法本机媒体配置未被拒绝")
+	}
+	if _, _, err := manager.Save(ctx, invalid, "sk-text-new"); err == nil {
+		t.Fatal("非法配置被保存")
 	}
 	if secrets.puts != beforePuts {
-		t.Fatalf("云端拒绝前写入文本秘密: before=%d after=%d", beforePuts, secrets.puts)
-	}
-	cloud.LocalVision.Enabled = true
-	cloud.LocalVision.Model = "qwen2.5vl:7b"
-	// 云端身份不再可保存,回归改为结构体校验:云端执行不得启用本地视觉。
-	if err := cloud.Validate(); err == nil {
-		t.Fatal("云端启用本地视觉未被拒绝")
-	}
-	if secrets.puts != beforePuts {
-		t.Fatal("非法云端视觉配置写入秘密")
+		t.Fatalf("非法配置拒绝前写入秘密: before=%d after=%d", beforePuts, secrets.puts)
 	}
 }

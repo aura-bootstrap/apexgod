@@ -204,13 +204,16 @@ func TestOrdinaryCenterCompletionBarrier(t *testing.T) {
 	}
 }
 
-func TestOrdinaryLegacyRunKeepsFallback(t *testing.T) {
+// 中心唯一语义下普通 Run 不再回落:需要模型却没绑定时 fail-closed,母带字节不变。
+func TestOrdinaryLegacyRunFailsClosedWithoutCenterModels(t *testing.T) {
 	cfg, r, dir := ordinaryCenterFixture(t)
 	cfg.Dedup.AudioTimbre.Enabled = true
 	cfg.Dedup.AudioTimbre.StemSeparation.Enabled = true
 	cfg.Dedup.AudioTimbre.Fallback = "original"
-	// A nonexistent executable forces the legacy extraction fallback, not sidecar discovery.
-	r.FFmpeg = filepath.Join(dir, "missing-ffmpeg.exe")
+	master, err := os.ReadFile(cfg.MasterFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	st, err := dedup.OpenStore(filepath.Join(dir, "store"))
 	if err != nil {
 		t.Fatal(err)
@@ -221,19 +224,20 @@ func TestOrdinaryLegacyRunKeepsFallback(t *testing.T) {
 		}
 	}
 	events := make(chan Event, 256)
-	if err := Run(context.Background(), cfg, r, dir, "1", nil, nil, events); err != nil {
-		t.Fatal(err)
+	if err := Run(context.Background(), cfg, r, dir, "1", nil, nil, events); err == nil || !strings.Contains(err.Error(), "models") {
+		t.Fatalf("legacy run must fail closed: %v", err)
 	}
-	if cfg.Dedup.AudioTimbre.Enabled {
-		t.Fatal("original fallback no longer clears audio timbre")
+	if !cfg.Dedup.AudioTimbre.Enabled {
+		t.Fatal("failure must not silently clear audio timbre")
 	}
-	done, fallback := false, false
+	after, rerr := os.ReadFile(cfg.MasterFile)
+	if rerr != nil || string(after) != string(master) {
+		t.Fatalf("master bytes changed: %v", rerr)
+	}
 	for _, ev := range drain(events) {
-		done = done || ev.Type == EvAllDone
-		fallback = fallback || strings.Contains(ev.Msg, "音色处理回落")
-	}
-	if !done || !fallback {
-		t.Fatalf("done=%v fallback=%v", done, fallback)
+		if ev.Type == EvAllDone || strings.Contains(ev.Msg, "回落") {
+			t.Fatalf("legacy run fell back: %+v", ev)
+		}
 	}
 }
 

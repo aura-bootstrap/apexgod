@@ -122,9 +122,6 @@ class EngineClient {
     return config;
   }
 
-  Future<Map<String, dynamic>> modelCenterCapabilities() async =>
-      decodeJsonObject(await _get('/api/model-center/capabilities'));
-
   /// 高光导出策略(本机引擎自服务,零远端);摘要与引用由引擎锁定。
   Future<HighlightExportPolicyResponse> highlightExportPolicy() async =>
       HighlightExportPolicyResponse.fromJson(
@@ -143,11 +140,7 @@ class EngineClient {
   Future<HighlightConfigResponse> putHighlightConfig(
     HighlightConfig config, {
     String apiKey = '',
-    String localVisionApiKey = '',
   }) async {
-    if (config.localVision.enabled && !config.localVisionSupported) {
-      throw StateError('当前引擎尚未提供本地视觉持久化字段');
-    }
     String submittedSecret(String value) =>
         value.isEmpty || RegExp(r'^\*+$').hasMatch(value) ? '' : value;
     final resp = await _http.put(_u('/api/highlight-config'),
@@ -156,8 +149,6 @@ class EngineClient {
           'config': config.toJson(),
           // 空字符串或纯星号都表示保留旧密钥，响应模型不接收任何 Key 字段。
           'api_key': submittedSecret(apiKey),
-          if (config.localVisionSupported)
-            'local_vision_api_key': submittedSecret(localVisionApiKey),
         }));
     _throwUnlessSuccess(resp);
     return HighlightConfigResponse.fromJson(

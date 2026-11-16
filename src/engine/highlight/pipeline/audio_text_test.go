@@ -97,7 +97,7 @@ type audioTextScorer struct {
 }
 
 func (f *audioTextScorer) ScoreEvents(_ context.Context, request scoring.ScoringRequest) ([]*scoring.RawEvent, error) {
-	if _, err := scoring.SerializeTextCandidateInput(request); err != nil {
+	if err := request.ValidateAnalysisInput(); err != nil {
 		f.mu.Lock()
 		f.serializationErrors = append(f.serializationErrors, err)
 		f.mu.Unlock()

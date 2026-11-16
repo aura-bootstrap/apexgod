@@ -298,7 +298,7 @@ void main() {
       7,
       jsonEncode({
         'marker': 'legacy-master',
-        'highlight': legacyHighlightDomainFixture(),
+        ...retiredModelFieldsPayload(legacyHighlightDomainFixture()),
       }),
     );
     final state = await highlightLoggedState(api);
@@ -323,13 +323,14 @@ void main() {
     expect(highlightIsLegacy(state.paramsV2.data), isFalse);
     expect(_fieldEnabled(tester, 'candidate_workers'), isTrue);
     expect(_scoringSwitch(tester).onChanged, isNotNull);
+    // 历史模型直连字段在远端态接管时即摘掉,迁移只写链标识与 schema。
     expect(
-      getPath(state.paramsV2.data, highlightScoringPath('vision_enabled')),
+      (state.paramsV2.data['highlight'] as Map).containsKey('scoring'),
       isFalse,
     );
     expect(
-      getPath(state.paramsV2.data, highlightScoringPath('model')),
-      'doubao-pro-32k',
+      getPath(state.paramsV2.data, 'dedup.audio_timbre.stem_separation.device'),
+      isNull,
     );
 
     await tester.pump(const Duration(seconds: 1));
@@ -342,6 +343,11 @@ void main() {
     expect(getPath(payload, highlightChainPath),
         highlightAnalysisChainAudioTextStreamV1);
     expect(getPath(payload, highlightSchemaPath), highlightAudioFeatureSchemaV1);
+    expect((payload['highlight'] as Map).containsKey('scoring'), isFalse);
+    expect(
+      getPath(payload, 'dedup.audio_timbre.stem_separation.device'),
+      isNull,
+    );
     expect(state.paramsV2.version, 8);
     expect(tester.takeException(), isNull);
   });
@@ -397,13 +403,7 @@ void main() {
         highlightAnalysisChainAudioTextStreamV1);
     expect(firstPayload['highlight']['audio_feature_schema'],
         highlightAudioFeatureSchemaV1);
-    expect(firstPayload['highlight']['scoring'], {
-      'provider': 'deepseek',
-      'base_url': 'https://api.deepseek.com/v1',
-      'model': 'deepseek-chat',
-      'timeout_sec': 120,
-      'vision_enabled': false,
-    });
+    expect((firstPayload['highlight'] as Map).containsKey('scoring'), isFalse);
     expect(firstPayload['highlight']['export'], {
       'schema': 1,
       'export_duration_seconds': {'min': 3, 'max': 60, 'default': 60},
@@ -418,6 +418,8 @@ void main() {
       'api_key',
       'secret_arn',
       'masked_key',
+      '"scoring"',
+      '"device"',
     ]) {
       expect(firstEncoded, isNot(contains(forbidden)), reason: forbidden);
     }
@@ -520,16 +522,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段', () async {
+  test('12.1 新配置默认原生流式,模型直连字段一律拒绝下发', () async {
     // 空 params 回退即原生流式链：新配置默认档与服务端夹具一致。
     expect(highlightChainOf(<String, dynamic>{}),
         highlightAnalysisChainAudioTextStreamV1);
     final freshParams = <String, dynamic>{'highlight': highlightDomainFixture()};
     expect(highlightIsLegacy(freshParams), isFalse);
-    expect(
-      (highlightDomainFixture()['scoring'] as Map<String, dynamic>)['vision_enabled'],
-      isFalse,
-    );
+    expect(highlightDomainFixture().containsKey('scoring'), isFalse);
 
     final billing = _FakeBilling();
     final api = AdminApi(
@@ -555,20 +554,32 @@ void main() {
           .having((e) => e.message, 'message', contains('local_vision'))),
     );
 
-    // 云端视觉开关为 true 一律拒绝：版本号不前进。
-    final withVision = _copy(state.paramsV2.data);
-    (withVision['highlight']['scoring'] as Map<String, dynamic>)['vision_enabled'] =
-        true;
+    // scoring 整子域已下线:显式提交即被域根白名单拒绝,版本号不前进。
+    final withScoring = _copy(state.paramsV2.data);
+    (withScoring['highlight'] as Map<String, dynamic>)['scoring'] = {
+      'provider': 'volcano',
+      'vision_enabled': true,
+    };
     await expectLater(
-      api.putParams(withVision, track: ConfigTrack.v2, baseVersion: baseVersion),
+      api.putParams(withScoring, track: ConfigTrack.v2, baseVersion: baseVersion),
       throwsA(isA<ApiException>()
           .having((e) => e.status, 'status', 400)
-          .having((e) => e.message, 'message', contains('vision_enabled'))),
+          .having((e) => e.message, 'message', contains('scoring'))),
+    );
+
+    // 分离设备改由中心绑定决定,显式提交同样拒绝。
+    final withDevice = _copy(state.paramsV2.data);
+    setPath(withDevice, 'dedup.audio_timbre.stem_separation.device', 'cuda');
+    await expectLater(
+      api.putParams(withDevice, track: ConfigTrack.v2, baseVersion: baseVersion),
+      throwsA(isA<ApiException>()
+          .having((e) => e.status, 'status', 400)
+          .having((e) => e.message, 'message', contains('device'))),
     );
     expect(billing.version, baseVersion);
     expect(state.paramsV2.version, baseVersion);
 
-    // 默认档自身（视觉关、无本地视觉字段）合法可保存。
+    // 默认档自身（无任何模型直连字段）合法可保存。
     final savedVersion = await api.putParams(_copy(state.paramsV2.data),
         track: ConfigTrack.v2, baseVersion: baseVersion);
     expect(savedVersion, baseVersion + 1);
@@ -688,6 +699,11 @@ class _FakeBilling {
       }
       final validation = _validateHighlight(payload['highlight']);
       if (validation != null) return _error(400, 'BAD_REQUEST', validation);
+      final stem = getPath(payload, 'dedup.audio_timbre.stem_separation');
+      if (stem is Map && stem.containsKey('device')) {
+        return _error(400, 'BAD_REQUEST',
+            'dedup.audio_timbre.stem_separation.device 已下线:分离设备由模型中心绑定决定');
+      }
       version++;
       current = _copy(payload);
       history[version] = _copy(payload);
@@ -724,7 +740,6 @@ class _FakeBilling {
         'analysis_chain',
         'audio_feature_schema',
         'analysis',
-        'scoring',
         'export',
       }.contains(key)) {
         return 'highlight 域含未知字段 $key';
@@ -737,6 +752,15 @@ class _FakeBilling {
         if (analysis[key] is! bool) return 'scoring_selection_disabled 须为布尔';
         continue;
       }
+      if (const {
+        'provider',
+        'base_url',
+        'model',
+        'timeout_sec',
+        'vision_enabled',
+      }.contains(key)) {
+        return 'highlight.analysis 含已下线的模型直连字段 $key';
+      }
       if (!highlightAnalysisDefaults.containsKey(key)) {
         return 'highlight.analysis 含未知字段 $key';
       }
@@ -748,12 +772,6 @@ class _FakeBilling {
     final window = analysis['stream_window_sec'];
     if (window is! num || window < 5 || window > 120) {
       return 'stream_window_sec 须在 5..120 之间';
-    }
-    final scoring = raw['scoring'];
-    if (scoring is! Map<String, dynamic>) return 'highlight.scoring 须为对象';
-    if (scoring['vision_enabled'] != false) return 'vision_enabled 必须为 false';
-    if (scoring['base_url'] != 'https://api.deepseek.com/v1') {
-      return 'base_url 由服务端冻结，不得改写';
     }
     final export = raw['export'];
     if (export is! Map<String, dynamic>) return 'highlight.export 须为对象';

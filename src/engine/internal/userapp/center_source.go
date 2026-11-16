@@ -9,12 +9,12 @@ import (
 )
 
 // validateHighlightSourceIdentity uses the shared size:mtime contract, not a content hash.
-func validateHighlightSourceIdentity(source engine.SourceVersion, requireEvidence bool) error {
+func validateHighlightSourceIdentity(source engine.SourceVersion) error {
 	e := source.SourceCut
 	if e == nil {
 		// Guarantee fallback clips are cut straight from a candidate window without
 		// review, so they intentionally carry no cut evidence; exempt only those.
-		if requireEvidence && !source.CandidateFallback {
+		if !source.CandidateFallback {
 			return fmt.Errorf("center source cut evidence missing")
 		}
 		return nil
@@ -32,8 +32,8 @@ func validateHighlightSourceIdentity(source engine.SourceVersion, requireEvidenc
 	return nil
 }
 
-func prepareHighlightSource(ctx context.Context, client highlightTaskMedia, source engine.SourceVersion, requireEvidence bool) (engine.SourceVersion, error) {
-	if err := validateHighlightSourceIdentity(source, requireEvidence); err != nil {
+func prepareHighlightSource(ctx context.Context, client highlightTaskMedia, source engine.SourceVersion) (engine.SourceVersion, error) {
+	if err := validateHighlightSourceIdentity(source); err != nil {
 		return source, err
 	}
 	if _, err := client.VerifySource(ctx, source.Path, source.SourceEnd-source.SourceStart); err == nil {

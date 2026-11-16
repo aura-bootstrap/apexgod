@@ -51,7 +51,6 @@ var centerTypeSeams = []mirrorSeam{
 	{"localhighlight.FrozenCenterExecution", "config.FrozenCenterExecution", "dev 契约类型源＝dev/highlight,user＝user/config"},
 	{"localhighlight.Config{", "config.HighlightExecutionSnapshot{", "同上:执行投影类型名"},
 	{"localhighlight.LocalConfig{", "config.HighlightLocalCfg{", "同上:本地媒体子配置类型名"},
-	{"localhighlight.LocalVisionConfig{", "config.HighlightLocalVisionCfg{", "同上:本地视觉子配置类型名"},
 	{"highlight.FrozenCenterExecution", "config.FrozenCenterExecution", "create 侧未起别名,直接包名引用"},
 	{"highlight.Config", "config.HighlightConfig", "create 侧 public 配置类型名"},
 	{"highlight.CenterMediaConfig", "config.CenterMediaConfig", "create 侧媒体子配置类型名"},

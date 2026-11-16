@@ -6,6 +6,11 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 )
 
+const (
+	DefaultMinHighlightScore    = 0.70
+	DefaultMinCompletenessScore = 0.80
+)
+
 // CandidateInput is the complete structured scoring boundary. Local media and
 // ContactSheetPath are never serialized into service snapshots or API payloads.
 type CandidateInput struct {
@@ -86,7 +91,8 @@ type Result struct {
 	Usage     Usage       `json:"usage"`
 }
 
-// Scorer is shared by the local pipeline, remote adapter and development service.
+// Scorer is the single scoring boundary; the center adapter is its only
+// implementation.
 type Scorer interface {
 	ScoreEvents(context.Context, CandidateInput) ([]*RawEvent, error)
 }

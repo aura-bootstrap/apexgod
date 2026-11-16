@@ -60,12 +60,13 @@ type spyTranscriber struct {
 	calls int
 }
 
-func (s *spyTranscriber) Transcribe(context.Context, domain.Episode, transcript.ProgressFunc) (domain.Transcript, error) {
+func (s *spyTranscriber) Transcribe(ctx context.Context, _ domain.Episode, _ transcript.ProgressFunc) (domain.Transcript, error) {
 	s.calls++
-	return domain.Transcript{Source: "sidecar:test", Items: []domain.TranscriptItem{
-		{StartSec: 5, EndSec: 15, Text: "第一句。"}, {StartSec: 35, EndSec: 45, Text: "第二句。"},
-		{StartSec: 65, EndSec: 75, Text: "第三句。"}, {StartSec: 95, EndSec: 105, Text: "第四句。"},
-	}}, nil
+	return planAudioTextTranscript(5, 35, 65, 95), nil
+}
+
+func (s *spyTranscriber) TranscribeWithAudio(ctx context.Context, episode domain.Episode, _ audio.PreparedAudio, progress transcript.ProgressFunc) (domain.Transcript, error) {
+	return s.Transcribe(ctx, episode, progress)
 }
 
 type spyMedia struct {
@@ -134,11 +135,14 @@ type testSpies struct {
 	media       *spyMedia
 	transcriber *spyTranscriber
 	saver       *spySaver
+	preparer    *fakePlanAudioPreparer
+	analyzer    *fakePlanAnalyzer
 }
 
 func (s *testSpies) dependencies() pipeline.Dependencies {
 	return pipeline.Dependencies{
 		Scorer: s.scorer, Media: s.media, Transcriber: s.transcriber, Saver: s.saver,
+		AudioPreparer: s.preparer, AudioAnalyzer: s.analyzer,
 	}
 }
 
@@ -146,15 +150,42 @@ func newSpies() *testSpies {
 	return &testSpies{
 		scorer: &spyScorer{}, media: &spyMedia{duration: 150},
 		transcriber: &spyTranscriber{}, saver: &spySaver{},
+		preparer: &fakePlanAudioPreparer{},
+		analyzer: &fakePlanAnalyzer{analysisByEp: map[int]audio.AudioAnalysis{
+			1: planAudioTextAnalysis(1, 150, planAudioTextTranscript(5, 35, 65, 95)),
+		}},
 	}
 }
 
 func (s *testSpies) assertZero(t *testing.T) {
 	t.Helper()
 	mediaCalls, exports := s.media.callCounts()
-	if s.scorer.callCount() != 0 || s.transcriber.calls != 0 || mediaCalls != 0 || exports != 0 || s.saver.calls != 0 {
-		t.Fatalf("resume or rejection invoked analysis/output: scorer=%d transcriber=%d media=%d exports=%d saver=%d",
-			s.scorer.callCount(), s.transcriber.calls, mediaCalls, exports, s.saver.calls)
+	if s.scorer.callCount() != 0 || s.transcriber.calls != 0 || mediaCalls != 0 || exports != 0 || s.saver.calls != 0 ||
+		s.preparer.callCount() != 0 || s.analyzer.callCount() != 0 {
+		t.Fatalf("resume or rejection invoked analysis/output: scorer=%d transcriber=%d media=%d exports=%d saver=%d audioPrepare=%d audioAnalyze=%d",
+			s.scorer.callCount(), s.transcriber.calls, mediaCalls, exports, s.saver.calls,
+			s.preparer.callCount(), s.analyzer.callCount())
+	}
+}
+
+// centerExecutionFixture 构造唯一合法的执行身份:中心链 + schema2 冻结导出。
+func centerExecutionFixture(chain domain.AnalysisChain) catalog.Execution {
+	policy := domain.DraftExportPolicy()
+	_, hash, err := domain.CanonicalExportPolicy(policy)
+	if err != nil {
+		panic(err)
+	}
+	return catalog.Execution{
+		AnalysisChain: chain, AudioFeatureSchema: domain.AudioFeatureSchemaV1,
+		PromptVersion:  domain.AudioTextPromptV1,
+		ModelExecution: domain.ModelExecutionCenter, ScoreRoute: domain.ScoreRouteCenter,
+		Center: &catalog.CenterExecutionIdentity{
+			SnapshotSHA256: strings.Repeat("a", 64),
+			Export: domain.FrozenExport{
+				DurationSec: 60, Policy: policy,
+				PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 7, SHA256: hash},
+			},
+		},
 	}
 }
 
@@ -172,38 +203,31 @@ func newTestRequest(t *testing.T) (Request, *testSpies) {
 	spies := newSpies()
 	return Request{
 		TaskID: "task-1", WorkDir: t.TempDir(), SourceFolder: sourceFolder,
-		Execution: catalog.Execution{DevelopmentConfigVersion: 7, SecretRevision: "revision-7"},
+		Execution: centerExecutionFixture(domain.AnalysisChainAudioTextV1),
 		Episodes:  []domain.Episode{{EpisodeNumber: 1, VideoPath: sourcePath}},
 		Options:   pipeline.Options{CandidateWorkers: 1}, Dependencies: spies.dependencies(),
 		HasOutputState: func(context.Context) (bool, error) { return false, nil },
 	}, spies
 }
 
-func TestBuildCatalogSelectsLegacyOrAudioTextSchema(t *testing.T) {
+func TestBuildCatalogSelectsBatchOrStreamSchema(t *testing.T) {
 	request, _ := newTestRequest(t)
 	fingerprint := strings.Repeat("a", 64)
 	analyzed := pipeline.AnalysisResult{Summary: domain.NewAnalysisSummary(1, 0.7, 0.8)}
-	legacy, err := buildCatalog(request.TaskID, fingerprint, request.Execution, analyzed)
+	batch, err := buildCatalog(request.TaskID, fingerprint, request.Execution, analyzed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy.SchemaVersion != catalog.LegacySchemaVersion {
-		t.Fatalf("legacy execution produced schema %d", legacy.SchemaVersion)
+	if batch.SchemaVersion != catalog.SchemaVersion {
+		t.Fatalf("batch execution produced schema %d", batch.SchemaVersion)
 	}
-	execution := request.Execution
-	execution.AnalysisChain = domain.AnalysisChainAudioTextV1
-	execution.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-	execution.PromptVersion = domain.AudioTextPromptV1
-	execution.ModelExecution = domain.ModelExecutionLocal
-	execution.ScoreRoute = domain.ScoreRouteLoopback
-	execution.LocalConfigVersion = execution.DevelopmentConfigVersion
-	execution.LocalConfigSHA256 = strings.Repeat("b", 64)
-	audioText, err := buildCatalog(request.TaskID, fingerprint, execution, analyzed)
+	stream, err := buildCatalog(request.TaskID, fingerprint,
+		centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1), analyzed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if audioText.SchemaVersion != catalog.SchemaVersion {
-		t.Fatalf("audio-text execution produced schema %d", audioText.SchemaVersion)
+	if stream.SchemaVersion != catalog.StreamSchemaVersion {
+		t.Fatalf("stream execution produced schema %d", stream.SchemaVersion)
 	}
 }
 
@@ -297,7 +321,9 @@ func TestExistingInvalidCatalogFailsWithoutScoring(t *testing.T) {
 			}
 		}},
 		{name: "task identity", mutate: func(_ *testing.T, request *Request) { request.TaskID = "another-task" }},
-		{name: "execution identity", mutate: func(_ *testing.T, request *Request) { request.Execution.DevelopmentConfigVersion++ }},
+		{name: "execution identity", mutate: func(_ *testing.T, request *Request) {
+			request.Execution.Center.SnapshotSHA256 = strings.Repeat("c", 64)
+		}},
 		{name: "input identity", mutate: func(t *testing.T, request *Request) {
 			file, err := os.OpenFile(request.Episodes[0].VideoPath, os.O_APPEND|os.O_WRONLY, 0)
 			if err != nil {
@@ -349,7 +375,7 @@ func TestExistingInvalidCatalogFailsWithoutScoring(t *testing.T) {
 
 func TestAmbiguousNewRequestFailsBeforeOutputProbeOrAnalysis(t *testing.T) {
 	request, _ := newTestRequest(t)
-	request.Execution.AnalysisChain = domain.AnalysisChainAudioTextV1
+	request.Execution.Center = nil
 	zero := newSpies()
 	request.Dependencies = zero.dependencies()
 	request.HasOutputState = func(context.Context) (bool, error) {
@@ -376,8 +402,7 @@ func TestAmbiguousCatalogFailsBeforeAnalysisOrModelCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value.SchemaVersion = catalog.SchemaVersion
-	value.Execution.AnalysisChain = domain.AnalysisChainAudioTextV1
+	value.Execution.Center = nil
 	data, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
@@ -429,12 +454,6 @@ func TestAllEpisodesFailedReturnsStableErrorWithoutCatalogOrOutput(t *testing.T)
 
 func TestAudioTextFailurePersistsSanitizedDiagnosticsWithoutCatalog(t *testing.T) {
 	request, _ := newTestRequest(t)
-	request.Execution = catalog.Execution{
-		DevelopmentConfigVersion: 7, AnalysisChain: domain.AnalysisChainAudioTextV1,
-		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
-		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
-		LocalConfigVersion: 7, LocalConfigSHA256: strings.Repeat("b", 64),
-	}
 	request.Dependencies.AudioPreparer = failingAudioPreparer{err: errors.New("sk-test-secret 台词正文 C:\\private\\episode.wav")}
 	request.Dependencies.AudioAnalyzer = audio.NewSignalAnalyzer()
 
@@ -463,12 +482,6 @@ func TestAudioTextFailurePersistsSanitizedDiagnosticsWithoutCatalog(t *testing.T
 
 func TestAudioTextMediaProbeFailurePersistsSanitizedDiagnostics(t *testing.T) {
 	request, spies := newTestRequest(t)
-	request.Execution = catalog.Execution{
-		DevelopmentConfigVersion: 7, AnalysisChain: domain.AnalysisChainAudioTextV1,
-		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
-		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
-		LocalConfigVersion: 7, LocalConfigSHA256: strings.Repeat("b", 64),
-	}
 	spies.media.durationErr = fmt.Errorf("ffprobe %s stderr sk-probe-secret 台词正文 C:\\private\\ffmpeg.exe: probe failed", request.Episodes[0].VideoPath)
 	request.Dependencies.AudioPreparer = failingAudioPreparer{err: errors.New("audio preparation must not run")}
 	request.Dependencies.AudioAnalyzer = audio.NewSignalAnalyzer()

@@ -52,7 +52,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 排除运行时产物(锁/配置/批次库/缓存/已生成视频)与本地授权/身份文件
 ; (development.key/license.json/device_identity.json/generation-config.json 是本机开发凭据与配置,打进安装包会污染全体用户)
 ; Inno 的 Excludes 裸文件名与 dir\* 模式匹配任意深度,故通配项只放运行期产物。
-; 音色 sidecar 已不再随客户端分发(权重与运行时候归外部模型中心),sidecar 项只作防御:发布目录若残留也不进包。
+; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
+; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*"
 

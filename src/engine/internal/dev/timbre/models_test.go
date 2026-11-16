@@ -120,10 +120,6 @@ func TestModelsDisabledAndDSP(t *testing.T) {
 		if err != nil || rep.Stage != "" || rep.Fallback != "" || (out == "master.mp4") == enabled {
 			t.Fatalf("%s %+v %v", out, rep, err)
 		}
-		_, old := Process(context.Background(), r, cfg, "master.mp4", t.TempDir(), "", quiet)
-		if !reflect.DeepEqual(rep, old) {
-			t.Fatalf("DSP legacy mismatch: %+v %+v", rep, old)
-		}
 	}
 }
 
@@ -241,5 +237,47 @@ func TestModelsReferencePitchAndMix(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("missing %s: %s", want, data)
 		}
+	}
+}
+
+// 中心模型失败即中止任务:母带路径与字节都不变,报告不得出现降级层。
+func TestModelsFailureLeavesMasterBytesIntact(t *testing.T) {
+	for _, stage := range []string{"separate", "convert"} {
+		t.Run(stage, func(t *testing.T) {
+			r := mediaRunner(t)
+			dir := t.TempDir()
+			master := filepath.Join(dir, "master.mp4")
+			original := "master bytes that must survive a center model failure"
+			if err := os.WriteFile(master, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+			cfg.StemSeparation.Enabled = true
+			if stage == "convert" {
+				cfg.VoiceConversion.Enabled = true
+				cfg.VoiceConversion.VoiceLibraryDir = writeVoiceLib(t, `{"voices":[{"id":"va","file":"a.wav"}]}`)
+			}
+			boom := errors.New("center model unavailable")
+			m := fakeModels{separate: func(c context.Context, s, v, b string) (string, error) {
+				if stage == "separate" {
+					return "", boom
+				}
+				return "cpu", mediaWrite(v, b)
+			}, convert: func(c context.Context, s, ref, o string) error { return boom }}
+			out, rep, err := ProcessWithModels(context.Background(), r, cfg, master, dir, "128k", quiet, m)
+			if !errors.Is(err, boom) {
+				t.Fatalf("cause lost: %v", err)
+			}
+			if out != master {
+				t.Fatalf("master path moved: %s", out)
+			}
+			if rep.Stage != stage || rep.Fallback != "" {
+				t.Fatalf("want stage=%s without fallback: %+v", stage, rep)
+			}
+			after, rerr := os.ReadFile(master)
+			if rerr != nil || string(after) != original {
+				t.Fatalf("master bytes changed: %q %v", after, rerr)
+			}
+		})
 	}
 }

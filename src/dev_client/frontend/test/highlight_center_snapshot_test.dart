@@ -59,12 +59,10 @@ void main() {
         final snapshot = centerSnapshot(chain: chain, vision: vision);
         final result =
             centerTask({'highlight_center_execution': snapshot}).highlightSnapshot!;
-        expect(result.ambiguous, isFalse, reason: '$chain vision=$vision');
+        expect(result.isAmbiguous, isFalse, reason: '$chain vision=$vision');
         expect(result.isCenter, isTrue);
-        expect(result.modelExecution, 'center');
-        expect(result.scoreRoute, 'center');
+        expect(result.kind, HighlightSnapshotKind.center);
         expect(result.analysisChain, chain);
-        expect(result.localVisionEnabled, vision);
         expect(result.frozenExport?.durationSec, 37);
         expect(result.frozenExport?.policyResponse.policy.defaultSeconds, 60);
         expect(result.frozenExport?.policyResponse.policyRef.version, 1);
@@ -95,7 +93,7 @@ void main() {
       final snapshot = centerSnapshot();
       entry.value(snapshot);
       final task = centerTask({'highlight_center_execution': snapshot});
-      expect(task.highlightSnapshot!.ambiguous, isTrue, reason: entry.key);
+      expect(task.highlightSnapshot!.isAmbiguous, isTrue, reason: entry.key);
       expect(task.hasAmbiguousHighlightSnapshot, isTrue, reason: entry.key);
       expect(task.highlightSnapshot!.isCenter, isFalse, reason: entry.key);
       expect(task.highlightSnapshot!.frozenExport, isNull, reason: entry.key);
@@ -115,7 +113,7 @@ void main() {
     expect(mixed.highlightSnapshot!.frozenExport, isNull);
   });
 
-  test('旧 local/loopback 与 cloud/direct 快照解析不受中心分支影响', () {
+  test('历史直连/云端执行档一律只读 legacy,不再判定身份矩阵', () {
     Map<String, dynamic> legacy(String execution, String route, String provider) =>
         {
           'version': 12,
@@ -125,21 +123,27 @@ void main() {
           'model_execution': execution,
           'score_route': route,
           'scoring': {'provider': provider, 'model': 'explicit-model'},
+          'local_vision': {'enabled': true},
         };
-    final local = centerTask({
-      'highlight': legacy('local', 'loopback', 'local'),
-    });
-    expect(local.highlightSnapshot!.ambiguous, isFalse);
-    expect(local.highlightSnapshot!.modelExecution, 'local');
-    expect(local.highlightSnapshot!.version, 12);
-    expect(local.highlightSnapshot!.isCenter, isFalse);
-    expect(local.highlightSnapshot!.frozenExport, isNull);
-
-    final cloud = centerTask({
-      'highlight': legacy('cloud', 'direct', 'volcano'),
-    });
-    expect(cloud.highlightSnapshot!.ambiguous, isFalse);
-    expect(cloud.highlightSnapshot!.modelExecution, 'cloud');
+    for (final identity in [
+      ('local', 'loopback', 'local'),
+      ('cloud', 'direct', 'volcano'),
+      ('cloud', 'highlight_api', 'deepseek'),
+    ]) {
+      final task = centerTask({
+        'highlight': legacy(identity.$1, identity.$2, identity.$3),
+      });
+      final snapshot = task.highlightSnapshot!;
+      expect(snapshot.isAmbiguous, isFalse, reason: identity.$1);
+      expect(snapshot.isLegacy, isTrue, reason: identity.$1);
+      expect(snapshot.kind, HighlightSnapshotKind.legacy);
+      expect(snapshot.version, 12);
+      expect(snapshot.analysisChain, 'audio_text_v1');
+      expect(snapshot.isCenter, isFalse);
+      expect(snapshot.frozenExport, isNull);
+      // 只读证据不等于身份不明:续跑拒绝由引擎稳定码承担,不靠 ambiguous 兜底。
+      expect(task.hasAmbiguousHighlightSnapshot, isFalse, reason: identity.$1);
+    }
 
     final contactSheet = centerTask({
       'highlight': {
@@ -147,9 +151,10 @@ void main() {
         'scoring': {'provider': 'deepseek'},
       },
     });
-    expect(contactSheet.highlightSnapshot!.modelExecution, 'cloud');
-    expect(contactSheet.highlightSnapshot!.scoreRoute, 'direct');
-    expect(contactSheet.highlightSnapshot!.ambiguous, isFalse);
+    expect(contactSheet.highlightSnapshot!.isLegacy, isTrue);
+    expect(contactSheet.highlightSnapshot!.version, 3);
+    expect(contactSheet.highlightSnapshot!.analysisChain, isEmpty);
+    expect(contactSheet.highlightSnapshot!.isAmbiguous, isFalse);
   });
 
   test('中心快照不误报 ambiguous,计划总数与进度沿用目录口径', () {

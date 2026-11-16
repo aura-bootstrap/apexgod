@@ -237,16 +237,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   /// legacy 只读，迁移＝显式把链标识与 schema 写成音频文本档，仍走统一自动保存。
   void _startAudioTextRevision() {
-    final data = store.data;
-    final model = getPath(data, highlightScoringPath('model'));
-    final provider = getPath(data, highlightScoringPath('provider'));
     store.editManyFromForm({
       highlightChainPath: highlightAnalysisChainAudioTextStreamV1,
       highlightSchemaPath: highlightAudioFeatureSchemaV1,
-      highlightScoringPath('vision_enabled'): false,
-      if (model == 'doubao-vision-pro-32k')
-        highlightScoringPath('model'):
-            provider == 'volcano' ? 'doubao-pro-32k' : 'deepseek-chat',
     });
   }
 

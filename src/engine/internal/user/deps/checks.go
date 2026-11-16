@@ -24,8 +24,6 @@ const (
 	IDFFmpeg      = "ffmpeg"
 	IDOpenCL      = "opencl"
 	IDMask        = "mask"
-	IDSideModel   = "sidemodel"
-	IDVoices      = "voices"
 	IDFonts       = "fonts"
 	IDCardKey     = "cardkey"
 	IDLocalAuth   = "localauth"
@@ -37,15 +35,15 @@ const (
 // ChecksFor 返回 (mode, edition) 的依赖检查清单;未知 mode 返回 error(端点据此 400)。
 // 顺序 = 三中心分组展平:资源中心 → 模型中心 → 授权中心(客户端 depsGroupsFor 同源)。
 //
-//	traditional(user) = [assets ffmpeg opencl mask voices fonts | modelcenter modelcomponents modelweights sidemodel | cardkey]
+//	traditional(user) = [assets ffmpeg opencl mask fonts | modelcenter modelcomponents modelweights | cardkey]
 //	traditional(dev)  = 同上,授权中心换 localauth
 //	ai(user)          = [assets ffmpeg | modelcenter modelcomponents modelweights generation facedetect | cardkey]
 //	ai(dev)           = 同上,模型中心加 modelconfig,授权中心换 localauth
 func ChecksFor(mode string, edition Edition) ([]string, error) {
 	switch mode {
 	case ModeTraditional:
-		ids := []string{IDAssets, IDFFmpeg, IDOpenCL, IDMask, IDVoices, IDFonts,
-			IDModelCenter, IDModelComponents, IDModelWeights, IDSideModel}
+		ids := []string{IDAssets, IDFFmpeg, IDOpenCL, IDMask, IDFonts,
+			IDModelCenter, IDModelComponents, IDModelWeights}
 		if edition == EditionUser {
 			ids = append(ids, IDCardKey)
 		}

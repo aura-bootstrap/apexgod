@@ -5,12 +5,12 @@ import 'work_mode.dart';
 
 /// Phase 3 依赖检查(需求 3)客户端侧:类型、纯 SSE 解析、清单常量与行视图模型。
 ///
-/// 检查在引擎侧真跑(见 backend/internal/deps),经 `POST /api/deps/check` 以 SSE
+/// 检查在引擎侧真跑(见 src/engine/internal/user/deps),经 `POST /api/deps/check` 以 SSE
 /// 单趟并发下发、逐项独立回流。本文件只负责:解析 SSE 帧、按 (mode, edition)
 /// 预置详单行(使「检查中」态可先于结果展示,需求 3.9)、把状态映射到门禁语义。
 ///
 /// 门禁判据(需求 3.10/3.12):引擎已把「必备项」与「非致命项」编码进 status ——
-/// 必备项缺失回 `fail`(禁用确认),非致命项(OpenCL/本地模型/音色库)缺失回
+/// 必备项缺失回 `fail`(禁用确认),非致命项(OpenCL/模型中心三项)缺失回
 /// `degraded`(展示「降级可用」,不禁用)。客户端因此只需「任一 fail → 禁用确认」,
 /// 无需自行区分哪些 id 必备,避免与引擎判据二次分叉。
 
@@ -147,11 +147,9 @@ const Map<String, String> kDepsLabels = {
   'ffmpeg': 'ffmpeg / ffprobe',
   'opencl': 'OpenCL',
   'mask': '蒙版资源',
-  'sidemodel': '音色处理环境',
   'modelcenter': '模型管理中心',
   'modelcomponents': '模型交付组件',
   'modelweights': '模型权重与组成',
-  'voices': '音色库',
   'fonts': '字体资源',
   'cardkey': '授权服务',
   'generation': '生成服务',
@@ -167,11 +165,9 @@ const Map<String, String> kDepsDescriptions = {
   'ffmpeg': '视频解码、转码与媒体信息读取',
   'opencl': 'GPU 色彩转换与并行计算加速',
   'mask': '视频处理所需的 mode1 / mode2 模板',
-  'sidemodel': '既有音色环境自检，缺失时回落 DSP',
   'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
   'modelcomponents': '适用组件的交付证据，不代表推理可用',
   'modelweights': '上次盘点的非空文件组成，不保证兼容或可信',
-  'voices': '配音与音频合成所需的音色资源',
   'fonts': '字幕与文字渲染所需的字体文件',
   'cardkey': '授权验证、设备绑定与额度同步',
   'generation': '视频生成任务提交与结果获取',
@@ -183,7 +179,7 @@ const Map<String, String> kDepsDescriptions = {
 
 String depsDescription(String id) => kDepsDescriptions[id] ?? '依赖运行环境检查';
 
-/// 发行版形态:决定依赖清单(需求 3.13)。与引擎 `internal/deps.Edition` 同义。
+/// 发行版形态:决定依赖清单(需求 3.13)。与引擎 `internal/user/deps.Edition` 同义。
 enum DepsEdition { user, dev }
 
 /// 本客户端的发行版形态。dev_client 副本 = [DepsEdition.dev];
@@ -199,7 +195,7 @@ const Map<DepsCenter, String> kDepsCenterLabels = {
   DepsCenter.license: '授权中心',
 };
 
-/// (mode, [kDepsEdition]) 的三中心分组,与引擎 `internal/deps/checks.go` 严格一致:
+/// (mode, [kDepsEdition]) 的三中心分组,与引擎 `internal/user/deps/checks.go` 严格一致:
 /// 分组展平序即清单序(资源 → 模型 → 授权)。单一数据源,[depsIdsFor] 由其派生。
 Map<DepsCenter, List<String>> depsGroupsFor(WorkMode mode) {
   final resource = <String>['assets', 'ffmpeg'];
@@ -209,8 +205,7 @@ Map<DepsCenter, List<String>> depsGroupsFor(WorkMode mode) {
   ];
   switch (mode) {
     case WorkMode.traditional:
-      resource.addAll(['opencl', 'mask', 'voices', 'fonts']);
-      model.add('sidemodel');
+      resource.addAll(['opencl', 'mask', 'fonts']);
     case WorkMode.ai:
       model.add('generation');
       if (kDepsEdition == DepsEdition.dev) model.add('modelconfig');

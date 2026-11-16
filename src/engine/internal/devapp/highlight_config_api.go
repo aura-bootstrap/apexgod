@@ -1,7 +1,6 @@
 package devapp
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,12 +12,10 @@ import (
 )
 
 type highlightConfigEnvelope struct {
-	Config               highlight.Config     `json:"config"`
-	ConfigRef            *highlight.ConfigRef `json:"config_ref,omitempty"`
-	APIKey               string               `json:"api_key"`
-	APIKeySet            bool                 `json:"api_key_set"`
-	LocalVisionAPIKey    string               `json:"local_vision_api_key"`
-	LocalVisionAPIKeySet bool                 `json:"local_vision_api_key_set"`
+	Config    highlight.Config     `json:"config"`
+	ConfigRef *highlight.ConfigRef `json:"config_ref,omitempty"`
+	APIKey    string               `json:"api_key"`
+	APIKeySet bool                 `json:"api_key_set"`
 }
 
 func (s *server) highlightManager() *highlight.ConfigManager {
@@ -33,19 +30,19 @@ func (s *server) highlightManager() *highlight.ConfigManager {
 	return s.highlightConfig
 }
 
-func maskHighlightConfig(config highlight.Config, set, localVisionSet bool) highlightConfigEnvelope {
+func maskHighlightConfig(config highlight.Config, set bool) highlightConfigEnvelope {
 	ref := config.Ref()
-	return highlightConfigEnvelope{Config: config, ConfigRef: &ref, APIKeySet: set, LocalVisionAPIKeySet: localVisionSet}
+	return highlightConfigEnvelope{Config: config, ConfigRef: &ref, APIKeySet: set}
 }
 
 // handleGetHighlightConfig returns public provider settings and key status only.
 func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request) {
-	config, set, localVisionSet, err := s.highlightManager().LoadStatus(r.Context())
+	config, set, err := s.highlightManager().LoadStatus(r.Context())
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set, localVisionSet))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(config, set))
 }
 
 // handlePutHighlightConfig saves a new public version of the editable local
@@ -64,8 +61,8 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "高光配置解析失败: "+err.Error())
 		return
 	}
-	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey, request.LocalVisionAPIKey) {
-		writeModelCapabilityError(w, "custom_model_url_disabled")
+	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey) {
+		modelCenterError(w, http.StatusUnprocessableEntity, "custom_model_url_disabled", "模型推理一律经客户端模型中心，不接受自定义模型地址或直连配置")
 		return
 	}
 	saved, err := manager.SaveIndependentSettings(request.Config)
@@ -73,15 +70,15 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != ""))
 }
 
 func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
 	if len(cfg.Highlight) == 0 {
 		return fmt.Errorf("高光任务缺少固定的本地执行配置")
 	}
-	// 先做宽松探针:center_execution 的严格 UnmarshalJSON 会对空壳报
-	// highlight_center_execution_invalid,会盖掉「中心执行未集成」这一明确拒绝点。
+	// 启动闸门只判执行身份:schema2 快照的严格解码留给中心运行入口,
+	// 这里用宽松探针,避免空壳 center_execution 触发解码错误。
 	var probe struct {
 		ModelExecution  string          `json:"model_execution"`
 		ScoreRoute      string          `json:"score_route"`
@@ -90,23 +87,12 @@ func (s *server) validateHighlightTaskStart(cfg *config.Config) error {
 	if err := json.Unmarshal(cfg.Highlight, &probe); err != nil {
 		return fmt.Errorf("高光执行快照无效: %w", err)
 	}
-	if len(probe.CenterExecution) > 0 || probe.ModelExecution == "center" || probe.ScoreRoute == "center" {
-		return highlight.ErrCenterExecutionNotIntegrated
+	if len(probe.CenterExecution) > 0 {
+		return nil
 	}
-	var execution highlight.Config
-	if err := json.Unmarshal(cfg.Highlight, &execution); err != nil {
-		return fmt.Errorf("高光执行快照无效: %w", err)
+	if probe.ModelExecution != "center" || probe.ScoreRoute != "center" {
+		return fmt.Errorf("%w: %s", ErrHighlightLegacySnapshotUnsupported, highlightLegacySnapshotMessage)
 	}
-	plaintext, err := s.highlightManager().ResolveSecret(context.Background(), execution)
-	if err != nil {
-		return err
-	}
-	clear(plaintext)
-	visionPlaintext, err := s.highlightManager().ResolveLocalVisionSecret(context.Background(), execution)
-	if err != nil {
-		return err
-	}
-	clear(visionPlaintext)
 	return nil
 }
 

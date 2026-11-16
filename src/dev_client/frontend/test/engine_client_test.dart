@@ -256,13 +256,7 @@ void main() {
           'version': bodies.length + 1,
           'local': {'subtitle_enabled': true},
           'analysis': {'candidate_workers': 2},
-          'scoring': {
-            'provider': 'volcano',
-            'base_url': 'https://ark.cn-beijing.volces.com/api/v3',
-            'model': 'endpoint-1',
-            'timeout_sec': 120,
-            'vision_enabled': true,
-          },
+          'analysis_chain': 'audio_text_stream_v1',
           'secret_revision': revision,
         },
         'api_key': '',
@@ -276,7 +270,9 @@ void main() {
     );
     addTearDown(client.dispose);
     final loaded = await client.highlightConfig();
-    expect(loaded.config.scoring.provider, 'volcano');
+    expect(loaded.config.toJson()['model_execution'], 'center');
+    expect(loaded.config.toJson()['score_route'], 'center');
+    expect(loaded.config.toJson().containsKey('scoring'), isFalse);
     expect(loaded.apiKeySet, isTrue);
     await client.putHighlightConfig(loaded.config, apiKey: '********');
     expect(bodies.single['api_key'], '');

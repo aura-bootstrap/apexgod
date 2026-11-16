@@ -139,11 +139,11 @@ void main() {
     test('kDepsEdition = user', () {
       expect(kDepsEdition, DepsEdition.user);
     });
-    test('traditional(user) = 资源六项 + 模型四项 + cardkey', () {
+    test('traditional(user) = 资源五项 + 模型三项 + cardkey', () {
       expect(
         depsIdsFor(WorkMode.traditional),
-        ['assets', 'ffmpeg', 'opencl', 'mask', 'voices', 'fonts',
-          'modelcenter', 'modelcomponents', 'modelweights', 'sidemodel', 'cardkey'],
+        ['assets', 'ffmpeg', 'opencl', 'mask', 'fonts',
+          'modelcenter', 'modelcomponents', 'modelweights', 'cardkey'],
       );
     });
     test('ai(user) = 资源两项 + 模型五项 + cardkey', () {
@@ -173,12 +173,12 @@ void main() {
         }
       }
     });
-    test('traditional:资源含蒙版音色字体,模型含 sidemodel,授权 cardkey', () {
+    test('traditional:资源含蒙版字体,模型只三项中心证据,授权 cardkey', () {
       final groups = depsGroupsFor(WorkMode.traditional);
       expect(groups[DepsCenter.resource],
-          ['assets', 'ffmpeg', 'opencl', 'mask', 'voices', 'fonts']);
+          ['assets', 'ffmpeg', 'opencl', 'mask', 'fonts']);
       expect(groups[DepsCenter.model],
-          ['modelcenter', 'modelcomponents', 'modelweights', 'sidemodel']);
+          ['modelcenter', 'modelcomponents', 'modelweights']);
       expect(groups[DepsCenter.license], ['cardkey']);
     });
     test('ai:模型含 generation/facedetect 不含 modelconfig,授权 cardkey', () {
@@ -197,7 +197,14 @@ void main() {
   });
 
   test('模型中心清单唯一、标签准确，未知证据不升级通过', () {
-    expect(depsLabel('sidemodel'), '音色处理环境');
+    // 音色环境自检与音色库已随中心链路下线:既不在清单,也不再有标签与描述。
+    for (final retired in ['sidemodel', 'voices']) {
+      expect(kDepsLabels.containsKey(retired), isFalse);
+      expect(kDepsDescriptions.containsKey(retired), isFalse);
+      for (final mode in WorkMode.values) {
+        expect(depsIdsFor(mode), isNot(contains(retired)));
+      }
+    }
     for (final mode in WorkMode.values) {
       final ids = depsIdsFor(mode);
       expect(ids.toSet().length, ids.length);

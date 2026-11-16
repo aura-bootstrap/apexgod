@@ -11,21 +11,11 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
 )
 
 func validStreamExecution() Execution {
-	return Execution{
-		DevelopmentConfigVersion: 7,
-		AnalysisChain:            domain.AnalysisChainAudioTextStreamV1,
-		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
-		PromptVersion:            domain.AudioTextPromptV1,
-		ModelExecution:           domain.ModelExecutionLocal,
-		ScoreRoute:               domain.ScoreRouteLoopback,
-		LocalConfigVersion:       7,
-		LocalConfigSHA256:        strings.Repeat("d", 64),
-	}
+	return centerExecutionFromSnapshot(centerSnapshotFixture(domain.AnalysisChainAudioTextStreamV1))
 }
 
 func createStreamStore(t *testing.T) (*StreamStore, string) {
@@ -105,7 +95,7 @@ func TestStreamCatalogAppendPreservesPrefixAndResumeIdentity(t *testing.T) {
 		{name: "input", task: "stream-task", fingerprint: strings.Repeat("b", 64), execution: validStreamExecution()},
 		{name: "execution", task: "stream-task", fingerprint: strings.Repeat("a", 64), execution: func() Execution {
 			value := validStreamExecution()
-			value.LocalConfigSHA256 = strings.Repeat("e", 64)
+			value.Center.SnapshotSHA256 = strings.Repeat("e", 64)
 			return value
 		}()},
 	} {
@@ -259,11 +249,8 @@ func TestStreamCatalogRejectsCorruptionAndUnsafeFiles(t *testing.T) {
 }
 
 func TestStreamCheckpointStablePrefixAndIdentity(t *testing.T) {
-	store, source := createStreamStore(t)
-	identity, err := transcript.CacheKey(source, "stream-backend-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _ := createStreamStore(t)
+	identity := strings.Repeat("d", 64)
 	executionSHA := strings.Repeat("f", 64)
 	checkpoint := StreamCheckpoint{
 		SourceIdentity:      identity,
@@ -298,10 +285,6 @@ func TestStreamCheckpointStablePrefixAndIdentity(t *testing.T) {
 				t.Fatalf("checkpoint identity mismatch accepted: %v", err)
 			}
 		})
-	}
-	cache := transcript.PersistentCache{Directory: filepath.Join(t.TempDir(), "complete-cache")}
-	if _, ok := cache.Load(source, "stream-backend-v1"); ok {
-		t.Fatal("partial checkpoint hit complete transcript cache")
 	}
 }
 

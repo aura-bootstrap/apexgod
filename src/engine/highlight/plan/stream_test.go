@@ -155,7 +155,7 @@ type fakePlanScorer struct {
 }
 
 func (f *fakePlanScorer) ScoreEvents(_ context.Context, request scoring.ScoringRequest) ([]*scoring.RawEvent, error) {
-	if _, err := scoring.SerializeTextCandidateInput(request); err != nil {
+	if err := request.ValidateAnalysisInput(); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
@@ -573,16 +573,7 @@ func newStreamPlanHarnessOnDirs(t *testing.T, config streamPlanHarnessConfig, ro
 	h.scorer = &fakePlanScorer{catalogPath: h.catalogPath}
 	h.media = &fakePlanMedia{duration: config.duration, catalogPath: h.catalogPath}
 	h.preparer = &fakePlanAudioPreparer{}
-	h.execution = catalog.Execution{
-		DevelopmentConfigVersion: 1,
-		AnalysisChain:            domain.AnalysisChainAudioTextStreamV1,
-		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
-		PromptVersion:            domain.AudioTextPromptV1,
-		ModelExecution:           domain.ModelExecutionLocal,
-		ScoreRoute:               domain.ScoreRouteLoopback,
-		LocalConfigVersion:       1,
-		LocalConfigSHA256:        strings.Repeat("a", 64),
-	}
+	h.execution = centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1)
 	h.options = planAudioTextOptions(config.workers)
 	return h
 }

@@ -1,6 +1,7 @@
 package devapp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,596 +20,544 @@ import (
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/finalize"
-	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/scoring/scoringtest"
-	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/store"
+	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/modelcentertest"
 )
 
-type switchableHighlightMock struct {
-	mu       sync.RWMutex
-	current  *scoringtest.Server
-	history  []*scoringtest.Server
-	server   *httptest.Server
-	requests chan struct{}
+// 全链仿真只替换四个外部边界:模型中心(HTTP 假中心)、媒体工具链、本地参数库
+// 与传统合成。任务创建、冻结、会话、日志、目录、清单与完成状态都走生产代码路径。
+// 开发版与用户版的差别只在授权判据(development.key 本地绑定)与参数来源
+// (本地参数库 + 本地策略签发),中心执行契约逐字同构。
+
+const (
+	highlightSimRawMediaMarker = "PRIVATE-RAW-EPISODE-MARKER"
+	highlightSimDialogueMarker = "完整对白"
+)
+
+// highlightSimScenario 描述假中心对单个候选的评分应答。preset 决定事件形态,
+// failCode 非空即让该 job 以中心执行器错误码终态失败。
+type highlightSimScenario struct {
+	preset   string
+	delay    time.Duration
+	failCode string
 }
 
-func newSwitchableHighlightMock(t *testing.T, options scoringtest.Options) *switchableHighlightMock {
-	t.Helper()
-	mock := &switchableHighlightMock{requests: make(chan struct{}, 128)}
-	mock.current = scoringtest.New(options)
-	mock.history = []*scoringtest.Server{mock.current}
-	mock.server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method == http.MethodPost && strings.HasSuffix(request.URL.Path, "/chat/completions") {
-			select {
-			case mock.requests <- struct{}{}:
-			default:
+const (
+	highlightSimPresetSingle     = "single"
+	highlightSimPresetZero       = "zero_output"
+	highlightSimPresetLowScore   = "low_score"
+	highlightSimPresetIncomplete = "incomplete"
+	highlightSimPresetDuplicate  = "duplicate"
+)
+
+type highlightSimOptions struct {
+	defaultScenario highlightSimScenario
+	scenarios       map[int]highlightSimScenario
+	duration        float64
+	boundaries      []float64
+	// serialize 让假中心按候选序号依次完成评分,用于对照「顺序完成」与「乱序完成」的永久记录。
+	serialize      bool
+	holdTranscribe bool
+	holdScore      bool
+	// failTranscribe 让指定剧集的转写 job 以中心错误码终态失败,用于剧集级隔离。
+	failTranscribe map[int]string
+	// clipMutator/modelMutator 供真实 ffmpeg 集成用例收窄裁剪与候选参数,
+	// 仿真用例不传,保持默认档。
+	clipMutator  func(*config.Config)
+	modelMutator func(*localhighlight.Config)
+}
+
+type highlightSimFixture struct {
+	server      *server
+	center      *modelcentertest.Center
+	verifier    *fakeHighlightVerifier
+	media       *fakeHighlightTaskMedia
+	audio       *fakeHighlightAudioPreparer
+	analyzer    *fakeHighlightAudioAnalyzer
+	traditional *fakeTraditionalRunner
+	policyRef   domain.ExportPolicyRef
+	srcDir      string
+
+	clipMutator  func(*config.Config)
+	modelMutator func(*localhighlight.Config)
+
+	mu              sync.Mutex
+	defaultScenario highlightSimScenario
+	scenarios       map[int]highlightSimScenario
+	serialize       bool
+	holdTranscribe  bool
+	holdScore       bool
+	failTranscribe  map[int]string
+	scoreCond       *sync.Cond
+	scoreTurn       int
+	scoreOrder      []int
+}
+
+func (f *highlightSimFixture) scenarioFor(index int) highlightSimScenario {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if scenario, ok := f.scenarios[index]; ok {
+		return scenario
+	}
+	return f.defaultScenario
+}
+
+func (f *highlightSimFixture) setHoldTranscribe(hold bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.holdTranscribe = hold
+}
+
+func (f *highlightSimFixture) setHoldScore(hold bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.holdScore = hold
+}
+
+func (f *highlightSimFixture) scoreCompletions() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.scoreOrder...)
+}
+
+func (f *highlightSimFixture) centerRequests(scene string) []modelcentertest.Request {
+	var result []modelcentertest.Request
+	for _, request := range f.center.Requests() {
+		if request.Scene == scene {
+			result = append(result, request)
+		}
+	}
+	return result
+}
+
+// handle 是假中心的推理替身:转写返回覆盖整集的对白,评分按候选 scenario 产出事件。
+func (f *highlightSimFixture) handle(request modelcentertest.Request) modelcentertest.Response {
+	f.mu.Lock()
+	serialize, holdTranscribe, holdScore := f.serialize, f.holdTranscribe, f.holdScore
+	f.mu.Unlock()
+	switch request.Scene {
+	case "highlight.transcribe":
+		if holdTranscribe {
+			return modelcentertest.Response{Hold: true}
+		}
+		duration := 0.0
+		if request.Body.Transcribe != nil {
+			if code := f.failTranscribe[request.Body.Transcribe.EpisodeNumber]; code != "" {
+				return modelcentertest.Response{Code: code}
 			}
+			duration = f.media.duration
 		}
-		mock.mu.RLock()
-		current := mock.current
-		mock.mu.RUnlock()
-		current.ServeHTTP(writer, request)
-	}))
-	t.Cleanup(mock.server.Close)
-	return mock
-}
-
-func (m *switchableHighlightMock) URL() string { return m.server.URL }
-
-func (m *switchableHighlightMock) set(options scoringtest.Options) {
-	next := scoringtest.New(options)
-	m.mu.Lock()
-	m.current = next
-	m.history = append(m.history, next)
-	m.mu.Unlock()
-}
-
-func (m *switchableHighlightMock) records() []scoringtest.RequestRecord {
-	m.mu.RLock()
-	history := append([]*scoringtest.Server(nil), m.history...)
-	m.mu.RUnlock()
-	var records []scoringtest.RequestRecord
-	for _, current := range history {
-		records = append(records, current.Records()...)
-	}
-	return records
-}
-
-type fakeHighlightTaskMedia struct {
-	mu                  sync.Mutex
-	duration            float64
-	durations           map[string]float64
-	durationErrors      map[string]error
-	boundaries          []float64
-	sheetErr            error
-	exportFailSubstring string
-	probeErrors         map[string]error
-	verifyErrors        map[string]error
-	durationCalls       int
-	sheetCalls          int
-	exports             []highlightmedia.ExportRequest
-	verifies            []string
-	probes              []string
-}
-
-func newFakeHighlightTaskMedia() *fakeHighlightTaskMedia {
-	return &fakeHighlightTaskMedia{
-		duration: 60, durations: map[string]float64{}, durationErrors: map[string]error{},
-		probeErrors: map[string]error{}, verifyErrors: map[string]error{},
-	}
-}
-
-func (m *fakeHighlightTaskMedia) Duration(ctx context.Context, path string) (float64, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.durationCalls++
-	if err := m.durationErrors[path]; err != nil {
-		return 0, err
-	}
-	if duration := m.durations[path]; duration > 0 {
-		return duration, nil
-	}
-	return m.duration, nil
-}
-
-func (m *fakeHighlightTaskMedia) SceneBoundaries(ctx context.Context, _ string, duration float64) ([]float64, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	boundaries := append([]float64(nil), m.boundaries...)
-	m.mu.Unlock()
-	if len(boundaries) > 0 {
-		return boundaries, nil
-	}
-	return []float64{0, duration}, nil
-}
-
-func (m *fakeHighlightTaskMedia) ContactSheet(ctx context.Context, request highlightmedia.SheetRequest) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	m.sheetCalls++
-	err := m.sheetErr
-	m.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(request.OutputPath), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(request.OutputPath, []byte{0xff, 0xd8, 0xff, 0xd9}, 0o600)
-}
-
-func (m *fakeHighlightTaskMedia) ExportClip(ctx context.Context, request highlightmedia.ExportRequest) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	m.exports = append(m.exports, request)
-	fail := m.exportFailSubstring != "" && strings.Contains(request.OutputPath, m.exportFailSubstring)
-	m.mu.Unlock()
-	if fail {
-		return errors.New("FFmpeg raw 导出模拟失败")
-	}
-	if err := os.MkdirAll(filepath.Dir(request.OutputPath), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(request.OutputPath, []byte("verified raw video"), 0o600)
-}
-
-func (m *fakeHighlightTaskMedia) VerifySource(ctx context.Context, path string, expected float64) (highlightmedia.Info, error) {
-	if err := ctx.Err(); err != nil {
-		return highlightmedia.Info{}, err
-	}
-	m.mu.Lock()
-	m.verifies = append(m.verifies, path)
-	err := m.verifyErrors[path]
-	m.mu.Unlock()
-	if err != nil {
-		return highlightmedia.Info{}, err
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return highlightmedia.Info{}, errors.New("raw 媒体复查失败")
-	}
-	return highlightmedia.Info{DurationSec: expected, VideoDurationSec: expected, HasVideo: true}, nil
-}
-
-func (m *fakeHighlightTaskMedia) Probe(ctx context.Context, path string) (highlightmedia.Info, error) {
-	if err := ctx.Err(); err != nil {
-		return highlightmedia.Info{}, err
-	}
-	m.mu.Lock()
-	m.probes = append(m.probes, path)
-	err := m.probeErrors[path]
-	m.mu.Unlock()
-	if err != nil {
-		return highlightmedia.Info{}, err
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return highlightmedia.Info{}, errors.New("最终媒体复查失败")
-	}
-	return highlightmedia.Info{DurationSec: 1, VideoDurationSec: 1, HasVideo: true}, nil
-}
-
-func (m *fakeHighlightTaskMedia) exportCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.exports)
-}
-
-type fakeTraditionalInvocation struct {
-	batch          string
-	mode           string
-	sourceCount    int
-	configVersion  int64
-	secretRevision string
-}
-
-type fakeTraditionalRunner struct {
-	mu                    sync.Mutex
-	invocations           []fakeTraditionalInvocation
-	completed             []string
-	failed                []string
-	done                  map[string]bool
-	failSeq               int
-	interruptAfterPrepare bool
-}
-
-func newFakeTraditionalRunner() *fakeTraditionalRunner {
-	return &fakeTraditionalRunner{done: map[string]bool{}}
-}
-
-func (r *fakeTraditionalRunner) run(ctx context.Context, cfg *config.Config, _ *ffmpeg.Runner, _, batch string, _ engine.Verifier, _ json.RawMessage, events chan<- engine.Event, sources []engine.SourceVersion, options engine.SourceOptions) error {
-	r.mu.Lock()
-	version, revision := int64(0), ""
-	if len(cfg.Highlight) > 0 {
-		var exec struct {
-			Version        int64  `json:"version"`
-			SecretRevision string `json:"secret_revision"`
+		var items []integration.RuntimeTranscriptItem
+		for index, start := 1, 0.0; start+10 <= duration; index, start = index+1, start+10 {
+			text := fmt.Sprintf("第 %d 句%s。", index, highlightSimDialogueMarker)
+			probability := 0.99
+			items = append(items, integration.RuntimeTranscriptItem{
+				StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability,
+				Words: []integration.RuntimeTranscriptWord{{StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability}},
+			})
 		}
-		if json.Unmarshal(cfg.Highlight, &exec) == nil {
-			version, revision = exec.Version, exec.SecretRevision
+		return modelcentertest.Response{Items: items}
+	case "highlight.score":
+		if request.Body.Score == nil {
+			return modelcentertest.Response{Code: "center_request_invalid"}
+		}
+		index := request.Body.Score.CandidateIndex
+		scenario := f.scenarioFor(index)
+		if serialize {
+			f.mu.Lock()
+			for f.scoreTurn != index {
+				f.scoreCond.Wait()
+			}
+			f.mu.Unlock()
+			defer func() {
+				f.mu.Lock()
+				f.scoreTurn++
+				f.scoreCond.Broadcast()
+				f.mu.Unlock()
+			}()
+		}
+		if scenario.delay > 0 {
+			time.Sleep(scenario.delay)
+		}
+		f.mu.Lock()
+		f.scoreOrder = append(f.scoreOrder, index)
+		f.mu.Unlock()
+		if scenario.failCode != "" {
+			return modelcentertest.Response{Code: scenario.failCode}
+		}
+		if holdScore {
+			return modelcentertest.Response{Hold: true}
+		}
+		return modelcentertest.Response{Events: highlightSimEvents(*request.Body.Score, scenario.preset)}
+	}
+	return modelcentertest.Response{Code: "center_executor_failed"}
+}
+
+func highlightSimEvents(input integration.RuntimeScoreInput, preset string) []*integration.RuntimeRawEvent {
+	if preset == highlightSimPresetZero || len(input.EligibleUnits) == 0 {
+		return []*integration.RuntimeRawEvent{}
+	}
+	startID := input.EligibleUnits[0].ID
+	endID := input.EligibleUnits[len(input.EligibleUnits)-1].ID
+	event := func(highlight, completeness float64) *integration.RuntimeRawEvent {
+		return &integration.RuntimeRawEvent{
+			HighlightScore: highlight, ConflictScore: .9, EmotionScore: .9, ReversalScore: .9,
+			VisualScore: .9, HookScore: .9, CompletenessScore: completeness,
+			StartUnitID: &startID, EndUnitID: &endID,
+			Title: "音频文本高光", Reason: "台词和音频证据齐备", Tags: []string{"剧情"}, IncludeInCompilation: true,
 		}
 	}
-	r.invocations = append(r.invocations, fakeTraditionalInvocation{
-		batch: batch, mode: cfg.Clip.Cropping.Mode, sourceCount: len(sources),
-		configVersion: version, secretRevision: revision,
-	})
-	r.mu.Unlock()
-	for _, source := range sources {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		key := fmt.Sprintf("%s/%d", batch, source.Seq)
-		r.mu.Lock()
-		done := r.done[key]
-		r.mu.Unlock()
-		if done {
-			continue
-		}
-		prepared, err := options.PrepareSource(ctx, source)
-		if err == nil {
-			err = options.ValidateSource(ctx, prepared)
-		}
-		if err != nil {
-			r.recordFailure(key, source.Seq, events, err)
-			continue
-		}
-		r.mu.Lock()
-		interrupt := r.interruptAfterPrepare
-		r.interruptAfterPrepare = false
-		r.mu.Unlock()
-		if interrupt {
-			return errors.New("传统生成在 raw 后模拟中断")
-		}
-		r.mu.Lock()
-		fail := r.failSeq == source.Seq
-		r.mu.Unlock()
-		if fail {
-			r.recordFailure(key, source.Seq, events, errors.New("传统 compose 模拟失败"))
-			continue
-		}
-		output := filepath.Join(cfg.OutDir, fmt.Sprintf("highlight-%s-%03d.mp4", batch, source.Seq))
-		if err := os.MkdirAll(filepath.Dir(output), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(output, []byte("complete traditional output"), 0o600); err != nil {
-			return err
-		}
-		if err := options.ValidateOutput(ctx, prepared, output); err != nil {
-			_ = os.Remove(output)
-			r.recordFailure(key, source.Seq, events, err)
-			continue
-		}
-		if err := options.OnOutput(ctx, prepared, output); err != nil {
-			r.recordFailure(key, source.Seq, events, err)
-			continue
-		}
-		r.mu.Lock()
-		r.done[key] = true
-		r.completed = append(r.completed, key)
-		r.mu.Unlock()
-		events <- engine.Event{Type: engine.EvTaskDone, TaskID: source.Seq, Pct: 1, Msg: "成功"}
+	switch preset {
+	case highlightSimPresetLowScore:
+		return []*integration.RuntimeRawEvent{event(.2, .95)}
+	case highlightSimPresetIncomplete:
+		return []*integration.RuntimeRawEvent{event(.95, .2)}
+	case highlightSimPresetDuplicate:
+		return []*integration.RuntimeRawEvent{event(.95, .9), event(.95, .9)}
+	default:
+		return []*integration.RuntimeRawEvent{event(.95, .9)}
 	}
-	events <- engine.Event{Type: engine.EvAllDone, Msg: "传统模拟完成"}
-	return nil
 }
 
-func (r *fakeTraditionalRunner) recordFailure(key string, seq int, events chan<- engine.Event, err error) {
-	r.mu.Lock()
-	r.failed = append(r.failed, key)
-	r.mu.Unlock()
-	events <- engine.Event{Type: engine.EvTaskDone, TaskID: seq, Msg: "失败: " + err.Error()}
-}
-
-func (r *fakeTraditionalRunner) invocationCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.invocations)
-}
-
-type fakeHighlightAudioPreparer struct {
-	mu       sync.Mutex
-	requests []audio.AudioPrepareRequest
-}
-
-func (p *fakeHighlightAudioPreparer) Prepare(_ context.Context, request audio.AudioPrepareRequest) (audio.PreparedAudio, error) {
-	p.mu.Lock()
-	p.requests = append(p.requests, request)
-	p.mu.Unlock()
-	return audio.PreparedAudio{
-		SourceVideoPath: request.SourceVideoPath, WAVPath: audio.AnalysisWAVPath(request.TaskTempDir, request.EpisodeNumber),
-		EpisodeNumber: request.EpisodeNumber, DurationSec: request.MediaDurationSec, MediaDurationSec: request.MediaDurationSec,
-		SampleCount: int64(request.MediaDurationSec * audio.AnalysisSampleRate), Format: request.Format,
-		ContentSHA256: strings.Repeat("a", 64),
-	}, nil
-}
-
-type fakeHighlightAudioAnalyzer struct {
-	mu       sync.Mutex
-	prepared []audio.PreparedAudio
-}
-
-func (a *fakeHighlightAudioAnalyzer) Analyze(_ context.Context, prepared audio.PreparedAudio) (audio.AudioAnalysis, error) {
-	a.mu.Lock()
-	a.prepared = append(a.prepared, prepared)
-	a.mu.Unlock()
-	frames := make([]audio.PCMFrame, 0, int(prepared.DurationSec*2)+1)
-	for start := 0.0; start < prepared.DurationSec; start += 0.5 {
-		end := start + 0.5
-		if end > prepared.DurationSec {
-			end = prepared.DurationSec
-		}
-		frames = append(frames, audio.PCMFrame{
-			StartSec: start, EndSec: end, RMS: 0.1, DBFS: -20, PeakDBFS: -14,
-			ZeroCrossingRate: 0.1, Speech: true, PitchValid: true, PitchHz: 180, PitchConfidence: 0.9,
-		})
-	}
-	return audio.AudioAnalysis{
-		EpisodeNumber: prepared.EpisodeNumber, DurationSec: prepared.DurationSec,
-		VAD:      domain.VADStatus{Backend: "energy_v1", Reliable: true},
-		Coverage: audio.AnalysisCoverage{StartSec: 0, EndSec: prepared.DurationSec, Complete: true},
-		Speech:   []domain.AudioInterval{{StartSec: 0, EndSec: prepared.DurationSec}},
-		Silence:  []domain.AudioInterval{}, Pauses: []domain.AudioInterval{}, Overlaps: []domain.OverlapInterval{},
-		SoundEvents: []domain.SoundEvent{}, Frames: frames,
-	}, nil
-}
-
-type highlightTaskSimulation struct {
-	server       *server
-	mock         *switchableHighlightMock
-	media        *fakeHighlightTaskMedia
-	audio        *fakeHighlightAudioPreparer
-	analyzer     *fakeHighlightAudioAnalyzer
-	traditional  *fakeTraditionalRunner
-	legacyConfig *localhighlight.Config
-	responses    []string
-	keys         []string
-}
-
-func newHighlightTaskSimulation(t *testing.T, options scoringtest.Options) *highlightTaskSimulation {
+// seedHighlightSimModel 把批处理音频文本执行档固化进本机 config.json 的 highlight 域。
+// plan.Run 对流式链返回 ErrAmbiguousStreamingExecution,完整管线模拟固定用 audio_text_v1。
+func seedHighlightSimModel(t *testing.T, s *server, mutate func(*localhighlight.Config)) localhighlight.Config {
 	t.Helper()
-	s := newHighlightTestServer(t)
-	s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
-	s.runner.Source = "local-simulation"
-	media := newFakeHighlightTaskMedia()
-	audioPreparer := &fakeHighlightAudioPreparer{}
-	audioAnalyzer := &fakeHighlightAudioAnalyzer{}
-	traditional := newFakeTraditionalRunner()
-	s.highlightHooks = &highlightTaskHooks{
-		newMedia: func(_, _ string, _ float64) highlightTaskMedia { return media },
-		audio: func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
-			return audioPreparer, audioAnalyzer
-		},
-		runSources: traditional.run,
-	}
-	if options.APIKey == "" {
-		options.APIKey = scoringtest.TestAPIKey
-	}
-	return &highlightTaskSimulation{
-		server: s, mock: newSwitchableHighlightMock(t, options), media: media,
-		audio: audioPreparer, analyzer: audioAnalyzer, traditional: traditional,
-	}
-}
-
-func (s *highlightTaskSimulation) saveConfig(t *testing.T, provider, model, key string, vision bool) localhighlight.Config {
-	t.Helper()
-	return s.saveConfigWith(t, provider, model, key, vision, nil)
-}
-
-// historicalLegacyAnalysis 钉住升级前的 legacy 候选分析值。模拟用例覆盖实施
-// 前的完整 legacy 快照，公开身份须与升级前逐字一致，不随当前默认值对齐管理
-// 版而漂移（新默认值由 dev/highlight 单元测试覆盖）。
-func historicalLegacyAnalysis() localhighlight.AnalysisConfig {
-	return localhighlight.AnalysisConfig{
-		MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
-		CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
-		LongShotStepSec: 30, MinCandidateStartGapSec: 20,
-		StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
-		MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
-		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-		DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
-	}
-}
-
-func (s *highlightTaskSimulation) saveConfigWith(t *testing.T, provider, model, key string, vision bool, mutate func(*localhighlight.Config)) localhighlight.Config {
-	t.Helper()
-	existing, _, err := s.server.highlightManager().Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
 	cfg := localhighlight.DefaultConfig()
-	cfg.Version = existing.Version + 1
-	cfg.AnalysisChain = ""
-	cfg.AudioFeatureSchema = ""
-	cfg.PromptVersion = ""
-	cfg.ModelExecution = ""
-	cfg.ScoreRoute = ""
-	// legacy/批处理模拟不得携带流式默认值，保持与升级前完全一致的公开身份。
-	cfg.Analysis = historicalLegacyAnalysis()
-	cfg.Scoring.Provider = provider
-	cfg.Scoring.Model = model
-	cfg.Scoring.VisionEnabled = vision
-	cfg.Scoring.BaseURL = s.mock.URL() + "/api/v3"
-	if provider == localhighlight.ProviderDeepSeek {
-		cfg.Scoring.BaseURL = s.mock.URL() + "/v1"
-	}
-	cfg.Analysis.CandidateWorkers = 1
+	cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+	cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	cfg.PromptVersion = domain.AudioTextPromptV1
+	cfg.Analysis = localhighlight.LegacyAnalysisDefaults()
+	cfg.Export = &localhighlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	revision, err := localhighlight.NewSecretRevision()
+	saved, _, err := s.highlightManager().Save(context.Background(), cfg, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("保存高光执行档失败: %v", err)
 	}
-	if err := s.server.highlightSecrets.Put(context.Background(), revision, []byte(key)); err != nil {
-		t.Fatal(err)
-	}
-	cfg.SecretRevision = revision
-	if err := cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	// 这些用例覆盖实施前的完整 legacy 快照，不能经过新任务保存门禁。
-	body, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedHighlightConfigJSON(t, s.server, body)
-	s.legacyConfig = &cfg
-	s.keys = append(s.keys, key)
-	get := httptest.NewRecorder()
-	s.server.routes().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/highlight-config", nil))
-	s.responses = append(s.responses, get.Body.String())
-	if get.Code != http.StatusOK || strings.Contains(get.Body.String(), key) {
-		t.Fatalf("highlight config GET leaked key: %d %s", get.Code, get.Body.String())
-	}
-	var saved highlightConfigEnvelope
-	if err := json.Unmarshal(get.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
-	if !saved.APIKeySet || saved.APIKey != "" || saved.Config.Version < 1 || saved.Config.SecretRevision == "" {
-		t.Fatalf("unsafe saved config: %+v", saved)
-	}
-	return saved.Config
+	return saved
 }
 
-func writeHighlightEpisode(t *testing.T, directory string, number int) string {
+// seedHighlightSimClipMode 在创建任务之前落裁剪模式,让冻结快照与实跑配置一致。
+func seedHighlightSimClipMode(t *testing.T, s *server, mode string, mutate func(*config.Config)) {
 	t.Helper()
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		t.Fatal(err)
+	cfg := config.DefaultLocal()
+	if existing, _, err := config.LoadLocalWithReport(s.cfgPath); err == nil {
+		cfg = existing
 	}
-	path := filepath.Join(directory, fmt.Sprintf("第%d集.mp4", number))
-	if err := os.WriteFile(path, []byte(fmt.Sprintf("episode-%d", number)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sidecar := "1\n00:00:02,000 --> 00:00:08,000\n第一句。\n\n2\n00:00:12,000 --> 00:00:18,000\n第二句。\n"
-	if err := os.WriteFile(strings.TrimSuffix(path, ".mp4")+".srt", []byte(sidecar), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func (s *highlightTaskSimulation) createTask(t *testing.T, name, mode string, target int, episodes ...string) *store.Task {
-	t.Helper()
-	return s.createTaskWith(t, name, mode, target, nil, episodes...)
-}
-
-func (s *highlightTaskSimulation) createTaskWith(t *testing.T, name, mode string, target int, mutate func(*config.Config), episodes ...string) *store.Task {
-	t.Helper()
-	cfg := config.Default()
 	cfg.Clip.Cropping.Mode = mode
 	cfg.Clip.ShuffleAlignShot = false
 	cfg.Clip.AvoidBadFrames = false
 	cfg.Encoding.AutomaticEncoding.Enabled = false
-	cfg.Encoding.Encoder.Codec = "libx264"
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	cfg.Concurrency.AutomaticConcurrency.Enabled = false
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
 	if mutate != nil {
 		mutate(cfg)
 	}
-	// config.json 现承载 highlight 域;搭建七域全局配置时保留已登记的高光配置,
-	// 否则后续 saveConfig 读到的版本会被清零(配置轮换断言依赖它存活)。
-	if existing, _, loadErr := config.LoadLocalWithReport(s.server.cfgPath); loadErr == nil {
-		cfg.Highlight = existing.Highlight
-	}
-	if err := cfg.Save(s.server.cfgPath); err != nil {
+	if err := cfg.Save(s.cfgPath); err != nil {
 		t.Fatal(err)
 	}
-	outDir := filepath.Join(s.server.exeDir, "outputs", name)
-	if s.legacyConfig == nil {
-		t.Fatal("legacy simulation requires a fixed pre-feature highlight config")
+}
+
+func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highlightSimFixture {
+	t.Helper()
+	if options.duration == 0 {
+		options.duration = 120
 	}
-	cfg.Project = name
-	cfg.SrcDir = filepath.Dir(episodes[0])
-	cfg.EpisodeFiles = episodes
-	cfg.MasterFile = ""
-	cfg.OutDir = outDir
-	cfg.OutName = config.OutNameFromProject(name)
-	cfg.VersionsPerProcess = target
-	execution := *s.legacyConfig
-	executionRaw, err := json.Marshal(execution)
-	if err != nil {
-		t.Fatal(err)
+	if options.boundaries == nil {
+		options.boundaries = []float64{0, options.duration}
 	}
-	cfg.Highlight = executionRaw
-	if errs := cfg.Validate(); len(errs) > 0 {
-		t.Fatalf("legacy snapshot config: %v", errs)
+	fixture := &highlightSimFixture{
+		defaultScenario: options.defaultScenario, scenarios: options.scenarios,
+		serialize: options.serialize, holdTranscribe: options.holdTranscribe, holdScore: options.holdScore,
+		failTranscribe: options.failTranscribe,
+		clipMutator:    options.clipMutator, modelMutator: options.modelMutator,
 	}
-	snapshot, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
+	fixture.scoreCond = sync.NewCond(&fixture.mu)
+	fixture.center = modelcentertest.New(modelcentertest.Options{Handler: fixture.handle})
+	t.Cleanup(fixture.center.Close)
+
+	s := newHighlightTestServer(t)
+	s.runs = map[int64]*taskRunState{}
+	s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
+	s.runner.Source = "highlight-simulation"
+	fixture.server = s
+	grantLocalAuthForTest(t, s, s.dataRoot)
+	seedHighlightSimModel(t, s, options.modelMutator)
+	seedHighlightSimClipMode(t, s, "full", options.clipMutator)
+
+	policy, recorder := getCenterExportPolicy(t, s)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("本地导出策略签发失败: %d %s", recorder.Code, recorder.Body.String())
 	}
-	filesJSON, err := json.Marshal(episodes)
-	if err != nil {
-		t.Fatal(err)
+	fixture.policyRef = policy.PolicyRef
+
+	caps := integration.RuntimeCapabilities{Schema: 1}
+	for _, v := range []struct{ scene, component, protocol string }{
+		{"highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol},
+		{"highlight.score", "llama-runtime", domain.CenterLlamaProtocol},
+	} {
+		caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{
+			Scene: v.scene, State: integration.CapabilityAvailable,
+			Binding:   &integration.ExecutionBindingRef{Scene: v.scene, Revision: 1, SHA256: strings.Repeat("ab", 32)},
+			Component: &integration.ExecutionComponentRef{ID: v.component, Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: v.protocol},
+		})
 	}
-	task := &store.Task{
-		Name: name, SrcDir: cfg.SrcDir, EpisodeRegex: cfg.EpisodeRegex, EpisodeFiles: string(filesJSON),
-		OutDir: outDir, OutName: cfg.OutName, ParamsJSON: string(snapshot), Target: target,
-		Band: cfg.Overlay.TopBand.Enabled || cfg.Overlay.BottomBand.Enabled, Mode: store.TaskModeHighlight,
-	}
-	if version, versionErr := s.server.taskDB.LatestConfigVersion(); versionErr == nil {
-		task.ParamVersion = version
-	}
-	id, err := s.server.taskDB.CreateTask(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task.ID = id
-	task.WorkDir = filepath.Join(s.server.taskRoot(), fmt.Sprint(id))
-	if err := os.MkdirAll(task.WorkDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.server.taskDB.UpdateWorkDir(id, task.WorkDir); err != nil {
-		t.Fatal(err)
-	}
-	if task.Mode != store.TaskModeHighlight || task.Target != target || task.WorkDir == "" {
-		t.Fatalf("created task: %+v", task)
-	}
-	for _, key := range s.keys {
-		if strings.Contains(task.ParamsJSON, key) {
-			t.Fatalf("task snapshot leaked key: %s", task.ParamsJSON)
+	vadEnabled := false
+	caps.Capabilities[0].VADEnabled = &vadEnabled
+	s.centerCapabilitiesReader = func(context.Context) (integration.RuntimeCapabilities, error) { return caps, nil }
+	fixture.verifier = &fakeHighlightVerifier{}
+	// 创建期冻结与运行期校验读同一份本地参数库:音色漂移门禁比较的就是这两次读取,
+	// 分别写死会让门禁恒假或恒真。
+	s.centerTimbreReader = func(ctx context.Context, info json.RawMessage) (domain.CenterTimbreConfig, error) {
+		core, _, err := fixture.verifier.Fetch(ctx, info)
+		if err != nil {
+			return domain.CenterTimbreConfig{}, err
 		}
+		defer func() { *core = config.CoreProfile{} }()
+		return centerTimbreSelection(core.Dedup.AudioTimbre), nil
+	}
+	shared, err := integration.New(fixture.center.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.modelCenterClient = shared
+
+	fixture.media = newFakeHighlightTaskMedia()
+	fixture.media.duration = options.duration
+	fixture.media.boundaries = options.boundaries
+	fixture.audio = &fakeHighlightAudioPreparer{}
+	fixture.analyzer = &fakeHighlightAudioAnalyzer{}
+	fixture.traditional = newFakeTraditionalRunner()
+	s.highlightHooks = &highlightTaskHooks{
+		newMedia: func(_, _ string, _ float64) highlightTaskMedia { return fixture.media },
+		audio: func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
+			return fixture.audio, fixture.analyzer
+		},
+		runSources: fixture.traditional.run,
+	}
+	fixture.srcDir = filepath.Join(s.exeDir, "episodes")
+	return fixture
+}
+
+func highlightSimSRTTimestamp(seconds float64) string {
+	totalMilliseconds := int(seconds * 1000)
+	hours := totalMilliseconds / 3600000
+	totalMilliseconds %= 3600000
+	minutes := totalMilliseconds / 60000
+	totalMilliseconds %= 60000
+	wholeSeconds := totalMilliseconds / 1000
+	milliseconds := totalMilliseconds % 1000
+	return fmt.Sprintf("%02d:%02d:%02d.%03d", hours, minutes, wholeSeconds, milliseconds)
+}
+
+func (f *highlightSimFixture) writeEpisode(t *testing.T, number int) string {
+	t.Helper()
+	if err := os.MkdirAll(f.srcDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(f.srcDir, fmt.Sprintf("第%d集.mp4", number))
+	if err := os.WriteFile(path, []byte(highlightSimRawMediaMarker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// writeHighlightSimSidecar 落一份与假音频分析同栅格的同名字幕。默认夹具不写字幕,
+// 以便全链仿真真的走中心转写;只有字幕短路用例才调用它。
+func (f *highlightSimFixture) writeHighlightSimSidecar(t *testing.T, number int) {
+	t.Helper()
+	var subtitle strings.Builder
+	for index, start := 1, 0.0; start+10 <= f.media.duration; index, start = index+1, start+10 {
+		fmt.Fprintf(&subtitle, "%d\n%s --> %s\n第 %d 句%s。\n\n", index,
+			highlightSimSRTTimestamp(start+0.5), highlightSimSRTTimestamp(start+9.5), index, highlightSimDialogueMarker)
+	}
+	path := filepath.Join(f.srcDir, fmt.Sprintf("第%d集.srt", number))
+	if err := os.WriteFile(path, []byte(subtitle.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// createTask 走真实 POST /api/tasks 中心创建链:策略引用、能力门禁与 schema2 冻结
+// 全部由生产代码完成,夹具只补素材与输出目录。
+func (f *highlightSimFixture) createTask(t *testing.T, name, mode string, target int, episodes ...string) *store.Task {
+	t.Helper()
+	if len(episodes) == 0 {
+		episodes = []string{f.writeEpisode(t, 1)}
+	}
+	seedHighlightSimClipMode(t, f.server, mode, f.clipMutator)
+	body, err := json.Marshal(map[string]any{
+		"task_mode": "highlight", "model_execution": "center", "name": name,
+		"src_dir": f.srcDir, "episode_files": episodes, "target": target,
+		"out_dir": filepath.Join(f.server.exeDir, "outputs", name), "export_policy_ref": f.policyRef,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	f.server.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewReader(body)))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("创建高光任务失败: %d %s", recorder.Code, recorder.Body.String())
+	}
+	var created struct {
+		Task store.Task `json:"task"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	return f.storedTask(t, created.Task.ID)
+}
+
+func (f *highlightSimFixture) createStandardTask(t *testing.T) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{
+		"name": "普通任务不应评分", "src_dir": f.srcDir,
+		"episode_regex": `^第(\d+)集\.mp4$`, "target": 1,
+	})
+	recorder := httptest.NewRecorder()
+	f.server.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewReader(body)))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("创建普通任务失败: %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func (f *highlightSimFixture) configForTask(t *testing.T, task *store.Task) *config.Config {
+	t.Helper()
+	cfg, err := cfgFromTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+type highlightSimRun struct {
+	fixture       *highlightSimFixture
+	taskID        int64
+	result        chan error
+	consumerDone  chan struct{}
+	published     chan engine.Event
+	collectorDone chan struct{}
+	mu            sync.Mutex
+	events        []engine.Event
+}
+
+func (f *highlightSimFixture) startTask(task *store.Task, cfg *config.Config, ctx context.Context) *highlightSimRun {
+	run := &highlightSimRun{
+		fixture: f, taskID: task.ID, result: make(chan error, 1), consumerDone: make(chan struct{}),
+		published: make(chan engine.Event, 4096), collectorDone: make(chan struct{}),
+	}
+	f.server.mu.Lock()
+	f.server.runs[task.ID] = &taskRunState{total: task.Target, taskWorkers: 1}
+	f.server.mu.Unlock()
+	if err := f.server.taskDB.SetStatus(task.ID, store.TaskRunning); err != nil {
+		panic(err)
+	}
+	f.server.hub.mu.Lock()
+	f.server.hub.clients[run.published] = struct{}{}
+	f.server.hub.mu.Unlock()
+	go func() {
+		for event := range run.published {
+			run.mu.Lock()
+			run.events = append(run.events, event)
+			run.mu.Unlock()
+		}
+		close(run.collectorDone)
+	}()
+	events := make(chan engine.Event, 4096)
+	go func() {
+		f.server.consume(events, task.ID)
+		close(run.consumerDone)
+	}()
+	taskInfo, _ := json.Marshal(map[string]any{
+		"band": false, "target": task.Target, "hw": map[string]any{"os": "test"}, "task_mode": "highlight",
+	})
+	go func() {
+		err := f.server.runHighlightTask(ctx, task, cfg, f.verifier, taskInfo, events)
+		if err != nil {
+			events <- engine.Event{Type: engine.EvError, Msg: err.Error()}
+		}
+		run.result <- err
+	}()
+	return run
+}
+
+func (r *highlightSimRun) wait(t *testing.T) error {
+	t.Helper()
+	var err error
+	select {
+	case err = <-r.result:
+	case <-time.After(60 * time.Second):
+		t.Fatal("高光模拟运行超时")
+	}
+	select {
+	case <-r.consumerDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("高光模拟事件消费者未结束")
+	}
+	r.fixture.server.hub.mu.Lock()
+	delete(r.fixture.server.hub.clients, r.published)
+	r.fixture.server.hub.mu.Unlock()
+	close(r.published)
+	<-r.collectorDone
+	if err != nil {
+		for _, event := range r.snapshotEvents() {
+			t.Logf("仿真事件 %v %s", event.Type, event.Msg)
+		}
+		if task, getErr := r.fixture.server.taskDB.GetTask(r.taskID); getErr == nil {
+			if raw, readErr := os.ReadFile(filepath.Join(task.WorkDir, "highlight_analysis_diagnostics.json")); readErr == nil {
+				t.Logf("分析诊断: %s", raw)
+			}
+		}
+		for _, request := range r.fixture.center.Requests() {
+			t.Logf("中心请求 scene=%s component=%s transcribe=%v score=%v", request.Scene, request.Body.Component.ID, request.Body.Transcribe != nil, request.Body.Score != nil)
+		}
+	}
+	return err
+}
+
+func (r *highlightSimRun) stop() {
+	r.fixture.server.mu.Lock()
+	if current := r.fixture.server.runs[r.taskID]; current != nil {
+		current.stopped = true
+	}
+	r.fixture.server.mu.Unlock()
+}
+
+func (r *highlightSimRun) snapshotEvents() []engine.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]engine.Event(nil), r.events...)
+}
+
+func (f *highlightSimFixture) runTask(t *testing.T, task *store.Task) error {
+	t.Helper()
+	return f.startTask(task, f.configForTask(t, task), context.Background()).wait(t)
+}
+
+func (f *highlightSimFixture) storedTask(t *testing.T, id int64) *store.Task {
+	t.Helper()
+	task, err := f.server.taskDB.GetTask(id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return task
 }
 
-func (s *highlightTaskSimulation) run(ctx context.Context, task *store.Task) ([]engine.Event, error) {
-	cfg, err := cfgFromTask(task)
-	if err != nil {
-		return nil, err
-	}
-	events := make(chan engine.Event, 4096)
-	runErr := s.server.runHighlightTask(ctx, task, cfg, nil, nil, events)
-	close(events)
-	var collected []engine.Event
-	for event := range events {
-		collected = append(collected, event)
-	}
-	return collected, runErr
-}
-
-func assertHighlightSourcesRemoved(t *testing.T, task *store.Task) {
+func assertHighlightSimSourcesRemoved(t *testing.T, task *store.Task) {
 	t.Helper()
 	if _, err := os.Lstat(filepath.Join(task.WorkDir, "highlight_sources")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("owned raw source directory remains: %v", err)
+		t.Fatalf("自有 raw 素材目录残留: %v", err)
 	}
 }
 
-func readHighlightCatalog(t *testing.T, task *store.Task) catalog.Catalog {
+func readHighlightSimCatalog(t *testing.T, task *store.Task) (catalog.Catalog, []byte) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(task.WorkDir, "highlight_catalog.json"))
 	if err != nil {
@@ -617,10 +567,10 @@ func readHighlightCatalog(t *testing.T, task *store.Task) catalog.Catalog {
 	if err := json.Unmarshal(data, &value); err != nil {
 		t.Fatal(err)
 	}
-	return value
+	return value, data
 }
 
-func readHighlightManifest(t *testing.T, task *store.Task) finalize.Manifest {
+func readHighlightSimManifest(t *testing.T, task *store.Task) finalize.Manifest {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(task.OutDir, "highlights.json"))
 	if err != nil {
@@ -633,7 +583,7 @@ func readHighlightManifest(t *testing.T, task *store.Task) finalize.Manifest {
 	return manifest
 }
 
-func readHighlightSummary(t *testing.T, task *store.Task, selected int) domain.AnalysisSummary {
+func readHighlightSimSummary(t *testing.T, task *store.Task, selected int) domain.AnalysisSummary {
 	t.Helper()
 	directory := task.OutDir
 	if selected == 0 {
@@ -650,155 +600,110 @@ func readHighlightSummary(t *testing.T, task *store.Task, selected int) domain.A
 	return summary
 }
 
-func assertActualPlan(t *testing.T, s *highlightTaskSimulation, task *store.Task, target, actual int) {
+func assertHighlightSimActualPlan(t *testing.T, f *highlightSimFixture, task *store.Task, target, actual int) {
 	t.Helper()
-	stored, err := s.server.taskDB.GetTask(task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stored := f.storedTask(t, task.ID)
 	if stored.Target != target || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != actual {
-		t.Fatalf("target/actual = %d/%v, want %d/%d", stored.Target, stored.ActualPlanTotal, target, actual)
+		t.Fatalf("目标/实际计划 = %d/%v, want %d/%d", stored.Target, stored.ActualPlanTotal, target, actual)
 	}
 }
 
-func assertNoHighlightSecrets(t *testing.T, s *highlightTaskSimulation) {
+// assertHighlightSimMediaOnlyDomain 守护两条执行契约的互斥:中心任务交给传统合成的
+// 高光域只允许媒体投影,不得携带执行身份、评分提供方或本机 whisper 路径。
+func assertHighlightSimMediaOnlyDomain(t *testing.T, task *store.Task, calls []fakeTraditionalInvocation) {
 	t.Helper()
-	for _, response := range s.responses {
-		for _, key := range s.keys {
-			if strings.Contains(response, key) {
-				t.Fatalf("HTTP response leaked key %q", key)
-			}
-		}
+	raw, err := config.CenterHighlightExecutionFromTask(task.ParamsJSON)
+	if err != nil || raw == nil {
+		t.Fatalf("中心执行快照缺失: %v", err)
 	}
-	err := filepath.WalkDir(s.server.exeDir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return readErr
-		}
-		for _, key := range s.keys {
-			if strings.Contains(string(data), key) {
-				t.Errorf("%s leaked key %q", path, key)
-			}
-		}
-		return nil
-	})
+	frozen, err := localhighlight.DecodeFrozenCenterExecution(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, record := range s.mock.records() {
-		encoded, _ := json.Marshal(record)
-		for _, key := range s.keys {
-			if strings.Contains(string(encoded), key) {
-				t.Fatalf("mock request record leaked key: %s", encoded)
+	for _, call := range calls {
+		var projection struct {
+			Local config.CenterMediaProjection `json:"local"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(call.highlightDomain))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&projection); err != nil {
+			t.Fatalf("传统合成收到非媒体投影的高光域: %s (%v)", call.highlightDomain, err)
+		}
+		if projection.Local.SubtitleEnabled != frozen.Media.SubtitleEnabled || projection.Local.SceneThreshold != frozen.Media.SceneThreshold {
+			t.Fatalf("媒体投影与冻结快照不一致: %+v vs %+v", projection.Local, frozen.Media)
+		}
+	}
+}
+
+// assertHighlightSimSecurity 守护两条边界:原始素材字节不得进入任何元数据;
+// 台词只允许留在任务私有回执里,不得进入目录/摘要/清单/任务行/事件。
+func assertHighlightSimSecurity(t *testing.T, fixture *highlightSimFixture, task *store.Task, events []engine.Event) {
+	t.Helper()
+	public := []string{}
+	for _, name := range []string{
+		filepath.Join(task.WorkDir, "highlight_catalog.json"),
+		filepath.Join(task.OutDir, "analysis_summary.json"),
+		filepath.Join(task.OutDir, "highlights.json"),
+	} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		public = append(public, string(data))
+	}
+	encodedTask, _ := json.Marshal(task)
+	encodedEvents, _ := json.Marshal(events)
+	public = append(public, string(encodedTask), string(encodedEvents))
+	var eventText strings.Builder
+	for _, event := range events {
+		eventText.WriteString(event.Msg)
+		eventText.WriteByte('\n')
+	}
+	public = append(public, eventText.String())
+
+	all := append([]string(nil), public...)
+	for _, root := range []string{task.WorkDir, task.OutDir} {
+		if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
 			}
+			if entry.IsDir() {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			all = append(all, path+"\n"+string(data))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index, value := range all {
+		if strings.Contains(value, highlightSimRawMediaMarker) {
+			t.Fatalf("安全扫描发现原始素材标记泄漏到元数据[%d]", index)
+		}
+	}
+	for index, value := range public {
+		if strings.Contains(value, highlightSimDialogueMarker) || strings.Contains(value, "data:image") {
+			t.Fatalf("公开元数据[%d]包含台词或图片: %s", index, value)
+		}
+	}
+	for _, request := range fixture.center.Requests() {
+		raw, err := json.Marshal(request.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), highlightSimRawMediaMarker) {
+			t.Fatal("中心请求携带了原始素材字节")
 		}
 	}
 }
 
-func TestHighlightTaskCompleteLocalSimulationModesAndProtocols(t *testing.T) {
-	providers := []struct {
-		name    string
-		model   string
-		vision  bool
-		message string
-	}{
-		{name: localhighlight.ProviderVolcano, model: "ep-local-vision", vision: true, message: "vision"},
-		{name: localhighlight.ProviderDeepSeek, model: "deepseek-chat", vision: false, message: "text"},
-	}
-	for _, provider := range providers {
-		for _, mode := range []string{"full", "window", "shuffle"} {
-			t.Run(provider.name+"_"+mode, func(t *testing.T) {
-				key := "sk-local-" + provider.name + "-" + mode
-				sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-				saved := sim.saveConfig(t, provider.name, provider.model, key, provider.vision)
-				episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-				task := sim.createTask(t, "complete", mode, 3, episode)
-				_, err := sim.run(context.Background(), task)
-				if err != nil {
-					t.Fatal(err)
-				}
-				catalogValue := readHighlightCatalog(t, task)
-				if len(catalogValue.Selected) != 1 || catalogValue.Selected[0].Seq != 1 || catalogValue.Execution.DevelopmentConfigVersion != saved.Version || catalogValue.Execution.SecretRevision != saved.SecretRevision {
-					t.Fatalf("catalog execution/selection: %+v", catalogValue)
-				}
-				manifest := readHighlightManifest(t, task)
-				if len(manifest.Highlights) != 1 || manifest.Highlights[0].Seq != 1 || manifest.Highlights[0].EpisodeNumber != 1 {
-					t.Fatalf("manifest: %+v", manifest)
-				}
-				output := filepath.Join(task.OutDir, filepath.FromSlash(manifest.Highlights[0].Path))
-				if info, err := os.Stat(output); err != nil || info.Size() == 0 {
-					t.Fatalf("manifest output unavailable: %v", err)
-				}
-				assertHighlightSourcesRemoved(t, task)
-				assertActualPlan(t, sim, task, 3, 1)
-				summary := readHighlightSummary(t, task, 1)
-				if summary.TargetShortfall != 2 || summary.ZeroOutput {
-					t.Fatalf("target shortfall summary: %+v", summary)
-				}
-				records := sim.mock.records()
-				if len(records) != 1 || records[0].Model != provider.model || records[0].MessageType != provider.message {
-					t.Fatalf("local scoring records: %+v", records)
-				}
-				if sim.traditional.invocationCount() != 1 {
-					t.Fatalf("traditional invocations=%d", sim.traditional.invocationCount())
-				}
-				invocation := sim.traditional.invocations[0]
-				if invocation.mode != mode || invocation.sourceCount != 1 || invocation.configVersion != saved.Version || invocation.secretRevision != saved.SecretRevision {
-					t.Fatalf("traditional snapshot/source mapping: %+v", invocation)
-				}
-				if len(sim.media.probes) != 1 || len(sim.media.verifies) == 0 {
-					t.Fatalf("media verification missing: probes=%v verifies=%v", sim.media.probes, sim.media.verifies)
-				}
-				assertNoHighlightSecrets(t, sim)
-			})
-		}
-	}
-}
-
-func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(t *testing.T) {
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	sim.saveConfigWith(t, localhighlight.ProviderLocal, "local-audio-text", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
-		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-		cfg.PromptVersion = domain.AudioTextPromptV1
-		cfg.ModelExecution = string(domain.ModelExecutionLocal)
-		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
-		cfg.Analysis.CandidateMinSec = 5
-		cfg.Analysis.CandidateTargetSec = 10
-		cfg.Analysis.CandidateMaxSec = 30
-		cfg.Analysis.LongShotStepSec = 10
-		cfg.Analysis.MinCandidateStartGapSec = 5
-		cfg.Analysis.MaxEventDurationSec = 40
-	})
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	task := sim.createTask(t, "audio-text", "full", 1, episode)
-	events, err := sim.run(context.Background(), task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sim.audio.requests) != 1 || len(sim.analyzer.prepared) != 1 || sim.media.sheetCalls != 0 {
-		t.Fatalf("audio preparation/visual calls mismatch: prepare=%d analyze=%d sheets=%d", len(sim.audio.requests), len(sim.analyzer.prepared), sim.media.sheetCalls)
-	}
-	if sim.audio.requests[0].SourceVideoPath != episode || sim.analyzer.prepared[0].WAVPath != audio.AnalysisWAVPath(sim.audio.requests[0].TaskTempDir, 1) {
-		t.Fatal("development task did not share the fixed per-episode WAV")
-	}
-	if len(sim.mock.records()) != 1 || sim.traditional.invocationCount() != 1 {
-		diagnostics, _ := os.ReadFile(filepath.Join(task.WorkDir, "highlight_analysis_diagnostics.json"))
-		t.Fatalf("audio-text scoring/traditional calls = %d/%d summary=%+v diagnostics=%s events=%+v", len(sim.mock.records()), sim.traditional.invocationCount(), readHighlightSummary(t, task, 0), diagnostics, events)
-	}
-	catalog := readHighlightCatalog(t, task)
-	if catalog.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 || catalog.Execution.ScoreRoute != domain.ScoreRouteLoopback {
-		t.Fatalf("audio-text execution identity mismatch: %+v", catalog.Execution)
-	}
-	assertHighlightScoreLogLines(t, events, catalog.AnalysisSummary.Candidates)
-}
-
-// assertHighlightScoreLogLines requires one info log line per candidate: scored
-// ones carry the actual numbers, failed ones carry only the stable failure code.
-func assertHighlightScoreLogLines(t *testing.T, events []engine.Event, candidates int) {
+// assertHighlightSimScoreLogLines 要求每候选一行 info 日志:成功行带真实分数,
+// 失败行只带稳定失败码。
+func assertHighlightSimScoreLogLines(t *testing.T, events []engine.Event, candidates int) {
 	t.Helper()
 	var lines []string
 	scored := 0
@@ -820,491 +725,743 @@ func assertHighlightScoreLogLines(t *testing.T, events []engine.Event, candidate
 	}
 }
 
-func TestHighlightAudioTextTaskUsesIndependentLocalVisionScorer(t *testing.T) {
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	visionMock, visionServer := scoringtest.NewServer(scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}, APIKey: "highlightmock-fixed-dev-vision"})
-	t.Cleanup(visionServer.Close)
-	visionRevision, err := localhighlight.NewSecretRevision()
-	if err != nil {
+func TestHighlightSimFullChain(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+	task := fixture.createTask(t, "complete", "full", 2)
+	run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+	if err := run.wait(t); err != nil {
 		t.Fatal(err)
 	}
-	if err := sim.server.highlightSecrets.Put(context.Background(), visionRevision, []byte("highlightmock-fixed-dev-vision")); err != nil {
-		t.Fatal(err)
+	stored := fixture.storedTask(t, task.ID)
+	if stored.Status != store.TaskDone || stored.Done != 2 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 2 {
+		t.Fatalf("完整任务状态错误: %+v", stored)
 	}
-	saved := sim.saveConfigWith(t, localhighlight.ProviderLocal, "highlight-sim-model-v1", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
-		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-		cfg.PromptVersion = domain.AudioTextPromptV1
-		cfg.ModelExecution = string(domain.ModelExecutionLocal)
-		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
-		cfg.LocalVision.Enabled = true
-		cfg.LocalVision.BaseURL = visionServer.URL + "/api/v3"
-		cfg.LocalVision.Model = "highlight-sim-dev-vision-v1"
-		cfg.LocalVision.SecretRevision = visionRevision
-		cfg.Analysis.CandidateMinSec = 5
-		cfg.Analysis.CandidateTargetSec = 10
-		cfg.Analysis.CandidateMaxSec = 30
-		cfg.Analysis.LongShotStepSec = 10
-		cfg.Analysis.MinCandidateStartGapSec = 5
-		cfg.Analysis.MaxEventDurationSec = 40
-	})
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	task := sim.createTask(t, "local-vision", "full", 1, episode)
-	if _, err := sim.run(context.Background(), task); err != nil {
-		t.Fatal(err)
+	raw, err := config.CenterHighlightExecutionFromTask(stored.ParamsJSON)
+	if err != nil || raw == nil {
+		t.Fatalf("中心执行快照缺失: %v", err)
 	}
-	if len(sim.mock.records()) == 0 || len(visionMock.Records()) == 0 || sim.media.sheetCalls == 0 {
-		t.Fatalf("文本或本地视觉链路未执行: text=%d vision=%d sheets=%d", len(sim.mock.records()), len(visionMock.Records()), sim.media.sheetCalls)
+	frozen, err := localhighlight.DecodeFrozenCenterExecution(raw)
+	if err != nil || frozen.ModelExecution != "center" || frozen.ScoreRoute != "center" {
+		t.Fatalf("中心执行快照未固定: %+v err=%v", frozen, err)
 	}
-	for _, record := range visionMock.Records() {
-		if record.MessageType != "vision" || record.ImageBytes == 0 || record.Model != saved.LocalVision.Model {
-			t.Fatalf("开发版视觉请求不是独立多模态请求: %+v", record)
+	value, _ := readHighlightSimCatalog(t, stored)
+	if len(value.Selected) != 2 || value.AnalysisSummary.ZeroOutput || value.AnalysisSummary.TargetShortfall != 0 {
+		t.Fatalf("目录选择错误: %+v", value)
+	}
+	if value.Execution.ModelExecution != domain.ModelExecutionCenter || value.Execution.ScoreRoute != domain.ScoreRouteCenter || value.Execution.Center == nil {
+		t.Fatalf("目录执行身份不是中心单值: %+v", value.Execution)
+	}
+	calls := fixture.traditional.snapshotCalls()
+	if len(calls) != 1 || calls[0].sourceCount != 2 || !reflect.DeepEqual(calls[0].composed, []int{1, 2}) {
+		t.Fatalf("传统生成调用错误: %+v", calls)
+	}
+	assertHighlightSimMediaOnlyDomain(t, stored, calls)
+	manifest := readHighlightSimManifest(t, stored)
+	if len(manifest.Highlights) != 2 {
+		t.Fatalf("最终清单错误: %+v", manifest)
+	}
+	for _, item := range manifest.Highlights {
+		if item.Path == "" || item.SourceEnd <= item.SourceStart || item.Title == "" || item.Reason == "" || item.Score < 0.7 {
+			t.Fatalf("清单来源元数据不完整: %+v", item)
 		}
-	}
-	catalogResult := readHighlightCatalog(t, task)
-	identity := catalogResult.Execution.LocalVision
-	if identity == nil || identity.ConfigVersion != saved.Version || identity.ConfigSHA256 != saved.LocalVision.PublicSHA256() || identity.SecretRevision != visionRevision || identity.Model != saved.LocalVision.Model {
-		t.Fatalf("开发版目录视觉身份错误: %+v", identity)
-	}
-	manifest := readHighlightManifest(t, task)
-	if len(manifest.Highlights) != 1 || len(sim.traditional.invocations) != 1 {
-		t.Fatalf("本地视觉入选后未进入一次完整传统生成: highlights=%d calls=%d", len(manifest.Highlights), len(sim.traditional.invocations))
-	}
-}
-
-func TestHighlightAudioTextTaskUsesDirectCloudScorer(t *testing.T) {
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	sim.saveConfigWith(t, localhighlight.ProviderDeepSeek, "deepseek-chat", scoringtest.TestAPIKey, false, func(cfg *localhighlight.Config) {
-		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-		cfg.PromptVersion = domain.AudioTextPromptV1
-		cfg.ModelExecution = string(domain.ModelExecutionCloud)
-		cfg.ScoreRoute = string(domain.ScoreRouteDirect)
-		cfg.Analysis.CandidateMinSec = 5
-		cfg.Analysis.CandidateTargetSec = 10
-		cfg.Analysis.CandidateMaxSec = 30
-		cfg.Analysis.LongShotStepSec = 10
-		cfg.Analysis.MinCandidateStartGapSec = 5
-		cfg.Analysis.MaxEventDurationSec = 40
-	})
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	task := sim.createTask(t, "audio-text-direct", "full", 1, episode)
-	if _, err := sim.run(context.Background(), task); err != nil {
-		t.Fatal(err)
-	}
-	if len(sim.audio.requests) != 1 || len(sim.analyzer.prepared) != 1 || sim.media.sheetCalls != 0 {
-		t.Fatalf("direct audio preparation/visual calls mismatch: prepare=%d analyze=%d sheets=%d", len(sim.audio.requests), len(sim.analyzer.prepared), sim.media.sheetCalls)
-	}
-	records := sim.mock.records()
-	if len(records) != 1 || records[0].MessageType != "text" || records[0].ImageBytes != 0 || sim.traditional.invocationCount() != 1 {
-		t.Fatalf("direct audio-text scoring/traditional calls mismatch: records=%+v traditional=%d", records, sim.traditional.invocationCount())
-	}
-	catalog := readHighlightCatalog(t, task)
-	if catalog.Execution.AnalysisChain != domain.AnalysisChainAudioTextV1 || catalog.Execution.ScoreRoute != domain.ScoreRouteDirect || catalog.Execution.ModelExecution != domain.ModelExecutionCloud {
-		t.Fatalf("direct audio-text execution identity mismatch: %+v", catalog.Execution)
-	}
-}
-
-type fakeTaskTranscriber struct {
-	mu           sync.Mutex
-	failEpisodes map[int]bool
-	calls        []int
-}
-
-func (f *fakeTaskTranscriber) Transcribe(ctx context.Context, episode domain.Episode, _ transcript.ProgressFunc) (domain.Transcript, error) {
-	if err := ctx.Err(); err != nil {
-		return domain.Transcript{}, err
-	}
-	f.mu.Lock()
-	f.calls = append(f.calls, episode.EpisodeNumber)
-	fail := f.failEpisodes[episode.EpisodeNumber]
-	f.mu.Unlock()
-	if fail {
-		return domain.Transcript{}, errors.New("whisper.cpp 转写模拟失败")
-	}
-	result, ok := transcript.LoadSidecar(episode)
-	if !ok {
-		return domain.Transcript{}, errors.New("测试字幕不可用")
-	}
-	return result, nil
-}
-
-func TestHighlightTaskResumeAcrossCatalogAndConfigRotation(t *testing.T) {
-	oldKey, newKey := "sk-old-fixed-revision", "sk-new-current-revision"
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: oldKey, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	oldConfig := sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-old-fixed", oldKey, true)
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	oldTask := sim.createTask(t, "old", "window", 1, episode)
-
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := sim.run(canceled, oldTask); err == nil {
-		t.Fatal("pre-catalog cancellation unexpectedly succeeded")
-	}
-	if _, err := os.Stat(filepath.Join(oldTask.WorkDir, "highlight_catalog.json")); !os.IsNotExist(err) {
-		t.Fatalf("pre-catalog interruption left catalog: %v", err)
-	}
-
-	newConfig := sim.saveConfig(t, localhighlight.ProviderDeepSeek, "ep-new-current", newKey, false)
-	if newConfig.Version == oldConfig.Version || newConfig.SecretRevision == oldConfig.SecretRevision {
-		t.Fatalf("config/key rotation did not create new versions: old=%+v new=%+v", oldConfig, newConfig)
-	}
-	sim.traditional.interruptAfterPrepare = true
-	if _, err := sim.run(context.Background(), oldTask); err == nil || !strings.Contains(err.Error(), "raw 后模拟中断") {
-		t.Fatalf("post-catalog interruption error=%v", err)
-	}
-	fixedCatalog := readHighlightCatalog(t, oldTask)
-	if fixedCatalog.Execution.DevelopmentConfigVersion != oldConfig.Version || fixedCatalog.Execution.SecretRevision != oldConfig.SecretRevision {
-		t.Fatalf("catalog did not use old fixed execution: %+v", fixedCatalog.Execution)
-	}
-	records := sim.mock.records()
-	if len(records) != 1 || records[0].Model != "ep-old-fixed" {
-		t.Fatalf("old task used edited global model: %+v", records)
-	}
-	if sim.media.exportCount() != 1 {
-		t.Fatalf("raw exports before interruption=%d", sim.media.exportCount())
-	}
-	assertHighlightSourcesRemoved(t, oldTask)
-
-	sim.mock.set(scoringtest.Options{APIKey: newKey, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	if _, err := sim.run(context.Background(), oldTask); err != nil {
-		t.Fatalf("resume with rotated current key: %v", err)
-	}
-	if len(sim.mock.records()) != 1 {
-		t.Fatalf("catalog resume rescored with current provider: %+v", sim.mock.records())
-	}
-	if sim.media.exportCount() != 2 {
-		t.Fatalf("missing raw was not re-exported from fixed range: %d", sim.media.exportCount())
-	}
-	assertHighlightSourcesRemoved(t, oldTask)
-	oldManifest := readHighlightManifest(t, oldTask)
-	if len(oldManifest.Highlights) != 1 {
-		t.Fatalf("old manifest: %+v", oldManifest)
-	}
-	catalogBytes, err := os.ReadFile(filepath.Join(oldTask.WorkDir, "highlight_catalog.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sim.run(context.Background(), oldTask); err != nil {
-		t.Fatal(err)
-	}
-	if len(sim.mock.records()) != 1 || sim.media.exportCount() != 2 {
-		t.Fatal("completed resume repeated scoring or raw export")
-	}
-	afterResume, err := os.ReadFile(filepath.Join(oldTask.WorkDir, "highlight_catalog.json"))
-	if err != nil || string(afterResume) != string(catalogBytes) {
-		t.Fatalf("resume mutated immutable catalog: %v", err)
-	}
-
-	newTask := sim.createTask(t, "new", "shuffle", 1, episode)
-	if _, err := sim.run(context.Background(), newTask); err != nil {
-		t.Fatal(err)
-	}
-	records = sim.mock.records()
-	if len(records) != 2 || records[1].Model != "ep-new-current" || records[1].MessageType != "text" {
-		t.Fatalf("new task did not use new provider/model config: %+v", records)
-	}
-	newCatalog := readHighlightCatalog(t, newTask)
-	if newCatalog.Execution.DevelopmentConfigVersion != newConfig.Version || newCatalog.Execution.SecretRevision != newConfig.SecretRevision {
-		t.Fatalf("new task execution: %+v", newCatalog.Execution)
-	}
-	assertNoHighlightSecrets(t, sim)
-
-	catalogPath := filepath.Join(oldTask.WorkDir, "highlight_catalog.json")
-	if err := os.WriteFile(catalogPath, []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sim.run(context.Background(), oldTask); err == nil || !strings.Contains(err.Error(), catalog.ErrInvalid.Error()) {
-		t.Fatalf("corrupt catalog error=%v", err)
-	}
-	if len(sim.mock.records()) != 2 {
-		t.Fatal("corrupt catalog triggered replacement scoring")
-	}
-}
-
-func TestHighlightTaskEpisodeAndCandidateFailureIsolation(t *testing.T) {
-	t.Run("transcription", func(t *testing.T) {
-		key := "sk-transcription-isolation"
-		sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-		sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-transcription", key, true)
-		directory := filepath.Join(sim.server.exeDir, "episodes")
-		first := writeHighlightEpisode(t, directory, 1)
-		second := writeHighlightEpisode(t, directory, 2)
-		transcriber := &fakeTaskTranscriber{failEpisodes: map[int]bool{1: true}}
-		sim.server.highlightHooks.transcriber = func(localhighlight.Config, string, string) transcript.Transcriber { return transcriber }
-		task := sim.createTask(t, "transcription", "full", 2, first, second)
-		if _, err := sim.run(context.Background(), task); err != nil {
+		if _, err := os.Stat(filepath.Join(stored.OutDir, filepath.FromSlash(item.Path))); err != nil {
 			t.Fatal(err)
 		}
-		manifest := readHighlightManifest(t, task)
-		if len(manifest.Highlights) != 1 || manifest.Highlights[0].EpisodeNumber != 2 {
-			t.Fatalf("episode failure was not isolated: %+v", manifest)
+	}
+	// 转写与评分都必须真的经中心:每集一次转写,每候选一次评分。
+	if transcribes := fixture.centerRequests("highlight.transcribe"); len(transcribes) != 1 {
+		t.Fatalf("中心转写次数错误: %+v", transcribes)
+	}
+	scores := fixture.centerRequests("highlight.score")
+	if len(scores) != value.AnalysisSummary.Candidates || len(scores) == 0 {
+		t.Fatalf("中心评分次数 = %d, want %d", len(scores), value.AnalysisSummary.Candidates)
+	}
+	for _, request := range scores {
+		if request.Body.Score == nil || request.Body.Score.AnalysisChain != string(domain.AnalysisChainAudioTextV1) || request.Body.Score.AudioFeatures == nil {
+			t.Fatalf("评分请求不是音频文本契约: %+v", request.Body.Score)
 		}
-		summary := readHighlightSummary(t, task, 1)
-		if summary.EpisodeFailures != 1 || summary.ProcessedEpisodes != 1 || summary.SelectedEvents != 1 {
-			t.Fatalf("episode summary: %+v", summary)
+		if request.Body.Transcribe != nil || request.Body.Vision != nil {
+			t.Fatalf("文本评分意外携带转写或视觉输入: %+v", request.Body)
 		}
-		assertNoHighlightSecrets(t, sim)
-	})
-
-	t.Run("model", func(t *testing.T) {
-		key := "sk-model-isolation"
-		sim := newHighlightTaskSimulation(t, scoringtest.Options{
-			APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle},
-			Scenarios: map[string]scoringtest.Scenario{"0": {StatusCode: http.StatusBadRequest, Failures: 1}},
-		})
-		sim.saveConfigWith(t, localhighlight.ProviderVolcano, "ep-model-failure", key, true, func(cfg *localhighlight.Config) {
-			cfg.Analysis.LongShotStepSec = 60
-		})
-		sim.media.duration = 120
-		sim.media.boundaries = []float64{0, 60, 120}
-		episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-		sidecar := "1\n00:00:02,000 --> 00:00:08,000\n第一句。\n\n2\n00:00:12,000 --> 00:00:18,000\n第二句。\n\n3\n00:01:02,000 --> 00:01:08,000\n第三句。\n\n4\n00:01:12,000 --> 00:01:18,000\n第四句。\n"
-		if err := os.WriteFile(strings.TrimSuffix(episode, ".mp4")+".srt", []byte(sidecar), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		task := sim.createTask(t, "model", "full", 2, episode)
-		if _, err := sim.run(context.Background(), task); err != nil {
-			t.Fatal(err)
-		}
-		summary := readHighlightSummary(t, task, 1)
-		manifest := readHighlightManifest(t, task)
-		if len(manifest.Highlights) != 1 {
-			t.Fatalf("candidate failure was not isolated: %+v", manifest)
-		}
-		if len(summary.CandidateFailures) == 0 || summary.Candidates != 2 || summary.SelectedEvents != 1 {
-			t.Fatalf("candidate failure summary: %+v", summary)
-		}
-		if len(sim.mock.records()) != 2 {
-			t.Fatalf("unexpected model attempts: %+v", sim.mock.records())
-		}
-		assertNoHighlightSecrets(t, sim)
-	})
+	}
+	// 音频文本链共享同一份每集 WAV,且不做任何视觉分析。
+	if fixture.audio.callCount() != 1 || fixture.analyzer.callCount() != 1 || fixture.media.sheetCalls != 0 {
+		t.Fatalf("共享音频/视觉调用错误: prepare=%d analyze=%d sheets=%d", fixture.audio.callCount(), fixture.analyzer.callCount(), fixture.media.sheetCalls)
+	}
+	if len(fixture.media.probes) == 0 || len(fixture.media.verifies) == 0 {
+		t.Fatalf("媒体复查缺失: probes=%v verifies=%v", fixture.media.probes, fixture.media.verifies)
+	}
+	assertHighlightSimActualPlan(t, fixture, stored, 2, 2)
+	assertHighlightSimSourcesRemoved(t, stored)
+	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
+	assertHighlightSimScoreLogLines(t, run.snapshotEvents(), value.AnalysisSummary.Candidates)
+	requestsBefore := len(fixture.center.Requests())
+	fixture.createStandardTask(t)
+	if len(fixture.center.Requests()) != requestsBefore {
+		t.Fatal("普通任务创建触发了中心模型调用")
+	}
 }
 
-func TestHighlightTaskRawTraditionalAndOutputFailureIsolation(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		setup func(*highlightTaskSimulation, *store.Task)
-	}{
-		{name: "raw_export", setup: func(sim *highlightTaskSimulation, _ *store.Task) {
-			sim.media.exportFailSubstring = "0001.mp4"
-		}},
-		{name: "traditional_compose", setup: func(sim *highlightTaskSimulation, _ *store.Task) {
-			sim.traditional.failSeq = 1
-		}},
-		{name: "final_probe", setup: func(sim *highlightTaskSimulation, task *store.Task) {
-			output := filepath.Join(task.OutDir, fmt.Sprintf("highlight-%d-001.mp4", task.ID))
-			sim.media.probeErrors[output] = errors.New("最终媒体复查模拟失败")
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			key := "sk-traditional-" + tc.name
-			sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-			sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-two-events", key, true)
-			directory := filepath.Join(sim.server.exeDir, "episodes")
-			first := writeHighlightEpisode(t, directory, 1)
-			second := writeHighlightEpisode(t, directory, 2)
-			task := sim.createTask(t, "failure", "full", 2, first, second)
-			tc.setup(sim, task)
-			events, err := sim.run(context.Background(), task)
-			if err != nil {
+func TestHighlightSimPreservesCroppingModes(t *testing.T) {
+	for _, mode := range []string{"full", "window", "shuffle"} {
+		t.Run(mode, func(t *testing.T) {
+			fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+			task := fixture.createTask(t, "mode-"+mode, mode, 1)
+			if err := fixture.runTask(t, task); err != nil {
 				t.Fatal(err)
 			}
-			assertHighlightSourcesRemoved(t, task)
-			manifest := readHighlightManifest(t, task)
+			stored := fixture.storedTask(t, task.ID)
+			calls := fixture.traditional.snapshotCalls()
+			if len(calls) != 1 || calls[0].mode != mode || calls[0].sourceCount != 1 {
+				t.Fatalf("高光被强制改为 full 或版本数错误: %+v", calls)
+			}
+			value, before := readHighlightSimCatalog(t, stored)
+			_, after := readHighlightSimCatalog(t, stored)
+			if !bytes.Equal(before, after) || len(value.Selected) != 1 {
+				t.Fatal("传统生成改写了高光目录")
+			}
+			if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 1 {
+				t.Fatalf("模式 %s 清单不一一对应: %+v", mode, manifest)
+			}
+			assertHighlightSimSecurity(t, fixture, stored, nil)
+		})
+	}
+}
+
+func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
+	// 中心链把目标缺口当任务失败(highlight_output_shortfall),两端同构;
+	// 目录/清单仍须如实记录已出片数,不得用重复或未审核事件补足。
+	t.Run("target_shortfall", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+		task := fixture.createTask(t, "shortfall", "full", 4)
+		err := fixture.runTask(t, task)
+		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
+			t.Fatalf("目标缺口未按中心契约失败: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		value, _ := readHighlightSimCatalog(t, stored)
+		if stored.Status != store.TaskFailed || stored.Done != 2 || *stored.ActualPlanTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
+			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
+		}
+	})
+
+	t.Run("duplicate_shortfall", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetDuplicate}})
+		task := fixture.createTask(t, "duplicate", "full", 3)
+		err := fixture.runTask(t, task)
+		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
+			t.Fatalf("重复事件补足目标后未按缺口失败: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		value, _ := readHighlightSimCatalog(t, stored)
+		if len(value.Selected) != 2 || value.AnalysisSummary.DuplicateEvents != 2 || value.AnalysisSummary.TargetShortfall != 1 || stored.Done != 2 {
+			t.Fatalf("重复事件被用于补足目标: %+v task=%+v", value.AnalysisSummary, stored)
+		}
+	})
+
+	// 模型零事件时仍按每集保底直接截取候选窗口(不评分、不走安全切点规划),固定保底出内容。
+	t.Run(highlightSimPresetZero, func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetZero}})
+		task := fixture.createTask(t, "zero", "full", 2)
+		err := fixture.runTask(t, task)
+		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
+			t.Fatalf("保底后仍有缺口,未按中心契约失败: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		value, _ := readHighlightSimCatalog(t, stored)
+		if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 1 || len(value.Selected) != 1 {
+			t.Fatalf("候选保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
+		}
+		if value.Selected[0].SourceCut != nil {
+			t.Fatalf("候选保底不应携带安全切点证据: %+v", value.Selected[0])
+		}
+		if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 || summary.CandidateFallbackEvents != 1 {
+			t.Fatalf("候选保底诊断错误: %+v", summary)
+		}
+		if len(fixture.traditional.snapshotCalls()) != 1 {
+			t.Fatalf("候选保底传统生成次数错误: %+v", fixture.traditional.snapshotCalls())
+		}
+		if _, err := os.Stat(stored.OutDir); err != nil {
+			t.Fatalf("候选保底未创建成片目录: %v", err)
+		}
+	})
+
+	// 每集硬保底:低分/不完整事件虽被阈值拒绝,仍按每集保底数补足;安全切点与时长上限不放宽,
+	// 补足只到保底数为止,不越过保底去凑全局目标。
+	for _, preset := range []string{highlightSimPresetLowScore, highlightSimPresetIncomplete} {
+		t.Run(preset, func(t *testing.T) {
+			fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: preset}})
+			task := fixture.createTask(t, "guarantee-"+preset, "full", 2)
+			err := fixture.runTask(t, task)
+			if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
+				t.Fatalf("硬保底后仍有缺口,未按中心契约失败: %v", err)
+			}
+			stored := fixture.storedTask(t, task.ID)
+			value, _ := readHighlightSimCatalog(t, stored)
+			if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 1 || len(value.Selected) != 1 {
+				t.Fatalf("硬保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
+			}
+			if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 {
+				t.Fatalf("硬保底诊断错误: %+v", summary)
+			}
+			if len(fixture.traditional.snapshotCalls()) != 1 {
+				t.Fatalf("硬保底传统生成次数错误: %+v", fixture.traditional.snapshotCalls())
+			}
+		})
+	}
+}
+
+func TestHighlightSimModelFailureIsolation(t *testing.T) {
+	for _, code := range []string{
+		"center_llama_inference_failed",
+		"center_runtime_busy",
+		"center_job_timeout",
+		"center_result_invalid",
+	} {
+		t.Run(code, func(t *testing.T) {
+			fixture := newHighlightSimFixture(t, highlightSimOptions{
+				duration: 120, boundaries: []float64{0, 60, 120},
+				scenarios: map[int]highlightSimScenario{
+					0: {failCode: code},
+					1: {preset: highlightSimPresetSingle},
+				},
+			})
+			task := fixture.createTask(t, "candidate-failure", "full", 1)
+			if err := fixture.runTask(t, task); err != nil {
+				t.Fatal(err)
+			}
+			stored := fixture.storedTask(t, task.ID)
+			value, _ := readHighlightSimCatalog(t, stored)
+			if stored.Status != store.TaskDone || stored.Done != 1 || len(value.Selected) != 1 || value.Selected[0].StartSec < 30 {
+				t.Fatalf("失败候选污染了目录或其他候选未继续: %+v selected=%+v", value.AnalysisSummary, value.Selected)
+			}
+			if len(value.AnalysisSummary.CandidateFailures) == 0 {
+				t.Fatalf("缺少候选技术失败诊断: %+v", value.AnalysisSummary)
+			}
+			if calls := fixture.traditional.snapshotCalls(); len(calls) != 1 || calls[0].sourceCount != 1 {
+				t.Fatalf("未审核候选进入传统生成: %+v", calls)
+			}
+			assertHighlightSimSecurity(t, fixture, stored, nil)
+		})
+	}
+}
+
+// 剧集级失败隔离:第 1 集转写在中心终态失败,第 2 集必须照常出片。
+func TestHighlightSimEpisodeFailureIsolation(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+		failTranscribe:  map[int]string{1: "center_whisper_failed"},
+	})
+	first := fixture.writeEpisode(t, 1)
+	second := fixture.writeEpisode(t, 2)
+	task := fixture.createTask(t, "episode-failure", "full", 1, first, second)
+	run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+	if err := run.wait(t); err != nil {
+		t.Fatal(err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	manifest := readHighlightSimManifest(t, stored)
+	if len(manifest.Highlights) != 1 || manifest.Highlights[0].EpisodeNumber != 2 {
+		t.Fatalf("剧集失败未隔离: %+v", manifest)
+	}
+	summary := readHighlightSimSummary(t, stored, 1)
+	if summary.EpisodeFailures != 1 || summary.ProcessedEpisodes != 1 || summary.SelectedEvents != 1 {
+		t.Fatalf("剧集失败诊断错误: %+v", summary)
+	}
+	if transcribes := fixture.centerRequests("highlight.transcribe"); len(transcribes) != 2 {
+		t.Fatalf("中心转写次数错误: %+v", transcribes)
+	}
+	for _, request := range fixture.centerRequests("highlight.score") {
+		if request.Body.Score == nil || request.Body.Score.EpisodeNumber != 2 {
+			t.Fatalf("失败剧集仍领取评分: %+v", request.Body.Score)
+		}
+	}
+	assertHighlightSimSourcesRemoved(t, stored)
+	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
+}
+
+func TestHighlightSimGlobalAuthorizationFailures(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		check error
+		fetch error
+	}{
+		{name: "local_auth_check", check: errors.New("本地授权失败")},
+		{name: "params_fetch", fetch: errors.New("本地参数库读取失败")},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newHighlightSimFixture(t, highlightSimOptions{})
+			task := fixture.createTask(t, "auth-"+testCase.name, "full", 1)
+			// 授权/参数故障注入在冻结之后:创建期也要读本地参数库取音色选择,
+			// 提前注入会把运行期门禁用例变成创建期失败用例。
+			fixture.verifier.checkErr = testCase.check
+			fixture.verifier.fetchErr = testCase.fetch
+			if err := fixture.runTask(t, task); err == nil {
+				t.Fatal("全局授权/参数失败仍被当作成功")
+			}
+			stored := fixture.storedTask(t, task.ID)
+			if stored.Status != store.TaskFailed || stored.Done != 0 || len(fixture.center.Requests()) != 0 || len(fixture.traditional.snapshotCalls()) != 0 {
+				t.Fatalf("全局失败未隔离: %+v requests=%+v", stored, fixture.center.Requests())
+			}
+			if _, err := os.Stat(filepath.Join(stored.WorkDir, "highlight_catalog.json")); !os.IsNotExist(err) {
+				t.Fatal("全局失败仍写入目录")
+			}
+		})
+	}
+
+	// 开发版特有:冻结后本地音色选择漂移必须 fail-closed,不得按新选择重新冻结。
+	t.Run("timbre_selection_changed", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{})
+		task := fixture.createTask(t, "timbre-drift", "full", 1)
+		fixture.verifier.timbre = &config.AudioTimbreCfg{Enabled: true, StemSeparation: config.StemSeparationCfg{Enabled: true}}
+		err := fixture.runTask(t, task)
+		if err == nil || !strings.Contains(err.Error(), "center_timbre_configuration_changed") {
+			t.Fatalf("音色选择漂移未 fail-closed: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		if len(fixture.center.Requests()) != 0 || len(fixture.traditional.snapshotCalls()) != 0 {
+			t.Fatalf("音色漂移后仍执行推理: %+v", fixture.center.Requests())
+		}
+		if _, err := os.Stat(filepath.Join(stored.WorkDir, "highlight_catalog.json")); !os.IsNotExist(err) {
+			t.Fatal("音色漂移仍写入目录")
+		}
+	})
+}
+
+func TestHighlightSimResumeKeepsFrozenIdentity(t *testing.T) {
+	t.Run("after_catalog_zero_scoring", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+		task := fixture.createTask(t, "resume", "window", 1)
+		if err := fixture.runTask(t, task); err != nil {
+			t.Fatal(err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		_, before := readHighlightSimCatalog(t, stored)
+		frozenBefore, err := config.CenterHighlightExecutionFromTask(stored.ParamsJSON)
+		if err != nil || frozenBefore == nil {
+			t.Fatalf("冻结快照缺失: %v", err)
+		}
+		requestsBefore := len(fixture.center.Requests())
+		// 轮换本机高光执行档不得影响已冻结任务:续跑只读目录,不重新冻结、不重新评分。
+		rotated := localhighlight.DefaultConfig()
+		rotated.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+		rotated.Analysis = localhighlight.LegacyAnalysisDefaults()
+		rotated.Analysis.MinHighlightScore = 0.99
+		rotated.Export = &localhighlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 30, Default: 30}}
+		if _, _, err := fixture.server.highlightManager().Save(context.Background(), rotated, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.runTask(t, stored); err != nil {
+			t.Fatal(err)
+		}
+		stored = fixture.storedTask(t, task.ID)
+		_, after := readHighlightSimCatalog(t, stored)
+		frozenAfter, err := config.CenterHighlightExecutionFromTask(stored.ParamsJSON)
+		if err != nil || !reflect.DeepEqual(frozenBefore, frozenAfter) {
+			t.Fatalf("续跑改写了冻结身份: %+v -> %+v err=%v", frozenBefore, frozenAfter, err)
+		}
+		if !bytes.Equal(before, after) || len(fixture.center.Requests()) != requestsBefore {
+			t.Fatal("目录后续跑重新评分或改写目录")
+		}
+		calls := fixture.traditional.snapshotCalls()
+		if len(calls) != 2 || calls[0].sourceCount != 1 || calls[1].sourceCount != 1 {
+			t.Fatalf("续跑版本映射变化: %+v", calls)
+		}
+		if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 1 {
+			t.Fatalf("幂等续跑复制了清单: %+v", manifest)
+		}
+	})
+
+	t.Run("before_catalog_keeps_frozen_snapshot", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{holdTranscribe: true})
+		task := fixture.createTask(t, "cancel-before-catalog", "full", 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		run := fixture.startTask(task, fixture.configForTask(t, task), ctx)
+		deadline := time.Now().Add(10 * time.Second)
+		for len(fixture.centerRequests("highlight.transcribe")) == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if len(fixture.centerRequests("highlight.transcribe")) == 0 {
+			t.Fatal("未进入转写取消点")
+		}
+		run.stop()
+		cancel()
+		if err := run.wait(t); !errors.Is(err, context.Canceled) {
+			t.Fatalf("转写取消错误不符合预期: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		if stored.Status != store.TaskStopped {
+			t.Fatalf("取消状态错误: %+v", stored)
+		}
+		if _, err := os.Stat(filepath.Join(stored.WorkDir, "highlight_catalog.json")); !os.IsNotExist(err) {
+			t.Fatal("目录前取消仍写入目录")
+		}
+		frozen, err := config.CenterHighlightExecutionFromTask(stored.ParamsJSON)
+		if err != nil || frozen == nil {
+			t.Fatalf("目录前取消未保留冻结快照: %+v err=%v", frozen, err)
+		}
+		if len(fixture.centerRequests("highlight.score")) != 0 {
+			t.Fatal("转写取消后仍领取评分工作")
+		}
+		fixture.setHoldTranscribe(false)
+		if err := fixture.runTask(t, stored); err != nil {
+			t.Fatal(err)
+		}
+		after, err := config.CenterHighlightExecutionFromTask(fixture.storedTask(t, task.ID).ParamsJSON)
+		if err != nil || !reflect.DeepEqual(frozen, after) {
+			t.Fatalf("续跑改写了冻结身份: %+v -> %+v err=%v", frozen, after, err)
+		}
+	})
+
+	t.Run("interrupt_after_raw_reexports_on_resume", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+		task := fixture.createTask(t, "interrupt", "window", 1)
+		fixture.traditional.interruptAfterPrepare = true
+		err := fixture.runTask(t, task)
+		if err == nil || !strings.Contains(err.Error(), "raw 后模拟中断") {
+			t.Fatalf("raw 后中断错误不符合预期: %v", err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		if fixture.media.exportCount() != 1 {
+			t.Fatalf("中断前 raw 导出次数=%d", fixture.media.exportCount())
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
+		_, before := readHighlightSimCatalog(t, stored)
+		requestsBefore := len(fixture.center.Requests())
+		if err := fixture.runTask(t, stored); err != nil {
+			t.Fatal(err)
+		}
+		stored = fixture.storedTask(t, task.ID)
+		_, after := readHighlightSimCatalog(t, stored)
+		if !bytes.Equal(before, after) || len(fixture.center.Requests()) != requestsBefore {
+			t.Fatal("中断续跑重新评分或改写目录")
+		}
+		if fixture.media.exportCount() != 2 {
+			t.Fatalf("缺失的 raw 未按固定区间重导出: %d", fixture.media.exportCount())
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
+		if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 1 {
+			t.Fatalf("中断续跑清单不完整: %+v", manifest)
+		}
+	})
+
+	t.Run("corrupt_catalog_rejected_without_rescoring", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+		task := fixture.createTask(t, "corrupt", "full", 1)
+		if err := fixture.runTask(t, task); err != nil {
+			t.Fatal(err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		requestsBefore := len(fixture.center.Requests())
+		catalogPath := filepath.Join(stored.WorkDir, "highlight_catalog.json")
+		if err := os.WriteFile(catalogPath, []byte("{broken"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := fixture.runTask(t, stored)
+		if err == nil || !strings.Contains(err.Error(), catalog.ErrInvalid.Error()) {
+			t.Fatalf("损坏目录错误不符合预期: %v", err)
+		}
+		if len(fixture.center.Requests()) != requestsBefore {
+			t.Fatal("损坏目录触发了替代评分")
+		}
+	})
+}
+
+// 中心固定 4 个候选 worker,配置不再决定并发。这里守护的是 surviving 性质:
+// 完成顺序不得改变永久记录。用假中心串行/乱序两种完成 profile 做对照。
+func TestHighlightSimCompletionOrderEquivalent(t *testing.T) {
+	type result struct {
+		selected []catalog.Selected
+		manifest []finalize.Highlight
+		events   []engine.Event
+	}
+	runProfile := func(t *testing.T, serialize bool) (result, []int) {
+		delays := map[int]time.Duration{0: 300 * time.Millisecond, 1: 200 * time.Millisecond, 2: 50 * time.Millisecond}
+		scenarios := map[int]highlightSimScenario{}
+		for index, delay := range delays {
+			scenarios[index] = highlightSimScenario{preset: highlightSimPresetSingle, delay: delay}
+		}
+		fixture := newHighlightSimFixture(t, highlightSimOptions{
+			duration: 180, boundaries: []float64{0, 60, 120, 180}, scenarios: scenarios, serialize: serialize,
+		})
+		task := fixture.createTask(t, fmt.Sprintf("order-%v", serialize), "shuffle", 3)
+		run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+		if err := run.wait(t); err != nil {
+			t.Fatal(err)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		value, _ := readHighlightSimCatalog(t, stored)
+		selected := append([]catalog.Selected(nil), value.Selected...)
+		for index := range selected {
+			selected[index].SourcePath = ""
+			selected[index].SourceSize = 0
+			selected[index].SourceMTimeNS = 0
+			// 两次 profile 各自建临时素材,源文件身份(大小:修改时间)天然不同;
+			// 切点证据的其余字段必须逐字一致。
+			if cut := selected[index].SourceCut; cut != nil {
+				normalized := *cut
+				normalized.SourceVersion = ""
+				selected[index].SourceCut = &normalized
+			}
+		}
+		return result{selected: selected, manifest: readHighlightSimManifest(t, stored).Highlights, events: run.snapshotEvents()}, fixture.scoreCompletions()
+	}
+
+	sequential, sequentialOrder := runProfile(t, true)
+	concurrent, concurrentOrder := runProfile(t, false)
+	if reflect.DeepEqual(sequentialOrder, concurrentOrder) {
+		t.Fatalf("两种 profile 完成顺序相同,对照无效: %v", sequentialOrder)
+	}
+	if !reflect.DeepEqual(sequential.selected, concurrent.selected) || !reflect.DeepEqual(sequential.manifest, concurrent.manifest) {
+		t.Fatalf("完成顺序改变了永久记录:\n序=%+v\n乱=%+v", sequential.selected, concurrent.selected)
+	}
+	for name, events := range map[string][]engine.Event{"sequential": sequential.events, "concurrent": concurrent.events} {
+		last := -1.0
+		for _, event := range events {
+			if event.OverallPct == nil {
+				continue
+			}
+			if *event.OverallPct < last {
+				t.Fatalf("%s 总进度回退: %f -> %f", name, last, *event.OverallPct)
+			}
+			last = *event.OverallPct
+		}
+		if last != 1 {
+			t.Fatalf("%s 没有完整全链进度: %f", name, last)
+		}
+	}
+}
+
+func TestHighlightSimCancellation(t *testing.T) {
+	t.Run("scoring_stops_new_candidates", func(t *testing.T) {
+		// 中心固定 4 个候选 worker:5 个候选里恰好 4 个在取消前已在途,
+		// 第 5 个必须留在队列里,取消后不得再被领取。
+		fixture := newHighlightSimFixture(t, highlightSimOptions{
+			duration: 300, boundaries: []float64{0, 60, 120, 180, 240, 300}, holdScore: true,
+		})
+		task := fixture.createTask(t, "cancel-scoring", "full", 2)
+		ctx, cancel := context.WithCancel(context.Background())
+		run := fixture.startTask(task, fixture.configForTask(t, task), ctx)
+		deadline := time.Now().Add(10 * time.Second)
+		for len(fixture.centerRequests("highlight.score")) < 4 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if len(fixture.centerRequests("highlight.score")) != 4 {
+			t.Fatalf("未进入评分取消点: %d", len(fixture.centerRequests("highlight.score")))
+		}
+		run.stop()
+		cancel()
+		if err := run.wait(t); err == nil {
+			t.Fatal("评分取消未返回错误")
+		}
+		if scores := len(fixture.centerRequests("highlight.score")); scores != 4 {
+			t.Fatalf("取消后领取了新的候选: %d", scores)
+		}
+		stored := fixture.storedTask(t, task.ID)
+		if stored.Status != store.TaskStopped || len(fixture.traditional.snapshotCalls()) != 0 {
+			t.Fatalf("评分取消仍产出: %+v", stored)
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
+		fixture.setHoldScore(false)
+		if err := fixture.runTask(t, stored); err != nil {
+			t.Fatalf("评分取消后续跑失败: %v", err)
+		}
+		stored = fixture.storedTask(t, task.ID)
+		if stored.Status != store.TaskDone || stored.Done != 2 {
+			t.Fatalf("评分取消后续跑状态错误: %+v", stored)
+		}
+		if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 2 {
+			t.Fatalf("评分取消后续跑清单不完整: %+v", manifest)
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
+	})
+
+	t.Run("compose_stops_new_versions_and_resumes", func(t *testing.T) {
+		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+		started := make(chan struct{})
+		fixture.traditional.composeStarted = started
+		fixture.traditional.composeHook = func(ctx context.Context, _ int) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		task := fixture.createTask(t, "cancel-compose", "full", 2)
+		ctx, cancel := context.WithCancel(context.Background())
+		run := fixture.startTask(task, fixture.configForTask(t, task), ctx)
+		select {
+		case <-started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("未进入传统生成取消点")
+		}
+		run.stop()
+		cancel()
+		// 停止后中心链仍会按缺口报错,用户可见状态由「已暂停」承接,不是失败。
+		_ = run.wait(t)
+		stored := fixture.storedTask(t, task.ID)
+		calls := fixture.traditional.snapshotCalls()
+		if stored.Status != store.TaskStopped || len(calls) != 1 || !reflect.DeepEqual(calls[0].composed, []int{1}) {
+			t.Fatalf("传统生成取消后领取新版本: task=%+v calls=%+v", stored, calls)
+		}
+		assertHighlightSimSourcesRemoved(t, stored)
+		requestsBefore := len(fixture.center.Requests())
+		fixture.traditional.composeHook = nil
+		if err := fixture.runTask(t, stored); err != nil {
+			t.Fatal(err)
+		}
+		if len(fixture.center.Requests()) != requestsBefore {
+			t.Fatal("compose 取消后的目录续跑重新评分")
+		}
+		if manifest := readHighlightSimManifest(t, fixture.storedTask(t, task.ID)); len(manifest.Highlights) != 2 {
+			t.Fatalf("compose 续跑清单不完整: %+v", manifest)
+		}
+		assertHighlightSimSourcesRemoved(t, fixture.storedTask(t, task.ID))
+	})
+}
+
+// 传统合成/raw 导出/最终复查三类故障都必须逐版本隔离:失败版本不留成片,
+// 其余版本照常出片,目录与计划数如实记录。
+func TestHighlightSimOutputFailureIsolation(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		setup func(*highlightSimFixture, *store.Task)
+	}{
+		{name: "raw_export", setup: func(f *highlightSimFixture, _ *store.Task) {
+			f.media.exportFailSubstring = "0001.mp4"
+		}},
+		{name: "traditional_compose", setup: func(f *highlightSimFixture, _ *store.Task) {
+			f.traditional.failSeq = 1
+		}},
+		{name: "final_probe", setup: func(f *highlightSimFixture, task *store.Task) {
+			output := filepath.Join(task.OutDir, fmt.Sprintf("highlight-%d-001.mp4", task.ID))
+			f.media.probeErrors[output] = errors.New("最终媒体复查模拟失败")
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+			first := fixture.writeEpisode(t, 1)
+			second := fixture.writeEpisode(t, 2)
+			task := fixture.createTask(t, "output-"+testCase.name, "full", 2, first, second)
+			testCase.setup(fixture, task)
+			run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+			err := run.wait(t)
+			if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
+				t.Fatalf("单版本失败未按缺口契约收口: %v", err)
+			}
+			stored := fixture.storedTask(t, task.ID)
+			assertHighlightSimSourcesRemoved(t, stored)
+			manifest := readHighlightSimManifest(t, stored)
 			if len(manifest.Highlights) != 1 || manifest.Highlights[0].Seq != 2 {
-				t.Fatalf("single traditional failure contaminated manifest: %+v", manifest)
+				t.Fatalf("单版本失败污染了清单: %+v", manifest)
 			}
-			if len(sim.traditional.failed) != 1 || !strings.HasSuffix(sim.traditional.failed[0], "/1") || len(sim.traditional.completed) != 1 || !strings.HasSuffix(sim.traditional.completed[0], "/2") {
-				t.Fatalf("failure isolation: failed=%v completed=%v", sim.traditional.failed, sim.traditional.completed)
+			if len(fixture.traditional.failed) != 1 || !strings.HasSuffix(fixture.traditional.failed[0], "/1") ||
+				len(fixture.traditional.completed) != 1 || !strings.HasSuffix(fixture.traditional.completed[0], "/2") {
+				t.Fatalf("失败隔离: failed=%v completed=%v", fixture.traditional.failed, fixture.traditional.completed)
 			}
-			failedOutput := filepath.Join(task.OutDir, fmt.Sprintf("highlight-%d-001.mp4", task.ID))
+			failedOutput := filepath.Join(stored.OutDir, fmt.Sprintf("highlight-%d-001.mp4", stored.ID))
 			if _, err := os.Stat(failedOutput); !os.IsNotExist(err) {
-				t.Fatalf("failed final output remains: %v", err)
+				t.Fatalf("失败的最终成片残留: %v", err)
 			}
 			foundDiagnostic := false
-			for _, event := range events {
+			for _, event := range run.snapshotEvents() {
 				if strings.Contains(event.Msg, "失败") {
 					foundDiagnostic = true
 				}
 			}
 			if !foundDiagnostic {
-				t.Fatal("traditional failure had no diagnostic event")
+				t.Fatal("传统失败没有诊断事件")
 			}
-			assertActualPlan(t, sim, task, 2, 2)
-			assertNoHighlightSecrets(t, sim)
+			assertHighlightSimActualPlan(t, fixture, stored, 2, 2)
+			assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
 		})
 	}
 }
 
-func TestHighlightTaskVisualFallbackZeroOutputAndCancellation(t *testing.T) {
-	t.Run("visual_fallback", func(t *testing.T) {
-		key := "sk-visual-fallback"
-		sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-		sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-visual-fallback", key, true)
-		sim.media.sheetErr = errors.New("Contact Sheet 模拟失败")
-		episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-		task := sim.createTask(t, "visual", "full", 1, episode)
-		if _, err := sim.run(context.Background(), task); err != nil {
-			t.Fatal(err)
-		}
-		records := sim.mock.records()
-		if len(records) != 1 || records[0].MessageType != "text" {
-			t.Fatalf("contact sheet failure did not fall back to reviewed text: %+v", records)
-		}
-		if len(readHighlightManifest(t, task).Highlights) != 1 {
-			t.Fatal("text fallback was not independently AI reviewed")
-		}
-		assertNoHighlightSecrets(t, sim)
+func TestHighlightSimFailedComposeCleansRawAndResumeReexports(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+	fixture.traditional.composeHook = func(context.Context, int) error {
+		return errors.New("注入传统生成失败")
+	}
+	task := fixture.createTask(t, "compose-failure", "full", 1)
+	err := fixture.runTask(t, task)
+	if err == nil || !strings.Contains(err.Error(), "注入传统生成失败") {
+		t.Fatalf("传统生成故障未按预期返回: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	_, before := readHighlightSimCatalog(t, stored)
+	assertHighlightSimSourcesRemoved(t, stored)
+	if fixture.media.exportCount() != 1 {
+		t.Fatalf("首次 raw 导出次数=%d", fixture.media.exportCount())
+	}
+	fixture.traditional.composeHook = nil
+	if err := fixture.runTask(t, stored); err != nil {
+		t.Fatalf("raw 清理后的目录续跑失败: %v", err)
+	}
+	stored = fixture.storedTask(t, task.ID)
+	_, after := readHighlightSimCatalog(t, stored)
+	if !bytes.Equal(before, after) || fixture.media.exportCount() != 2 {
+		t.Fatalf("续跑未按原目录重导出 raw: exports=%d", fixture.media.exportCount())
+	}
+	if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 1 {
+		t.Fatalf("失败后续跑清单不完整: %+v", manifest)
+	}
+	assertHighlightSimSourcesRemoved(t, stored)
+}
+
+// 历史本机快照(旧 highlight 执行域)必须 fail-closed:稳定错误码 + 可读中文,
+// 不迁移、不改写已落盘快照字节,也不触发任何中心推理。
+func TestHighlightSimLegacySnapshotRejected(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{})
+	fixture.writeEpisode(t, 1)
+	params := legacyDevHighlightParams(t, "audio_text_v1", "local", "loopback")
+	workDir := filepath.Join(fixture.server.exeDir, "tasks", "legacy")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id, err := fixture.server.taskDB.CreateTask(&store.Task{
+		Name: "legacy", Mode: store.TaskModeHighlight, Target: 1,
+		ParamsJSON: params, WorkDir: workDir,
+		OutDir: filepath.Join(fixture.server.exeDir, "outputs", "legacy"),
 	})
-
-	t.Run("zero_output", func(t *testing.T) {
-		key := "sk-zero-output"
-		sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetZeroOutput}})
-		sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-zero", key, false)
-		episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-		task := sim.createTask(t, "zero", "full", 4, episode)
-		if _, err := sim.run(context.Background(), task); err != nil {
-			t.Fatal(err)
-		}
-		// 模型零事件时仍按每集保底直接截取候选窗口（不评分、不走安全切点规划），固定保底出内容。
-		assertActualPlan(t, sim, task, 4, 1)
-		summary := readHighlightSummary(t, task, 1)
-		if summary.ZeroOutput || summary.TargetShortfall != 3 || summary.SelectedEvents != 1 || summary.CandidateFallbackEvents != 1 {
-			t.Fatalf("candidate-guarantee summary: %+v", summary)
-		}
-		if sim.traditional.invocationCount() == 0 {
-			t.Fatal("candidate guarantee did not enter traditional generation")
-		}
-		if _, err := os.Stat(task.OutDir); err != nil {
-			t.Fatalf("candidate guarantee created no output directory: %v", err)
-		}
-		assertNoHighlightSecrets(t, sim)
-	})
-
-	t.Run("cancellation", func(t *testing.T) {
-		key := "sk-cancellation"
-		sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle, Delay: 30 * time.Second}})
-		sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-cancel", key, true)
-		episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-		task := sim.createTask(t, "cancel", "full", 1, episode)
-		cfg, err := cfgFromTask(task)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		events := make(chan engine.Event, 4096)
-		done := make(chan error, 1)
-		go func() { done <- sim.server.runHighlightTask(ctx, task, cfg, nil, nil, events) }()
-		select {
-		case <-sim.mock.requests:
-			cancel()
-		case <-time.After(5 * time.Second):
-			cancel()
-			t.Fatal("local model request did not start")
-		}
-		select {
-		case err := <-done:
-			if err == nil {
-				t.Fatal("canceled task succeeded")
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("cancellation did not propagate to model request")
-		}
-		close(events)
-		for range events {
-		}
-		if _, err := os.Stat(filepath.Join(task.WorkDir, "highlight_catalog.json")); !os.IsNotExist(err) {
-			t.Fatalf("canceled scoring committed catalog: %v", err)
-		}
-		assertHighlightSourcesRemoved(t, task)
-		if sim.traditional.invocationCount() != 0 {
-			t.Fatal("canceled scoring entered traditional generation")
-		}
-		records := sim.mock.records()
-		if len(records) != 1 || records[0].Outcome != "canceled" {
-			t.Fatalf("model cancellation record: %+v", records)
-		}
-		assertNoHighlightSecrets(t, sim)
-	})
-}
-
-type failingHighlightSecretStore struct {
-	*localhighlight.MemorySecretStore
-	mu     sync.Mutex
-	getErr error
-}
-
-func (s *failingHighlightSecretStore) Get(ctx context.Context, revision string) ([]byte, error) {
-	s.mu.Lock()
-	err := s.getErr
-	s.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	return s.MemorySecretStore.Get(ctx, revision)
-}
-
-func TestHighlightTaskInvalidLocalSnapshotStopsBeforeSecretsAndModel(t *testing.T) {
-	key := "sk-invalid-local-snapshot"
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	secrets := &failingHighlightSecretStore{MemorySecretStore: localhighlight.NewMemorySecretStore()}
-	sim.server.highlightSecrets = secrets
-	sim.server.highlightConfig = localhighlight.NewConfigManager(sim.server.dataRoot, secrets)
-	sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-invalid-local", key, true)
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	task := sim.createTask(t, "invalid-local", "full", 1, episode)
-	cfg, err := cfgFromTask(task)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var exec localhighlight.Config
-	if err := json.Unmarshal(cfg.Highlight, &exec); err != nil {
-		t.Fatal(err)
+	task := fixture.storedTask(t, id)
+	err = fixture.startTask(task, config.DefaultLocal(), context.Background()).wait(t)
+	if !errors.Is(err, ErrHighlightLegacySnapshotUnsupported) || !strings.Contains(err.Error(), highlightLegacySnapshotMessage) {
+		t.Fatalf("历史快照未按稳定码拒绝: %v", err)
 	}
-	exec.Local.SceneThreshold = 0
-	corrupted, err := json.Marshal(exec)
-	if err != nil {
-		t.Fatal(err)
+	after := fixture.storedTask(t, id)
+	if after.ParamsJSON != params {
+		t.Fatal("拒绝路径改写了已落盘快照字节")
 	}
-	cfg.Highlight = corrupted
-	snapshot, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
+	if len(fixture.center.Requests()) != 0 || len(fixture.traditional.snapshotCalls()) != 0 {
+		t.Fatalf("历史快照触发了推理: %+v", fixture.center.Requests())
 	}
-	task.ParamsJSON = string(snapshot)
-	secrets.mu.Lock()
-	secrets.getErr = errors.New("秘密后端不应被读取")
-	secrets.mu.Unlock()
-	_, err = sim.run(context.Background(), task)
-	if err == nil || !strings.Contains(err.Error(), "local.scene_threshold") || strings.Contains(err.Error(), "秘密后端") || strings.Contains(err.Error(), key) {
-		t.Fatalf("invalid local snapshot error=%v", err)
+	if _, err := os.Stat(filepath.Join(workDir, "highlight_catalog.json")); !os.IsNotExist(err) {
+		t.Fatal("历史快照仍写入目录")
 	}
-	if len(sim.mock.records()) != 0 || sim.traditional.invocationCount() != 0 || sim.media.durationCalls != 0 {
-		t.Fatal("invalid local snapshot started secret, media, model, or traditional work")
-	}
-	assertNoHighlightSecrets(t, sim)
 }
 
-func TestHighlightTaskSecretFailureStopsBeforeModel(t *testing.T) {
-	key := "sk-secret-store-failure"
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	secrets := &failingHighlightSecretStore{MemorySecretStore: localhighlight.NewMemorySecretStore()}
-	sim.server.highlightSecrets = secrets
-	sim.server.highlightConfig = localhighlight.NewConfigManager(sim.server.dataRoot, secrets)
-	sim.saveConfig(t, localhighlight.ProviderVolcano, "ep-secret-failure", key, true)
-	episode := writeHighlightEpisode(t, filepath.Join(sim.server.exeDir, "episodes"), 1)
-	task := sim.createTask(t, "secret", "full", 1, episode)
-	secrets.mu.Lock()
-	secrets.getErr = errors.New("秘密后端模拟不可用")
-	secrets.mu.Unlock()
-	_, err := sim.run(context.Background(), task)
-	if err == nil || !strings.Contains(err.Error(), "固定高光秘密修订") || strings.Contains(err.Error(), key) {
-		t.Fatalf("secret failure error=%v", err)
+// 同名字幕命中时完全跳过中心转写(字幕不是模型推理),但评分仍必须经中心。
+// 这条用例守护 subtitle_enabled 真的有效:它曾被冻结进快照却无任何读取方。
+func TestHighlightSimSubtitleSidecarSkipsCenterTranscribe(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
+	task := fixture.createTask(t, "sidecar", "full", 1)
+	fixture.writeHighlightSimSidecar(t, 1)
+	if err := fixture.runTask(t, task); err != nil {
+		t.Fatal(err)
 	}
-	if len(sim.mock.records()) != 0 || sim.traditional.invocationCount() != 0 || sim.media.durationCalls != 0 {
-		t.Fatal("secret failure started media, model, or traditional work")
+	if requests := fixture.centerRequests("highlight.transcribe"); len(requests) != 0 {
+		t.Fatalf("字幕命中仍调用中心转写: %+v", requests)
 	}
-	assertNoHighlightSecrets(t, sim)
+	if requests := fixture.centerRequests("highlight.score"); len(requests) == 0 {
+		t.Fatal("字幕命中后评分未经中心")
+	}
+	stored := fixture.storedTask(t, task.ID)
+	if stored.Status != store.TaskDone || stored.Done != 1 {
+		t.Fatalf("字幕短路任务状态错误: %+v", stored)
+	}
+	if manifest := readHighlightSimManifest(t, stored); len(manifest.Highlights) != 1 {
+		t.Fatalf("字幕短路未出片: %+v", manifest)
+	}
+	assertHighlightSimSourcesRemoved(t, stored)
 }

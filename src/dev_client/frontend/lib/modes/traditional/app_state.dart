@@ -367,23 +367,6 @@ class AppState extends ChangeNotifier {
         throw const ApiException(422, '本次时长不在当前策略范围内',
             'highlight_export_duration_invalid');
       }
-      // 被动查询，不使用旧 inventory-only false 判定新 route；Go 完整校验能力。
-      await client.modelCenterCapabilities();
-    } else if (taskMode == TaskMode.highlight) {
-      final public = await client.highlightPublicConfig();
-      final capabilities = await client.modelCenterCapabilities();
-      final scoring = public['scoring'];
-      final vision = public['local_vision'];
-      final customRoute = (scoring is Map &&
-              scoring['provider'] is String &&
-              (scoring['provider'] as String).trim().toLowerCase() == 'local') ||
-          public['model_execution'] == 'local' || public['score_route'] == 'loopback';
-      if ((customRoute || (vision is Map && vision['enabled'] == true)) &&
-          (capabilities['custom_url_model_configurable'] == false ||
-              capabilities['center_inference_available'] == false)) {
-        throw const ApiException(422, highlightCenterInventoryOnlyMessage,
-            'center_inference_unavailable');
-      }
     }
     final tk = await client.createTask(
       name: name,
@@ -806,11 +789,8 @@ class AppState extends ChangeNotifier {
     final highlight =
         task?.isHighlight == true || stageId.startsWith('highlight_');
     if (!highlight) return ev.msg;
-    final snapshot = task?.highlightSnapshot;
     return highlightDiagnostic(
       ev.msg,
-      execution: snapshot?.modelExecution ?? '',
-      localVision: snapshot?.localVisionEnabled ?? false,
       ambiguousSnapshot:
           task?.isHighlight == true && task!.hasAmbiguousHighlightSnapshot,
     );

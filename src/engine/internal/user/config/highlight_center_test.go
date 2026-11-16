@@ -57,7 +57,7 @@ func TestCenterExecutionRoundTripAndOldRecoveryGate(t *testing.T) {
 	if err != nil || restored == nil || !reflect.DeepEqual(*restored, frozen) {
 		t.Fatalf("task round trip: %+v %v", restored, err)
 	}
-	if _, err := HighlightExecutionFromTask(params); !errors.Is(err, ErrHighlightCenterExecutionNotIntegrated) {
+	if _, err := HighlightExecutionFromTask(params); !errors.Is(err, domain.ErrCenterExecutionInvalid) {
 		t.Fatalf("old recovery must fail closed: %v", err)
 	}
 	if same, err := WithCenterHighlightExecution(params, frozen); err != nil || same != params {
@@ -80,8 +80,13 @@ func TestCenterExecutionRoundTripAndOldRecoveryGate(t *testing.T) {
 	if _, err := WithCenterHighlightExecution(`null`, frozen); err == nil {
 		t.Fatal("null task accepted")
 	}
-	old := HighlightExecutionSnapshot{Local: DefaultHighlightLocal(), Analysis: DefaultHighlightCore().Analysis, Scoring: DefaultHighlightCore().Scoring, ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "server-1"}}
-	if _, err := withHighlightExecution(params, old); !errors.Is(err, ErrHighlightCenterExecutionNotIntegrated) {
+	legacy := HighlightExecutionSnapshot{Local: DefaultHighlightLocal(), Analysis: DefaultHighlightCore().Analysis, ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "server-1"}}
+	if _, err := withHighlightExecution(params, legacy); err == nil {
+		t.Fatal("legacy visual snapshot accepted by old writer")
+	}
+	centerConfig := validUserHighlightConfig()
+	centerConfig.Version = 1
+	if _, err := withHighlightExecution(params, centerHighlightSnapshot(centerConfig)); !errors.Is(err, domain.ErrCenterExecutionInvalid) {
 		t.Fatalf("old writer must not overwrite center snapshot: %v", err)
 	}
 }
@@ -295,9 +300,28 @@ func TestCenterDecoderRejectsUnknownPrivateFieldsAndTrailingJSON(t *testing.T) {
 // projection. Keep field order, omitted fields and public hash byte-for-byte.
 const oldUserHighlightGolden = `{"version":3,"local":{"subtitle_enabled":true,"transcript_cache_dir":"highlight-cache","whisper_cli_path":"","whisper_model_path":"","vad_model_path":"","whisper_threads":4,"scene_threshold":0.3},"analysis":{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"min_highlights_per_episode":1,"max_highlights_per_episode":3,"candidate_workers":2},"scoring":{"provider":"local","base_url":"http://127.0.0.1:11434/v1","model":"qwen2.5:7b","timeout_sec":120,"vision_enabled":false},"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1","model_execution":"local","score_route":"loopback","local_vision":{"enabled":false,"base_url":"http://127.0.0.1:11434/v1","model":"","timeout_sec":120,"secret_revision":""}}`
 
+// legacyUserAudioTextV1Archive 复刻删除字段前落盘的 audio_text_v1 档案。只读线型
+// 逐字镜像旧字段序与 JSON 标签,历史 canonical 字节与 Ref 哈希不得漂移。
+func legacyUserAudioTextV1Archive() legacyHighlightConfigWire {
+	wire := legacyHighlightConfigDefaults()
+	wire.Version = 3
+	wire.Analysis = DefaultHighlightCore().Analysis
+	wire.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+	wire.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	wire.PromptVersion = domain.AudioTextPromptV1
+	wire.ModelExecution = "local"
+	wire.ScoreRoute = "loopback"
+	wire.Scoring = legacyHighlightScoringWire{
+		Provider: "local", BaseURL: "http://127.0.0.1:11434/v1",
+		Model: "qwen2.5:7b", TimeoutSec: 120,
+	}
+	return wire
+}
+
 func TestOldUserHighlightBytesHashAndRecoveryGolden(t *testing.T) {
-	old := savedAudioTextV1Config()
-	raw, err := json.Marshal(old)
+	archived := legacyUserAudioTextV1Archive()
+	old := archived.live()
+	raw, err := json.Marshal(archived)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,38 +330,27 @@ func TestOldUserHighlightBytesHashAndRecoveryGolden(t *testing.T) {
 	}
 	canonical := strings.Replace(oldUserHighlightGolden, `"transcript_cache_dir":"highlight-cache"`, `"transcript_cache_dir":""`, 1)
 	digest := sha256.Sum256([]byte(canonical))
-	if old.Ref().SHA256 != hex.EncodeToString(digest[:]) {
+	if archived.Ref().SHA256 != hex.EncodeToString(digest[:]) {
 		t.Fatal("old public hash changed")
 	}
-	snapshot := HighlightExecutionSnapshot{Local: old.Local, Analysis: old.Analysis, Scoring: old.Scoring, ConfigRef: old.Ref(), AnalysisChain: old.AnalysisChain, AudioFeatureSchema: old.AudioFeatureSchema, PromptVersion: old.PromptVersion, ModelExecution: old.ModelExecution, ScoreRoute: old.ScoreRoute, LocalConfigVersion: old.Version, LocalConfigSHA256: old.Ref().SHA256, LocalVision: old.LocalVision}
-	ref, _ := json.Marshal(old.Ref())
+	snapshot := HighlightExecutionSnapshot{Local: old.Local, Analysis: old.Analysis, ConfigRef: archived.Ref(), AnalysisChain: old.AnalysisChain, AudioFeatureSchema: old.AudioFeatureSchema, PromptVersion: old.PromptVersion, ModelExecution: old.ModelExecution, ScoreRoute: old.ScoreRoute, LocalConfigVersion: old.Version, LocalConfigSHA256: archived.Ref().SHA256}
+	ref, _ := json.Marshal(archived.Ref())
 	want := strings.Replace(oldUserHighlightGolden, `{"version":3,`, `{`, 1)
 	want = strings.Replace(want, `,"analysis_chain":`, `,"config_ref":`+string(ref)+`,"analysis_chain":`, 1)
-	want = strings.Replace(want, `,"local_vision":`, `,"local_config_version":3,"local_config_sha256":"`+old.Ref().SHA256+`","local_vision":`, 1)
+	want = strings.Replace(want, `,"local_vision":`, `,"local_config_version":3,"local_config_sha256":"`+archived.Ref().SHA256+`","local_vision":`, 1)
 	encoded, err := MarshalHighlightExecution(snapshot)
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatalf("历史 local 执行档仍可被写入口重新序列化: %s", encoded)
 	}
-	if string(encoded) != want {
-		t.Fatalf("old execution bytes changed: %s", encoded)
+	if !errors.Is(err, ErrHighlightAmbiguousExecution) {
+		t.Fatalf("写入口拒绝原因不是身份含混: %v", err)
 	}
-	recovered, err := HighlightExecutionFromTask(`{"highlight_execution":` + want + `}`)
-	if err != nil || recovered == nil || recovered.ConfigRef != old.Ref() {
-		t.Fatalf("old recovery changed: %v", err)
+	// 历史字节原样保留:已删子域让严格解码先行失败,可读的身份提示由续跑入口
+	// validateHighlightTaskStart 的解码前探测给出。不迁移、不补写字段。
+	if _, err := DecodeHighlightExecution([]byte(want)); err == nil {
+		t.Fatal("历史执行档字节被放行")
 	}
-}
-
-func TestOldUserConfigCannotAdmitCenterThroughRouteSwitch(t *testing.T) {
-	old := DefaultHighlightConfig()
-	old.Version = 1
-	old.Scoring.Model = "text-model"
-	old.ModelExecution = "center"
-	old.ScoreRoute = "center"
-	if err := old.Validate(); err == nil {
-		t.Fatal("old config accepted center without schema2/policy/bindings")
-	}
-	snapshot := HighlightExecutionSnapshot{Local: old.Local, Analysis: old.Analysis, Scoring: old.Scoring, ConfigRef: old.Ref(), AnalysisChain: old.AnalysisChain, AudioFeatureSchema: old.AudioFeatureSchema, PromptVersion: old.PromptVersion, ModelExecution: "center", ScoreRoute: "center", LocalVision: old.LocalVision}
-	if err := snapshot.Validate(); err == nil {
-		t.Fatal("old snapshot accepted center through missing switch case")
+	if _, err := HighlightExecutionFromTask(`{"highlight_execution":` + want + `}`); err == nil {
+		t.Fatal("历史执行档续跑未被拒绝")
 	}
 }

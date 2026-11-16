@@ -132,8 +132,6 @@ class _TasksPageState extends State<TasksPage> {
         tk.highlight
             ? highlightDiagnostic(
                 e,
-                execution: snapshot?.modelExecution ?? '',
-                localVision: snapshot?.localVision ?? false,
                 ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
               )
             : e.message,

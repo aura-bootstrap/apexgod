@@ -20,27 +20,25 @@ var newStreamJSONKeys = []string{
 	`"vad_min_speech_duration_sec"`, `"vad_merge_speech_gap_sec"`, `"vad_pause_threshold_sec"`,
 	`"pitch_min_hz"`, `"pitch_max_hz"`, `"pitch_min_rms"`, `"pitch_min_confidence"`, `"pitch_max_zero_crossing_rate"`,
 	`"overlap_min_consecutive_frames"`, `"overlap_min_confidence"`,
-	`"whisper_stream_cli_path"`,
 }
 
 func validStreamTestConfig() Config {
-	config := DefaultConfig()
-	config.Scoring.Model = "qwen2.5:3b"
-	return config
+	return DefaultConfig()
 }
 
+// savedAudioTextV1TestConfig 是升级前保存的批处理音频文本档,执行身份已收敛中心,
+// 因此仍可运行。历史 local/loopback 身份另由 golden 线型夹具钉住。
 func savedAudioTextV1TestConfig() Config {
 	config := DefaultConfig()
 	config.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 	config.Analysis = LegacyAnalysisDefaults()
-	config.Scoring.Model = "qwen2.5:3b"
 	config.Version = 3
 	return config
 }
 
 func TestFreshInstallDefaultsToStreamChain(t *testing.T) {
 	config := DefaultConfig()
-	if config.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || config.AudioFeatureSchema != domain.AudioFeatureSchemaV1 || config.PromptVersion != domain.AudioTextPromptV1 || config.ModelExecution != "local" || config.ScoreRoute != "loopback" {
+	if config.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || config.AudioFeatureSchema != domain.AudioFeatureSchemaV1 || config.PromptVersion != domain.AudioTextPromptV1 || config.ModelExecution != "center" || config.ScoreRoute != "center" {
 		t.Fatalf("全新安装默认链错误: %+v", config)
 	}
 	if config.Analysis != StreamAnalysisDefaults() {
@@ -105,7 +103,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	legacyData, _ := json.Marshal(legacy)
 	seedManagerConfig(t, manager, legacyData)
 	loadedLegacy, _, err := manager.Load(ctx)
-	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != "cloud" || loadedLegacy.ScoreRoute != string(domain.ScoreRouteDirect) {
+	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != "cloud" || loadedLegacy.ScoreRoute != "direct" {
 		t.Fatalf("legacy 配置被迁移: %+v err=%v", loadedLegacy, err)
 	}
 	legacyAnalysis := LegacyAnalysisDefaults()
@@ -121,7 +119,7 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigrated(t *testing.T) {
 	}
 }
 
-func TestStreamConfigHashStabilityAndStreamPathExclusion(t *testing.T) {
+func TestStreamConfigHashStabilityAndSecretExclusion(t *testing.T) {
 	old := savedAudioTextV1TestConfig()
 	canonical, err := json.Marshal(old)
 	if err != nil {
@@ -136,14 +134,9 @@ func TestStreamConfigHashStabilityAndStreamPathExclusion(t *testing.T) {
 	stream := validStreamTestConfig()
 	stream.Version = 2
 	baseline := stream.Ref().SHA256
-	stream.Local.WhisperStreamCLIPath = `W:\private\whisper-stream-cli.exe`
-	stream.Local.WhisperCLIPath = `W:\private\whisper-cli.exe`
-	stream.Local.WhisperModelPath = `W:\private\ggml-small.bin`
-	stream.Local.VADModelPath = `W:\private\ggml-silero.bin`
 	stream.SecretRevision = "sr_local_revision"
-	stream.LocalVision.SecretRevision = "sr_vision_revision"
 	if stream.Ref().SHA256 != baseline {
-		t.Fatal("本机流式 CLI 路径或秘密修订进入公开 Ref() 哈希")
+		t.Fatal("秘密修订进入公开 Ref() 哈希")
 	}
 	if stream.Ref().SecretRevision != "sr_local_revision" {
 		t.Fatal("Ref 必须单独携带不透明秘密修订身份")
@@ -158,35 +151,37 @@ func TestStreamConfigHashStabilityAndStreamPathExclusion(t *testing.T) {
 	if minimumChanged.Ref().SHA256 == baseline {
 		t.Fatal("每集最少高光数未纳入 Ref() 哈希")
 	}
+	thresholdChanged := stream
+	thresholdChanged.Local.SceneThreshold = 0.4
+	if thresholdChanged.Ref().SHA256 == baseline {
+		t.Fatal("本机场景阈值未纳入 Ref() 哈希")
+	}
 	if !stream.Ref().Matches(stream) {
-		t.Fatal("Matches 必须对本机路径与秘密修订不敏感")
+		t.Fatal("Matches 必须对秘密修订不敏感")
 	}
 }
 
-func TestStreamTaskSnapshotKeepsLocalStreamIdentity(t *testing.T) {
-	// 开发版任务快照就是冻结的 Config 本体：本机流式 CLI 路径必须随快照
-	// 冻结（供检查点恢复校验流式后端身份），但不进入公开 Ref() 哈希。
+func TestStreamTaskSnapshotKeepsLocalMediaIdentity(t *testing.T) {
+	// 开发版任务快照就是冻结的 Config 本体:本机媒体设置必须随快照冻结,
+	// 秘密修订只以不透明引用携带,不进入公开 Ref() 哈希。
 	saved := validStreamTestConfig()
 	saved.Version = 4
 	saved.Analysis.MinHighlightsPerEpisode = 2
-	saved.Local.WhisperStreamCLIPath = `W:\private\whisper-stream-cli.exe`
-	saved.Local.WhisperModelPath = `W:\private\ggml-small.bin`
+	saved.Local = LocalConfig{SubtitleEnabled: false, SceneThreshold: 0.42}
+	saved.SecretRevision = "sr-frozen-revision"
 	if err := saved.Validate(); err != nil {
-		t.Fatalf("携带流式 CLI 的本地配置必须合法: %v", err)
+		t.Fatalf("携带本机媒体设置的历史配置必须合法: %v", err)
 	}
 	encoded, err := json.Marshal(saved)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(encoded), "whisper-stream-cli.exe") {
-		t.Fatalf("本机流式 CLI 路径未冻结进任务快照: %s", encoded)
-	}
 	var restored Config
 	if err := json.Unmarshal(encoded, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if restored.Local.WhisperStreamCLIPath != saved.Local.WhisperStreamCLIPath {
-		t.Fatalf("流式快照身份丢失: %+v", restored.Local)
+	if restored.Local != saved.Local {
+		t.Fatalf("本机媒体快照身份丢失: %+v", restored.Local)
 	}
 	if restored.Analysis.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("每集最少高光数未通过 JSON 往返: %+v", restored.Analysis)
@@ -194,11 +189,11 @@ func TestStreamTaskSnapshotKeepsLocalStreamIdentity(t *testing.T) {
 	if err := restored.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	// 全局后续修改流式 CLI 路径不影响已冻结快照的公开哈希。
+	// 全局后续轮换秘密修订不影响已冻结快照的公开哈希。
 	rotated := saved
-	rotated.Local.WhisperStreamCLIPath = `W:\other\whisper-stream-cli.exe`
+	rotated.SecretRevision = "sr-rotated-revision"
 	if rotated.Ref().SHA256 != restored.Ref().SHA256 {
-		t.Fatal("流式 CLI 路径轮换破坏了已冻结公开哈希")
+		t.Fatal("秘密修订轮换破坏了已冻结公开哈希")
 	}
 	if restored.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || !domain.IsAudioTextAnalysis(domain.AnalysisChain(restored.AnalysisChain)) {
 		t.Fatalf("流式执行身份未固化: %+v", restored)
@@ -339,69 +334,10 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 	}
 }
 
-func TestStreamCLIPathPairingRules(t *testing.T) {
-	config := validStreamTestConfig()
-	config.Local.WhisperStreamCLIPath = `W:\tools\whisper-stream-cli.exe`
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "whisper_model_path") {
-		t.Fatalf("无模型路径的流式 CLI 未被拒绝: %v", err)
-	}
-	config.Local.WhisperModelPath = `W:\models\ggml-small.bin`
-	if err := config.Validate(); err != nil {
-		t.Fatalf("流式 CLI + 模型路径组合被拒绝: %v", err)
-	}
-	config.Local.VADModelPath = `W:\models\ggml-silero.bin`
-	if err := config.Validate(); err != nil {
-		t.Fatalf("仅流式 CLI 时 VAD 模型被拒绝: %v", err)
-	}
-	config.Local.WhisperStreamCLIPath = ""
-	config.Local.WhisperCLIPath = ""
-	config.Local.WhisperModelPath = ""
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "配置 VAD 前") {
-		t.Fatalf("无任何 Whisper CLI 的 VAD 路径未被拒绝: %v", err)
-	}
-	modelOnly := validStreamTestConfig()
-	modelOnly.Local.WhisperModelPath = `W:\models\ggml-small.bin`
-	if err := modelOnly.Validate(); err == nil || !strings.Contains(err.Error(), "whisper_model_path") {
-		t.Fatalf("无 CLI 的模型路径未被拒绝: %v", err)
-	}
-}
-
-func TestStreamChainKeepsLocalModelSecurityRules(t *testing.T) {
+func TestStreamChainKeyStorageAndSnapshotGate(t *testing.T) {
 	ctx := context.Background()
 
-	// 本地 Provider 仅允许回环地址。
-	nonLoopback := validStreamTestConfig()
-	nonLoopback.Scoring.BaseURL = "http://192.168.1.10:11434/v1"
-	if err := nonLoopback.Validate(); err == nil || !strings.Contains(err.Error(), "回环") {
-		t.Fatalf("流式链本地模型接受了非回环地址: %v", err)
-	}
-	// URL 不得携带凭据、query 或 fragment。
-	credentialed := validStreamTestConfig()
-	credentialed.Scoring.BaseURL = "http://user:pass@127.0.0.1:11434/v1"
-	if err := credentialed.Validate(); err == nil || !strings.Contains(err.Error(), "base_url") {
-		t.Fatalf("流式链接受了携带凭据的 URL: %v", err)
-	}
-	queryURL := validStreamTestConfig()
-	queryURL.Scoring.BaseURL = "http://127.0.0.1:11434/v1?key=abc"
-	if err := queryURL.Validate(); err == nil {
-		t.Fatal("流式链接受了携带 query 的 URL")
-	}
-	// 非回环地址必须 HTTPS（开发版仅额外允许 loopback HTTP）。
-	plainHTTP := validStreamTestConfig()
-	plainHTTP.Scoring.Provider = ProviderDeepSeek
-	plainHTTP.Scoring.BaseURL = "http://api.deepseek.com/v1"
-	plainHTTP.Scoring.Model = "deepseek-chat"
-	if err := plainHTTP.Validate(); err == nil || !strings.Contains(err.Error(), "HTTPS") {
-		t.Fatalf("流式链接受了明文 HTTP: %v", err)
-	}
-	// 音频文本链禁止视觉输入。
-	vision := validStreamTestConfig()
-	vision.Scoring.VisionEnabled = true
-	if err := vision.Validate(); err == nil {
-		t.Fatal("流式链接受了视觉输入")
-	}
-
-	// 空 Key：无 Authorization 身份、无秘密修订，Ref 仍可校验。
+	// 空 Key：无秘密修订、无秘密存储也能保存并冻结快照，Ref 仍可校验。
 	manager := NewConfigManager(t.TempDir(), nil)
 	empty := validStreamTestConfig()
 	saved, set, err := manager.Save(ctx, empty, "")
@@ -412,15 +348,11 @@ func TestStreamChainKeepsLocalModelSecurityRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("空 Key 流式快照被拒绝: %v", err)
 	}
-	plaintext, err := manager.ResolveSecret(ctx, snapshot)
-	if err != nil || len(plaintext) != 0 {
-		t.Fatalf("空 Key 不得产生 Authorization 材料: %q err=%v", plaintext, err)
+	if snapshot.SecretRevision != "" {
+		t.Fatalf("空 Key 凭空产生了秘密修订: %q", snapshot.SecretRevision)
 	}
 	if err := snapshot.Ref().Validate(); err != nil {
 		t.Fatalf("空秘密修订的公开引用无效: %v", err)
-	}
-	if _, err := NewScorer(snapshot, nil); err != nil {
-		t.Fatalf("流式链本地评分器构造失败（回环路由必须可用）: %v", err)
 	}
 
 	// 非空 Key：安全存储为不可变修订，公开文件与哈希不含明文。
@@ -441,9 +373,8 @@ func TestStreamChainKeepsLocalModelSecurityRules(t *testing.T) {
 	if secured.Ref().SHA256 != withoutRevision.Ref().SHA256 {
 		t.Fatal("秘密修订进入公开哈希")
 	}
-	plaintext, err = securedManager.ResolveSecret(ctx, secured)
-	if err != nil || string(plaintext) != "sk-stream-secret" {
-		t.Fatalf("固定流式秘密不可解析: %q err=%v", plaintext, err)
+	// 明文解析归中心:配置管理器只写修订与查状态,绝不读取明文。
+	if _, set, err := securedManager.LoadStatus(ctx); err != nil || !set {
+		t.Fatalf("修订状态不可查: set=%t err=%v", set, err)
 	}
-	clear(plaintext)
 }

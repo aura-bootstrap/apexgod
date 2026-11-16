@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'api.dart';
 import 'config_def.dart';
 import 'config_def_v3.dart';
+import 'highlight_params.dart';
 import 'state.dart';
 
 /// data 最近一次变更来源:决定 JSON 编辑器是否允许重写控制器文本(防光标跳,design §2)。
@@ -177,6 +178,7 @@ class ConfigStore extends ChangeNotifier {
     _debounce?.cancel();
     _pending = false;
     data = Map<String, dynamic>.from(m);
+    pruneRetiredModelFields(data);
     if (version != null) this.version = version;
     lastOrigin = EditOrigin.remote;
     jsonError = '';

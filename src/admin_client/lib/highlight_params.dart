@@ -1,7 +1,7 @@
 import 'config_def.dart';
 
 /// 高光配置已并入传统轨道 params 的 highlight 域：链标识挂域根，公开指标在 analysis，
-/// 模型服务在 scoring（外置模型中心管理，界面不编辑），成片时长在 export。
+/// 成片时长在 export。模型推理一律经客户端模型中心，下发面不再有任何模型字段。
 /// 版本、乐观锁与历史全部由 ConfigStore 统一承担，这里只放投影落点与显示默认值。
 const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
 const highlightAnalysisChainLegacyContactSheetV1 = 'legacy_contact_sheet_v1';
@@ -12,7 +12,6 @@ const highlightSchemaPath = 'highlight.audio_feature_schema';
 const highlightExportDurationPath = 'highlight.export.export_duration_seconds';
 
 String highlightAnalysisPath(String key) => 'highlight.analysis.$key';
-String highlightScoringPath(String key) => 'highlight.scoring.$key';
 String highlightExportPath(String field) => '$highlightExportDurationPath.$field';
 
 /// 仅属于完整音频文本配置的公开指标；legacy 与旧批处理线协议不补写这些字段。
@@ -98,3 +97,27 @@ String highlightChainOf(Map<String, dynamic> data) {
 
 bool highlightIsLegacy(Map<String, dynamic> data) =>
     highlightChainOf(data) == highlightAnalysisChainLegacyContactSheetV1;
+
+/// 与服务端 pruneLegacyModelFields 对等:断代删除前的历史当前线仍带 scoring 与
+/// stem_separation.device,服务端只摘已存侧、显式提交一律拒,而管理版整包回传,
+/// 不先摘掉则历史档的任何一次编辑都会被域根白名单拒绝。历史版本详情不受影响。
+void pruneRetiredModelFields(Map<String, dynamic> data) {
+  final highlight = data['highlight'];
+  if (highlight is Map) {
+    highlight.remove('scoring');
+    final analysis = highlight['analysis'];
+    if (analysis is Map) {
+      for (final key in const [
+        'provider',
+        'base_url',
+        'model',
+        'timeout_sec',
+        'vision_enabled',
+      ]) {
+        analysis.remove(key);
+      }
+    }
+  }
+  final stem = getPath(data, 'dedup.audio_timbre.stem_separation');
+  if (stem is Map) stem.remove('device');
+}

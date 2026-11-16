@@ -26,8 +26,8 @@ IconData _centerIcon(DepsCenter center) => switch (center) {
     };
 
 const Map<DepsCenter, String> _kCenterDescriptions = {
-  DepsCenter.resource: '资源清单 · 媒体工具链 · 蒙版 / 音色 / 字体',
-  DepsCenter.model: '中心连接 · 交付组件 · 权重盘点 · 本地模型环境',
+  DepsCenter.resource: '资源清单 · 媒体工具链 · 蒙版 / 字体',
+  DepsCenter.model: '中心连接 · 交付组件 · 权重盘点 · 推理一律经中心',
   DepsCenter.license: '授权凭据 · 设备绑定 · 会话状态',
 };
 
@@ -1112,8 +1112,6 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
         'ffmpeg' => Icons.play_circle_outline,
         'opencl' => Icons.memory_outlined,
         'mask' => Icons.layers_outlined,
-        'sidemodel' => Icons.inventory_2_outlined,
-        'voices' => Icons.graphic_eq,
         'fonts' => Icons.text_fields,
         'cardkey' || 'localauth' => Icons.vpn_key_outlined,
         'generation' => Icons.cloud_outlined,

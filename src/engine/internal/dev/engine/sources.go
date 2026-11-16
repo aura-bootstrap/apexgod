@@ -268,23 +268,11 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 		if err != nil {
 			return prepared, SourceStagePrepare, err
 		}
-		var report timbre.Report
 		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
-		if opts.RequireCenterModels {
-			prepared.source.Path, report, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
-				sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
-			if err != nil {
-				return prepared, SourceStagePrepare, err
-			}
-		} else {
-			prepared.source.Path, report = timbre.Process(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
-				sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf)
-		}
-		if report.Fallback != "" {
-			logWarn(events, "版本 %d 音色处理回落: 策略=%s 环节=%s", source.Seq, report.Fallback, report.Stage)
-			if report.Fallback == "original" {
-				sourceCfg.Dedup.AudioTimbre = config.AudioTimbreCfg{}
-			}
+		prepared.source.Path, _, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
+			sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
+		if err != nil {
+			return prepared, SourceStagePrepare, err
 		}
 	}
 

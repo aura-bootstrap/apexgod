@@ -585,17 +585,6 @@ func (r *streamEpisodeRunner) savePartialCheckpoint(episodeNumber int, identityS
 // It fails closed: an empty identity makes the episode task-fatal instead of
 // writing an anonymous checkpoint.
 func streamSourceIdentity(streamer transcript.StreamingTranscriber) string {
-	if typed, ok := streamer.(*transcript.StreamingService); ok {
-		if typed.Identity != nil {
-			if identity := strings.TrimSpace(typed.Identity()); identity != "" {
-				return identity
-			}
-		}
-		if identified, ok := typed.Backend.(interface{ Identity() string }); ok {
-			return strings.TrimSpace(identified.Identity())
-		}
-		return ""
-	}
 	if identified, ok := streamer.(interface{ Identity() string }); ok {
 		return strings.TrimSpace(identified.Identity())
 	}

@@ -19,7 +19,7 @@ type requirementCoverageRow struct {
 	evidence    []requirementCoverageEvidence
 }
 
-func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
+func TestModelCenterSoleRouteRequirementsCoverageMatrix(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("无法定位需求覆盖矩阵")
@@ -27,74 +27,97 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 	root := filepath.Clean(filepath.Join(filepath.Dir(currentFile), "..", "..", "..", ".."))
 	matrix := []requirementCoverageRow{
 		{1, []requirementCoverageEvidence{
-			{"src/engine/highlight/pipeline/audio_text_test.go", "func TestAudioTextPipelineUsesSharedAudioInputWithoutVisualCalls(", []string{"local", "generation"}},
+			{"src/engine/modelclient/contract_test.go", "func TestRuntimeRoutesMatchCenterAllowList(", []string{"local", "generation"}},
+			{"src/engine/modelclient/highlightclient/contract_test.go", "func TestMissingBindingsNeverFallback(", []string{"local", "generation", "failure"}},
+			{"src/engine/internal/user/engine/center_timbre_test.go", "func TestOrdinaryCenterModelErrorNeverFallsBack(", []string{"user", "local", "failure"}},
+			{"src/engine/internal/user/timbre/timbre_test.go", "func TestProcessMissingCenterModelsIsFatal(", []string{"user", "local", "failure"}},
 		}},
 		{2, []requirementCoverageEvidence{
-			{"src/engine/highlight/audio/vad_test.go", "func TestNoiseFloorAndVADQuietConstantNoiseAndDynamicSpeech(", []string{"local", "generation"}},
-			{"src/engine/highlight/audio/metrics_test.go", "func TestStatementAndCandidateSpeechRateAndSource(", []string{"local", "generation"}},
-			{"src/engine/highlight/audio/analyzer_test.go", "func TestOptionalSoundEventAbsenceFailureAndInvalidResultsDoNotBlock(", []string{"local", "generation", "failure"}},
+			{"src/engine/internal/user/config/highlight_local_source_test.go", "func TestHighlightArchiveProjectionDropsDeletedFields(", []string{"user", "local", "legacy"}},
+			{"src/engine/internal/user/config/highlight_center_test.go", "func TestCenterDecoderRejectsUnknownPrivateFieldsAndTrailingJSON(", []string{"user", "local", "failure"}},
+			{"src/engine/internal/dev/highlight/config_test.go", "func TestDefaultConfigAndValidation(", []string{"dev", "local", "failure"}},
+			{"src/engine/highlight/subtitle/subtitle_test.go", "func TestParseFile(", []string{"local", "generation"}},
 		}},
 		{3, []requirementCoverageEvidence{
-			{"src/engine/highlight/transcript/audio_text_test.go", "func TestAudioTextSourceOrderSubtitleCacheThenWhisper(", []string{"local", "generation"}},
-			{"src/engine/highlight/analysis/audio_candidates_test.go", "func TestAudioCandidatesGroupStatementsAtPausesWithinDurationLimits(", []string{"local", "generation"}},
-			{"src/engine/highlight/analysis/audio_candidates_test.go", "func TestSpeakerHintsAndOverlapGuardProtectCandidateBoundaries(", []string{"local", "generation"}},
+			{"src/engine/highlight/scoring/candidate_input_test.go", "func TestCandidateInputOldJSONSemanticsRemainUnchanged(", []string{"local", "generation", "legacy"}},
+			{"src/engine/highlight/scoring/public_errors_test.go", "func TestSharedErrorContractMatchesGoStableCodes(", []string{"local", "generation", "failure"}},
+			{"src/engine/highlightapi/types_test.go", "func TestPublicConfigScoringSelectionDisabledWire(", []string{"local", "billing", "generation"}},
+			{"src/engine/highlight/domain/export_policy_test.go", "func TestExportPolicyStrictWire(", []string{"local", "generation"}},
 		}},
 		{4, []requirementCoverageEvidence{
-			{"src/engine/highlight/scoring/text_protocol_test.go", "func TestParseTextResponseStrictMultiEventMatrix(", []string{"local", "cloud", "generation", "failure"}},
-			{"src/engine/highlight/scoring/text_protocol_test.go", "func TestAudioTextThresholdsCannotBeLowered(", []string{"local", "cloud", "generation"}},
-			{"src/user_client/frontend/test/highlight_config_page_test.dart", "test('历史解码与回环验证仍可用于旧快照，不改变默认路由'", []string{"user", "local", "cloud", "legacy"}},
+			{"src/engine/highlight/pipeline/center_vision_test.go", "func TestCenterVisionRequiredRoute(", []string{"local", "generation"}},
+			{"src/engine/highlight/pipeline/center_vision_test.go", "func TestCenterVisionReviewFailurePolicy(", []string{"local", "generation", "failure"}},
+			{"src/engine/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineIsolatesLocalVisionFailures(", []string{"local", "generation", "failure"}},
+			{"src/engine/highlight/pipeline/audio_text_test.go", "func TestAudioTextPipelineWithoutLocalVisionProducesNoPureVisualCandidates(", []string{"local", "generation"}},
 		}},
 		{5, []requirementCoverageEvidence{
-			{"src/engine/highlight/scoring/local_transport_test.go", "func TestLocalActualPeerRejectedBeforeRequestBody(", []string{"local", "generation", "failure"}},
-			{"src/engine/highlight/scoring/local_transport_test.go", "func TestLocalOptionalAuthorizationAndSanitizedErrors(", []string{"local", "generation"}},
-			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightTaskCompleteLocalSimulationModesAndProtocols(", []string{"dev", "local", "cloud"}},
-			{"src/engine/internal/devapp/highlight_center_create_test.go", "func TestCenterCreateZeroRemote(", []string{"dev", "local"}},
-			{"src/engine/internal/devapp/highlight_center_create_test.go", "func TestCenterExportPolicyZeroRemote(", []string{"dev", "local"}},
+			{"src/engine/internal/user/timbre/models_test.go", "func TestModelsFailureLeavesMasterBytesIntact(", []string{"user", "local", "failure"}},
+			{"src/engine/internal/dev/engine/center_timbre_test.go", "func TestCenterTimbreMissingModelsStopsBeforeLegacySidecar(", []string{"dev", "local", "failure"}},
+			{"src/engine/internal/user/timbre/models_test.go", "func TestModelsDisabledAndDSP(", []string{"user", "local", "generation"}},
+			{"src/engine/internal/user/compose/compose_test.go", "func TestBuildAudioChainTimbreColoring(", []string{"user", "local", "generation"}},
 		}},
 		{6, []requirementCoverageEvidence{
-			{"src/engine/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineGatesLocalVisionContactSheets(", []string{"local", "generation"}},
-			{"src/engine/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineRequiresPureVisualDoubleEvidence(", []string{"local", "generation", "failure"}},
-			{"src/engine/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineMergesLocalVisionScoreDeterministically(", []string{"local", "generation"}},
-			{"src/engine/highlight/scoring/local_vision_test.go", "func TestLocalVisionClientDoesNotFallbackToCloud(", []string{"local", "cloud", "generation", "failure"}},
+			{"src/engine/highlight/domain/execution_route_test.go", "func TestExecutionRouteParsersAcceptOnlyCenter(", []string{"local", "generation"}},
+			{"src/engine/highlight/domain/execution_route_test.go", "func TestValidateExecutionRouteRejectsEveryNonCenterCombination(", []string{"local", "failure"}},
+			{"src/engine/highlight/catalog/center_execution_test.go", "func TestCenterExecutionRejectsBareIdentityAndEveryHistoricalRoute(", []string{"local", "generation", "legacy"}},
+			{"src/engine/internal/dev/highlight/config_identity_test.go", "func TestNonCenterIdentityIsConvergedOnSave(", []string{"dev", "local", "legacy"}},
 		}},
 		{7, []requirementCoverageEvidence{
-			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationPreservesCroppingModes(", []string{"user", "local", "cloud"}},
-			{"src/engine/internal/devapp/highlight_task_integration_test.go", "func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(", []string{"dev", "local"}},
-			{"src/engine/highlight/pipeline/local_vision_test.go", "func TestAudioTextPipelineKeepsTargetShortfallWithoutUnreviewedFill(", []string{"generation", "failure"}},
-			{"src/engine/internal/devapp/highlight_center_run_test.go", "func TestCenterRunExportOverrideFreezeAndProjection(", []string{"dev", "local"}},
-			{"src/engine/internal/devapp/highlight_dual_mode_test.go", "func TestHighlightDualModeExportOverride(", []string{"dev", "local"}},
+			{"src/engine/internal/user/config/config_test.go", "func TestDecodeLocalRejectsIncompleteAndExtraShape(", []string{"user", "local", "failure"}},
+			{"src/engine/internal/dev/config/local_test.go", "func TestDecodeLocalRejectsUnknownAndMissing(", []string{"dev", "local", "failure"}},
+			{"src/engine/internal/user/config/highlight_model_config_test.go", "func TestHighlightExportOverrideValidationAndRefExclusion(", []string{"user", "local"}},
+			{"src/engine/internal/dev/highlight/config_local_test.go", "func TestPublicConfigHashExcludesSecretRevision(", []string{"dev", "local"}},
 		}},
 		{8, []requirementCoverageEvidence{
-			{"src/engine/highlight/plan/legacy_resume_fixture_test.go", "func TestHistoricalCloudVisionCatalogFixtureResumesWithoutRewriteOrAnalysis(", []string{"generation", "cloud", "legacy"}},
-			{"src/engine/highlight/scoring/candidate_input_test.go", "func TestCandidateInputLegacyJSONAndDefaultsRemainUnchanged(", []string{"generation", "legacy"}},
-			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationResumeAndConfigRotation(", []string{"user", "cloud", "legacy"}},
-			{"src/engine/internal/dev/highlight/config_legacy_defaults_test.go", "func TestLegacyDefaultsAreMinimalDecodeCompatSet(", []string{"dev", "legacy"}},
-			{"src/engine/internal/dev/highlight/config_cloud_residue_test.go", "func TestLegacyCloudArchivesDecodeForBothProviders(", []string{"dev", "local", "cloud", "legacy"}},
+			{"src/billing_server/internal/core/highlight_config_test.go", "func TestHighlightDomainRejectsModelDirectFields(", []string{"billing", "admin", "failure"}},
+			{"src/billing_server/internal/core/params_defaults_test.go", "func TestParamsDefaultsTableContract(", []string{"billing", "admin", "generation"}},
+			{"src/billing_server/internal/core/params_defaults_test.go", "func TestParamsDefaultsHighlightDomainMatchesServer(", []string{"billing", "admin", "dev"}},
+			{"src/billing_server/internal/core/highlight_config_test.go", "func TestHighlightScoringSelectionDisabledDelivery(", []string{"billing", "admin", "user"}},
 		}},
 		{9, []requirementCoverageEvidence{
-			{"src/engine/highlight/pipeline/audio_preparation_test.go", "func TestAudioTextPipelineTranscriptFailureIsIsolatedAndPermanentlySanitized(", []string{"generation", "failure"}},
-			{"src/engine/highlight/scoring/local_transport_test.go", "func TestLocalRetriesFixedEndpointModelAndNoFallback(", []string{"local", "generation", "failure"}},
-			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightTaskEpisodeAndCandidateFailureIsolation(", []string{"dev", "failure"}},
-			{"src/engine/internal/devapp/highlight_center_run_test.go", "func TestCenterRunStreamingAnalysisFailureDoesNotPublishCompletion(", []string{"dev", "failure"}},
+			{"src/billing_server/internal/core/paramlock_internal_test.go", "func TestPickLockV22RoutingBoundary(", []string{"billing", "legacy"}},
+			{"src/billing_server/internal/core/paramlock_test.go", "func TestParamLockFreezesRemovedModelFieldsForOldClients(", []string{"billing", "admin", "legacy"}},
+			{"src/engine/internal/dev/paramlock/paramlock_mirror_test.go", "func TestPickLockV22RoutingBoundaryMirror(", []string{"dev", "billing", "legacy"}},
+			{"src/engine/internal/dev/store/param_locks_test.go", "func TestParamLockVersionMustIncrease(", []string{"dev", "billing", "admin"}},
 		}},
 		{10, []requirementCoverageEvidence{
-			{"src/engine/internal/userapp/highlight_task_simulation_test.go", "func TestHighlightTaskSimulationTextAndVisualFullChain(", []string{"user", "cloud", "legacy"}},
-			{"src/engine/internal/devapp/highlight_task_simulation_test.go", "func TestHighlightAudioTextTaskSharesPreparedAudioAndSkipsVisualAnalysis(", []string{"dev", "local"}},
-			{"src/dev_client/frontend/test/highlight_local_model_test.dart", "test('分类中文诊断不泄露 Key、台词、提示词或模型原始响应'", []string{"dev", "failure"}},
-			{"src/engine/highlight/scoring/live_text_model_test.go", "func TestLiveLocalTextStrictJSONStability(", []string{"local", "generation"}},
-			{"src/engine/highlight/pipeline/live_local_vision_test.go", "func TestLiveLocalVisionPureVisualGate(", []string{"local", "generation"}},
-			{"src/engine/internal/devapp/highlight_dual_mode_test.go", "func TestHighlightDualModeLocalAudioTextPipeline(", []string{"dev", "local"}},
-			{"src/engine/internal/devapp/mirror_center_test.go", "func TestCenterChainMirrorsUserapp(", []string{"dev", "user"}},
+			{"src/engine/internal/user/config/highlight_center_test.go", "func TestOldUserHighlightBytesHashAndRecoveryGolden(", []string{"user", "local", "legacy", "failure"}},
+			{"src/engine/highlight/plan/legacy_resume_fixture_test.go", "func TestHistoricalCloudVisionCatalogFixtureIsRejectedWithoutRewriteOrAnalysis(", []string{"local", "generation", "legacy", "failure"}},
+			{"src/engine/internal/devapp/task_v2_center_contract_test.go", "func TestDevCenterStartSkipsSecretManagerAndLegacyFailsClosed(", []string{"dev", "legacy", "failure"}},
+			{"src/engine/internal/user/config/highlight_center_test.go", "func TestCenterExecutionRejectsIncompleteOrMixedIdentity(", []string{"user", "local", "failure"}},
 		}},
 		{11, []requirementCoverageEvidence{
-			{"src/admin_client/test/highlight_audio_text_config_test.dart", "test('12.1 新配置默认原生流式并强制禁止云端与本地视觉字段'", []string{"admin", "cloud"}},
-			{"src/billing_server/internal/core/highlight_integration_test.go", "func TestAuthorizeHighlightDeviceTaskRefQuotaAndRedactedUsage(", []string{"billing", "cloud"}},
-			{"src/billing_server/internal/core/highlight_config_test.go", "func TestHighlightUsageAuditDetailLegacyBytesAndAudioSuffix(", []string{"billing", "legacy"}},
-			{"src/dev_client/frontend/test/config_io_admin_semantics_test.dart", "test('409 带配置与版本:整体接管远端态,提示可核对,不追加保存'", []string{"dev", "admin"}},
+			{"src/engine/internal/user/deps/deps_test.go", "func TestChecksForModeLists(", []string{"user", "local"}},
+			{"src/engine/internal/dev/deps/deps_test.go", "func TestChecksForModeLists(", []string{"dev", "local"}},
+			{"src/engine/internal/user/deps/model_center_test.go", "func TestModelCenterOptionalTimbreComponents(", []string{"user", "local", "generation"}},
+			{"src/engine/modelclient/inventory_compose_test.go", "func TestDependenciesComposesPersistedInventory(", []string{"local", "generation"}},
+		}},
+		{12, []requirementCoverageEvidence{
+			{"src/dev_client/frontend/test/field_parity_test.dart", "test('admin 键集是 dev 子集,dev 仅多 versions_per_process'", []string{"dev", "admin", "user"}},
+			{"src/dev_client/frontend/test/field_parity_test.dart", "test('dev/user 共享 widget 与 diff 段逐字节一致'", []string{"dev", "user"}},
+			{"src/engine/internal/devapp/mirror_center_test.go", "func TestCenterChainMirrorsUserapp(", []string{"dev", "user"}},
+			{"src/user_client/frontend/test/models_test.dart", "test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)'", []string{"user", "admin"}},
+		}},
+		{13, []requirementCoverageEvidence{
+			{"src/engine/assetclient/assets_test.go", "func TestFallbackKeepsExeDirLayout(", []string{"local", "legacy"}},
+			{"src/engine/assetclient/assets_test.go", "func TestLoadInstalledManifest(", []string{"local", "legacy"}},
+		}},
+		{14, []requirementCoverageEvidence{
+			{"src/dev_client/frontend/test/highlight_local_model_test.dart", "test('分类中文诊断不泄露 Key、台词、提示词或模型原始响应'", []string{"dev", "failure"}},
+			{"src/dev_client/frontend/test/highlight_local_model_test.dart", "test('共享错误码 fixture 与 Go 稳定码保持相同中文分类和脱敏文案'", []string{"dev", "failure", "legacy"}},
+			{"src/engine/highlight/scoring/public_errors_test.go", "func TestPublicAudioTextErrorClassifications(", []string{"local", "failure"}},
+			{"src/engine/internal/userapp/highlight_task_api_test.go", "func TestHighlightErrorMessageUsesStableChineseDiagnostics(", []string{"user", "failure"}},
+		}},
+		{15, []requirementCoverageEvidence{
+			{"src/engine/modelclient/highlightclient/client_test.go", "func TestCompleteResultDurableBeforeAck(", []string{"local", "generation"}},
+			{"src/engine/modelclient/highlightclient/client_test.go", "func TestCompletionRequiredAndFrozenSessionScope(", []string{"local", "generation"}},
+			{"src/engine/internal/user/compose/chunkargs_test.go", "func TestBuildChunkArgsAtempoOffset(", []string{"user", "local", "generation"}},
+			{"src/billing_server/internal/core/highlight_config_test.go", "func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(", []string{"billing", "legacy"}},
 		}},
 	}
 
-	requiredSurfaces := []string{"local", "cloud", "user", "dev", "admin", "generation", "billing", "legacy", "failure"}
+	// cloud 端侧已随直连与云端评分传输层删除,不再是合法覆盖面。
+	requiredSurfaces := []string{"local", "user", "dev", "admin", "generation", "billing", "legacy", "failure"}
 	knownSurfaces := make(map[string]bool, len(requiredSurfaces))
 	for _, surface := range requiredSurfaces {
 		knownSurfaces[surface] = true
@@ -102,7 +125,7 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 	seenRequirements := make(map[int]bool, len(matrix))
 	seenSurfaces := make(map[string]bool, len(requiredSurfaces))
 	for _, row := range matrix {
-		if row.requirement < 1 || row.requirement > 11 || seenRequirements[row.requirement] {
+		if row.requirement < 1 || row.requirement > 15 || seenRequirements[row.requirement] {
 			t.Fatalf("需求矩阵编号无效或重复: %d", row.requirement)
 		}
 		seenRequirements[row.requirement] = true
@@ -141,7 +164,7 @@ func TestHighlightLocalModelRequirementsCoverageMatrix(t *testing.T) {
 			}
 		}
 	}
-	for requirement := 1; requirement <= 11; requirement++ {
+	for requirement := 1; requirement <= 15; requirement++ {
 		if !seenRequirements[requirement] {
 			t.Errorf("需求 %d 未进入覆盖矩阵", requirement)
 		}

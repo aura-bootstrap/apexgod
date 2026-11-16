@@ -1,97 +1,44 @@
 package domain
 
-import (
-	"errors"
-	"fmt"
-)
+import "errors"
 
+// ModelExecution 与 ScoreRoute 只剩 center 单值:所有模型推理一律经客户端模型中心,
+// 不存在按 provider、base URL 或客户端渠道推断的第二条路径。
 type ModelExecution string
 
-const (
-	ModelExecutionLocal  ModelExecution = "local"
-	ModelExecutionCloud  ModelExecution = "cloud"
-	ModelExecutionCenter ModelExecution = "center"
-)
+const ModelExecutionCenter ModelExecution = "center"
 
 type ScoreRoute string
 
-const (
-	ScoreRouteLoopback     ScoreRoute = "loopback"
-	ScoreRouteHighlightAPI ScoreRoute = "highlight_api"
-	ScoreRouteDirect       ScoreRoute = "direct"
-	ScoreRouteCenter       ScoreRoute = "center"
-)
-
-type ExecutionClient string
-
-const (
-	ExecutionClientUser        ExecutionClient = "user"
-	ExecutionClientDevelopment ExecutionClient = "development"
-)
+const ScoreRouteCenter ScoreRoute = "center"
 
 var (
-	ErrInvalidModelExecution  = errors.New("invalid highlight model execution")
-	ErrInvalidScoreRoute      = errors.New("invalid highlight score route")
-	ErrInvalidExecutionClient = errors.New("invalid highlight execution client")
-	ErrInvalidExecutionRoute  = errors.New("invalid highlight execution and score route combination")
+	ErrInvalidModelExecution = errors.New("invalid highlight model execution")
+	ErrInvalidScoreRoute     = errors.New("invalid highlight score route")
 )
 
 func ParseModelExecution(value string) (ModelExecution, error) {
 	execution := ModelExecution(value)
-	switch execution {
-	case ModelExecutionLocal, ModelExecutionCloud, ModelExecutionCenter:
-		return execution, nil
-	default:
+	if execution != ModelExecutionCenter {
 		return "", ErrInvalidModelExecution
 	}
+	return execution, nil
 }
 
 func ParseScoreRoute(value string) (ScoreRoute, error) {
 	route := ScoreRoute(value)
-	switch route {
-	case ScoreRouteLoopback, ScoreRouteHighlightAPI, ScoreRouteDirect, ScoreRouteCenter:
-		return route, nil
-	default:
+	if route != ScoreRouteCenter {
 		return "", ErrInvalidScoreRoute
 	}
+	return route, nil
 }
 
-func ParseExecutionClient(value string) (ExecutionClient, error) {
-	client := ExecutionClient(value)
-	switch client {
-	case ExecutionClientUser, ExecutionClientDevelopment:
-		return client, nil
-	default:
-		return "", ErrInvalidExecutionClient
-	}
-}
-
-// ValidateExecutionRoute permits only the explicit client/execution/route
-// combinations in the protocol. Empty or unknown values are never inferred
-// from provider, base URL or another field.
-func ValidateExecutionRoute(client ExecutionClient, execution ModelExecution, route ScoreRoute) error {
-	parsedClient, err := ParseExecutionClient(string(client))
-	if err != nil {
+func ValidateExecutionRoute(execution ModelExecution, route ScoreRoute) error {
+	if _, err := ParseModelExecution(string(execution)); err != nil {
 		return err
 	}
-	parsedExecution, err := ParseModelExecution(string(execution))
-	if err != nil {
+	if _, err := ParseScoreRoute(string(route)); err != nil {
 		return err
-	}
-	parsedRoute, err := ParseScoreRoute(string(route))
-	if err != nil {
-		return err
-	}
-	valid := parsedExecution == ModelExecutionLocal && parsedRoute == ScoreRouteLoopback ||
-		parsedExecution == ModelExecutionCenter && parsedRoute == ScoreRouteCenter
-	switch parsedClient {
-	case ExecutionClientUser:
-		valid = valid || parsedExecution == ModelExecutionCloud && parsedRoute == ScoreRouteHighlightAPI
-	case ExecutionClientDevelopment:
-		valid = valid || parsedExecution == ModelExecutionCloud && parsedRoute == ScoreRouteDirect
-	}
-	if !valid {
-		return fmt.Errorf("%w: client=%q execution=%q route=%q", ErrInvalidExecutionRoute, parsedClient, parsedExecution, parsedRoute)
 	}
 	return nil
 }

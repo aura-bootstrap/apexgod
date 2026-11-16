@@ -5,13 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/domain"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerConfigFixture(t *testing.T) FrozenCenterExecution {
@@ -27,7 +26,7 @@ func centerConfigFixture(t *testing.T) FrozenCenterExecution {
 	}, Export: domain.FrozenExport{DurationSec: 60, Policy: policy, PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 4, SHA256: hash}}}
 }
 
-func TestCenterConfigContractAndExecutionGate(t *testing.T) {
+func TestCenterConfigContractIsSoleExecutionIdentity(t *testing.T) {
 	frozen := centerConfigFixture(t)
 	raw, err := MarshalFrozenCenterExecution(frozen)
 	if err != nil {
@@ -42,13 +41,20 @@ func TestCenterConfigContractAndExecutionGate(t *testing.T) {
 			t.Fatalf("private field in schema2: %s", field)
 		}
 	}
-	config := Config{CenterExecution: &frozen}
-	if err := config.Validate(); !errors.Is(err, ErrCenterExecutionNotIntegrated) {
-		t.Fatalf("contract must not admit execution: %v", err)
+	config := localTestConfig()
+	config.Version = 1
+	config.CenterExecution = &frozen
+	if err := config.Validate(); err != nil {
+		t.Fatalf("中心执行档被拒: %v", err)
 	}
-	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
-	if _, err := manager.ResolveSecret(context.Background(), config); !errors.Is(err, ErrCenterExecutionNotIntegrated) {
-		t.Fatalf("center reached old secret resolver: %v", err)
+	// 中心链不索取本机秘密:推理凭据由模型中心自己持有,无秘密存储也能保存与冻结。
+	manager := NewConfigManager(t.TempDir(), nil)
+	saved, set, err := manager.Save(context.Background(), config, "")
+	if err != nil || set || saved.SecretRevision != "" {
+		t.Fatalf("中心档索取了本机秘密: %+v set=%t err=%v", saved, set, err)
+	}
+	if _, err := manager.Snapshot(context.Background()); err != nil {
+		t.Fatalf("中心档无秘密存储不可冻结: %v", err)
 	}
 	encoded, _ := json.Marshal(config)
 	var decoded Config
@@ -62,16 +68,19 @@ func TestCenterConfigContractAndExecutionGate(t *testing.T) {
 	if err := json.Unmarshal([]byte(badEmbedded), &decoded); err == nil {
 		t.Fatal("embedded contract silently dropped a private field")
 	}
-	if err := decoded.Validate(); !errors.Is(err, ErrCenterExecutionNotIntegrated) {
-		t.Fatalf("restored center config admitted: %v", err)
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("restored center config rejected: %v", err)
 	}
-	old := DefaultConfig()
-	old.Version = 1
-	old.Scoring.Model = "text-model"
-	old.ModelExecution = "center"
-	old.ScoreRoute = "center"
-	if err := old.Validate(); err == nil {
-		t.Fatal("center accepted by old route switch")
+	for _, identity := range []struct{ execution, route string }{
+		{"local", "loopback"}, {"cloud", "highlight_api"}, {"cloud", "direct"},
+		{"center", "loopback"}, {"local", "center"}, {"", ""},
+	} {
+		old := DefaultConfig()
+		old.Version = 1
+		old.ModelExecution, old.ScoreRoute = identity.execution, identity.route
+		if err := old.Validate(); err == nil {
+			t.Fatalf("非中心身份被接受: %+v", identity)
+		}
 	}
 }
 
@@ -112,12 +121,12 @@ const oldDevelopmentHighlightGolden = `{"version":3,"local":{"subtitle_enabled":
 func TestCenterFieldOmittedFromOldConfigBytesAndHash(t *testing.T) {
 	// 历史配置夹具直接取自 golden 字节（升级前保存的 audio_text_v1 配置），
 	// 不与当前默认值函数耦合：默认值对齐管理版后，旧配置的 canonical 字节与
-	// 公开 Ref() 哈希仍须逐字不变。
-	var config Config
-	if err := json.Unmarshal([]byte(oldDevelopmentHighlightGolden), &config); err != nil {
+	// 公开 Ref() 哈希仍须逐字不变。已删子域只存在于只读线型里。
+	var archived legacyArchiveWire
+	if err := json.Unmarshal([]byte(oldDevelopmentHighlightGolden), &archived); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(config)
+	raw, err := json.Marshal(archived)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +135,7 @@ func TestCenterFieldOmittedFromOldConfigBytesAndHash(t *testing.T) {
 	}
 	canonical := strings.Replace(oldDevelopmentHighlightGolden, `"transcript_cache_dir":"highlight-cache"`, `"transcript_cache_dir":""`, 1)
 	digest := sha256.Sum256([]byte(canonical))
-	if config.Ref().SHA256 != hex.EncodeToString(digest[:]) {
+	if archived.Ref().SHA256 != hex.EncodeToString(digest[:]) {
 		t.Fatal("old public hash changed")
 	}
 	if strings.Contains(string(raw), "center_execution") {
@@ -136,5 +145,13 @@ func TestCenterFieldOmittedFromOldConfigBytesAndHash(t *testing.T) {
 	_ = json.Unmarshal(raw, &object)
 	if _, ok := object["schema"]; ok {
 		t.Fatal("schema2 leaked into old config")
+	}
+	// 投影到当前 schema 后旧档不再可运行,但历史身份字面量原样保留。
+	live := archived.live()
+	if live.ModelExecution != "local" || live.ScoreRoute != "loopback" {
+		t.Fatalf("投影改写了历史身份: %+v", live)
+	}
+	if err := live.Validate(); err == nil {
+		t.Fatal("历史 local 音频文本档投影后仍可运行")
 	}
 }

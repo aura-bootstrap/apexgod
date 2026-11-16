@@ -2,27 +2,21 @@ package highlightapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"net"
-	"net/url"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
 )
 
 const (
 	TrackTraditional = "traditional"
 	MaxBodyBytes     = 2 << 20
-	MaxImageBytes    = 512 << 10
 
 	AnalysisChainAudioTextV1          = "audio_text_v1"
 	AnalysisChainAudioTextStreamV1    = string(domain.AnalysisChainAudioTextStreamV1)
@@ -34,7 +28,6 @@ const (
 var (
 	identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
 	revisionPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	modelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
 )
 
 type ConfigRef struct {
@@ -104,11 +97,6 @@ type PublicConfig struct {
 	PitchMaxZeroCrossingRate    float64 `json:"pitch_max_zero_crossing_rate"`
 	OverlapMinConsecutiveFrames int     `json:"overlap_min_consecutive_frames"`
 	OverlapMinConfidence        float64 `json:"overlap_min_confidence"`
-	Provider                    string  `json:"provider"`
-	BaseURL                     string  `json:"base_url"`
-	Model                       string  `json:"model"`
-	TimeoutSec                  int     `json:"timeout_sec"`
-	VisionEnabled               bool    `json:"vision_enabled"`
 	// ScoringSelectionDisabled 由管理版下发：开启后跳过评分，把每个候选窗口直裁当
 	// 高光。候选窗口上下限统一由导出时长区间推算，与是否直裁无关。
 	// omitempty 保证关闭态不出现在 resolve wire 上，旧客户端的严格解码与历史
@@ -134,8 +122,6 @@ func DefaultPublicConfig() PublicConfig {
 		PitchMinHz: 70, PitchMaxHz: 350, PitchMinRMS: 0.003,
 		PitchMinConfidence: 0.55, PitchMaxZeroCrossingRate: 0.30,
 		OverlapMinConsecutiveFrames: 3, OverlapMinConfidence: 0.60,
-		Provider: scoring.ProviderDeepSeek, BaseURL: scoring.DeepSeekBaseURL,
-		Model: "deepseek-chat", TimeoutSec: scoring.DefaultTimeoutSec, VisionEnabled: false,
 	}
 }
 
@@ -182,11 +168,6 @@ type legacyPublicConfigWire struct {
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
 	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
 	CandidateWorkers           int     `json:"candidate_workers"`
-	Provider                   string  `json:"provider"`
-	BaseURL                    string  `json:"base_url"`
-	Model                      string  `json:"model"`
-	TimeoutSec                 int     `json:"timeout_sec"`
-	VisionEnabled              bool    `json:"vision_enabled"`
 }
 
 type audioTextPublicConfigWire struct {
@@ -205,8 +186,7 @@ func (c PublicConfig) legacyWire() legacyPublicConfigWire {
 		MaxEventDurationSec: c.MaxEventDurationSec, MaxLeadSec: c.MaxLeadSec, MaxTrailSec: c.MaxTrailSec,
 		MinMeanWordProbability: c.MinMeanWordProbability, MinBoundaryWordProbability: c.MinBoundaryWordProbability,
 		DuplicateOverlapRatio: c.DuplicateOverlapRatio, MaxHighlightsPerEpisode: c.MaxHighlightsPerEpisode,
-		CandidateWorkers: c.CandidateWorkers, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model,
-		TimeoutSec: c.TimeoutSec, VisionEnabled: c.VisionEnabled,
+		CandidateWorkers: c.CandidateWorkers,
 	}
 }
 
@@ -288,9 +268,6 @@ func (c PublicConfig) Validate() error {
 		if c.AnalysisChain != AnalysisChainAudioTextV1 && c.AnalysisChain != AnalysisChainAudioTextStreamV1 || c.AudioFeatureSchema != AudioFeatureSchemaV1 {
 			return errors.New("highlight audio-text chain or feature schema is invalid")
 		}
-		if c.VisionEnabled {
-			return errors.New("audio-text chains cannot enable cloud vision")
-		}
 	case domain.AnalysisChainLegacyContactSheetV1:
 		if c.AudioFeatureSchema != "" {
 			return errors.New("legacy highlight config cannot include an audio feature schema")
@@ -341,18 +318,6 @@ func (c PublicConfig) Validate() error {
 		if err := c.validateStream(); err != nil {
 			return err
 		}
-	}
-	if c.Provider != scoring.ProviderVolcano && c.Provider != scoring.ProviderDeepSeek {
-		return errors.New("highlight provider is invalid")
-	}
-	if !modelPattern.MatchString(c.Model) || c.TimeoutSec < 1 || c.TimeoutSec > 600 {
-		return errors.New("highlight model or timeout is invalid")
-	}
-	if err := validateProviderURL(c.BaseURL); err != nil {
-		return err
-	}
-	if c.Provider == scoring.ProviderDeepSeek && c.VisionEnabled {
-		return errors.New("DeepSeek text models cannot enable vision")
 	}
 	return nil
 }
@@ -409,23 +374,6 @@ func (c PublicConfig) validateStream() error {
 	return nil
 }
 
-func validateProviderURL(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.TrimSpace(raw) != raw {
-		return errors.New("highlight provider URL is invalid")
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return errors.New("highlight provider URL is invalid")
-	}
-	if parsed.Scheme == "http" && (strings.EqualFold(parsed.Hostname(), "localhost") || net.ParseIP(parsed.Hostname()).IsLoopback()) {
-		return nil
-	}
-	if parsed.Scheme != "https" {
-		return errors.New("highlight provider URL is invalid")
-	}
-	return nil
-}
-
 func inRange(value, min, max float64) bool { return finite(value) && value >= min && value <= max }
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
@@ -441,83 +389,6 @@ type ResolveResponse struct {
 	ConfigRef ConfigRef    `json:"config_ref"`
 	Config    PublicConfig `json:"config"`
 }
-
-type ScoreRequest struct {
-	SignedEnvelope json.RawMessage        `json:"signed_envelope"`
-	TaskID         string                 `json:"task_id"`
-	RequestID      string                 `json:"request_id"`
-	ClientVersion  string                 `json:"client_version"`
-	ConfigRef      ConfigRef              `json:"config_ref"`
-	Candidate      scoring.CandidateInput `json:"candidate"`
-}
-
-type Usage struct {
-	AnalysisChain      string `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
-	Provider           string `json:"provider,omitempty"`
-	Model              string `json:"model,omitempty"`
-	Episode            int    `json:"episode,omitempty"`
-	CandidateIndex     int    `json:"candidate_index"`
-	CandidateID        string `json:"candidate_id,omitempty"`
-	Result             string `json:"result,omitempty"`
-	Attempts           int    `json:"attempts,omitempty"`
-	Retries            int    `json:"retries,omitempty"`
-	ImageBytes         int    `json:"image_bytes,omitempty"`
-	LatencyMS          int64  `json:"latency_ms,omitempty"`
-	DurationMS         int64  `json:"duration_ms,omitempty"`
-	InputTokens        int    `json:"input_tokens,omitempty"`
-	OutputTokens       int    `json:"output_tokens,omitempty"`
-}
-
-type ScoreResponse struct {
-	RequestID string              `json:"request_id"`
-	Events    []*scoring.RawEvent `json:"events"`
-	Usage     Usage               `json:"usage"`
-}
-
-type AuthorizationPurpose string
-
-const (
-	PurposePolicyResolve AuthorizationPurpose = "policy-resolve"
-	PurposeResolve       AuthorizationPurpose = "resolve"
-	PurposeScore         AuthorizationPurpose = "score"
-)
-
-type AuthorizationRequest struct {
-	Purpose        AuthorizationPurpose `json:"purpose"`
-	SignedEnvelope json.RawMessage      `json:"signed_envelope"`
-	SourceIP       string               `json:"source_ip"`
-	TaskID         string               `json:"task_id"`
-	RequestID      string               `json:"request_id,omitempty"`
-	ConfigRef      *ConfigRef           `json:"config_ref,omitempty"`
-	Usage          *Usage               `json:"usage,omitempty"`
-}
-
-type Authorization struct {
-	PolicyRef       *domain.ExportPolicyRef
-	Policy          *domain.ExportPolicy
-	Principal       string
-	ConfigRef       ConfigRef
-	Config          PublicConfig
-	SecretARN       string `json:"-"`
-	SecretVersionID string `json:"-"`
-	ExpiresAt       time.Time
-}
-
-type Authorizer interface {
-	AuthorizeHighlight(context.Context, AuthorizationRequest) (Authorization, error)
-	RecordHighlightUsage(context.Context, AuthorizationRequest, Usage) error
-}
-
-type SecretResolver interface {
-	ResolveSecret(context.Context, string, string) (string, error)
-}
-
-type ScoreService interface {
-	Score(context.Context, scoring.CandidateInput) (scoring.Result, error)
-}
-
-type ScorerFactory func(PublicConfig, string) (ScoreService, error)
 
 type ErrorCode string
 
@@ -582,28 +453,4 @@ func (r ResolveRequest) Validate() error {
 		}
 	}
 	return nil
-}
-
-func (r ScoreRequest) Validate() error {
-	if !validIdentifier(r.TaskID) || !validIdentifier(r.RequestID) || !validClientVersion(r.ClientVersion) || !validEnvelope(r.SignedEnvelope) {
-		return errors.New("invalid highlight score authorization")
-	}
-	if err := r.ConfigRef.Validate(); err != nil {
-		return err
-	}
-	candidate := r.Candidate
-	if candidate.TaskID != "" && candidate.TaskID != r.TaskID || candidate.RequestID != "" && candidate.RequestID != r.RequestID {
-		return errors.New("highlight candidate identity is inconsistent")
-	}
-	if candidate.EpisodeNumber < 1 || candidate.CandidateIndex < 0 || !finite(candidate.StartSec) || !finite(candidate.EndSec) || candidate.StartSec < 0 || candidate.EndSec <= candidate.StartSec {
-		return errors.New("highlight candidate range is invalid")
-	}
-	if !utf8.ValidString(candidate.Transcript) || !utf8.ValidString(candidate.Context) || len(candidate.Transcript) > 256<<10 || len(candidate.Context) > 256<<10 ||
-		len(candidate.AudioSummary) > 16<<10 || len(candidate.ShotSummary) > 16<<10 {
-		return errors.New("highlight candidate text is invalid")
-	}
-	if !inRange(candidate.MinHighlightScore, 0, 1) || !inRange(candidate.MinCompletenessScore, 0, 1) {
-		return errors.New("highlight candidate thresholds are invalid")
-	}
-	return validateCandidateAnalysis(candidate)
 }

@@ -59,7 +59,7 @@ func TestModelCenterAPIStrictRequests(t *testing.T) {
 		{"GET", "/api/model-center/open", "{}", 405},
 		{"HEAD", "/api/model-center/status", "", 405},
 		{"PUT", "/api/model-center/status", "", 405},
-		{"POST", "/api/model-center/capabilities", "{}", 405},
+		{"DELETE", "/api/model-center/status", "", 405},
 		{"POST", "/api/model-center/open?url=http://example.com", "{}", 400},
 		{"POST", "/api/model-center/open", "", 400},
 		{"POST", "/api/model-center/open", "null", 400},
@@ -113,10 +113,11 @@ func TestModelCenterAPISharedClientAndEvidence(t *testing.T) {
 	if f.open.Load() != 1 || f.inspect.Load() != 1 || f.snapshots.Load() != 1 {
 		t.Fatal("unexpected calls", f.open.Load(), f.inspect.Load(), f.snapshots.Load())
 	}
-	w = centerAPIRequest(h, "GET", "/api/model-center/capabilities", "")
-	var caps map[string]any
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &caps) != nil || caps["custom_url_model_configurable"] != false || caps["center_inference_available"] != false {
-		t.Fatal(w.Code, w.Body.String())
+	// 能力面已收敛进中心创建链:引擎不再对外暴露 capabilities 投影。
+	for _, method := range []string{"GET", "POST"} {
+		if w := centerAPIRequest(h, method, "/api/model-center/capabilities", "{}"); w.Code != 404 {
+			t.Fatalf("已删能力接口仍可达: %s %d %s", method, w.Code, w.Body.String())
+		}
 	}
 }
 
@@ -161,7 +162,7 @@ func TestModelCenterAPILocalAuthentication(t *testing.T) {
 	f := &centerAPIFake{state: centerReady()}
 	s := &server{token: "local-center-token", hub: newEventHub(), modelCenterClient: f}
 	h := s.routes()
-	for _, path := range []string{"/api/model-center/status", "/api/model-center/open", "/api/model-center/capabilities"} {
+	for _, path := range []string{"/api/model-center/status", "/api/model-center/open"} {
 		method, body := "GET", ""
 		if strings.HasSuffix(path, "/open") {
 			method, body = "POST", "{}"

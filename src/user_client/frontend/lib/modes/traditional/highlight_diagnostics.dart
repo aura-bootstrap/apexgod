@@ -1,14 +1,9 @@
-const highlightCenterInventoryOnlyMessage =
-    '当前版本暂停自定义 URL 模型接入，中心本期仅提供盘点，尚未接通模型推理；不会自动切换到云端。';
-
 enum HighlightDiagnosticCategory {
   audio,
   transcription,
-  localModel,
   cloudAuthorization,
-  cloudModel,
-  localVision,
   ambiguousSnapshot,
+  legacySnapshot,
   configuration,
 }
 
@@ -18,21 +13,24 @@ class HighlightDiagnostic {
   const HighlightDiagnostic(this.category, this.message);
 }
 
+const highlightLegacySnapshotMessage =
+    '该任务冻结的是已下线的直连或云端模型执行档，无法继续运行；请用当前版本重新创建高光任务';
+
 /// 原始错误只参与分类，绝不拼进返回值，避免泄漏 Key、台词、媒体或模型原文。
 HighlightDiagnostic diagnoseHighlightError(
   Object? error, {
-  String execution = '',
-  bool localVision = false,
   bool ambiguousSnapshot = false,
 }) {
   final raw = error?.toString().toLowerCase() ?? '';
   bool hasAny(Iterable<String> values) => values.any(raw.contains);
 
-  if (raw.contains('center_inference_unavailable') ||
-      raw.contains(highlightCenterInventoryOnlyMessage.toLowerCase())) {
+  // 稳定码与引擎下发的可读文案都要认:ApiException.toString() 只带 message,
+  // 续跑拒绝走 SSE 时更是只剩文案,不能落进 ambiguous 兜底。
+  if (raw.contains('highlight_legacy_snapshot_unsupported') ||
+      raw.contains('已下线的直连或云端模型执行档')) {
     return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.configuration,
-      highlightCenterInventoryOnlyMessage,
+      HighlightDiagnosticCategory.legacySnapshot,
+      highlightLegacySnapshotMessage,
     );
   }
 
@@ -57,14 +55,6 @@ HighlightDiagnostic diagnoseHighlightError(
         HighlightDiagnosticCategory.transcription,
         '语音转写失败：请检查 Whisper 模型、音频输入与本机转写工具。',
       );
-    case 'highlight_local_model_config_invalid':
-    case 'highlight_local_endpoint_rejected':
-    case 'highlight_local_secret_unavailable':
-    case 'highlight_local_model_unavailable':
-      return const HighlightDiagnostic(
-        HighlightDiagnosticCategory.localModel,
-        '本地模型调用失败：请检查回环服务、Base URL、模型与超时设置。',
-      );
     case 'highlight_audio_features_invalid':
     case 'highlight_analysis_chain_invalid':
       return const HighlightDiagnostic(
@@ -75,11 +65,6 @@ HighlightDiagnostic diagnoseHighlightError(
       return const HighlightDiagnostic(
         HighlightDiagnosticCategory.ambiguousSnapshot,
         '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
-      );
-    case 'highlight_local_vision_failed':
-      return const HighlightDiagnostic(
-        HighlightDiagnosticCategory.localVision,
-        '本地视觉处理失败：请检查独立回环多模态服务、Base URL、模型与超时。',
       );
   }
 
@@ -96,19 +81,6 @@ HighlightDiagnostic diagnoseHighlightError(
     return const HighlightDiagnostic(
       HighlightDiagnosticCategory.ambiguousSnapshot,
       '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
-    );
-  }
-  if (localVision ||
-      hasAny(const [
-        'local_vision',
-        'local vision',
-        '本地视觉',
-        'multimodal',
-        '多模态',
-      ])) {
-    return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.localVision,
-      '本地视觉处理失败：请检查独立回环多模态服务、Base URL、模型与超时。',
     );
   }
   if (hasAny(const [
@@ -137,25 +109,6 @@ HighlightDiagnostic diagnoseHighlightError(
       '音频处理失败：请检查源片音轨、音频解码与本机音频工具。',
     );
   }
-  if (execution == 'local' ||
-      hasAny(const [
-        'highlight_local',
-        'providerlocal',
-        'provider=local',
-        'provider local',
-        'loopback',
-        'ollama',
-        '127.0.0.1',
-        'localhost',
-        '[::1]',
-        '本地模型',
-        '回环',
-      ])) {
-    return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.localModel,
-      '本地模型调用失败：请检查回环服务、Base URL、模型与超时设置。',
-    );
-  }
   if (hasAny(const [
     'http 401',
     'http 403',
@@ -172,22 +125,6 @@ HighlightDiagnostic diagnoseHighlightError(
       '云端授权失败：请检查设备授权、服务器授权状态与配额；秘密内容已隐藏。',
     );
   }
-  if (execution == 'cloud' ||
-      hasAny(const [
-        'highlight api',
-        'highlight_api',
-        'volcano',
-        'deepseek',
-        'ark.cn',
-        'provider',
-        'cloud',
-        '云端',
-      ])) {
-    return const HighlightDiagnostic(
-      HighlightDiagnosticCategory.cloudModel,
-      '云端模型调用失败：请检查服务器模型配置、超时、配额与服务状态。',
-    );
-  }
   return const HighlightDiagnostic(
     HighlightDiagnosticCategory.configuration,
     '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。',
@@ -196,13 +133,9 @@ HighlightDiagnostic diagnoseHighlightError(
 
 String highlightDiagnostic(
   Object? error, {
-  String execution = '',
-  bool localVision = false,
   bool ambiguousSnapshot = false,
 }) =>
     diagnoseHighlightError(
       error,
-      execution: execution,
-      localVision: localVision,
       ambiguousSnapshot: ambiguousSnapshot,
     ).message;

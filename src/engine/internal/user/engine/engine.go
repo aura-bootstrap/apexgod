@@ -315,30 +315,17 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 			return err
 		}
 	}
-	// 音色处理:母带构建之后、校验之前插入;显式中心模型错误中止，旧路径保持内部回落。
-	// fallback=original 时归零 dsp_coloring(出片阶段 GenParams 不再物化着色)。
+	// 音色处理:母带构建之后、校验之前插入;模型一律经客户端模型中心,失败即中止出片。
 	if cfg.Dedup.AudioTimbre.Enabled {
 		emit(events, Event{Type: EvStage, Msg: "音色处理"})
 		stageProgress(events, -1)
-		var trep timbre.Report
 		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
-		if opts.RequireCenterModels {
-			var err error
-			masterPath, trep, err = timbre.ProcessWithModels(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
-				cfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
-			if err != nil {
-				emit(events, Event{Type: EvError, Msg: err.Error()})
-				return err
-			}
-		} else {
-			masterPath, trep = timbre.Process(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
-				cfg.Spec.OutputSpec.AudioBitrate, logf)
-		}
-		if trep.Fallback != "" {
-			logWarn(events, "音色处理回落: 策略=%s 环节=%s", trep.Fallback, trep.Stage)
-			if trep.Fallback == "original" {
-				cfg.Dedup.AudioTimbre = config.AudioTimbreCfg{}
-			}
+		var err error
+		masterPath, _, err = timbre.ProcessWithModels(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
+			cfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
+		if err != nil {
+			emit(events, Event{Type: EvError, Msg: err.Error()})
+			return err
 		}
 	}
 	// 母带校验/扫描无度量:stageProgress(-1)=伪进度约定(与版本卡 Pct=-1 同型),

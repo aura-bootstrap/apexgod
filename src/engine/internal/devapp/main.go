@@ -220,7 +220,6 @@ type server struct {
 	cfgPath    string
 	binDir     string
 	fontsDir   string
-	voicesDir  string
 	runs       map[int64]*taskRunState
 	dispatchMu sync.Mutex
 
@@ -316,7 +315,7 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
 		// 传统模式(V2 切片链)底座:配置根=~/.fengshen/slicer/dev,首启模式由 -mode 旗标决定
 		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.RuntimeBinDir,
-		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"), voicesDir: assetDirOr(assets.VoicesDir, exeDir, "voices"),
+		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
 	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(configRoot, "highlight-secrets"))

@@ -174,7 +174,9 @@ func (s *server) readCenterCapabilities(ctx context.Context) (integration.Runtim
 
 // freezeCenterHighlight copies only the schema2 allowlist, never historical model paths.
 func freezeCenterHighlight(public config.HighlightConfig, policy highlightapi.ExportPolicyResolveResponse, seconds int, caps integration.RuntimeCapabilities, timbre domain.CenterTimbreConfig) (config.FrozenCenterExecution, string) {
-	frozen := config.FrozenCenterExecution{Schema: 2, AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion, ModelExecution: "center", ScoreRoute: "center", Analysis: public.Analysis, Media: config.CenterMediaConfig{SubtitleEnabled: public.Local.SubtitleEnabled, SceneThreshold: public.Local.SceneThreshold}, VisionEnabled: public.LocalVision.Enabled, Export: domain.FrozenExport{DurationSec: seconds, Policy: policy.Policy, PolicyRef: policy.PolicyRef}}
+	// 独立本地视觉直连已整域删除;音频文本链恒不启用视觉复核(服务端亦拒绝
+	// vision_enabled),中心 highlight.vision 绑定与 pipeline 复核路径保留不变。
+	frozen := config.FrozenCenterExecution{Schema: 2, AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion, ModelExecution: "center", ScoreRoute: "center", Analysis: public.Analysis, Media: config.CenterMediaConfig{SubtitleEnabled: public.Local.SubtitleEnabled, SceneThreshold: public.Local.SceneThreshold}, VisionEnabled: false, Export: domain.FrozenExport{DurationSec: seconds, Policy: policy.Policy, PolicyRef: policy.PolicyRef}}
 	frozen.Timbre = timbre
 	if public.Export != nil {
 		override := public.Export.ExportDurationSeconds
@@ -187,9 +189,6 @@ func freezeCenterHighlight(public config.HighlightConfig, policy highlightapi.Ex
 		return frozen, "center_identity_unconfirmed"
 	}
 	scenes := []string{"highlight.transcribe", "highlight.score"}
-	if frozen.VisionEnabled {
-		scenes = append(scenes, "highlight.vision")
-	}
 	if timbre.Separate {
 		scenes = append(scenes, "timbre.separate")
 	}

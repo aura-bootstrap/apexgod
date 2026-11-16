@@ -58,7 +58,7 @@ func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
 	at := cfg.Dedup.AudioTimbre
 	if at.Enabled || at.Fallback != "dsp" || at.DSPColoring.ReverbProbability != 0 ||
 		at.DSPColoring.EQTiltPreset != "off" || at.StemSeparation.Enabled ||
-		at.StemSeparation.Model != "htdemucs" || at.StemSeparation.Device != "auto" ||
+		at.StemSeparation.Model != "htdemucs" ||
 		at.VoiceConversion.Enabled || at.VoiceConversion.Engine != "seed_vc" ||
 		at.VoiceConversion.VoicePick != "random" {
 		t.Fatalf("audio_timbre 默认值应全层关闭: %+v", at)
@@ -78,7 +78,6 @@ func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
 		{"dedup.audio_timbre.dsp_coloring.chorus_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ChorusProbability = -0.01 }},
 		{"dedup.audio_timbre.dsp_coloring.eq_tilt_preset", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "metallic" }},
 		{"dedup.audio_timbre.stem_separation.model", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Model = "mdx" }},
-		{"dedup.audio_timbre.stem_separation.device", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Device = "directml" }},
 		{"dedup.audio_timbre.stem_separation.vocal_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.VocalGain = RangeF{0.1, 3} }},
 		{"dedup.audio_timbre.stem_separation.bgm_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmGain = RangeF{2, 1} }},
 		{"dedup.audio_timbre.stem_separation.bgm_eq_tilt", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt = "radio" }},

@@ -184,7 +184,13 @@ func (s *server) runCenterHighlightTask(
 		dependencies := pipeline.Dependencies{
 			Scorer: adapter.Scorer("highlight.score"), Media: mediaClient,
 			AudioPreparer: audioPreparer, AudioAnalyzer: audioAnalyzer,
-			TranscriberFactory:          func(string) transcript.Transcriber { return adapter.Transcriber(snapshot.VADEnabled) },
+			TranscriberFactory: func(string) transcript.Transcriber {
+				backend := adapter.Transcriber(snapshot.VADEnabled)
+				if snapshot.Media.SubtitleEnabled {
+					return &transcript.SidecarTranscriber{Backend: backend}
+				}
+				return backend
+			},
 			StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber { return adapter.StreamingTranscriber(snapshot.VADEnabled) },
 			StageProgress: func(stage pipeline.Stage, message string, percent int) {
 				progress.Analysis(string(stage), message, percent)
@@ -198,10 +204,9 @@ func (s *server) runCenterHighlightTask(
 		}
 		projection := config.HighlightExecutionSnapshot{
 			Analysis: snapshot.Analysis, AnalysisChain: snapshot.AnalysisChain,
-			Local:       config.HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold},
-			LocalVision: config.HighlightLocalVisionCfg{Enabled: snapshot.VisionEnabled},
+			Local: config.HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold},
 		}
-		if err := s.runPreparedHighlight(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, &snapshot, models, journal.beforeSourceCleanup); err != nil {
+		if err := s.runPreparedHighlight(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, snapshot, models, journal.beforeSourceCleanup); err != nil {
 			return errors.Join(err, journal.finish())
 		}
 		return journal.finish()

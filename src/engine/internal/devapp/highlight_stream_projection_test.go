@@ -12,6 +12,7 @@ import (
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/episode"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/highlight/pipeline"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
@@ -35,95 +36,6 @@ func (a *streamProjectionAnalyzer) AnalyzeWithOptions(ctx context.Context, prepa
 	return a.Analyze(ctx, prepared)
 }
 
-func TestHighlightStreamingCompletionBoundary(t *testing.T) {
-	for _, scenario := range []string{"fresh_zero", "resumed_zero", "analysis_error", "actual_plan_error"} {
-		t.Run(scenario, func(t *testing.T) {
-			s := newHighlightTestServer(t)
-			s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
-			cfg := config.Default()
-			cfg.SrcDir = t.TempDir()
-			cfg.OutDir = filepath.Join(t.TempDir(), "output")
-			cfg.Concurrency.AutomaticConcurrency.Enabled = false
-			cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
-			cfg.Encoding.AutomaticEncoding.Enabled = false
-			cfg.Encoding.GPUColorPipeline.Enabled = false
-			cfg.Encoding.Encoder.Codec = "libx264"
-			cfg.Overlay.TemplateFusion.Enabled = false
-			task := &store.Task{ID: 1, WorkDir: t.TempDir(), SrcDir: cfg.SrcDir, Target: 1}
-			snapshot := localhighlight.DefaultConfig()
-			snapshot.Local.WhisperStreamCLIPath = "unused-stream-cli.exe"
-			snapshot.Local.WhisperModelPath = "unused-model.bin"
-			execution := catalog.Execution{
-				DevelopmentConfigVersion: 1, AnalysisChain: domain.AnalysisChainAudioTextStreamV1,
-				AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
-				ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
-				LocalConfigVersion: 1, LocalConfigSHA256: strings.Repeat("a", 64),
-			}
-			if scenario != "fresh_zero" {
-				fingerprint, err := episode.Fingerprint([]domain.Episode{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				streamStore := catalog.NewStreamStore(task.WorkDir)
-				if _, err := streamStore.Create("1", fingerprint, execution); err != nil {
-					t.Fatal(err)
-				}
-				if scenario != "analysis_error" {
-					summary := domain.NewAnalysisSummary(0, snapshot.Analysis.MinHighlightScore, snapshot.Analysis.MinCompletenessScore)
-					if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			dependencies := pipeline.Dependencies{
-				Media: newFakeHighlightTaskMedia(), Scorer: unusedStreamProjectionScorer{t},
-				AudioPreparer: &fakeHighlightAudioPreparer{}, AudioAnalyzer: &streamProjectionAnalyzer{},
-			}
-			if scenario == "analysis_error" {
-				dependencies.AudioAnalyzer = nil
-			}
-			if scenario == "actual_plan_error" {
-				s.taskDB.Close()
-			}
-			events := make(chan engine.Event, 256)
-			err := s.runHighlightStreaming(context.Background(), task, cfg, nil, nil, events, engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution, nil, dependencies, snapshot, nil, nil, nil)
-			close(events)
-			var collected []engine.Event
-			for event := range events {
-				collected = append(collected, event)
-			}
-			wantError := scenario == "analysis_error" || scenario == "actual_plan_error"
-			if (err != nil) != wantError {
-				t.Fatalf("error = %v, wantError = %v; events = %+v", err, wantError, collected)
-			}
-			if scenario == "analysis_error" && !strings.Contains(err.Error(), "streaming analysis requires audio preparation and analysis") {
-				t.Fatalf("analysis failure was replaced: %v", err)
-			}
-			done := 0
-			for index, event := range collected {
-				if event.Type != engine.EvAllDone {
-					continue
-				}
-				done++
-				if wantError {
-					t.Errorf("failed task emitted success: %+v", event)
-				} else if index != len(collected)-1 || event.Msg != "完成 0/0" || event.OverallPct == nil || *event.OverallPct != 1 {
-					t.Errorf("completion must be the final normalized event: %+v", collected)
-				}
-			}
-			if !wantError && done != 1 {
-				t.Fatalf("completion count = %d, want 1", done)
-			}
-			if !wantError {
-				actual, exists, err := s.taskDB.ActualPlanTotal(task.ID)
-				if err != nil || !exists || actual != 0 {
-					t.Fatalf("actual plan = %d/%v, err = %v", actual, exists, err)
-				}
-			}
-		})
-	}
-}
-
 // TestHighlightStreamingPartialOutputIsNotComplete 锁住流式总进度分母:选片数
 // 在运行结束前未知,只能取任务目标。目标 2、仅 1 个版本出片(离线队列必然失败)
 // 时总进度必须停在 80%,不得被 sourceFraction(done,0)=1 顶到 100%。
@@ -143,14 +55,8 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	cfg.Overlay.BottomBand.Enabled = false
 	task := &store.Task{ID: 1, WorkDir: t.TempDir(), SrcDir: cfg.SrcDir, Target: 2}
 	snapshot := localhighlight.DefaultConfig()
-	snapshot.Local.WhisperStreamCLIPath = "unused-stream-cli.exe"
-	snapshot.Local.WhisperModelPath = "unused-model.bin"
-	execution := catalog.Execution{
-		DevelopmentConfigVersion: 1, AnalysisChain: domain.AnalysisChainAudioTextStreamV1,
-		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
-		ModelExecution: domain.ModelExecutionLocal, ScoreRoute: domain.ScoreRouteLoopback,
-		LocalConfigVersion: 1, LocalConfigSHA256: strings.Repeat("a", 64),
-	}
+	execution := centerResumeExecution(t)
+	centerSnapshot := centerRunSnapshot(t)
 	// 终态目录 + 一条已入选高光:走 restoreStreamOutputs,不触发转写与评分。
 	fingerprint, err := episode.Fingerprint([]domain.Episode{})
 	if err != nil {
@@ -164,9 +70,19 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	if err := os.WriteFile(source, []byte("offline-source"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	version, err := media.SourceVersion(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 中心续跑要求已入选高光携带裁剪证据:无证据的 raw 一律 fail-closed。
 	if _, err := streamStore.AppendSelected(catalog.Selected{
 		EpisodeNumber: 1, SourcePath: source, StartSec: 0, EndSec: 5,
 		Title: "标题", Reason: "理由", Score: 0.9,
+		SourceCut: &domain.SourceCutEvidence{
+			Schema: 1, SourceVersion: version, TimeBaseNum: 1, TimeBaseDen: 25,
+			StartPTS: "0", EndPTS: "125", StartSeconds: 0, EndSeconds: 5,
+			FrameSHA256: strings.Repeat("ab", 32),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +93,15 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	dependencies := pipeline.Dependencies{
 		Media: newFakeHighlightTaskMedia(), Scorer: unusedStreamProjectionScorer{t},
 		AudioPreparer: &fakeHighlightAudioPreparer{}, AudioAnalyzer: &streamProjectionAnalyzer{},
+		StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber {
+			t.Error("restored terminal catalog must not start transcription")
+			return nil
+		},
 	}
 	events := make(chan engine.Event, 256)
 	err = s.runHighlightStreaming(context.Background(), task, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), execution,
-		[]domain.Episode{}, dependencies, snapshot, nil, nil, nil)
+		[]domain.Episode{}, dependencies, snapshot, centerSnapshot, nil, nil)
 	close(events)
 	dones, last := 0, 0.0
 	var export []float64
@@ -282,78 +202,5 @@ func TestDevelopmentStreamProjectionHelpers(t *testing.T) {
 	}
 	if legacy.WithDefaults() != audio.DefaultAnalysisOptions() {
 		t.Fatalf("零值投影应回退到默认分析选项")
-	}
-}
-
-// TestDevelopmentStreamingTranscriberProjection 验证
-// developmentStreamingTranscriber 用任务快照冻结的 whisper_stream_cli_path +
-// whisper_model_path 构造固定流式后端；批处理 whisper_cli_path 不会被隐式
-// 复用，Identity() 只随流式 CLI 与模型变化，供任务 10/11 的检查点恢复校验。
-func TestDevelopmentStreamingTranscriberProjection(t *testing.T) {
-	dir := t.TempDir()
-	streamCLI := filepath.Join(dir, "whisper-stream-cli.exe")
-	batchCLI := filepath.Join(dir, "whisper-cli.exe")
-	model := filepath.Join(dir, "ggml-model.bin")
-	vadModel := filepath.Join(dir, "ggml-vad.bin")
-	if err := os.WriteFile(model, []byte("model-bytes"), 0o600); err != nil {
-		t.Fatalf("写入模型占位文件失败: %v", err)
-	}
-	snapshotWith := func(local localhighlight.LocalConfig) localhighlight.Config {
-		return localhighlight.Config{Local: local}
-	}
-
-	if got := developmentStreamingTranscriber(snapshotWith(localhighlight.LocalConfig{})); got != nil {
-		t.Fatalf("空本机快照不得构造流式后端: %+v", got)
-	}
-	if got := developmentStreamingTranscriber(snapshotWith(localhighlight.LocalConfig{
-		WhisperCLIPath: batchCLI, WhisperModelPath: model,
-	})); got != nil {
-		t.Fatalf("批处理 whisper_cli_path 不得被隐式复用为流式后端: %+v", got)
-	}
-	if got := developmentStreamingTranscriber(snapshotWith(localhighlight.LocalConfig{
-		WhisperStreamCLIPath: streamCLI,
-	})); got != nil {
-		t.Fatalf("缺少模型路径不得构造流式后端: %+v", got)
-	}
-
-	local := localhighlight.LocalConfig{
-		WhisperCLIPath: batchCLI, WhisperStreamCLIPath: streamCLI,
-		WhisperModelPath: model, VADModelPath: vadModel, WhisperThreads: 6,
-	}
-	got := developmentStreamingTranscriber(snapshotWith(local))
-	if got == nil {
-		t.Fatal("流式 CLI 与模型路径齐备时应构造固定流式后端")
-	}
-	if got.CLIPath != streamCLI || got.ModelPath != model || got.Threads != 6 ||
-		!got.VAD || got.VADModelPath != vadModel {
-		t.Fatalf("流式后端字段与冻结快照不一致: %+v", got)
-	}
-
-	identity := got.Identity()
-	if !strings.Contains(identity, streamCLI) || !strings.Contains(identity, model) {
-		t.Fatalf("Identity 必须冻结流式 CLI 与模型身份: %q", identity)
-	}
-	if strings.Contains(identity, batchCLI) {
-		t.Fatalf("Identity 不得包含批处理 CLI 路径: %q", identity)
-	}
-	if again := developmentStreamingTranscriber(snapshotWith(local)); again == nil || again.Identity() != identity {
-		t.Fatal("同一冻结快照的流式身份必须稳定，检查点恢复才能校验通过")
-	}
-
-	batchRotated := local
-	batchRotated.WhisperCLIPath = filepath.Join(dir, "whisper-cli-v2.exe")
-	if rotated := developmentStreamingTranscriber(snapshotWith(batchRotated)); rotated == nil || rotated.Identity() != identity {
-		t.Fatal("批处理 CLI 轮换不得影响流式后端身份")
-	}
-	streamRotated := local
-	streamRotated.WhisperStreamCLIPath = filepath.Join(dir, "whisper-stream-cli-v2.exe")
-	if rotated := developmentStreamingTranscriber(snapshotWith(streamRotated)); rotated == nil || rotated.Identity() == identity {
-		t.Fatal("流式 CLI 轮换必须改变身份，使旧检查点恢复校验失败")
-	}
-
-	noVAD := local
-	noVAD.VADModelPath = ""
-	if without := developmentStreamingTranscriber(snapshotWith(noVAD)); without == nil || without.VAD || without.VADModelPath != "" {
-		t.Fatalf("未配置 VAD 模型时流式后端不得启用 VAD: %+v", without)
 	}
 }

@@ -5,77 +5,75 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"fengshen-slicer/engine/highlight/domain"
 )
 
-func localTestConfig() Config {
-	config := DefaultConfig()
-	config.Scoring.Model = "qwen2.5:3b"
-	return config
-}
+func localTestConfig() Config { return DefaultConfig() }
 
 func TestLocalConfigAllowsEmptyKeyWithoutSecretStore(t *testing.T) {
 	ctx := context.Background()
 	manager := NewConfigManager(t.TempDir(), nil)
 	saved, set, err := manager.Save(ctx, localTestConfig(), "")
 	if err != nil || set || saved.SecretRevision != "" || saved.Version != 1 {
-		t.Fatalf("local empty-key save: %+v set=%v err=%v", saved, set, err)
+		t.Fatalf("center empty-key save: %+v set=%v err=%v", saved, set, err)
 	}
 	loaded, set, err := manager.Load(ctx)
-	if err != nil || set || loaded.Scoring.Provider != ProviderLocal {
-		t.Fatalf("local empty-key load: %+v set=%v err=%v", loaded, set, err)
+	if err != nil || set || loaded.ModelExecution != string(domain.ModelExecutionCenter) || loaded.ScoreRoute != string(domain.ScoreRouteCenter) {
+		t.Fatalf("center empty-key load: %+v set=%v err=%v", loaded, set, err)
 	}
 	snapshot, err := manager.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plaintext, err := manager.ResolveSecret(ctx, snapshot)
-	if err != nil || len(plaintext) != 0 {
-		t.Fatalf("empty local secret: %q %v", plaintext, err)
+	if snapshot.SecretRevision != "" {
+		t.Fatalf("empty key produced a secret revision: %+v", snapshot)
 	}
 	if err := snapshot.Ref().Validate(); err != nil {
-		t.Fatalf("empty local revision must be valid: %v", err)
+		t.Fatalf("empty center revision must be valid: %v", err)
 	}
 }
 
 func TestLocalSecretRevisionIsImmutableAcrossLaterEdits(t *testing.T) {
 	ctx := context.Background()
-	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
+	secrets := NewMemorySecretStore()
+	manager := NewConfigManager(t.TempDir(), secrets)
 	first, set, err := manager.Save(ctx, localTestConfig(), "sk-local-first")
 	if err != nil || !set || first.SecretRevision == "" {
-		t.Fatalf("first local save: %+v set=%v err=%v", first, set, err)
+		t.Fatalf("first center save: %+v set=%v err=%v", first, set, err)
 	}
 	updated := localTestConfig()
-	updated.Scoring.Model = "qwen2.5:7b"
+	updated.Analysis.CandidateTargetSec = 14
 	second, set, err := manager.Save(ctx, updated, "")
 	if err != nil || !set || second.SecretRevision != first.SecretRevision {
-		t.Fatalf("blank key changed local revision: %+v set=%v err=%v", second, set, err)
+		t.Fatalf("blank key changed center revision: %+v set=%v err=%v", second, set, err)
 	}
 	third, _, err := manager.Save(ctx, updated, "sk-local-replacement")
 	if err != nil || third.SecretRevision == first.SecretRevision {
 		t.Fatalf("replacement did not create revision: %+v err=%v", third, err)
 	}
-	plaintext, err := manager.ResolveSecret(ctx, first)
-	if err != nil || string(plaintext) != "sk-local-first" {
-		t.Fatalf("old snapshot secret changed: %q %v", plaintext, err)
+	// 明文解析归模型中心;这里只证明轮换没有删除历史修订,旧快照身份仍可校验。
+	if ok, err := secrets.Status(ctx, first.SecretRevision); err != nil || !ok {
+		t.Fatalf("old snapshot revision dropped by rotation: ok=%v err=%v", ok, err)
 	}
-	clear(plaintext)
 }
 
-func TestPublicConfigHashExcludesSecretsAndMachinePaths(t *testing.T) {
+func TestPublicConfigHashExcludesSecretRevision(t *testing.T) {
 	config := localTestConfig()
 	config.Version = 4
 	baseline := config.Ref().SHA256
 	config.SecretRevision = "sr_private_revision"
-	config.Local.TranscriptCacheDir = `C:\private\cache`
-	config.Local.WhisperCLIPath = `C:\private\whisper.exe`
-	config.Local.WhisperModelPath = `C:\private\model.bin`
-	config.Local.VADModelPath = `C:\private\vad.bin`
 	if got := config.Ref().SHA256; got != baseline {
-		t.Fatalf("secret or local path changed public hash: %s != %s", got, baseline)
+		t.Fatalf("secret revision changed public hash: %s != %s", got, baseline)
 	}
-	config.Scoring.Model = "qwen2.5:7b"
+	config.Analysis.CandidateTargetSec = 14
 	if got := config.Ref().SHA256; got == baseline {
-		t.Fatal("public model change did not change hash")
+		t.Fatal("public analysis change did not change hash")
+	}
+	config.Analysis.CandidateTargetSec = StreamAnalysisDefaults().CandidateTargetSec
+	config.Local.SceneThreshold = 0.42
+	if got := config.Ref().SHA256; got == baseline {
+		t.Fatal("local media change did not change hash")
 	}
 	encoded, err := json.Marshal(config)
 	if err != nil {
@@ -92,11 +90,11 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	ctx := context.Background()
 	manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
 	loaded, set, err := manager.Load(ctx)
-	if err != nil || set || loaded.Version != 0 || loaded.ModelExecution != "local" || loaded.Scoring.Provider != ProviderLocal {
+	if err != nil || set || loaded.Version != 0 || loaded.ModelExecution != string(domain.ModelExecutionCenter) || loaded.ScoreRoute != string(domain.ScoreRouteCenter) {
 		t.Fatalf("missing config defaults: %+v set=%v err=%v", loaded, set, err)
 	}
 	if _, err := manager.Snapshot(ctx); err == nil {
-		t.Fatal("unsaved local default produced a task snapshot")
+		t.Fatal("unsaved center default produced a task snapshot")
 	}
 
 	legacy := legacyConfigDefaults()
@@ -118,7 +116,7 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	}
 	seedManagerConfig(t, manager, raw)
 	loaded, _, err = manager.Load(ctx)
-	if err != nil || loaded.Scoring.Provider != ProviderVolcano || !loaded.Scoring.VisionEnabled || loaded.ModelExecution != "cloud" || loaded.ScoreRoute != "direct" {
+	if err != nil || loaded.ModelExecution != "cloud" || loaded.ScoreRoute != "direct" || loaded.AnalysisChain != "" {
 		t.Fatalf("legacy cloud selection was migrated: %+v err=%v", loaded, err)
 	}
 	if _, err := manager.Snapshot(ctx); err == nil {
@@ -127,28 +125,44 @@ func TestDefaultLocalDoesNotMigrateExplicitLegacyCloudConfig(t *testing.T) {
 	if _, _, err := manager.Save(ctx, loaded, "sk-cloud"); err == nil {
 		t.Fatal("legacy config was silently saved as a new task")
 	}
-	// 云端音频文本档只以历史档案形式存在:直接落盘构造,保存入口已收敛本地。
-	explicit := validTestConfig()
+	// 云端音频文本档只以历史档案形式存在:直接落盘构造,投影后不再可运行。
+	explicit := legacyConfigDefaults()
 	explicit.Version = 8
-	explicit.Scoring.Model = "ep-existing-cloud"
+	explicit.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+	explicit.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	explicit.PromptVersion = domain.AudioTextPromptV1
+	explicit.Analysis = LegacyAnalysisDefaults()
+	explicit.ModelExecution, explicit.ScoreRoute = "cloud", "direct"
+	explicit.Scoring = legacyScoringWire{
+		Provider: "volcano", BaseURL: "https://ark.cn-beijing.volces.com/api/v3",
+		Model: "ep-existing-cloud", TimeoutSec: 120,
+	}
 	raw, err = json.Marshal(explicit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seedManagerConfig(t, manager, raw)
 	saved, _, err := manager.Load(ctx)
-	if err != nil || saved.ModelExecution != "cloud" || saved.ScoreRoute != "direct" || saved.Scoring.VisionEnabled {
+	if err != nil || saved.ModelExecution != "cloud" || saved.ScoreRoute != "direct" {
 		t.Fatalf("explicit cloud audio-text archive: %+v err=%v", saved, err)
+	}
+	if err := saved.Validate(); err == nil {
+		t.Fatal("历史云端音频文本档投影后仍可运行")
 	}
 }
 
-func TestProviderSwitchDoesNotReuseSecretAcrossDestinations(t *testing.T) {
+func TestCenterSaveNeverReusesCloudDestinationSecret(t *testing.T) {
 	ctx := context.Background()
 	secrets := NewMemorySecretStore()
 	manager := NewConfigManager(t.TempDir(), secrets)
-	// 云端档由历史落盘构造:保存入口不再接受云端 Provider。
-	cloud := validTestConfig()
+	// 云端档由历史落盘构造:保存入口不再接受云端路由。
+	cloud := legacyConfigDefaults()
 	cloud.Version = 1
+	cloud.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
+	cloud.AudioFeatureSchema = domain.AudioFeatureSchemaV1
+	cloud.PromptVersion = domain.AudioTextPromptV1
+	cloud.Analysis = LegacyAnalysisDefaults()
+	cloud.ModelExecution, cloud.ScoreRoute = "cloud", "direct"
 	cloud.SecretRevision = "rev-cloud-destination"
 	if err := secrets.Put(ctx, cloud.SecretRevision, []byte("sk-cloud-destination")); err != nil {
 		t.Fatal(err)
@@ -158,26 +172,15 @@ func TestProviderSwitchDoesNotReuseSecretAcrossDestinations(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedManagerConfig(t, manager, raw)
-	local, set, err := manager.Save(ctx, localTestConfig(), "")
-	if err != nil || set || local.SecretRevision != "" {
-		t.Fatalf("cloud secret reused for loopback: %+v set=%v err=%v", local, set, err)
+	center, set, err := manager.Save(ctx, localTestConfig(), "sk-center-destination")
+	if err != nil || !set || center.SecretRevision == cloud.SecretRevision {
+		t.Fatalf("cloud secret reused for center: %+v set=%v err=%v", center, set, err)
 	}
-}
-
-func TestWhisperPathsMustBeComplete(t *testing.T) {
-	config := localTestConfig()
-	config.Local.WhisperCLIPath = `W:\tools\whisper-cli.exe`
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "须同时填写") {
-		t.Fatalf("单独 CLI 路径未被拒绝: %v", err)
+	if center.ModelExecution != string(domain.ModelExecutionCenter) || center.ScoreRoute != string(domain.ScoreRouteCenter) {
+		t.Fatalf("save did not converge identity: %+v", center)
 	}
-	config.Local.WhisperModelPath = `W:\models\ggml-small.bin`
-	if err := config.Validate(); err != nil {
-		t.Fatalf("完整 Whisper 路径不应被拒绝: %v", err)
-	}
-	config.Local.WhisperCLIPath = ""
-	config.Local.WhisperModelPath = ""
-	config.Local.VADModelPath = `W:\models\ggml-silero.bin`
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "配置 VAD 前") {
-		t.Fatalf("无 Whisper 的 VAD 路径未被拒绝: %v", err)
+	// 历史云端修订不被新任务删除,旧档案证据保持可查。
+	if ok, err := secrets.Status(ctx, cloud.SecretRevision); err != nil || !ok {
+		t.Fatalf("historical cloud revision was destroyed: ok=%v err=%v", ok, err)
 	}
 }

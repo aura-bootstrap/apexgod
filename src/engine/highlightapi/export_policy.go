@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"fengshen-slicer/engine/highlight/domain"
 )
@@ -32,36 +31,6 @@ func (r ExportPolicyResolveResponse) Validate() error {
 		return errors.New("highlight_export_policy_changed")
 	}
 	return nil
-}
-func (s *Server) resolveExportPolicy(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		s.writeError(w, &Error{Code: CodeInvalidRequest, Message: "method not allowed", Status: http.StatusMethodNotAllowed})
-		return
-	}
-	var input ExportPolicyResolveRequest
-	if decodeOne(http.MaxBytesReader(w, r.Body, MaxBodyBytes), &input) != nil || !validIdentifier(input.TaskID) || !validClientVersion(input.ClientVersion) || !validEnvelope(input.SignedEnvelope) || input.PolicyRef != nil && input.PolicyRef.Validate() != nil {
-		s.writeError(w, &Error{Code: CodeInvalidRequest, Message: "invalid export policy resolve request", Status: http.StatusBadRequest})
-		return
-	}
-	auth, err := s.authorizer.AuthorizeHighlight(r.Context(), AuthorizationRequest{Purpose: PurposePolicyResolve, SignedEnvelope: input.SignedEnvelope, SourceIP: sourceIP(r), TaskID: input.TaskID})
-	if err != nil {
-		s.writeAuthorizationError(w, err)
-		return
-	}
-	if strings.TrimSpace(auth.Principal) == "" || !auth.ExpiresAt.After(s.now()) || auth.Policy == nil || auth.PolicyRef == nil {
-		s.writeError(w, &Error{Code: CodeExportPolicyMissing, Message: safeErrorMessage(CodeExportPolicyMissing), Status: http.StatusServiceUnavailable})
-		return
-	}
-	result := ExportPolicyResolveResponse{Policy: *auth.Policy, PolicyRef: *auth.PolicyRef}
-	if result.Validate() != nil {
-		s.writeError(w, &Error{Code: CodeExportPolicyChanged, Message: safeErrorMessage(CodeExportPolicyChanged), Status: http.StatusBadGateway})
-		return
-	}
-	if input.PolicyRef != nil && *input.PolicyRef != result.PolicyRef {
-		s.writeError(w, &Error{Code: CodeExportPolicyChanged, Message: safeErrorMessage(CodeExportPolicyChanged), Status: http.StatusConflict})
-		return
-	}
-	s.writeJSON(w, http.StatusOK, result)
 }
 
 // ResolveExportPolicy reads the current published policy without cloud credentials.

@@ -20,32 +20,6 @@ func bareCenterExecution(chain domain.AnalysisChain) Execution {
 	}
 }
 
-func centerLegacyIdentityMutations() []struct {
-	name   string
-	mutate func(*Execution)
-} {
-	return []struct {
-		name   string
-		mutate func(*Execution)
-	}{
-		{"server config ref", func(e *Execution) {
-			e.ServerConfigRef = &ConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("a", 64)}
-		}},
-		{"development version", func(e *Execution) { e.DevelopmentConfigVersion = 1 }},
-		{"negative development version", func(e *Execution) { e.DevelopmentConfigVersion = -1 }},
-		{"secret revision", func(e *Execution) { e.SecretRevision = "opaque-revision" }},
-		{"local version", func(e *Execution) { e.LocalConfigVersion = 1 }},
-		{"negative local version", func(e *Execution) { e.LocalConfigVersion = -1 }},
-		{"local hash", func(e *Execution) { e.LocalConfigSHA256 = strings.Repeat("b", 64) }},
-		{"local vision", func(e *Execution) {
-			e.LocalVision = &LocalVisionExecution{
-				ConfigVersion: 1, ConfigSHA256: strings.Repeat("c", 64),
-				Model: "vision", BaseURL: "http://127.0.0.1:11434/v1",
-			}
-		}},
-	}
-}
-
 type centerTestBinding struct {
 	Scene            string `json:"scene"`
 	Component        string `json:"component"`
@@ -57,12 +31,13 @@ type centerTestBinding struct {
 
 type centerTestSnapshot = domain.FrozenCenterExecution[map[string]int, centerTestBinding]
 
-func validCenterSnapshot(t *testing.T, chain domain.AnalysisChain) centerTestSnapshot {
-	t.Helper()
+// centerSnapshotFixture 是不带 *testing.T 的基线构造器:它只服务夹具,构造失败
+// 即 panic,因为基线本身不是被测断言。
+func centerSnapshotFixture(chain domain.AnalysisChain) centerTestSnapshot {
 	policy := domain.DraftExportPolicy()
 	_, hash, err := domain.CanonicalExportPolicy(policy)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	component, protocol := "whisper-batch", domain.CenterWhisperBatchProtocol
 	if chain == domain.AnalysisChainAudioTextStreamV1 {
@@ -86,8 +61,12 @@ func validCenterSnapshot(t *testing.T, chain domain.AnalysisChain) centerTestSna
 	}
 }
 
-func executionForCenterSnapshot(t *testing.T, snapshot centerTestSnapshot) Execution {
+func validCenterSnapshot(t *testing.T, chain domain.AnalysisChain) centerTestSnapshot {
 	t.Helper()
+	return centerSnapshotFixture(chain)
+}
+
+func centerExecutionFromSnapshot(snapshot centerTestSnapshot) Execution {
 	err := snapshot.Validate(func(analysis map[string]int) error {
 		if analysis["candidate_window_sec"] < 1 {
 			return domain.ErrCenterExecutionInvalid
@@ -100,15 +79,20 @@ func executionForCenterSnapshot(t *testing.T, snapshot centerTestSnapshot) Execu
 		return binding.Scene, binding.Component, binding.Protocol, nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	hash, err := PublicConfigSHA256(snapshot)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	execution := bareCenterExecution(domain.AnalysisChain(snapshot.AnalysisChain))
 	execution.Center = &CenterExecutionIdentity{SnapshotSHA256: hash, Export: snapshot.Export}
 	return execution
+}
+
+func executionForCenterSnapshot(t *testing.T, snapshot centerTestSnapshot) Execution {
+	t.Helper()
+	return centerExecutionFromSnapshot(snapshot)
 }
 
 func TestCenterExecutionSchemaRoundTrip(t *testing.T) {
@@ -215,7 +199,7 @@ func TestCenterExecutionRejectsInvalidIdentity(t *testing.T) {
 
 func TestCenterExecutionRejectsWrongRoutesAndUnknownExecution(t *testing.T) {
 	for _, chain := range []domain.AnalysisChain{domain.AnalysisChainAudioTextV1, domain.AnalysisChainAudioTextStreamV1} {
-		for _, route := range []domain.ScoreRoute{"", domain.ScoreRouteLoopback, domain.ScoreRouteHighlightAPI, domain.ScoreRouteDirect, "unknown"} {
+		for _, route := range []domain.ScoreRoute{"", "loopback", "highlight_api", "direct", "unknown"} {
 			t.Run(string(chain)+"/"+string(route), func(t *testing.T) {
 				execution := validCenterExecution(t, chain)
 				execution.ScoreRoute = route
@@ -231,79 +215,6 @@ func TestCenterExecutionRejectsWrongRoutesAndUnknownExecution(t *testing.T) {
 		if _, err := SchemaVersionForExecution(execution); !errors.Is(err, ErrAmbiguousExecution) {
 			t.Fatalf("unknown execution accepted: %v", err)
 		}
-	}
-}
-
-func TestOldExecutionsRejectCenterIdentity(t *testing.T) {
-	for _, chain := range []domain.AnalysisChain{domain.AnalysisChainAudioTextV1, domain.AnalysisChainAudioTextStreamV1} {
-		for _, route := range []domain.ScoreRoute{domain.ScoreRouteLoopback, domain.ScoreRouteHighlightAPI, domain.ScoreRouteDirect} {
-			t.Run(string(chain)+"/"+string(route), func(t *testing.T) {
-				execution := audioTextCatalog("old-task").Execution
-				execution.AnalysisChain, execution.ScoreRoute = chain, route
-				if route != domain.ScoreRouteLoopback {
-					execution.ModelExecution = domain.ModelExecutionCloud
-					execution.LocalVision = nil
-				}
-				if route == domain.ScoreRouteHighlightAPI {
-					execution.ServerConfigRef = &ConfigRef{Track: "traditional", Version: 7, SHA256: strings.Repeat("d", 64)}
-					execution.DevelopmentConfigVersion, execution.LocalConfigVersion, execution.LocalConfigSHA256 = 0, 0, ""
-				}
-				if _, err := SchemaVersionForExecution(execution); err != nil {
-					t.Fatalf("old execution fixture is invalid: %v", err)
-				}
-				for _, center := range []*CenterExecutionIdentity{{}, validCenterExecution(t, chain).Center} {
-					execution.Center = center
-					if _, err := SchemaVersionForExecution(execution); !errors.Is(err, ErrAmbiguousExecution) {
-						t.Fatalf("old execution accepted center identity: %v", err)
-					}
-				}
-			})
-		}
-	}
-	legacy := Execution{DevelopmentConfigVersion: 7, Center: &CenterExecutionIdentity{}}
-	if !legacy.hasAudioTextIdentity() {
-		t.Fatal("center-only identity was not recognized as audio-text")
-	}
-	if _, err := SchemaVersionForExecution(legacy); !errors.Is(err, ErrAmbiguousExecution) {
-		t.Fatalf("legacy execution accepted center-only identity: %v", err)
-	}
-}
-
-func TestLegacyWireRejectsZeroCenterField(t *testing.T) {
-	for _, value := range []json.RawMessage{json.RawMessage(`null`), json.RawMessage(`{}`), json.RawMessage(`{"snapshot_sha256":"","export":{}}`)} {
-		t.Run(string(value), func(t *testing.T) {
-			data, err := json.Marshal(validCatalog("legacy-task"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var envelope map[string]json.RawMessage
-			if err := json.Unmarshal(data, &envelope); err != nil {
-				t.Fatal(err)
-			}
-			var execution map[string]json.RawMessage
-			if err := json.Unmarshal(envelope["execution"], &execution); err != nil {
-				t.Fatal(err)
-			}
-			execution["center"] = value
-			envelope["execution"], err = json.Marshal(execution)
-			if err != nil {
-				t.Fatal(err)
-			}
-			data, err = json.Marshal(envelope)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := validateLegacyExecutionWire(data); !errors.Is(err, ErrAmbiguousExecution) {
-				t.Fatalf("legacy wire accepted zero center field: %v", err)
-			}
-			store := NewStore(t.TempDir())
-			if err := os.WriteFile(store.Path, data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.Load(); !errors.Is(err, ErrAmbiguousExecution) {
-				t.Fatalf("legacy store accepted zero center field: %v", err)
-			}
-		})
 	}
 }
 
@@ -443,7 +354,7 @@ func validCenterExecution(t *testing.T, chain domain.AnalysisChain) Execution {
 	return executionForCenterSnapshot(t, validCenterSnapshot(t, chain))
 }
 
-func TestCenterExecutionRejectsBareAndLegacyIdentities(t *testing.T) {
+func TestCenterExecutionRejectsBareIdentityAndEveryHistoricalRoute(t *testing.T) {
 	for _, chain := range []domain.AnalysisChain{domain.AnalysisChainAudioTextV1, domain.AnalysisChainAudioTextStreamV1} {
 		t.Run(string(chain), func(t *testing.T) {
 			t.Run("bare center", func(t *testing.T) {
@@ -451,23 +362,15 @@ func TestCenterExecutionRejectsBareAndLegacyIdentities(t *testing.T) {
 					t.Fatalf("bare center execution accepted: %v", err)
 				}
 			})
-			t.Run("all legacy identities", func(t *testing.T) {
-				execution := validCenterExecution(t, chain)
-				for _, test := range centerLegacyIdentityMutations() {
-					test.mutate(&execution)
-				}
-				if _, err := SchemaVersionForExecution(execution); !errors.Is(err, ErrAmbiguousExecution) {
-					t.Fatalf("center execution with all legacy identities accepted: %v", err)
-				}
-			})
-			for _, test := range centerLegacyIdentityMutations() {
-				t.Run(test.name, func(t *testing.T) {
-					execution := validCenterExecution(t, chain)
-					test.mutate(&execution)
-					if _, err := SchemaVersionForExecution(execution); !errors.Is(err, ErrAmbiguousExecution) {
-						t.Fatalf("center execution with legacy identity accepted: %v", err)
+			// 历史直连/云端身份已整体删除,任何残留取值都不得被中心目录接受。
+			for _, execution := range []domain.ModelExecution{"", "local", "cloud", "unknown"} {
+				for _, route := range []domain.ScoreRoute{"", "loopback", "highlight_api", "direct", "unknown"} {
+					value := validCenterExecution(t, chain)
+					value.ModelExecution, value.ScoreRoute = execution, route
+					if _, err := SchemaVersionForExecution(value); !errors.Is(err, ErrAmbiguousExecution) {
+						t.Fatalf("center execution accepted %q/%q: %v", execution, route, err)
 					}
-				})
+				}
 			}
 		})
 	}

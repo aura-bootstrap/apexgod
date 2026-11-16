@@ -8,20 +8,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
 	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/scoring/scoringtest"
 	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
 )
 
+// 真实 ffmpeg 全链集成:媒体工具链、音频分析、字幕解析与传统合成全部走生产代码,
+// 只有模型中心是 HTTP 假中心。同名字幕命中 sidecar 短路,故转写零中心调用,
+// 评分仍逐候选经中心——这正是「所有模型经中心」在真实媒体上的判据。
 func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 	ffmpegPath := highlightIntegrationTool("MYCLIP_TEST_FFMPEG", "ffmpeg")
 	ffprobePath := highlightIntegrationTool("MYCLIP_TEST_FFPROBE", "ffprobe")
@@ -32,10 +30,12 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "第1集.mp4")
 	generateCtx, generateCancel := context.WithTimeout(context.Background(), time.Minute)
 	defer generateCancel()
+	// 音轨按语句门控:恒定正弦没有停顿,导出规划器拿不到任何安全切点证据。
 	command := exec.CommandContext(generateCtx, ffmpegPath,
 		"-hide_banner", "-loglevel", "error",
 		"-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=24",
-		"-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=16000:duration=24",
+		"-f", "lavfi", "-i", "sine=frequency=220:sample_rate=16000:duration=24",
+		"-af", "volume=volume='if(between(t,2,6)+between(t,12,16),1,0)':eval=frame",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-y", source,
 	)
 	if output, err := command.CombinedOutput(); err != nil {
@@ -45,58 +45,50 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	key := "sk-real-ffmpeg-integration-only"
-	sim := newHighlightTaskSimulation(t, scoringtest.Options{APIKey: key, Default: scoringtest.Scenario{Preset: scoringtest.PresetSingle}})
-	sim.server.runner = ffmpeg.NewRunner(filepath.Dir(ffmpegPath))
-	sim.server.runner.FFmpeg = ffmpegPath
-	sim.server.runner.FFprobe = ffprobePath
-	sim.server.runner.Source = "integration"
-	// 明确使用生产媒体、字幕转写与 engine.RunSources，不使用任务级传统 fake。
-	sim.server.highlightHooks = nil
-	sim.saveConfigWith(t, localhighlight.ProviderLocal, "local-real-ffmpeg-text", key, false, func(cfg *localhighlight.Config) {
-		cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-		cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-		cfg.PromptVersion = domain.AudioTextPromptV1
-		cfg.ModelExecution = string(domain.ModelExecutionLocal)
-		cfg.ScoreRoute = string(domain.ScoreRouteLoopback)
-		cfg.Analysis.CandidateMinSec = 2
-		cfg.Analysis.CandidateTargetSec = 4
-		cfg.Analysis.CandidateMaxSec = 8
-		cfg.Analysis.LongShotStepSec = 4
-		cfg.Analysis.MinCandidateStartGapSec = 2
-		cfg.Analysis.MaxEventDurationSec = 10
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+		clipMutator:     configureRealHighlightIntegrationConfig,
+		modelMutator: func(cfg *localhighlight.Config) {
+			cfg.Analysis.CandidateMinSec = 2
+			cfg.Analysis.CandidateTargetSec = 4
+			cfg.Analysis.CandidateMaxSec = 8
+			cfg.Analysis.LongShotStepSec = 4
+			cfg.Analysis.MinCandidateStartGapSec = 2
+			cfg.Analysis.MaxEventDurationSec = 10
+		},
 	})
+	// 明确使用生产媒体、音频分析、字幕转写与 engine.RunSources,不使用任务级 fake。
+	fixture.server.highlightHooks = nil
+	fixture.server.runner = ffmpeg.NewRunner(filepath.Dir(ffmpegPath))
+	fixture.server.runner.FFmpeg = ffmpegPath
+	fixture.server.runner.FFprobe = ffprobePath
+	fixture.server.runner.Source = "integration"
 	media := highlightmedia.NewClient(ffmpegPath, ffprobePath, highlightmedia.ExecRunner{Timeout: 30 * time.Second})
 
 	for _, mode := range []string{"full", "window", "shuffle"} {
 		t.Run(mode, func(t *testing.T) {
-			task := sim.createTaskWith(t, "real-"+mode, mode, 1, func(cfg *config.Config) {
-				cfg.Master.Assembly.TargetDurationSec = 0
-				cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 2, Max: 3}
-				cfg.Clip.Cropping.MaxHeadTrimSec = 0
-				cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 1, Max: 1}
-				cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
-				cfg.Clip.Transition.Probability = 0
-				configureRealHighlightIntegrationConfig(cfg)
-			}, source)
+			task := fixture.createTask(t, "real-"+mode, mode, 1, source)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
-			runRealHighlightTask(t, ctx, sim, task)
-
-			catalogValue := readHighlightCatalog(t, task)
+			run := fixture.startTask(task, fixture.configForTask(t, task), ctx)
+			if err := run.wait(t); err != nil {
+				t.Fatal(err)
+			}
+			stored := fixture.storedTask(t, task.ID)
+			catalogValue, _ := readHighlightSimCatalog(t, stored)
 			if len(catalogValue.Selected) != 1 || catalogValue.Selected[0].Seq != 1 {
 				t.Fatalf("真实媒体目录选择错误: %+v", catalogValue)
 			}
 			selected := catalogValue.Selected[0]
-			raw := filepath.Join(task.WorkDir, filepath.FromSlash(selected.RawRelativePath))
+			raw := filepath.Join(stored.WorkDir, filepath.FromSlash(selected.RawRelativePath))
 			if _, err := os.Stat(raw); !os.IsNotExist(err) {
 				t.Fatalf("任务结束后临时高光母版应清理: %v", err)
 			}
-			manifest := readHighlightManifest(t, task)
+			manifest := readHighlightSimManifest(t, stored)
 			if len(manifest.Highlights) != 1 || manifest.Highlights[0].Seq != 1 {
 				t.Fatalf("真实传统媒体清单错误: %+v", manifest)
 			}
-			output := filepath.Join(task.OutDir, filepath.FromSlash(manifest.Highlights[0].Path))
+			output := filepath.Join(stored.OutDir, filepath.FromSlash(manifest.Highlights[0].Path))
 			info, err := media.Probe(ctx, output)
 			if err != nil {
 				t.Fatalf("真实最终成片探测失败: %v", err)
@@ -114,16 +106,25 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 			} else if math.Abs(info.DurationSec-(selected.EndSec-selected.StartSec)) > 1 {
 				t.Fatalf("%s 实际时长 %.3f 与高光母版 %.3f 不一致", mode, info.DurationSec, selected.EndSec-selected.StartSec)
 			}
-			assertActualPlan(t, sim, task, 1, 1)
+			assertHighlightSimActualPlan(t, fixture, stored, 1, 1)
+			assertHighlightSimSourcesRemoved(t, stored)
 		})
 	}
-	if len(sim.mock.records()) != 3 {
-		t.Fatalf("真实媒体任务评分次数错误: %+v", sim.mock.records())
+	if requests := fixture.centerRequests("highlight.transcribe"); len(requests) != 0 {
+		t.Fatalf("同名字幕命中仍调用中心转写: %d 次", len(requests))
 	}
-	assertNoHighlightSecrets(t, sim)
+	if requests := fixture.centerRequests("highlight.score"); len(requests) != 3 {
+		t.Fatalf("真实媒体任务中心评分次数错误: %d 次", len(requests))
+	}
 }
 
 func configureRealHighlightIntegrationConfig(cfg *config.Config) {
+	cfg.Master.Assembly.TargetDurationSec = 0
+	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 2, Max: 3}
+	cfg.Clip.Cropping.MaxHeadTrimSec = 0
+	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 1, Max: 1}
+	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
+	cfg.Clip.Transition.Probability = 0
 	cfg.Encoding.Encoder.Preset = "ultrafast"
 	cfg.Encoding.Encoder.TimeoutSec = 120
 	cfg.Spec.OutputSpec.MinimumFileSizeMB = 0
@@ -169,28 +170,6 @@ func configureRealHighlightIntegrationConfig(cfg *config.Config) {
 	cfg.Overlay.Title.BottomEnabled = false
 	cfg.Overlay.ScrollingText.TopEnabled = false
 	cfg.Overlay.ScrollingText.BottomEnabled = false
-}
-
-func runRealHighlightTask(t *testing.T, ctx context.Context, sim *highlightTaskSimulation, task *store.Task) {
-	t.Helper()
-	cfg, err := cfgFromTask(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events := make(chan engine.Event, 128)
-	var drained sync.WaitGroup
-	drained.Add(1)
-	go func() {
-		defer drained.Done()
-		for range events {
-		}
-	}()
-	runErr := sim.server.runHighlightTask(ctx, task, cfg, nil, nil, events)
-	close(events)
-	drained.Wait()
-	if runErr != nil {
-		t.Fatal(runErr)
-	}
 }
 
 func highlightIntegrationTool(environmentName, defaultName string) string {

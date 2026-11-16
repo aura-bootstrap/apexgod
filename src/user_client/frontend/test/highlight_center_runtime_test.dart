@@ -41,10 +41,6 @@ class Fixture {
         {'name': '1.mp4', 'path': r'W:\素材/1.mp4', 'size': 1024},
       ]});
       case '/api/highlight-export-policy': return jsonResponse(policy);
-      case '/api/model-center/capabilities':
-        return jsonResponse({'center_inference_available': false, 'custom_url_model_configurable': false});
-      case '/api/highlight-config':
-        return jsonResponse({'config': {'version': 1, 'model_execution': 'local'}});
       case '/api/tasks':
         if (r.method == 'GET') return jsonResponse({'tasks': [], 'total': 0});
         if (conflict) {
@@ -111,7 +107,7 @@ void main() {
     });
     final result = task({'highlight_center_execution': snapshot}).highlightExecution!;
     expect(result.isAmbiguous, isFalse);
-    expect(result.modelExecution, 'center');
+    expect(result.kind, HighlightSnapshotKind.center);
     expect(result.frozenExport?.durationSec, 37);
     expect(task({'highlight_center_execution': snapshot, 'highlight_execution': {}})
         .highlightExecution!.isAmbiguous, isTrue);
@@ -227,7 +223,7 @@ void main() {
     expect(f.creates, hasLength(4));
   });
 
-  test('state explicit center bypasses old inventory gate; copy validates current policy without mutation', () async {
+  test('state explicit center reads only export policy; copy validates current policy without mutation', () async {
     final f = Fixture();
     addTearDown(() async { f.state.dispose(); await f.client.dispose(); });
     final p = HighlightExportPolicyResponse.fromJson(f.policy);

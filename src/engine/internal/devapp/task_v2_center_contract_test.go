@@ -157,11 +157,33 @@ func TestDevCenterCreateRejectsOversizeBeforeDecoding(t *testing.T) {
 	}
 }
 
-func TestDevCenterStartRejectsBeforeSecretManager(t *testing.T) {
+func TestDevCenterStartSkipsSecretManagerAndLegacyFailsClosed(t *testing.T) {
 	for name, snapshot := range map[string]highlight.Config{
-		"center execution": {ModelExecution: "center"},
-		"center route":     {ScoreRoute: "center"},
-		"schema2 wrapper":  {CenterExecution: &highlight.FrozenCenterExecution{}},
+		"center identity": {ModelExecution: "center", ScoreRoute: "center"},
+		"schema2 wrapper": {CenterExecution: &highlight.FrozenCenterExecution{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshotRaw, marshalErr := json.Marshal(snapshot)
+			if marshalErr != nil {
+				t.Fatal(marshalErr)
+			}
+			s := &server{}
+			if err := s.validateHighlightTaskStart(&config.Config{Highlight: snapshotRaw}); err != nil {
+				t.Errorf("中心执行档被启动闸门拒绝: %v", err)
+			}
+			if s.highlightConfig != nil || s.highlightSecrets != nil {
+				t.Error("center start entered legacy secret manager")
+			}
+		})
+	}
+	// 历史直连/云端档与不完整身份一律 fail-closed,同样不触碰秘密管理器。
+	for name, snapshot := range map[string]highlight.Config{
+		"local loopback":   {ModelExecution: "local", ScoreRoute: "loopback"},
+		"cloud direct":     {ModelExecution: "cloud", ScoreRoute: "direct"},
+		"cloud highlight":  {ModelExecution: "cloud", ScoreRoute: "highlight_api"},
+		"execution only":   {ModelExecution: "center"},
+		"route only":       {ScoreRoute: "center"},
+		"missing identity": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			snapshotRaw, marshalErr := json.Marshal(snapshot)
@@ -170,11 +192,11 @@ func TestDevCenterStartRejectsBeforeSecretManager(t *testing.T) {
 			}
 			s := &server{}
 			err := s.validateHighlightTaskStart(&config.Config{Highlight: snapshotRaw})
-			if !errors.Is(err, highlight.ErrCenterExecutionNotIntegrated) {
-				t.Errorf("got %v; want explicit not-integrated error", err)
+			if !errors.Is(err, ErrHighlightLegacySnapshotUnsupported) {
+				t.Errorf("got %v; want explicit legacy-unsupported error", err)
 			}
 			if s.highlightConfig != nil || s.highlightSecrets != nil {
-				t.Error("center start entered legacy secret manager")
+				t.Error("legacy start entered secret manager")
 			}
 		})
 	}

@@ -234,7 +234,7 @@ func TestCenterStreamingAnalysisFailureDoesNotPublishCompletion(t *testing.T) {
 	}
 	err := s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), nil, identity, []domain.Episode{},
-		pipeline.Dependencies{}, execution, &snapshot, nil, nil)
+		pipeline.Dependencies{}, execution, snapshot, nil, nil)
 	if err == nil {
 		t.Fatal("invalid analysis dependencies accepted")
 	}
@@ -317,7 +317,7 @@ func TestCenterStreamingCompletionBoundary(t *testing.T) {
 			events := make(chan engine.Event, 256)
 			err = s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 				engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), identity,
-				[]domain.Episode{}, dependencies, execution, &snapshot, nil, nil)
+				[]domain.Episode{}, dependencies, execution, snapshot, nil, nil)
 			close(events)
 			var collected []engine.Event
 			for event := range events {
@@ -575,7 +575,7 @@ func TestCenterBatchOutputFailureCannotForwardQueueAllDone(t *testing.T) {
 			events := make(chan engine.Event, 256)
 			err = runCenterTaskToCompletion(events, func(inner chan<- engine.Event) error {
 				return s.runPreparedHighlight(context.Background(), &tk, cfg, nil, nil, inner, engine.NewHighlightProgressEmitter(inner),
-					probe, identity, episodes, pipeline.Dependencies{}, config.HighlightExecutionSnapshot{AnalysisChain: snapshot.AnalysisChain}, &snapshot, nil, nil)
+					probe, identity, episodes, pipeline.Dependencies{}, config.HighlightExecutionSnapshot{AnalysisChain: snapshot.AnalysisChain}, snapshot, nil, nil)
 			})
 			close(events)
 			done := 0
@@ -748,7 +748,7 @@ func TestCenterJournalBlocksUnresolvedReplay(t *testing.T) {
 	}
 }
 
-func centerResumeExecution(t *testing.T, chain domain.AnalysisChain) catalog.Execution {
+func centerResumeSnapshot(t *testing.T, chain domain.AnalysisChain) config.FrozenCenterExecution {
 	t.Helper()
 	snapshot := centerRunSnapshot(t)
 	if chain == domain.AnalysisChainAudioTextStreamV1 {
@@ -761,7 +761,12 @@ func centerResumeExecution(t *testing.T, chain domain.AnalysisChain) catalog.Exe
 			}
 		}
 	}
-	identity, err := centerCatalogExecution(snapshot)
+	return snapshot
+}
+
+func centerResumeExecution(t *testing.T, chain domain.AnalysisChain) catalog.Execution {
+	t.Helper()
+	identity, err := centerCatalogExecution(centerResumeSnapshot(t, chain))
 	if err != nil {
 		t.Fatal(err)
 	}

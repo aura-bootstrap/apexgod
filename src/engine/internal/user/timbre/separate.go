@@ -10,35 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 )
-
-// separate 调 Demucs 分离人声/伴奏,返回两轨路径与实际使用设备。
-func separate(ctx context.Context, sc *sidecar, r *ffmpeg.Runner, cfg config.StemSeparationCfg, srcWAV, dir string, logf func(string, ...any)) (vocals, bgm, device string, err error) {
-	device = resolveDevice(ctx, cfg.Device)
-	if cfg.Device == "auto" && device == "cpu" {
-		logf("音色处理: 未探测到 NVIDIA GPU,分离回落 cpu(耗时显著增加)")
-	}
-	outDir := filepath.Join(dir, "stems")
-	dur, _, _ := probeWAV(ctx, r.FFprobe, srcWAV)
-	args := []string{"--model", cfg.Model, "--device", device, "--in", srcWAV, "--outdir", outDir}
-	if err = sc.run(ctx, "run_demucs.py", args, sidecarTimeout(dur, 4)); err != nil {
-		return "", "", device, err
-	}
-	vocals = filepath.Join(outDir, "vocals.wav")
-	bgm = filepath.Join(outDir, "accompaniment.wav")
-	for _, f := range []string{vocals, bgm} {
-		d, _, perr := probeWAV(ctx, r.FFprobe, f)
-		if perr != nil || d <= 0 {
-			return "", "", device, fmt.Errorf("分离产物校验失败 %s: %v", f, perr)
-		}
-		if abs(d-dur) >= 0.1 {
-			return "", "", device, fmt.Errorf("分离产物时长 %.3fs 与源 %.3fs 偏差超限", d, dur)
-		}
-	}
-	return vocals, bgm, device, nil
-}
 
 // modelWAV validates downloaded media, allowing model sample rates/channels to be
 // normalized by the existing mix path (Seed-VC commonly returns mono).
@@ -135,44 +108,6 @@ func convertModels(ctx context.Context, models Models, r *ffmpeg.Runner, src, re
 			return err
 		}
 		return modelWAV(ctx, r, out, dur)
-	}
-	return nil
-}
-
-// resolveDevice auto 时探测 NVIDIA GPU(nvidia-smi -L 通即判有)。
-func resolveDevice(ctx context.Context, device string) string {
-	if device != "auto" {
-		return device
-	}
-	if err := ffmpeg.HiddenCommand(ctx, "nvidia-smi", "-L").Run(); err == nil {
-		return "cuda"
-	}
-	return "cpu"
-}
-
-// convert 调 Seed-VC 零样本转换人声音色;输出时长与输入偏差 ≥0.1s 判失败(AC4.3)。
-// 音高偏移引擎端完成:seed-vc 仅在 f0_condition 路径响应 --semi-tone-shift,
-// 本链固定 f0_condition=False,故转换后对产物走 asetrate/atempo 变调定式(时长守恒)。
-func convert(ctx context.Context, sc *sidecar, r *ffmpeg.Runner, srcWAV, refWAV, outWAV string, pitchShift float64, logf func(string, ...any)) error {
-	dur, _, err := probeWAV(ctx, r.FFprobe, srcWAV)
-	if err != nil {
-		return fmt.Errorf("人声轨探测失败: %v", err)
-	}
-	args := []string{"--source", srcWAV, "--target", refWAV, "--out", outWAV}
-	if err := sc.run(ctx, "run_seedvc.py", args, sidecarTimeout(dur, 4)); err != nil {
-		return err
-	}
-	out, _, err := probeWAV(ctx, r.FFprobe, outWAV)
-	if err != nil {
-		return fmt.Errorf("VC 产物探测失败: %v", err)
-	}
-	if abs(out-dur) >= 0.1 {
-		return fmt.Errorf("VC 产物时长 %.3fs 与输入 %.3fs 偏差 ≥0.1s", out, dur)
-	}
-	if pitchShift != 0 {
-		if err := pitchShiftWAV(ctx, r, outWAV, pitchShift, dur); err != nil {
-			return err
-		}
 	}
 	return nil
 }

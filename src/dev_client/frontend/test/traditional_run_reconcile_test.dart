@@ -174,10 +174,11 @@ void main() {
     f.state.runningTaskId = 42;
     f.state.tasks[7] = TaskState(7);
     f.state.handleEvent(EngineEvent(
-        'task_done', '', 7, 0, 'ollama failed api_key=done-secret', '12:00:03'));
+        'task_done', '', 7, 0, 'highlight_transcript_failed api_key=done-secret',
+        '12:00:03'));
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(f.state.tasks[7]!.status, 'failed');
-    expect(f.state.tasks[7]!.msg, '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。');
+    expect(f.state.tasks[7]!.msg, '转写失败：请检查中心转写绑定、音频输入与模型状态。');
     expect(f.state.logs.last.text, isNot(contains('done-secret')));
     expect(f.state.failCount, 1);
 
@@ -199,15 +200,17 @@ void main() {
     String? toast;
     f.state.onErrorToast = (m) => toast = m;
     f.state.handleEvent(EngineEvent(
-        'error', 'error', 42, 0, 'ollama api_key=never-show 台词=不能出现', '12:00:00'));
-    expect(toast, '本地模型不可用：请检查回环服务、Base URL、模型与超时设置。');
+        'error', 'error', 42, 0,
+        'highlight_audio_analysis_failed api_key=never-show 台词=不能出现', '12:00:00'));
+    expect(toast, '音频分析失败：请检查源片音轨、音频解码与本机音频工具。');
     expect(f.state.logs.last.text, isNot(contains('never-show')));
     expect(f.state.logs.last.text, isNot(contains('不能出现')));
     // taskId 是版本 ID(不在任务窗口):仍按当前高光任务脱敏。
     f.state.handleEvent(EngineEvent(
-        'log', 'error', 999, 0, 'ollama api_key=version-id-secret', '12:00:02'));
+        'log', 'error', 999, 0, 'highlight_audio_analysis_failed api_key=version-id-secret',
+        '12:00:02'));
     expect(f.state.logs.last.text, isNot(contains('version-id-secret')));
-    expect(f.state.logs.last.text, contains('本地模型不可用'));
+    expect(f.state.logs.last.text, contains('音频分析失败'));
 
     f.state.taskList = [TaskInfo.fromJson({'id': 2, 'status': 'running'})];
     f.state.selectedTaskId = 2;
@@ -218,7 +221,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1800));
   });
 
-  test('中心/转写/视觉失败分类各自命中且不泄露原文', () async {
+  test('中心/转写/音频失败分类各自命中且不泄露原文', () async {
     final f = _Fixture();
     String? toast;
     f.state.onErrorToast = (m) => toast = m;
@@ -243,7 +246,7 @@ void main() {
     expect(toast, contains('转写窗口无法稳定'));
     expect(toast, isNot(contains('绝密台词')));
 
-    // 视觉快照:localVision 旗标优先于音频关键词(与用户版分支顺序一致)。
+    // 视觉不再是独立执行位置:快照带视觉旗标也按音频关键词分类。
     f.state.taskList = [
       _highlightTask(jsonEncode({
         'highlight_center_execution': centerSnapshot(vision: true),
@@ -251,7 +254,7 @@ void main() {
     ];
     f.state.handleEvent(EngineEvent(
         'error', 'error', 42, 0, 'ffmpeg audio decode failed $secret', '12:00:02'));
-    expect(toast, '本地视觉补充失败：请检查独立回环多模态服务、Base URL、模型与超时。');
+    expect(toast, '音频分析失败：请检查源片音轨、音频解码与本机音频工具。');
     expect(toast, isNot(contains('绝密台词')));
 
     // 快照身份不明:固定 ambiguous 诊断,不回落全局配置。

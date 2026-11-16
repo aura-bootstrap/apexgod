@@ -157,20 +157,14 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var centerExecution *config.FrozenCenterExecution
-	if mode == store.TaskModeHighlight && req.ModelExecution == "center" {
+	if mode == store.TaskModeHighlight {
+		if req.ModelExecution != "center" {
+			modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "高光任务的模型推理只支持中心执行位置")
+			return
+		}
 		var ok bool
 		centerExecution, ok = s.prepareCenterHighlight(w, r, req)
 		if !ok {
-			return
-		}
-	} else if mode == store.TaskModeHighlight {
-		public, err := s.highlightManager().LoadPublic()
-		if err != nil {
-			writeHighlightConfigError(w, err)
-			return
-		}
-		if customHighlightRoute(public) || public.LocalVision.Enabled {
-			writeModelCapabilityError(w, "center_inference_unavailable")
 			return
 		}
 	}
@@ -498,6 +492,11 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			return err
 		}
 		centerTask = snapshot != nil
+		if !centerTask {
+			if err := validateHighlightTaskStart(tk.ParamsJSON); err != nil {
+				return err
+			}
+		}
 	}
 	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
 	if tk.ParamVersion > 0 {

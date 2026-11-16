@@ -182,7 +182,6 @@ type DSPColoringCfg struct {
 type StemSeparationCfg struct {
 	Enabled     bool    `json:"enabled"`
 	Model       string  `json:"model"`
-	Device      string  `json:"device"`
 	VocalGain   RangeF  `json:"vocal_gain"`
 	BgmGain     RangeF  `json:"bgm_gain"`
 	BgmEqTilt   string  `json:"bgm_eq_tilt"`
@@ -387,7 +386,7 @@ func (c *Config) CoreEmpty() bool {
 	return reflect.ValueOf(CoreProfile{
 		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
-		Highlight: HighlightCfg{Analysis: c.Highlight.Analysis, Scoring: c.Highlight.Scoring},
+		Highlight: HighlightCfg{Analysis: c.Highlight.Analysis},
 	}).IsZero()
 }
 func DefaultConcurrency() ConcurrencyCfg {
@@ -402,7 +401,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
 			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
 			BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
-		Dedup:       DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"}, StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", Device: "auto", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1.0}, BgmEqTilt: "off", BgmTempoPct: 0}, VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
+		Dedup:       DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"}, StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1.0}, BgmEqTilt: "off", BgmTempoPct: 0}, VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:        SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}},
@@ -437,7 +436,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Analysis: p.Highlight.Analysis, Scoring: p.Highlight.Scoring}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Analysis: p.Highlight.Analysis}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
@@ -578,10 +577,7 @@ var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "sp
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
-	"subtitle_enabled": nil, "transcript_cache_dir": nil,
-	"whisper_cli_path": nil, "whisper_stream_cli_path": nil,
-	"whisper_model_path": nil, "vad_model_path": nil,
-	"whisper_threads": nil, "scene_threshold": nil,
+	"subtitle_enabled": nil, "scene_threshold": nil,
 }
 var highlightAnalysisShape = map[string]any{
 	"min_highlight_score": nil, "min_completeness_score": nil,
@@ -593,9 +589,6 @@ var highlightAnalysisShape = map[string]any{
 	"duplicate_overlap_ratio": nil, "min_highlights_per_episode": nil,
 	"max_highlights_per_episode": nil, "candidate_workers": nil,
 	"scoring_selection_disabled": nil,
-}
-var highlightScoringShape = map[string]any{
-	"provider": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "vision_enabled": nil,
 }
 
 // highlightLocalOverrideShape 用户版本地高光覆盖层(管理版 analysis 子集 + 评分开关)。
@@ -616,11 +609,9 @@ var highlightModelShape = optionalShape(map[string]any{
 	"version": nil, "secret_revision": nil,
 	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
 	"model_execution": nil, "score_route": nil,
-	"local":        optionalShape(highlightLocalShape),
-	"analysis":     optionalShape(highlightModelAnalysisShape),
-	"scoring":      optionalShape(highlightScoringShape),
-	"local_vision": optionalShape(map[string]any{"enabled": nil, "base_url": nil, "model": nil, "timeout_sec": nil, "secret_revision": nil}),
-	"export":       optionalShape(highlightExportShape),
+	"local":    optionalShape(highlightLocalShape),
+	"analysis": optionalShape(highlightModelAnalysisShape),
+	"export":   optionalShape(highlightExportShape),
 })
 
 // highlightModelAnalysisShape = 公开 analysis 子集 + 流式/本地音频指标键。
@@ -661,7 +652,7 @@ var coreShape = map[string]any{
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"soft_glow":           map[string]any{"probability": nil, "blend_mode": nil, "opacity": rangeShape, "implementation": nil, "sigma": rangeShape},
 		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape, "pitch_semitone": rangeShape, "stereo_width": rangeShape, "eq_bands": nil, "eq_gain": rangeShape},
-		"audio_timbre":        map[string]any{"enabled": nil, "fallback": nil, "dsp_coloring": map[string]any{"reverb_probability": nil, "reverb_delay_ms": rangeShape, "reverb_decay": rangeShape, "chorus_probability": nil, "eq_tilt_preset": nil}, "stem_separation": map[string]any{"enabled": nil, "model": nil, "device": nil, "vocal_gain": rangeShape, "bgm_gain": rangeShape, "bgm_eq_tilt": nil, "bgm_tempo_pct": nil}, "voice_conversion": map[string]any{"enabled": nil, "engine": nil, "voice_library_dir": nil, "voice_pick": nil, "fixed_voice": nil, "pitch_shift_semitones": nil}},
+		"audio_timbre":        map[string]any{"enabled": nil, "fallback": nil, "dsp_coloring": map[string]any{"reverb_probability": nil, "reverb_delay_ms": rangeShape, "reverb_decay": rangeShape, "chorus_probability": nil, "eq_tilt_preset": nil}, "stem_separation": map[string]any{"enabled": nil, "model": nil, "vocal_gain": rangeShape, "bgm_gain": rangeShape, "bgm_eq_tilt": nil, "bgm_tempo_pct": nil}, "voice_conversion": map[string]any{"enabled": nil, "engine": nil, "voice_library_dir": nil, "voice_pick": nil, "fixed_voice": nil, "pitch_shift_semitones": nil}},
 		"encoding_variation":  map[string]any{"crf_candidates": nil, "gop_jitter": rangeShape},
 		"curves_and_vibrance": map[string]any{"shadows_y": rangeShape, "midtones_y": rangeShape, "highlights_y": rangeShape, "vibrance": rangeShape},
 		"color_balance":       map[string]any{"strength": rangeShape},
@@ -682,7 +673,7 @@ var coreShape = map[string]any{
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
 	"highlight": map[string]any{
-		"local": highlightLocalShape, "analysis": highlightAnalysisShape, "scoring": highlightScoringShape,
+		"local": highlightLocalShape, "analysis": highlightAnalysisShape,
 	},
 }
 
@@ -848,11 +839,6 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 	defaults, _ := json.Marshal(DefaultHighlightLocal())
 	var merged map[string]json.RawMessage
 	_ = json.Unmarshal(defaults, &merged)
-	// 流式 CLI 路径带 omitempty(保旧档 canonical 字节),投影里恒补空串占位,
-	// 使本地形状键集完整。
-	if _, ok := merged["whisper_stream_cli_path"]; !ok {
-		merged["whisper_stream_cli_path"] = json.RawMessage(`""`)
-	}
 	if localRaw, ok := highlight["local"]; ok {
 		var local map[string]json.RawMessage
 		if err := json.Unmarshal(localRaw, &local); err == nil && local != nil {
@@ -1378,9 +1364,6 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 		}
 		if m := c.Dedup.AudioTimbre.StemSeparation.Model; m != "htdemucs" && m != "htdemucs_ft" {
 			add("dedup.audio_timbre.stem_separation.model", "分离模型只能是 htdemucs 或 htdemucs_ft")
-		}
-		if d := c.Dedup.AudioTimbre.StemSeparation.Device; d != "auto" && d != "cuda" && d != "cpu" {
-			add("dedup.audio_timbre.stem_separation.device", "分离设备只能是 auto、cuda 或 cpu")
 		}
 		checkRange("dedup.audio_timbre.stem_separation.vocal_gain", c.Dedup.AudioTimbre.StemSeparation.VocalGain)
 		if r := c.Dedup.AudioTimbre.StemSeparation.VocalGain; r.Min < 0.5 || r.Max > 2 {

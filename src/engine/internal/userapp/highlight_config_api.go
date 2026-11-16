@@ -12,12 +12,10 @@ import (
 )
 
 type highlightConfigEnvelope struct {
-	Config               config.HighlightConfig     `json:"config"`
-	ConfigRef            *config.HighlightConfigRef `json:"config_ref,omitempty"`
-	APIKey               string                     `json:"api_key"`
-	APIKeySet            bool                       `json:"api_key_set"`
-	LocalVisionAPIKey    string                     `json:"local_vision_api_key"`
-	LocalVisionAPIKeySet bool                       `json:"local_vision_api_key_set"`
+	Config    config.HighlightConfig     `json:"config"`
+	ConfigRef *config.HighlightConfigRef `json:"config_ref,omitempty"`
+	APIKey    string                     `json:"api_key"`
+	APIKeySet bool                       `json:"api_key_set"`
 }
 
 func (s *server) highlightManager() *config.HighlightConfigManager {
@@ -32,20 +30,20 @@ func (s *server) highlightManager() *config.HighlightConfigManager {
 	return s.highlightConfig
 }
 
-func maskHighlightConfig(public config.HighlightConfig, set, localVisionSet bool) highlightConfigEnvelope {
+func maskHighlightConfig(public config.HighlightConfig, set bool) highlightConfigEnvelope {
 	ref := public.Ref()
-	return highlightConfigEnvelope{Config: public, ConfigRef: &ref, APIKeySet: set, LocalVisionAPIKeySet: localVisionSet}
+	return highlightConfigEnvelope{Config: public, ConfigRef: &ref, APIKeySet: set}
 }
 
 // handleGetHighlightConfig exposes public settings and key status only; there is
 // intentionally no endpoint that reveals a saved plaintext credential.
 func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request) {
-	public, set, localVisionSet, err := s.highlightManager().LoadStatus(r.Context())
+	public, set, err := s.highlightManager().LoadStatus(r.Context())
 	if err != nil {
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(public, set, localVisionSet))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(public, set))
 }
 
 // handlePutHighlightConfig saves a new public version of the editable local
@@ -71,8 +69,8 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "高光配置包含多个 JSON 值")
 		return
 	}
-	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey, request.LocalVisionAPIKey) {
-		writeModelCapabilityError(w, "custom_model_url_disabled")
+	if !highlightURLSaveAllowed(existing, request.Config, request.APIKey) {
+		modelCenterError(w, http.StatusUnprocessableEntity, "custom_model_url_disabled", "模型推理一律经客户端模型中心，不接受自定义模型地址或直连配置")
 		return
 	}
 	saved, err := manager.SaveIndependentSettings(request.Config)
@@ -80,7 +78,7 @@ func (s *server) handlePutHighlightConfig(w http.ResponseWriter, r *http.Request
 		writeHighlightConfigError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != "", saved.LocalVision.SecretRevision != ""))
+	writeJSON(w, http.StatusOK, maskHighlightConfig(saved, saved.SecretRevision != ""))
 }
 
 func writeHighlightConfigError(w http.ResponseWriter, err error) {

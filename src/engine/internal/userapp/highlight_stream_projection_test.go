@@ -11,6 +11,7 @@ import (
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/episode"
+	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/highlight/pipeline"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/user/config"
@@ -47,15 +48,15 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 		AnalysisChain:      string(domain.AnalysisChainAudioTextStreamV1),
 		AudioFeatureSchema: domain.AudioFeatureSchemaV1,
 		PromptVersion:      domain.AudioTextPromptV1,
-		ModelExecution:     string(domain.ModelExecutionLocal),
-		ScoreRoute:         string(domain.ScoreRouteLoopback),
-		LocalConfigVersion: 1, LocalConfigSHA256: strings.Repeat("a", 64),
-		Analysis: config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis),
-		Local: config.HighlightLocalCfg{
-			WhisperStreamCLIPath: "unused-stream-cli.exe", WhisperModelPath: "unused-model.bin",
-		},
+		ModelExecution:     string(domain.ModelExecutionCenter),
+		ScoreRoute:         string(domain.ScoreRouteCenter),
+		Analysis:           config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis),
 	}
-	catalogExecution := userHighlightCatalogExecution(execution)
+	centerSnapshot := centerResumeSnapshot(t, domain.AnalysisChainAudioTextStreamV1)
+	catalogExecution, err := centerCatalogExecution(centerSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// 终态目录 + 一条已入选高光:走 restoreStreamOutputs,不触发转写与评分。
 	fingerprint, err := episode.Fingerprint([]domain.Episode{})
 	if err != nil {
@@ -69,9 +70,19 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	if err := os.WriteFile(source, []byte("offline-source"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	version, err := media.SourceVersion(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 中心续跑要求已入选高光携带裁剪证据:无证据的 raw 一律 fail-closed。
 	if _, err := streamStore.AppendSelected(catalog.Selected{
 		EpisodeNumber: 1, SourcePath: source, StartSec: 0, EndSec: 5,
 		Title: "标题", Reason: "理由", Score: 0.9,
+		SourceCut: &domain.SourceCutEvidence{
+			Schema: 1, SourceVersion: version, TimeBaseNum: 1, TimeBaseDen: 25,
+			StartPTS: "0", EndPTS: "125", StartSeconds: 0, EndSeconds: 5,
+			FrameSHA256: strings.Repeat("ab", 32),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +94,15 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 		Media: &highlightSimMedia{}, Scorer: unusedCenterStreamScorer{t},
 		AudioPreparer: &highlightSimAudioPreparer{},
 		AudioAnalyzer: centerStreamAnalyzer{&highlightSimAudioAnalyzer{}},
+		StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber {
+			t.Error("restored terminal catalog must not start transcription")
+			return nil
+		},
 	}
 	events := make(chan engine.Event, 256)
 	err = s.runHighlightStreaming(context.Background(), task, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), catalogExecution,
-		[]domain.Episode{}, dependencies, execution, nil, nil, nil)
+		[]domain.Episode{}, dependencies, execution, centerSnapshot, nil, nil)
 	close(events)
 	dones, last := 0, 0.0
 	var export []float64
@@ -187,75 +202,5 @@ func TestUserStreamProjectionHelpers(t *testing.T) {
 	}
 	if legacy.WithDefaults() != audio.DefaultAnalysisOptions() {
 		t.Fatalf("零值投影应回退到默认分析选项")
-	}
-}
-
-// TestUserStreamingTranscriberProjection 验证 userStreamingTranscriber 用
-// 本机快照冻结的 whisper_stream_cli_path + whisper_model_path 构造固定流式
-// 后端；批处理 whisper_cli_path 不会被隐式复用，Identity() 只随流式 CLI 与
-// 模型变化，供任务 10/11 的检查点恢复校验。
-func TestUserStreamingTranscriberProjection(t *testing.T) {
-	dir := t.TempDir()
-	streamCLI := filepath.Join(dir, "whisper-stream-cli.exe")
-	batchCLI := filepath.Join(dir, "whisper-cli.exe")
-	model := filepath.Join(dir, "ggml-model.bin")
-	vadModel := filepath.Join(dir, "ggml-vad.bin")
-	if err := os.WriteFile(model, []byte("model-bytes"), 0o600); err != nil {
-		t.Fatalf("写入模型占位文件失败: %v", err)
-	}
-
-	if got := userStreamingTranscriber(config.HighlightLocalCfg{}); got != nil {
-		t.Fatalf("空本机配置不得构造流式后端: %+v", got)
-	}
-	if got := userStreamingTranscriber(config.HighlightLocalCfg{
-		WhisperCLIPath: batchCLI, WhisperModelPath: model,
-	}); got != nil {
-		t.Fatalf("批处理 whisper_cli_path 不得被隐式复用为流式后端: %+v", got)
-	}
-	if got := userStreamingTranscriber(config.HighlightLocalCfg{
-		WhisperStreamCLIPath: streamCLI,
-	}); got != nil {
-		t.Fatalf("缺少模型路径不得构造流式后端: %+v", got)
-	}
-
-	local := config.HighlightLocalCfg{
-		WhisperCLIPath: batchCLI, WhisperStreamCLIPath: streamCLI,
-		WhisperModelPath: model, VADModelPath: vadModel, WhisperThreads: 6,
-	}
-	got := userStreamingTranscriber(local)
-	if got == nil {
-		t.Fatal("流式 CLI 与模型路径齐备时应构造固定流式后端")
-	}
-	if got.CLIPath != streamCLI || got.ModelPath != model || got.Threads != 6 ||
-		!got.VAD || got.VADModelPath != vadModel {
-		t.Fatalf("流式后端字段与冻结快照不一致: %+v", got)
-	}
-
-	identity := got.Identity()
-	if !strings.Contains(identity, streamCLI) || !strings.Contains(identity, model) {
-		t.Fatalf("Identity 必须冻结流式 CLI 与模型身份: %q", identity)
-	}
-	if strings.Contains(identity, batchCLI) {
-		t.Fatalf("Identity 不得包含批处理 CLI 路径: %q", identity)
-	}
-	if again := userStreamingTranscriber(local); again == nil || again.Identity() != identity {
-		t.Fatal("同一冻结快照的流式身份必须稳定，检查点恢复才能校验通过")
-	}
-
-	batchRotated := local
-	batchRotated.WhisperCLIPath = filepath.Join(dir, "whisper-cli-v2.exe")
-	if rotated := userStreamingTranscriber(batchRotated); rotated == nil || rotated.Identity() != identity {
-		t.Fatal("批处理 CLI 轮换不得影响流式后端身份")
-	}
-	streamRotated := local
-	streamRotated.WhisperStreamCLIPath = filepath.Join(dir, "whisper-stream-cli-v2.exe")
-	if rotated := userStreamingTranscriber(streamRotated); rotated == nil || rotated.Identity() == identity {
-		t.Fatal("流式 CLI 轮换必须改变身份，使旧检查点恢复校验失败")
-	}
-
-	noVAD := local
-	noVAD.VADModelPath = ""
-	if without := userStreamingTranscriber(noVAD); without == nil || without.VAD || without.VADModelPath != "" {
-		t.Fatalf("未配置 VAD 模型时流式后端不得启用 VAD: %+v", without)
 	}
 }

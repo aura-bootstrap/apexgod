@@ -255,6 +255,9 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 	cfg2.Overlay.TemplateFusion.Enabled = false
 	cfg2.SrcDir = src
 	cfg2.MasterFile = mf
+	// 开发版默认开音色,而中心模型未绑定时严格失败会先于母带校验中止;
+	// 本例只验母带校验的阶段与伪进度,故关掉音色隔离被测面。
+	cfg2.Dedup.AudioTimbre.Enabled = false
 	events2 := make(chan Event, 64)
 	if err := Run(context.Background(), cfg2, r, filepath.Join(dir, "w2"), "9", nil, nil, events2); err == nil {
 		t.Fatal("坏母版应校验失败")

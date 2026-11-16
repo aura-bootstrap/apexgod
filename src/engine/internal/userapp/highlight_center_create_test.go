@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,7 +25,7 @@ func (f *projectionClient) RuntimeCapabilities(context.Context) (integration.Run
 func centerCreateFixture(t *testing.T) (*server, highlightapi.ExportPolicyResolveResponse, integration.RuntimeCapabilities) {
 	t.Helper()
 	s := newHighlightTaskTestServer(t)
-	public := engineCloudHighlightConfig()
+	public := engineHighlightConfig()
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 	public.AudioFeatureSchema = domain.AudioFeatureSchemaV1
 	public.PromptVersion = domain.AudioTextPromptV1
@@ -93,7 +95,7 @@ func TestCenterCreateFreeze(t *testing.T) {
 			if cfg.SrcDir != tasks[0].SrcDir || cfg.OutDir != tasks[0].OutDir || cfg.Highlight.Local.SubtitleEnabled != frozen.Media.SubtitleEnabled || cfg.Highlight.Local.SceneThreshold != frozen.Media.SceneThreshold {
 				t.Fatal("restored center task lost frozen media or task fields")
 			}
-			if cfg.Highlight.Local.WhisperCLIPath != "" || cfg.Highlight.Local.WhisperModelPath != "" || cfg.Highlight.Local.VADModelPath != "" || cfg.Env != (config.EnvCfg{}) {
+			if cfg.Env != (config.EnvCfg{}) {
 				t.Fatal("restored center task introduced legacy execution locations")
 			}
 			for _, secret := range []string{"api_key", "http://", "https://", "whisper_cli_path", "whisper_model_path", "vad_model_path"} {
@@ -305,26 +307,24 @@ func TestCenterCreateMalformedAndUnrelatedRequests(t *testing.T) {
 	}
 }
 
-func TestCenterFreezeStreamVisionAndLegacy(t *testing.T) {
+func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 	s, p, caps := centerCreateFixture(t)
 	public, err := s.highlightManager().LoadPublic()
 	if err != nil {
 		t.Fatal(err)
 	}
-	public.Local.VADModelPath = `W:\private\vad.bin`
+	public.Local.SceneThreshold = 0.42
 	frozen, code := freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{})
 	if code != "" || frozen.VADEnabled || len(frozen.Bindings) != 2 {
 		t.Fatalf("%s %+v", code, frozen)
 	}
+	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Local.SubtitleEnabled {
+		t.Fatalf("冻结媒体设置与公开档不一致: %+v", frozen.Media)
+	}
+	if frozen.VisionEnabled {
+		t.Fatal("视觉开关必须恒为代码常量 false")
+	}
 	caps.Capabilities[0].State = integration.CapabilityBusy
-	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "" {
-		t.Fatal(code)
-	}
-	public.LocalVision.Enabled = true
-	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "center_binding_missing" {
-		t.Fatal(code)
-	}
-	caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{Scene: "highlight.vision", State: integration.CapabilityAvailable, Binding: &integration.ExecutionBindingRef{Scene: "highlight.vision", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: &integration.ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: domain.CenterLlamaProtocol}})
 	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "" {
 		t.Fatal(code)
 	}
@@ -400,37 +400,37 @@ func TestCenterFreezeVADProjection(t *testing.T) {
 				} else if projection == "true" && !stream {
 					wantCode = "center_whisper_vad_unsupported"
 				}
-				var first []byte
-				for _, legacy := range []string{"", `W:\private\vad.bin`, "changed/missing/model.bin"} {
-					public.Local.VADModelPath = legacy
-					frozen, code := freezeCenterHighlight(public, policy, 37, caps, domain.CenterTimbreConfig{})
-					if code != wantCode {
-						t.Fatalf("legacy=%q code=%q want=%q", legacy, code, wantCode)
-					}
-					if code != "" {
-						continue
-					}
-					if frozen.Schema != 2 || frozen.VADEnabled != (projection == "true") || frozen.Bindings[0].Binding != *transcribe.Binding {
-						t.Fatalf("projection or binding changed: %+v", frozen)
-					}
-					raw, err := json.Marshal(frozen)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if first != nil && string(first) != string(raw) {
-						t.Fatal("legacy path changed frozen snapshot")
-					}
-					first = raw
-					var restored config.FrozenCenterExecution
-					if json.Unmarshal(raw, &restored) != nil || restored.Validate() != nil || restored.Bindings[0].Binding != *transcribe.Binding || restored.VADEnabled != frozen.VADEnabled {
-						t.Fatal("snapshot round trip lost frozen VAD or binding")
-					}
-					*transcribe.VADEnabled = !*transcribe.VADEnabled
-					if frozen.VADEnabled != (projection == "true") {
-						t.Fatal("capability mutation changed frozen VAD")
-					}
-					*transcribe.VADEnabled = !*transcribe.VADEnabled
+				frozen, code := freezeCenterHighlight(public, policy, 37, caps, domain.CenterTimbreConfig{})
+				if code != wantCode {
+					t.Fatalf("code=%q want=%q", code, wantCode)
 				}
+				if code != "" {
+					return
+				}
+				if frozen.Schema != 2 || frozen.VADEnabled != (projection == "true") || frozen.Bindings[0].Binding != *transcribe.Binding {
+					t.Fatalf("projection or binding changed: %+v", frozen)
+				}
+				raw, err := json.Marshal(frozen)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// 本机模型路径与密钥字段已从快照类型删除:冻结字节不得再出现任何
+				// 本机执行位置或直连地址。组件 ID(whisper-batch/whisper-stream)是
+				// 中心合法身份,不在禁词内。
+				for _, forbidden := range []string{"whisper_cli_path", "whisper_model_path", "vad_model_path", `W:\private`, "api_key", "http://", "https://", "base_url"} {
+					if strings.Contains(string(raw), forbidden) {
+						t.Fatalf("frozen snapshot contains %s: %s", forbidden, raw)
+					}
+				}
+				var restored config.FrozenCenterExecution
+				if json.Unmarshal(raw, &restored) != nil || restored.Validate() != nil || restored.Bindings[0].Binding != *transcribe.Binding || restored.VADEnabled != frozen.VADEnabled {
+					t.Fatal("snapshot round trip lost frozen VAD or binding")
+				}
+				*transcribe.VADEnabled = !*transcribe.VADEnabled
+				if frozen.VADEnabled != (projection == "true") {
+					t.Fatal("capability mutation changed frozen VAD")
+				}
+				*transcribe.VADEnabled = !*transcribe.VADEnabled
 			})
 		}
 	}
@@ -519,4 +519,162 @@ func TestHighlightExportPolicyPreviewUsesLocalPolicy(t *testing.T) {
 		t.Fatalf("unexpected local policy: %+v", got)
 	}
 	assertCenterNoWrites(t, s)
+}
+
+// 中心创建链的调参 base 必须来自服务器 resolve 下发,既不是代码默认档也不是本地档案。
+// 守护 highlight_center_create.go:316 对 highlightAnalysisBase 的依赖:该调用一旦被换回
+// LoadPublic().Analysis 或默认档,下面的区分值立即失配。离线/未配置端点时回落代码默认。
+func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stream bool
+		online bool
+	}{
+		{"stream chain takes resolve verbatim", true, true},
+		{"batch chain keeps shared tuning", false, true},
+		{"offline falls back to code defaults", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newGatedServer(t, map[string]any{"ok": true})
+			public := engineHighlightConfig()
+			served := highlightapi.DefaultPublicConfig()
+			component, protocol := "whisper-batch", domain.CenterWhisperBatchProtocol
+			if tc.stream {
+				public.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
+				served = highlightapi.DefaultStreamPublicConfig()
+				component, protocol = "whisper-stream", domain.CenterWhisperStreamProtocol
+				// 直裁开关只走流式 wire:批处理档的 audioTextPublicConfigWire 是历史
+				// 字节契约,不携带该字段,旧配置 Ref() 哈希因此不变。
+				served.ScoringSelectionDisabled = true
+			}
+			seedHighlightModel(t, s.highlightManager(), public)
+			policy := domain.DraftExportPolicy()
+			_, hash, _ := domain.CanonicalExportPolicy(policy)
+			ref := domain.ExportPolicyRef{Kind: "highlight_export", Version: 1, SHA256: hash}
+			s.highlightExportPolicyResolver = func(context.Context, string, json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error) {
+				return highlightapi.ExportPolicyResolveResponse{Policy: policy, PolicyRef: ref}, nil
+			}
+			caps := integration.RuntimeCapabilities{Schema: 1}
+			for _, v := range []struct{ scene, component, protocol string }{
+				{"highlight.transcribe", component, protocol},
+				{"highlight.score", "llama-runtime", domain.CenterLlamaProtocol},
+			} {
+				caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{Scene: v.scene, State: integration.CapabilityAvailable, Binding: &integration.ExecutionBindingRef{Scene: v.scene, Revision: 1, SHA256: strings.Repeat("ab", 32)}, Component: &integration.ExecutionComponentRef{ID: v.component, Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: v.protocol}})
+			}
+			vadEnabled := false
+			caps.Capabilities[0].VADEnabled = &vadEnabled
+			s.centerCapabilitiesReader = func(context.Context) (integration.RuntimeCapabilities, error) { return caps, nil }
+			s.centerTimbreReader = func(context.Context, json.RawMessage) (domain.CenterTimbreConfig, error) {
+				return domain.CenterTimbreConfig{}, nil
+			}
+
+			// 区分值:每一项都同时不同于流式默认档与批处理默认档。
+			served.MinHighlightScore = 0.42
+			served.MinCompletenessScore = 0.43
+			served.StatementPauseSec = 1.25
+			served.MaxLeadSec = 0.31
+			served.MaxTrailSec = 0.37
+			served.DuplicateOverlapRatio = 0.61
+			served.MinHighlightsPerEpisode = 2
+			served.MaxHighlightsPerEpisode = 7
+			served.CandidateWorkers = 3
+			calls := 0
+			var seen highlightapi.ResolveRequest
+			resolve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/highlight-config/resolve" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				calls++
+				if err := json.NewDecoder(r.Body).Decode(&seen); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				writeJSON(w, http.StatusOK, highlightapi.ResolveResponse{
+					ConfigRef: highlightapi.ConfigRef{Track: "traditional", Version: 9, SHA256: strings.Repeat("ef", 32), SecretRevision: "rev-9"},
+					Config:    served,
+				})
+			}))
+			t.Cleanup(resolve.Close)
+			t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+			if tc.online {
+				t.Setenv("FENGSHEN_HIGHLIGHT_API_URL", resolve.URL)
+			} else {
+				t.Setenv("FENGSHEN_HIGHLIGHT_API_URL", "")
+			}
+
+			if w := centerCreateRequest(s, ref, ""); w.Code != 201 {
+				t.Fatalf("create: %d %s", w.Code, w.Body.String())
+			}
+			tasks, err := s.taskDB.ListTasks(0)
+			if err != nil || len(tasks) != 1 {
+				t.Fatalf("tasks=%v err=%v", tasks, err)
+			}
+			frozen, err := config.CenterHighlightExecutionFromTask(tasks[0].ParamsJSON)
+			if err != nil || frozen == nil {
+				t.Fatalf("frozen=%+v err=%v", frozen, err)
+			}
+			if !tc.online {
+				if calls != 0 {
+					t.Fatalf("offline chain still called resolve %d times", calls)
+				}
+				if !reflect.DeepEqual(frozen.Analysis, config.DefaultHighlightConfig().Analysis) {
+					t.Fatalf("offline base is not the code default: %+v", frozen.Analysis)
+				}
+				return
+			}
+			if calls != 1 {
+				t.Fatalf("resolve calls = %d, want 1", calls)
+			}
+			if seen.TaskID != "highlight-center-create" || seen.ConfigRef != nil {
+				t.Fatalf("resolve request identity: %+v", seen)
+			}
+			var envelope struct {
+				Action   string          `json:"action"`
+				TaskInfo json.RawMessage `json:"task_info"`
+			}
+			if err := json.Unmarshal(seen.SignedEnvelope, &envelope); err != nil || envelope.Action != "verify-task" || len(envelope.TaskInfo) == 0 {
+				t.Fatalf("resolve did not carry the device envelope: %s err=%v", seen.SignedEnvelope, err)
+			}
+			var info map[string]any
+			if err := json.Unmarshal(envelope.TaskInfo, &info); err != nil || info["task_mode"] != "highlight" || info["model_execution"] != "center" {
+				t.Fatalf("resolve task_info: %s err=%v", envelope.TaskInfo, err)
+			}
+			for _, field := range []struct {
+				name string
+				got  float64
+				want float64
+			}{
+				{"min_highlight_score", frozen.Analysis.MinHighlightScore, 0.42},
+				{"min_completeness_score", frozen.Analysis.MinCompletenessScore, 0.43},
+				{"statement_pause_sec", frozen.Analysis.StatementPauseSec, 1.25},
+				{"max_lead_sec", frozen.Analysis.MaxLeadSec, 0.31},
+				{"max_trail_sec", frozen.Analysis.MaxTrailSec, 0.37},
+				{"duplicate_overlap_ratio", frozen.Analysis.DuplicateOverlapRatio, 0.61},
+			} {
+				if field.got != field.want {
+					t.Fatalf("%s = %v, want server-delivered %v", field.name, field.got, field.want)
+				}
+			}
+			if frozen.Analysis.MinHighlightsPerEpisode != 2 || frozen.Analysis.MaxHighlightsPerEpisode != 7 || frozen.Analysis.CandidateWorkers != 3 || frozen.Analysis.ScoringSelectionDisabled != tc.stream {
+				t.Fatalf("server tuning lost: %+v", frozen.Analysis)
+			}
+			if tc.stream {
+				if !reflect.DeepEqual(frozen.Analysis, mustAnalysis(t, served)) {
+					t.Fatalf("stream chain must take resolve verbatim: %+v", frozen.Analysis)
+				}
+			} else if frozen.Analysis.CandidateMaxSec != 15 || frozen.Analysis.StreamWindowSec != 30 {
+				t.Fatalf("batch chain did not fill stream metrics: %+v", frozen.Analysis)
+			}
+		})
+	}
+}
+
+func mustAnalysis(t *testing.T, public highlightapi.PublicConfig) config.HighlightAnalysisCfg {
+	t.Helper()
+	analysis, err := publicHighlightAnalysis(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return analysis
 }

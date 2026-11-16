@@ -139,7 +139,7 @@ void main() {
     test('kDepsEdition = dev', () {
       expect(kDepsEdition, DepsEdition.dev);
     });
-    test('traditional(dev) = 资源六项 + 模型四项 + localauth', () {
+    test('traditional(dev) = 资源五项 + 模型三项 + localauth', () {
       expect(
         depsIdsFor(WorkMode.traditional),
         [
@@ -147,12 +147,10 @@ void main() {
           'ffmpeg',
           'opencl',
           'mask',
-          'voices',
           'fonts',
           'modelcenter',
           'modelcomponents',
           'modelweights',
-          'sidemodel',
           'localauth',
         ],
       );
@@ -185,12 +183,12 @@ void main() {
         }
       }
     });
-    test('traditional:资源含蒙版音色字体,模型含 sidemodel,授权 localauth', () {
+    test('traditional:资源含蒙版字体,模型只三项中心证据,授权 localauth', () {
       final groups = depsGroupsFor(WorkMode.traditional);
       expect(groups[DepsCenter.resource],
-          ['assets', 'ffmpeg', 'opencl', 'mask', 'voices', 'fonts']);
+          ['assets', 'ffmpeg', 'opencl', 'mask', 'fonts']);
       expect(groups[DepsCenter.model],
-          ['modelcenter', 'modelcomponents', 'modelweights', 'sidemodel']);
+          ['modelcenter', 'modelcomponents', 'modelweights']);
       expect(groups[DepsCenter.license], ['localauth']);
     });
     test('ai:模型含 generation/modelconfig/facedetect,授权 localauth', () {
@@ -210,7 +208,14 @@ void main() {
   });
 
   test('模型中心清单唯一、标签准确，未知证据不升级通过', () {
-    expect(depsLabel('sidemodel'), '音色处理环境');
+    // 音色环境自检与音色库已随中心链路下线:既不在清单,也不再有标签与描述。
+    for (final retired in ['sidemodel', 'voices']) {
+      expect(kDepsLabels.containsKey(retired), isFalse);
+      expect(kDepsDescriptions.containsKey(retired), isFalse);
+      for (final mode in WorkMode.values) {
+        expect(depsIdsFor(mode), isNot(contains(retired)));
+      }
+    }
     for (final mode in WorkMode.values) {
       final ids = depsIdsFor(mode);
       expect(ids.toSet().length, ids.length);

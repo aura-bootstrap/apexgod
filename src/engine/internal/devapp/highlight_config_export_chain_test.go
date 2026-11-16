@@ -33,8 +33,9 @@ func getHighlightConfigForTest(t *testing.T, s *server) highlightConfigEnvelope 
 }
 
 // TestHighlightPutIdentityIsChannelConstant 守护执行身份是渠道代码常量：链、
-// 特征 schema、提示词版本、执行位置与路由都不接受请求改写——非法枚举与合法的
-// 批处理链一样被拒；历史档的唯一出路是显式携带完整内置常量。
+// 特征 schema 与提示词版本都不接受请求改写——非法枚举与合法的批处理链一样被拒。
+// 执行位置与路由由管理器强制为中心：请求携带历史 local/cloud 值不会改写身份,
+// 落盘结果恒为内置中心常量。
 func TestHighlightPutIdentityIsChannelConstant(t *testing.T) {
 	s := newHighlightTestServer(t)
 	saveHighlightTestConfig(t, s, "sk-enum-test")
@@ -45,12 +46,15 @@ func TestHighlightPutIdentityIsChannelConstant(t *testing.T) {
 		`{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":""}}`,
 		`{"config":{"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1"}}`,
 		`{"config":{"prompt_version":"audio_text_prompt_v2"}}`,
-		`{"config":{"model_execution":"cloud","score_route":"direct"}}`,
 	} {
 		w := putHighlightConfigForTest(t, s, patch)
 		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "custom_model_url_disabled") {
 			t.Fatalf("%s: %d %s", patch, w.Code, w.Body.String())
 		}
+	}
+	w := putHighlightConfigForTest(t, s, `{"config":{"model_execution":"cloud","score_route":"direct"}}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("历史执行身份请求未被收敛: %d %s", w.Code, w.Body.String())
 	}
 	loaded, err := s.highlightManager().LoadPublic()
 	if err != nil {
@@ -58,7 +62,7 @@ func TestHighlightPutIdentityIsChannelConstant(t *testing.T) {
 	}
 	for _, c := range []highlight.Config{getHighlightConfigForTest(t, s).Config, loaded} {
 		if c.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || c.AudioFeatureSchema != domain.AudioFeatureSchemaV1 ||
-			c.PromptVersion != domain.AudioTextPromptV1 || c.ModelExecution != string(domain.ModelExecutionLocal) || c.ScoreRoute != string(domain.ScoreRouteLoopback) {
+			c.PromptVersion != domain.AudioTextPromptV1 || c.ModelExecution != string(domain.ModelExecutionCenter) || c.ScoreRoute != string(domain.ScoreRouteCenter) {
 			t.Fatalf("执行身份被请求改写: %+v", c)
 		}
 	}

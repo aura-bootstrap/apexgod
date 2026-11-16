@@ -461,7 +461,7 @@ void main() {
     expect(result.exportDurationSec, isNull);
   });
 
-  testWidgets('向导:普通模式提交不带中心契约与策略引用', (t) async {
+  testWidgets('向导:普通模式同样请求中心执行,但不带高光导出契约与策略引用', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -484,7 +484,7 @@ void main() {
     await t.pumpAndSettle();
     final result = box.single!;
     expect(result.taskMode, TaskMode.standard);
-    expect(result.modelExecution, isEmpty);
+    expect(result.modelExecution, 'center');
     expect(result.exportPolicyRef, isNull);
     expect(client.policyCalls, 0);
   });

@@ -359,7 +359,7 @@ function New-AssemblyFixture {
 
   # --- resource center ------------------------------------------------------
   # One group per verification rule the manifest supports: sha256 (staged),
-  # count (fusion PNGs) and filecount (payload tree).
+  # count (fusion PNGs) and filecount (a second referenced tree).
   $resourcePart = ''
   if ($owned -ccontains 'resource_center') {
     $resourcePart = Join-Path $root 'resource-center-part'
@@ -380,10 +380,10 @@ function New-AssemblyFixture {
       Write-TestFile -Path (Join-Path $fusionRoot "t$index.png") -Text "synthetic-fusion-png-$index"
     }
 
-    $payloadRoot = Join-Path $root 'payload/venv'
-    Write-TestFile -Path (Join-Path $payloadRoot 'pyvenv.cfg') -Text 'home = synthetic'
-    Write-TestFile -Path (Join-Path $payloadRoot 'lib/m1.py') -Text 'synthetic-module-1'
-    Write-TestFile -Path (Join-Path $payloadRoot 'lib/m2.py') -Text 'synthetic-module-2'
+    $extraRoot = Join-Path $root 'extra/bundle'
+    Write-TestFile -Path (Join-Path $extraRoot 'index.json') -Text '{"synthetic":true}'
+    Write-TestFile -Path (Join-Path $extraRoot 'part/a.bin') -Text 'synthetic-part-1'
+    Write-TestFile -Path (Join-Path $extraRoot 'part/b.bin') -Text 'synthetic-part-2'
 
     $groups = @(
       [pscustomobject]@{
@@ -399,12 +399,12 @@ function New-AssemblyFixture {
         }); sampled = @()
       },
       [pscustomobject]@{
-        id = 'payload'; dest = 'payload'; verification = 'filecount'; status = 'referenced'
-        source_root = (Split-Path -Parent $payloadRoot); file_count = 3; bytes = 0
+        id = 'extra_assets'; dest = 'extra'; verification = 'filecount'; status = 'referenced'
+        source_root = (Split-Path -Parent $extraRoot); file_count = 3; bytes = 0
         files = @(); entries = @([pscustomobject]@{
-          rel = 'venv'; source_root = $payloadRoot; dest_rel = 'payload/venv'; file_count = 3; missing = $false
+          rel = 'bundle'; source_root = $extraRoot; dest_rel = 'extra/bundle'; file_count = 3; missing = $false
         }); sampled = @([pscustomobject]@{
-          path = 'venv/pyvenv.cfg'; sha256 = (Get-ComponentSha256 -Path (Join-Path $payloadRoot 'pyvenv.cfg'))
+          path = 'bundle/index.json'; sha256 = (Get-ComponentSha256 -Path (Join-Path $extraRoot 'index.json'))
         })
       }
     )
@@ -846,11 +846,18 @@ Invoke-Test 'Flutter generated Windows files are exempt from EOL conversion' {
   }
 }
 
-Invoke-Test 'no installer packages a sidecar tree' {
+Invoke-Test 'no installer packages a sidecar tree, legacy upgrade cleanup stays' {
   foreach ($name in @('user_client', 'dev_client', 'admin_client')) {
     $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$name/setup.iss"))
     Assert-True (-not $text.Contains('DestDir: "{app}\sidecar"')) "$name setup.iss still installs a sidecar tree."
     Assert-True (-not $text.Contains('{#MyReleaseDir}\sidecar')) "$name setup.iss still sources a sidecar payload."
+  }
+  # sidecar 只存在于 2026-11-10 之前的包:Excludes 防残留进包,InstallDelete 清旧负载。
+  # 这两处是历史清理而非当前交付,删掉会让升级用户永久留着死二进制,故反向守住。
+  foreach ($name in @('user_client', 'dev_client')) {
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$name/setup.iss"))
+    Assert-True ($text.Contains('sidecar,sidecar\*')) "$name setup.iss dropped the sidecar packaging exclusion."
+    Assert-True ($text.Contains('Type: filesandordirs; Name: "{app}\sidecar"')) "$name setup.iss dropped the legacy sidecar cleanup."
   }
 }
 
@@ -1326,16 +1333,16 @@ Invoke-Test 'assembly rejects a missing manifest, a tampered digest and a dirty 
   } 'must live outside the release directory'
 }
 
-Invoke-Test 'assembly reconciles the fusion and sidecar counts before and after copying' {
+Invoke-Test 'assembly reconciles the fusion and referenced-group counts before and after copying' {
   $head = Get-ComponentSourceCommit -Root $script:RepoRoot
 
   $fusionShort = New-AssemblyFixture -Channel 'user' -SourceCommit $head
   Update-PartManifest -Part $fusionShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[1].entries[0].file_count = 3 }
   Assert-Throws { Invoke-AssemblyFixture -Fixture $fusionShort } 'declared 3'
 
-  $sidecarShort = New-AssemblyFixture -Channel 'user' -SourceCommit $head
-  Update-PartManifest -Part $sidecarShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[2].entries[0].file_count = 5 }
-  Assert-Throws { Invoke-AssemblyFixture -Fixture $sidecarShort } 'declared 5 file(s) but 3 were placed'
+  $referencedShort = New-AssemblyFixture -Channel 'user' -SourceCommit $head
+  Update-PartManifest -Part $referencedShort.ResourceCenterPart -Mutate { param($manifest) $manifest.extra.groups[2].entries[0].file_count = 5 }
+  Assert-Throws { Invoke-AssemblyFixture -Fixture $referencedShort } 'declared 5 file(s) but 3 were placed'
 
   $twice = New-AssemblyFixture -Channel 'user' -SourceCommit $head
   Update-PartManifest -Part $twice.UiPart -Mutate { param($manifest) $manifest.extra.fusion_png_count = 2 }
@@ -1351,7 +1358,7 @@ Invoke-Test 'assembly reconciles the fusion and sidecar counts before and after 
 
   # A rejected reconciliation must not leave a half-staged release behind as
   # evidence: the guard on the next run is that the directory is empty.
-  foreach ($fixture in @($fusionShort, $sidecarShort, $untrusted)) {
+  foreach ($fixture in @($fusionShort, $referencedShort, $untrusted)) {
     Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Root "assembly-failure-$($fixture.Channel).json")) "No failure record for $($fixture.Channel)."
     Assert-True (-not (Test-Path -LiteralPath $fixture.AssemblyManifest)) 'A rejected assembly must not write a receipt.'
   }
@@ -1394,7 +1401,7 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
     $always = @($want.Ui, 'flutter_windows.dll', 'data/app.so', 'engine.exe')
     if ($channel -cne 'admin') {
       $always += @('voices/manifest.json', 'voices/a.wav', 'data/template_fusion/mode1/t1.png',
-        'data/template_fusion/mode1/t2.png', 'payload/venv/pyvenv.cfg', 'payload/venv/lib/m1.py', 'payload/venv/lib/m2.py')
+        'data/template_fusion/mode1/t2.png', 'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin')
     }
     Assert-Equal (@($always | Sort-Object) -join ',') ($files -join ',') "Release layout for $channel."
     Assert-Equal $fixture.AppSoSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'data/app.so')) "Deployed app.so digest for $channel."
@@ -1449,7 +1456,7 @@ Invoke-Test 'resource center builds directly from the repository assets tree' {
   $buildScript = Join-Path $script:ComponentsRoot 'build_resource_center.ps1'
   $text = [IO.File]::ReadAllText($buildScript)
   Assert-True ($text.Contains('$assetsRoot = Join-Path $repo ''assets''')) 'build_resource_center.ps1 no longer resolves the repository assets root.'
-  Assert-True (-not ($text -match 'src[\\/]resource_center|sidecar')) 'build_resource_center.ps1 reintroduces a separate manifest directory or sidecar reference.'
+  Assert-True (-not ($text -match 'src[\\/]resource_center|sidecar|venv|pyvenv')) 'build_resource_center.ps1 reintroduces a separate manifest directory, sidecar or python runtime.'
 
   Assert-True ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fetch_fonts.ps1')).Contains('assets\fonts')) 'fetch_fonts.ps1 no longer points at the migrated fonts.'
 
@@ -1460,6 +1467,14 @@ Invoke-Test 'resource center builds directly from the repository assets tree' {
     if ([IO.File]::ReadAllText($file.FullName) -match 'resources[\\/](voices|template_fusion|fonts|sidecar)') { $stale += $file.FullName }
   }
   Assert-Equal '' ($stale -join ',') 'Dead pre-migration resource paths remain.'
+
+  # 已删除的 python 模型运行时不得从任何构建期文件复活。分组写法避开本文件自身的
+  # 正则源文本,否则守护会把守卫自己判成残留。
+  $modelStale = @()
+  foreach ($file in $scan) {
+    if ([IO.File]::ReadAllText($file.FullName) -match 'run_(demucs|seedvc)|locate(Sidecar)|Sidecar(SelfCheck|Installed)') { $modelStale += $file.FullName }
+  }
+  Assert-Equal '' ($modelStale -join ',') 'Deleted python model runtime references remain in build-time files.'
 }
 
 Invoke-Test 'assets installer writes the shared root and user-profile manifest' {

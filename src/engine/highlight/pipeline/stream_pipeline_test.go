@@ -217,16 +217,7 @@ func newStreamHarness(t *testing.T, config streamHarnessConfig) *streamHarness {
 	h.media = &audioTextMedia{duration: config.duration}
 	h.preparer = &fakePipelineAudioPreparer{}
 	h.store = catalog.NewStreamStore(h.workDir)
-	h.execution = catalog.Execution{
-		DevelopmentConfigVersion: 1,
-		AnalysisChain:            domain.AnalysisChainAudioTextStreamV1,
-		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
-		PromptVersion:            domain.AudioTextPromptV1,
-		ModelExecution:           domain.ModelExecutionLocal,
-		ScoreRoute:               domain.ScoreRouteLoopback,
-		LocalConfigVersion:       1,
-		LocalConfigSHA256:        strings.Repeat("a", 64),
-	}
+	h.execution = centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1)
 	if _, err := h.store.Create("stream-task", strings.Repeat("b", 64), h.execution); err != nil {
 		t.Fatal(err)
 	}

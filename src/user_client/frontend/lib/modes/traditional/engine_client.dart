@@ -125,9 +125,6 @@ class EngineClient {
   Future<Map<String, dynamic>> modelCenterStatus() async =>
       decodeJsonObject(await _get('/api/model-center/status'));
 
-  Future<Map<String, dynamic>> modelCenterCapabilities() async =>
-      decodeJsonObject(await _get('/api/model-center/capabilities'));
-
   Future<Map<String, dynamic>> openModelCenter() =>
       _postJson('/api/model-center/open', const {});
 
@@ -143,11 +140,7 @@ class EngineClient {
   Future<HighlightConfigResponse> putHighlightConfig(
     HighlightConfig config, {
     String apiKey = '',
-    String localVisionApiKey = '',
   }) async {
-    if (config.localVision.enabled && !config.localVisionSupported) {
-      throw StateError('当前引擎尚未提供本地视觉持久化字段');
-    }
     String submittedSecret(String value) =>
         value.isEmpty || RegExp(r'^\*+$').hasMatch(value) ? '' : value;
     final resp = await _http.put(
@@ -156,8 +149,6 @@ class EngineClient {
       body: jsonEncode({
         'config': config.toJson(),
         'api_key': submittedSecret(apiKey),
-        if (config.localVisionSupported)
-          'local_vision_api_key': submittedSecret(localVisionApiKey),
       }),
     );
     _throwUnlessSuccess(resp);

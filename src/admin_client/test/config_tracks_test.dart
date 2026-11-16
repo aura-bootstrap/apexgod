@@ -821,8 +821,8 @@ void main() {
       '0.91',
     );
     expect(
-      getPath(state.paramsV2.data, highlightScoringPath('provider')),
-      'deepseek',
+      (state.paramsV2.data['highlight'] as Map).containsKey('scoring'),
+      isFalse,
     );
     // 高光不再有独立版本中心:历史入口只在统一版本管理页。
     expect(find.byKey(const Key('highlight-history-open')), findsNothing);

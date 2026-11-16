@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/store"
 )
@@ -33,33 +34,16 @@ func newHighlightTestServer(t *testing.T) *server {
 
 func saveHighlightTestConfig(t *testing.T, s *server, key string) highlight.Config {
 	t.Helper()
-	config := highlight.DefaultConfig()
-	config.Scoring.Model = "ep-test-model"
-	saved, set, err := s.highlightManager().Save(context.Background(), config, key)
+	saved, set, err := s.highlightManager().Save(context.Background(), highlight.DefaultConfig(), key)
 	if err != nil || !set {
 		t.Fatalf("save highlight config: set=%v err=%v", set, err)
 	}
 	return saved
 }
 
-// writeHistoricalHighlightArchive 直接落盘历史档案并登记凭据。执行身份收敛后保存
-// 入口只产出渠道常量档,历史云端档的回归改为构造快照,不再经保存入口。
-func writeHistoricalHighlightArchive(t *testing.T, s *server, public highlight.Config, key string) highlight.Config {
-	t.Helper()
-	if key != "" {
-		if err := s.highlightSecrets.Put(context.Background(), public.SecretRevision, []byte(key)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := json.Marshal(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedHighlightConfigJSON(t, s, raw)
-	return public
-}
-
-func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
+// API 只读密钥状态:明文写入归模型中心,请求携带密钥一律拒绝,响应与磁盘都不得
+// 出现密钥或其前缀。
+func TestHighlightConfigAPIKeyStatusAndLeakGuard(t *testing.T) {
 	s := &server{dataRoot: t.TempDir(), hub: newEventHub(), highlightSecrets: highlight.NewMemorySecretStore()}
 	s.highlightConfig = highlight.NewConfigManager(s.dataRoot, s.highlightSecrets)
 
@@ -72,75 +56,108 @@ func TestHighlightConfigAPIKeyLifecycleAndLeakGuard(t *testing.T) {
 	if err := json.Unmarshal(get.Body.Bytes(), &initial); err != nil {
 		t.Fatal(err)
 	}
-	if initial.APIKeySet || initial.APIKey != "" || initial.Config.Scoring.Provider != highlight.ProviderLocal {
+	if initial.APIKeySet || initial.APIKey != "" || initial.Config.ModelExecution != "center" || initial.Config.ScoreRoute != "center" {
 		t.Fatalf("default response: %+v", initial)
 	}
-	initial.Config.Scoring.Model = "ep-test-model"
-	initial.Config.LocalVision.Enabled = true
-	initial.Config.LocalVision.Model = "qwen2.5vl:7b"
-	body, _ := json.Marshal(highlightConfigEnvelope{Config: initial.Config, APIKey: "sk-super-secret", LocalVisionAPIKey: "sk-vision-super-secret"})
-	put := httptest.NewRecorder()
-	saveHistoricalHighlightForTest(t, s, put, body)
-	if put.Code != http.StatusOK {
-		t.Fatalf("PUT: %d %s", put.Code, put.Body.String())
+
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{"config":{},"api_key":"sk-super-secret"}`, http.StatusUnprocessableEntity},
+		{`{"config":{"scoring":{"model":"ep-test-model"}}}`, http.StatusBadRequest},
+		{`{"config":{"local_vision":{"enabled":true}}}`, http.StatusBadRequest},
+		{`{"config":{},"local_vision_api_key":"sk-vision-super-secret"}`, http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		s.routes().ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(tc.body)))
+		if w.Code != tc.code {
+			t.Fatalf("%s: %d %s", tc.body, w.Code, w.Body.String())
+		}
+		for _, forbidden := range []string{"sk-super-secret", "sk-super", "sk-vision-super-secret"} {
+			if strings.Contains(w.Body.String(), forbidden) {
+				t.Fatalf("response leaked key or prefix: %s", w.Body.String())
+			}
+		}
 	}
-	if strings.Contains(put.Body.String(), "sk-super-secret") || strings.Contains(put.Body.String(), "sk-super") || strings.Contains(put.Body.String(), "sk-vision-super-secret") {
-		t.Fatalf("response leaked key or prefix: %s", put.Body.String())
+
+	// 历史修订只能由管理器登记(模型中心之外的唯一写入面),API 随后只读其状态。
+	seeded, set, err := s.highlightManager().Save(context.Background(), highlight.DefaultConfig(), "sk-super-secret")
+	if err != nil || !set || seeded.SecretRevision == "" {
+		t.Fatalf("seed revision: set=%v err=%v", set, err)
 	}
+	status := httptest.NewRecorder()
+	s.routes().ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/api/highlight-config", nil))
 	var saved highlightConfigEnvelope
-	if err := json.Unmarshal(put.Body.Bytes(), &saved); err != nil {
+	if err := json.Unmarshal(status.Body.Bytes(), &saved); err != nil {
 		t.Fatal(err)
 	}
-	if !saved.APIKeySet || !saved.LocalVisionAPIKeySet || saved.APIKey != "" || saved.LocalVisionAPIKey != "" || saved.Config.Version != 1 || saved.Config.SecretRevision == "" || saved.Config.LocalVision.SecretRevision == "" || saved.ConfigRef == nil || saved.ConfigRef.SHA256 != saved.Config.Ref().SHA256 {
-		t.Fatalf("saved response: %+v", saved)
+	if status.Code != http.StatusOK || !saved.APIKeySet || saved.APIKey != "" || saved.Config.Version != 1 ||
+		saved.Config.SecretRevision != seeded.SecretRevision || saved.ConfigRef == nil || saved.ConfigRef.SHA256 != saved.Config.Ref().SHA256 {
+		t.Fatalf("saved response: %d %+v", status.Code, saved)
 	}
-	oldRevision := saved.Config.SecretRevision
-	oldVisionRevision := saved.Config.LocalVision.SecretRevision
 
-	saved.Config.Scoring.Model = "ep-next-model"
-	blankBody, _ := json.Marshal(highlightConfigEnvelope{Config: saved.Config, APIKey: ""})
+	saved.Config.Local.SceneThreshold = 0.42
+	blankBody, _ := json.Marshal(highlightConfigEnvelope{Config: saved.Config})
 	blank := httptest.NewRecorder()
-	saveHistoricalHighlightForTest(t, s, blank, blankBody)
+	s.routes().ServeHTTP(blank, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(blankBody))))
 	var retained highlightConfigEnvelope
 	if err := json.Unmarshal(blank.Body.Bytes(), &retained); err != nil {
 		t.Fatal(err)
 	}
-	if blank.Code != http.StatusOK || retained.Config.Version != 2 || retained.Config.SecretRevision != oldRevision || retained.Config.LocalVision.SecretRevision != oldVisionRevision || !retained.LocalVisionAPIKeySet || retained.APIKey != "" || retained.LocalVisionAPIKey != "" {
+	if blank.Code != http.StatusOK || retained.Config.Version != 2 || retained.Config.SecretRevision != seeded.SecretRevision ||
+		!retained.APIKeySet || retained.APIKey != "" || retained.Config.Local.SceneThreshold != 0.42 {
 		t.Fatalf("blank key update: %d %+v", blank.Code, retained)
 	}
 
 	invalid := retained.Config
-	invalid.Scoring.Provider = highlight.ProviderDeepSeek
-	invalid.Scoring.BaseURL = highlight.DeepSeekBaseURL
-	invalid.Scoring.Model = "deepseek-chat"
-	invalid.Scoring.VisionEnabled = true
+	invalid.Local.SceneThreshold = 0
 	invalidBody, _ := json.Marshal(highlightConfigEnvelope{Config: invalid, APIKey: "sk-should-not-be-written"})
 	rejected := httptest.NewRecorder()
-	saveHistoricalHighlightForTest(t, s, rejected, invalidBody)
+	s.routes().ServeHTTP(rejected, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(invalidBody))))
 	if rejected.Code != http.StatusUnprocessableEntity || strings.Contains(rejected.Body.String(), "sk-should-not-be-written") {
 		t.Fatalf("invalid save: %d %s", rejected.Code, rejected.Body.String())
 	}
 	current, _, err := s.highlightManager().Load(context.Background())
-	if err != nil || current.Version != 2 || current.SecretRevision != oldRevision || current.Scoring.Provider != highlight.ProviderLocal {
+	if err != nil || current.Version != 2 || current.SecretRevision != seeded.SecretRevision || current.Local.SceneThreshold != 0.42 {
 		t.Fatalf("failed save partially updated config: %+v err=%v", current, err)
 	}
 	disk, err := os.ReadFile(s.highlightManager().Path())
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 磁盘不得出现任何密钥字段或明文;响应只允许出现掩码后的空 api_key 字段。
 	for _, forbidden := range []string{"sk-super-secret", "sk-vision-super-secret", "sk-should-not-be-written", "api_key", "SecretARN", "SecretVersionID"} {
-		if strings.Contains(string(disk), forbidden) || strings.Contains(put.Body.String(), forbidden) && forbidden != "api_key" {
+		if strings.Contains(string(disk), forbidden) {
+			t.Fatalf("secret material %q leaked to disk", forbidden)
+		}
+	}
+	for _, forbidden := range []string{"sk-super-secret", "sk-vision-super-secret", "sk-should-not-be-written", "SecretARN", "SecretVersionID"} {
+		if strings.Contains(status.Body.String(), forbidden) || strings.Contains(blank.Body.String(), forbidden) {
 			t.Fatalf("secret material %q leaked", forbidden)
 		}
 	}
 }
 
 func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
-	s := newHighlightTestServer(t)
+	s, policy, _ := centerCreateFixture(t)
 	post := func(body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		s.routes().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(body)))
 		return recorder
+	}
+	// 中心契约闸门先于输入门禁:带 model_execution 的请求必须先过身份与策略引用,
+	// 因此输入类用例都要携带合法策略引用,才能走到各自的门禁。
+	withRef := func(extra map[string]any) string {
+		body := map[string]any{"task_mode": "highlight", "model_execution": "center", "export_policy_ref": policy.PolicyRef}
+		for key, value := range extra {
+			body[key] = value
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
 	}
 	for _, tc := range []struct {
 		name string
@@ -148,9 +165,11 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 		want string
 	}{
 		{"unknown mode", `{"task_mode":"future"}`, "未知任务模式"},
-		{"master", `{"task_mode":"highlight","master_file":"missing.mp4","src_dir":"x","target":1}`, "不支持自定义母版"},
-		{"target", `{"task_mode":"highlight","src_dir":"x","target":0}`, "1..9999"},
-		{"input", `{"task_mode":"highlight","target":1}`, "剧集目录或显式剧集文件"},
+		{"master", withRef(map[string]any{"master_file": "missing.mp4", "src_dir": "x", "target": 1}), "不支持自定义母版"},
+		{"target", withRef(map[string]any{"src_dir": "x", "target": 0}), "1..9999"},
+		{"input", withRef(map[string]any{"target": 1}), "剧集目录或显式剧集文件"},
+		{"legacy identity", `{"task_mode":"highlight","model_execution":"cloud","src_dir":"x","target":1}`, "执行和导出字段仅适用于显式中心高光任务"},
+		{"missing policy ref", `{"task_mode":"highlight","model_execution":"center","src_dir":"x","target":1}`, "中心高光任务需要有效的导出策略引用"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := post(tc.body)
@@ -163,27 +182,22 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 		})
 	}
 
-	cloud := highlight.DefaultConfig()
-	cloud.Version = 1
-	cloud.ModelExecution, cloud.ScoreRoute = "cloud", "direct"
-	cloud.Scoring.Provider, cloud.Scoring.BaseURL, cloud.Scoring.Model = highlight.ProviderVolcano, highlight.VolcanoBaseURL, "ep-test-model"
-	cloud.SecretRevision = "historical-task-revision"
-	saved := writeHistoricalHighlightArchive(t, s, cloud, "sk-task-old-secret")
+	saved, err := s.highlightManager().LoadPublic()
+	if err != nil {
+		t.Fatal(err)
+	}
 	src := filepath.Join(s.exeDir, "episodes")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	request := map[string]any{
-		"task_mode": "highlight", "name": "高光任务", "src_dir": src,
-		"episode_regex": `第(\d+)集`, "target": 3, "run_now": false,
-	}
-	body, _ := json.Marshal(request)
-	created := post(string(body))
+	createBody, _ := json.Marshal(map[string]any{
+		"task_mode": "highlight", "model_execution": "center", "name": "高光任务",
+		"src_dir": src, "episode_regex": `第(\d+)集`, "target": 3, "run_now": false,
+		"export_policy_ref": policy.PolicyRef,
+	})
+	created := post(string(createBody))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
-	}
-	if strings.Contains(created.Body.String(), "sk-task-old-secret") {
-		t.Fatal("create response leaked key")
 	}
 	task, err := s.taskDB.GetTask(1)
 	if err != nil {
@@ -192,33 +206,35 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 	if task.Mode != store.TaskModeHighlight || task.Target != 3 || task.MasterFile != "" {
 		t.Fatalf("task: %+v", task)
 	}
-	if strings.Contains(task.ParamsJSON, "sk-task-old-secret") || strings.Contains(task.ParamsJSON, "api_key") || !strings.Contains(task.ParamsJSON, saved.SecretRevision) {
-		t.Fatalf("unsafe/incomplete snapshot: %s", task.ParamsJSON)
+	if strings.Contains(task.ParamsJSON, "api_key") || strings.Contains(task.ParamsJSON, "sk-") {
+		t.Fatalf("unsafe snapshot: %s", task.ParamsJSON)
+	}
+	frozen := decodeCenterSnapshot(t, task.ParamsJSON)
+	if frozen.Export.PolicyRef != policy.PolicyRef || frozen.Analysis != saved.Analysis {
+		t.Fatalf("frozen contract: %+v", frozen)
 	}
 	fromSnapshot, err := cfgFromTask(task)
 	if err != nil || len(fromSnapshot.Highlight) == 0 {
 		t.Fatalf("snapshot restore: %+v err=%v", fromSnapshot.Highlight, err)
 	}
-	frozenExec := snapshotHighlightConfig(t, fromSnapshot)
-	if frozenExec.Version != saved.Version {
-		t.Fatalf("snapshot restore version: %+v", frozenExec)
-	}
 
-	updated := saved
-	updated.Version++
-	updated.Scoring.Model = "ep-global-new"
-	updated.SecretRevision = "historical-global-revision"
-	writeHistoricalHighlightArchive(t, s, updated, "sk-global-new-secret")
-	fromSnapshot, err = cfgFromTask(task)
-	if err != nil {
-		t.Fatal(err)
+	// 全局调参推进版本后,已冻结任务快照逐字节不变。
+	edited := saved
+	edited.Analysis.MinHighlightScore = 0.42
+	editBody, _ := json.Marshal(highlightConfigEnvelope{Config: edited})
+	if w := putHighlightPatch(s, string(editBody)); w.Code != http.StatusOK {
+		t.Fatalf("global edit: %d %s", w.Code, w.Body.String())
 	}
-	frozenExec = snapshotHighlightConfig(t, fromSnapshot)
-	if frozenExec.Scoring.Model != "ep-test-model" || frozenExec.SecretRevision != saved.SecretRevision {
-		t.Fatalf("global edit changed task: %+v", frozenExec)
+	taskAfter, err := s.taskDB.GetTask(1)
+	if err != nil || taskAfter.ParamsJSON != task.ParamsJSON {
+		t.Fatalf("global edit rewrote task snapshot: %v", err)
 	}
-	if err := s.validateHighlightTaskStart(fromSnapshot); err != nil {
-		t.Fatalf("fixed old revision should remain usable: %v", err)
+	centerRaw, err := config.CenterHighlightExecutionFromTask(taskAfter.ParamsJSON)
+	if err != nil || centerRaw == nil {
+		t.Fatalf("center contract lost: %v", err)
+	}
+	if _, err := highlight.DecodeFrozenCenterExecution(centerRaw); err != nil {
+		t.Fatalf("冻结中心契约应仍可启动: %v", err)
 	}
 
 	standardBody, _ := json.Marshal(map[string]any{

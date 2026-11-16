@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -14,8 +15,8 @@ import (
 
 func validCatalog(taskID string) Catalog {
 	return Catalog{
-		SchemaVersion: LegacySchemaVersion, TaskID: taskID, TaskMode: "highlight", InputFingerprint: strings.Repeat("a", 64),
-		Execution: Execution{ServerConfigRef: &ConfigRef{Track: "traditional", Version: 7, SHA256: strings.Repeat("b", 64), SecretRevision: "revision-7"}},
+		SchemaVersion: SchemaVersion, TaskID: taskID, TaskMode: "highlight", InputFingerprint: strings.Repeat("a", 64),
+		Execution: centerExecutionFromSnapshot(centerSnapshotFixture(domain.AnalysisChainAudioTextV1)),
 		Selected: []Selected{{
 			Seq: 1, HighlightID: "E001-00000-000", EpisodeNumber: 1, SourcePath: `C:\episodes\E01.mp4`,
 			SourceSize: 100, SourceMTimeNS: 123, StartSec: 1, EndSec: 10, Title: "完整事件", Score: 0.9,
@@ -50,7 +51,8 @@ func TestImmutableCatalogRoundTripResumeAndLeakCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"api_key", "SecretARN", "SecretVersionID", "data:image", "prompt"} {
+	// prompt_version 是公开身份字段,不是提示词正文;泄露判据只认提示词载荷键。
+	for _, forbidden := range []string{"api_key", "SecretARN", "SecretVersionID", "data:image", `"prompt":`, "prompt_text"} {
 		if strings.Contains(string(data), forbidden) {
 			t.Fatalf("catalog contains forbidden material %q: %s", forbidden, data)
 		}
@@ -61,28 +63,9 @@ func TestImmutableCatalogRoundTripResumeAndLeakCheck(t *testing.T) {
 	}
 }
 
-func audioTextCatalog(taskID string) Catalog {
-	value := validCatalog(taskID)
-	value.SchemaVersion = SchemaVersion
-	value.Execution = Execution{
-		DevelopmentConfigVersion: 7,
-		AnalysisChain:            domain.AnalysisChainAudioTextV1,
-		AudioFeatureSchema:       domain.AudioFeatureSchemaV1,
-		PromptVersion:            domain.AudioTextPromptV1,
-		ModelExecution:           domain.ModelExecutionLocal,
-		ScoreRoute:               domain.ScoreRouteLoopback,
-		LocalConfigVersion:       7,
-		LocalConfigSHA256:        strings.Repeat("d", 64),
-		LocalVision: &LocalVisionExecution{
-			ConfigVersion: 2, ConfigSHA256: strings.Repeat("e", 64), Model: "vision", BaseURL: "http://127.0.0.1:11434/v1",
-		},
-	}
-	return value
-}
-
-func TestAudioTextCatalogRoundTripAndAmbiguousExecutionRejection(t *testing.T) {
+func TestCenterCatalogRoundTripAndAmbiguousExecutionRejection(t *testing.T) {
 	store := NewStore(t.TempDir())
-	value := audioTextCatalog("audio-task")
+	value := validCatalog("center-task")
 	if err := store.Create(value); err != nil {
 		t.Fatal(err)
 	}
@@ -95,36 +78,28 @@ func TestAudioTextCatalogRoundTripAndAmbiguousExecutionRejection(t *testing.T) {
 	}{
 		{name: "missing chain", mutate: func(c *Catalog) { c.Execution.AnalysisChain = "" }},
 		{name: "missing route", mutate: func(c *Catalog) { c.Execution.ScoreRoute = "" }},
-		{name: "mixed legacy", mutate: func(c *Catalog) { c.SchemaVersion = LegacySchemaVersion }},
-		{name: "missing public hash", mutate: func(c *Catalog) { c.Execution.LocalConfigSHA256 = "" }},
-		{name: "local versions disagree", mutate: func(c *Catalog) { c.Execution.LocalConfigVersion++ }},
-		{name: "local ref disagrees", mutate: func(c *Catalog) {
-			c.Execution.ServerConfigRef = &ConfigRef{Track: "traditional", Version: 8, SHA256: strings.Repeat("d", 64)}
+		{name: "missing execution", mutate: func(c *Catalog) { c.Execution.ModelExecution = "" }},
+		{name: "missing center identity", mutate: func(c *Catalog) { c.Execution.Center = nil }},
+		{name: "zero center identity", mutate: func(c *Catalog) { c.Execution.Center = &CenterExecutionIdentity{} }},
+		{name: "bad center hash", mutate: func(c *Catalog) { c.Execution.Center.SnapshotSHA256 = strings.Repeat("g", 64) }},
+		{name: "stream chain on batch schema", mutate: func(c *Catalog) {
+			c.Execution = centerExecutionFromSnapshot(centerSnapshotFixture(domain.AnalysisChainAudioTextStreamV1))
 		}},
-		{name: "cloud loopback", mutate: func(c *Catalog) { c.Execution.ModelExecution = domain.ModelExecutionCloud }},
-		{name: "remote vision", mutate: func(c *Catalog) { c.Execution.LocalVision.BaseURL = "https://example.com/v1" }},
-		{name: "vision query", mutate: func(c *Catalog) { c.Execution.LocalVision.BaseURL = "http://127.0.0.1:11434/v1?key=secret" }},
-		{name: "vision empty query", mutate: func(c *Catalog) { c.Execution.LocalVision.BaseURL = "http://127.0.0.1:11434/v1?" }},
-		{name: "direct versions disagree", mutate: func(c *Catalog) {
-			c.Execution.ModelExecution = domain.ModelExecutionCloud
-			c.Execution.ScoreRoute = domain.ScoreRouteDirect
-			c.Execution.LocalVision = nil
-			c.Execution.LocalConfigVersion++
-		}},
+		{name: "legacy schema", mutate: func(c *Catalog) { c.SchemaVersion = 1 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			invalid := audioTextCatalog("audio-task")
+			invalid := validCatalog("center-task")
 			test.mutate(&invalid)
-			if err := invalid.Validate(); !errors.Is(err, ErrAmbiguousExecution) {
-				t.Fatalf("expected ambiguous execution, got %v", err)
+			if err := invalid.Validate(); err == nil {
+				t.Fatal("invalid center catalog accepted")
 			}
 		})
 	}
 }
 
-func TestEveryAudioTextExecutionFieldParticipatesInResumeIdentity(t *testing.T) {
+func TestEveryCenterExecutionFieldParticipatesInResumeIdentity(t *testing.T) {
 	store := NewStore(t.TempDir())
-	value := audioTextCatalog("audio-task")
+	value := validCatalog("center-task")
 	if err := store.Create(value); err != nil {
 		t.Fatal(err)
 	}
@@ -135,19 +110,18 @@ func TestEveryAudioTextExecutionFieldParticipatesInResumeIdentity(t *testing.T) 
 		{name: "chain", mutate: func(e *Execution) { e.AnalysisChain = domain.AnalysisChainLegacyContactSheetV1 }},
 		{name: "audio schema", mutate: func(e *Execution) { e.AudioFeatureSchema = "changed" }},
 		{name: "prompt", mutate: func(e *Execution) { e.PromptVersion = "changed" }},
-		{name: "execution", mutate: func(e *Execution) { e.ModelExecution = domain.ModelExecutionCloud }},
-		{name: "route", mutate: func(e *Execution) { e.ScoreRoute = domain.ScoreRouteDirect }},
-		{name: "config version", mutate: func(e *Execution) { e.LocalConfigVersion++ }},
-		{name: "config hash", mutate: func(e *Execution) { e.LocalConfigSHA256 = strings.Repeat("f", 64) }},
-		{name: "vision model", mutate: func(e *Execution) { e.LocalVision.Model = "changed" }},
-		{name: "vision endpoint", mutate: func(e *Execution) { e.LocalVision.BaseURL = "http://localhost:11434/v1" }},
-		{name: "vision disabled", mutate: func(e *Execution) { e.LocalVision = nil }},
+		{name: "execution", mutate: func(e *Execution) { e.ModelExecution = "cloud" }},
+		{name: "route", mutate: func(e *Execution) { e.ScoreRoute = "direct" }},
+		{name: "snapshot hash", mutate: func(e *Execution) { e.Center.SnapshotSHA256 = strings.Repeat("f", 64) }},
+		{name: "export duration", mutate: func(e *Execution) { e.Center.Export.DurationSec-- }},
+		{name: "export policy version", mutate: func(e *Execution) { e.Center.Export.PolicyRef.Version++ }},
+		{name: "center removed", mutate: func(e *Execution) { e.Center = nil }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			execution := value.Execution
-			vision := *execution.LocalVision
-			execution.LocalVision = &vision
+			center := *execution.Center
+			execution.Center = &center
 			test.mutate(&execution)
 			if _, err := store.Resume(value.TaskID, value.InputFingerprint, execution); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("changed execution resumed: %v", err)
@@ -156,27 +130,46 @@ func TestEveryAudioTextExecutionFieldParticipatesInResumeIdentity(t *testing.T) 
 	}
 }
 
-func TestLegacyWireRejectsExplicitZeroValueNewFields(t *testing.T) {
-	for _, test := range []struct {
-		name  string
-		field string
-		value any
-	}{
-		{name: "empty chain", field: "analysis_chain", value: ""},
-		{name: "zero local version", field: "local_config_version", value: 0},
-		{name: "null vision", field: "local_vision", value: nil},
+// TestHistoricalExecutionIdentitiesAreNotRepresentable 钉住断代边界:旧直连/云端
+// 执行身份与旧 wire 字段一律不可表达,历史目录不得被静默升级或迁移。
+func TestHistoricalExecutionIdentitiesAreNotRepresentable(t *testing.T) {
+	for _, execution := range []domain.ModelExecution{"local", "cloud", "center"} {
+		for _, route := range []domain.ScoreRoute{"loopback", "highlight_api", "direct", "center"} {
+			if execution == domain.ModelExecutionCenter && route == domain.ScoreRouteCenter {
+				continue
+			}
+			t.Run(string(execution)+"/"+string(route), func(t *testing.T) {
+				value := validCatalog("historical-task")
+				value.Execution.ModelExecution, value.Execution.ScoreRoute = execution, route
+				if err := value.Validate(); !errors.Is(err, ErrAmbiguousExecution) {
+					t.Fatalf("historical execution accepted: %v", err)
+				}
+			})
+		}
+	}
+	for _, field := range []string{
+		"server_config_ref", "development_config_version", "secret_revision",
+		"local_config_version", "local_config_sha256", "local_vision",
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			data, err := json.Marshal(validCatalog("legacy-task"))
+		t.Run("wire/"+field, func(t *testing.T) {
+			data, err := json.Marshal(validCatalog("historical-task"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			var decoded map[string]any
-			if err := json.Unmarshal(data, &decoded); err != nil {
+			var envelope map[string]json.RawMessage
+			if err := json.Unmarshal(data, &envelope); err != nil {
 				t.Fatal(err)
 			}
-			decoded["execution"].(map[string]any)[test.field] = test.value
-			data, err = json.Marshal(decoded)
+			var execution map[string]json.RawMessage
+			if err := json.Unmarshal(envelope["execution"], &execution); err != nil {
+				t.Fatal(err)
+			}
+			execution[field] = json.RawMessage(`1`)
+			envelope["execution"], err = json.Marshal(execution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err = json.Marshal(envelope)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,10 +177,31 @@ func TestLegacyWireRejectsExplicitZeroValueNewFields(t *testing.T) {
 			if err := os.WriteFile(store.Path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.Load(); !errors.Is(err, ErrAmbiguousExecution) {
-				t.Fatalf("explicit new field accepted: %v", err)
+			if _, err := store.Load(); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("removed wire field %q accepted: %v", field, err)
 			}
 		})
+	}
+}
+
+func TestExecutionIdentityContainsNoSecretOrMediaFields(t *testing.T) {
+	for _, modelType := range []reflect.Type{reflect.TypeOf(Execution{}), reflect.TypeOf(CenterExecutionIdentity{})} {
+		for _, field := range reflect.VisibleFields(modelType) {
+			switch field.Name {
+			case "APIKey", "ApiKey", "Secret", "SecretKey", "SecretRevision", "ContactSheetPath", "Image", "ImageBase64", "WAVPath", "AudioPath", "BaseURL", "Provider", "Model":
+				t.Fatalf("%s contains forbidden secret/media/direct-route field %s", modelType, field.Name)
+			}
+		}
+	}
+	data, err := json.Marshal(validCatalog("center-task").Execution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lower := strings.ToLower(string(data))
+	for _, forbidden := range []string{"api_key", "authorization", "contact_sheet", "data:image", "base64", "wav_path", "plaintext", "base_url", "provider", "secret_revision"} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("execution serialized forbidden material %q: %s", forbidden, data)
+		}
 	}
 }
 
@@ -224,13 +238,17 @@ func TestConcurrentCatalogCreateCommitsOnlyOneImmutableFile(t *testing.T) {
 	}
 }
 
-func TestLegacyCatalogBytesAreNotMigrated(t *testing.T) {
+func TestCatalogBytesAreNotMigratedOnLoad(t *testing.T) {
 	store := NewStore(t.TempDir())
-	value := validCatalog("legacy-task")
+	value := validCatalog("center-task")
 	if err := store.Create(value); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeInfo, err := os.Stat(store.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,8 +259,12 @@ func TestLegacyCatalogBytesAreNotMigrated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(before) != string(after) || strings.Contains(string(after), "analysis_chain") {
-		t.Fatalf("legacy catalog was migrated: %s", after)
+	afterInfo, err := os.Stat(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) || !beforeInfo.ModTime().Equal(afterInfo.ModTime()) {
+		t.Fatalf("catalog was rewritten on load: %s", after)
 	}
 }
 
@@ -254,8 +276,10 @@ func TestCatalogRejectsCorruptionUnsafePathsAndIdentityMismatch(t *testing.T) {
 		{name: "sequence", mutate: func(c *Catalog) { c.Selected[0].Seq = 2 }},
 		{name: "absolute raw", mutate: func(c *Catalog) { c.Selected[0].RawRelativePath = `C:\temp\raw.mp4` }},
 		{name: "parent raw", mutate: func(c *Catalog) { c.Selected[0].RawRelativePath = "../raw.mp4" }},
-		{name: "wrong track", mutate: func(c *Catalog) { c.Execution.ServerConfigRef.Track = "v3" }},
 		{name: "bad range", mutate: func(c *Catalog) { c.Selected[0].EndSec = c.Selected[0].StartSec }},
+		{name: "empty task", mutate: func(c *Catalog) { c.TaskID = " " }},
+		{name: "wrong mode", mutate: func(c *Catalog) { c.TaskMode = "traditional" }},
+		{name: "bad fingerprint", mutate: func(c *Catalog) { c.InputFingerprint = "short" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value := validCatalog("task")
@@ -269,7 +293,7 @@ func TestCatalogRejectsCorruptionUnsafePathsAndIdentityMismatch(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(store.Path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{`{"schema_version":1} trailing`, `{"schema_version":1,"unknown":true}`, `{"schema_version":2,"api_key":"secret"}`} {
+	for _, body := range []string{`{"schema_version":2} trailing`, `{"schema_version":2,"unknown":true}`, `{"schema_version":2,"api_key":"secret"}`} {
 		if err := os.WriteFile(store.Path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

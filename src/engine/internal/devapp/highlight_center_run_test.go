@@ -953,7 +953,7 @@ func TestCenterRunStreamingAnalysisFailureDoesNotPublishCompletion(t *testing.T)
 	projection := localhighlight.Config{AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1), Analysis: snapshot.Analysis}
 	err := s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), nil, identity, []domain.Episode{},
-		pipeline.Dependencies{}, projection, &snapshot, nil, nil)
+		pipeline.Dependencies{}, projection, snapshot, nil, nil)
 	if err == nil {
 		t.Fatal("invalid analysis dependencies accepted")
 	}
@@ -1025,7 +1025,7 @@ func TestCenterRunStreamingCompletionBoundary(t *testing.T) {
 			events := make(chan engine.Event, 256)
 			err = s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 				engine.NewHighlightProgressEmitter(events), dependencies.Media.(highlightTaskMedia), identity,
-				[]domain.Episode{}, dependencies, projection, &snapshot, nil, nil)
+				[]domain.Episode{}, dependencies, projection, snapshot, nil, nil)
 			close(events)
 			var collected []engine.Event
 			for event := range events {
@@ -1042,6 +1042,9 @@ func TestCenterRunStreamingCompletionBoundary(t *testing.T) {
 			}
 			if scenario != "actual_plan_error" && !strings.Contains(err.Error(), "highlight_output_shortfall") {
 				t.Fatalf("中心任务缺口须如实报错: %v", err)
+			}
+			if scenario == "analysis_error" && !strings.Contains(err.Error(), "streaming analysis requires audio preparation and analysis") {
+				t.Fatalf("analysis failure was replaced: %v", err)
 			}
 		})
 	}

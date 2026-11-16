@@ -129,7 +129,7 @@ func TestLegacyManifestContinuesWithoutSchemaMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifestPath := filepath.Join(outDir, "highlights.json")
-	legacy, err := json.Marshal(Manifest{SchemaVersion: catalog.LegacySchemaVersion, TaskID: "legacy", Highlights: []Highlight{}})
+	legacy, err := json.Marshal(Manifest{SchemaVersion: legacyManifestSchemaVersion, TaskID: "legacy", Highlights: []Highlight{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestLegacyManifestContinuesWithoutSchemaMigration(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.SchemaVersion != catalog.LegacySchemaVersion || len(manifest.Highlights) != 1 {
+	if manifest.SchemaVersion != legacyManifestSchemaVersion || len(manifest.Highlights) != 1 {
 		t.Fatalf("legacy manifest was not preserved: %+v", manifest)
 	}
 }

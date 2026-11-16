@@ -6,6 +6,8 @@ import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'highlight_center_snapshot_test.dart' show policyJson;
+
 void main() {
   test('getPath/setPath 嵌套读写', () {
     final cfg = <String, dynamic>{
@@ -47,10 +49,10 @@ void main() {
     expect(highlight.overallPct, 0.75);
   });
 
-  test('字段定义覆盖:七个配置页 155 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:七个配置页 154 个字段,并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 155);
+    expect(total, 154);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -113,7 +115,7 @@ void main() {
         ]));
     final dedup = configPages.singleWhere((p) => p.navId == 'dedup');
     final dedupFields = dedup.groups.expand((g) => g.fields).toList();
-    expect(dedupFields.length, 80);
+    expect(dedupFields.length, 79);
     expect(dedupFields.map((f) => f.key),
         isNot(contains('overlay.top_band.enabled')));
     final fps = dedupFields.indexWhere((f) => f.key == 'dedup.temporal_processing.frame_rate_candidates_fps');
@@ -255,8 +257,8 @@ void main() {
     expect(bodies[1]['task_mode'], 'highlight');
   });
 
-  test('高光任务只从 params_json 快照投影执行位置,矛盾快照明确 ambiguous', () {
-    Map<String, dynamic> snapshot(
+  test('高光任务只从 params_json 快照投影身份分类,历史执行档一律只读 legacy', () {
+    Map<String, dynamic> legacy(
       String execution,
       String route,
       String provider, {
@@ -287,73 +289,72 @@ void main() {
             },
         };
 
-    final local = TaskInfo.fromJson({
-      'id': 1,
-      'task_mode': 'highlight',
-      'params_json': jsonEncode({
-        'highlight': snapshot('local', 'loopback', 'local', vision: true),
-      }),
-    });
-    expect(local.highlightSnapshot!.ambiguous, isFalse);
-    expect(local.highlightSnapshot!.localVisionEnabled, isTrue);
-    expect(local.highlightSnapshot!.modelExecution, 'local');
-    expect(local.highlightSnapshot!.version, 12);
+    // 身份矩阵已删除:local/cloud、视觉开关与矛盾组合都不再判 ambiguous,
+    // 一律只读 legacy,续跑拒绝由引擎稳定码承担。
+    for (final identity in [
+      ('local', 'loopback', 'local', true),
+      ('cloud', 'direct', 'volcano', false),
+      ('cloud', 'direct', 'volcano', true),
+      ('local', 'direct', 'volcano', false),
+    ]) {
+      final task = TaskInfo.fromJson({
+        'id': 1,
+        'task_mode': 'highlight',
+        'params_json': jsonEncode({
+          'highlight': legacy(identity.$1, identity.$2, identity.$3,
+              vision: identity.$4),
+        }),
+      });
+      expect(task.highlightSnapshot!.isLegacy, isTrue, reason: '$identity');
+      expect(task.highlightSnapshot!.isAmbiguous, isFalse, reason: '$identity');
+      expect(task.highlightSnapshot!.version, 12);
+      expect(task.hasAmbiguousHighlightSnapshot, isFalse, reason: '$identity');
+    }
 
-    final cloud = TaskInfo.fromJson({
+    final center = TaskInfo.fromJson({
       'id': 2,
       'task_mode': 'highlight',
       'params_json': jsonEncode({
-        'highlight': snapshot('cloud', 'direct', 'volcano'),
+        'highlight_center_execution': {
+          'schema': 2,
+          'model_execution': 'center',
+          'score_route': 'center',
+          'analysis_chain': 'audio_text_stream_v1',
+          'audio_feature_schema': 'audio_features_v1',
+          'prompt_version': 'audio_text_prompt_v1',
+          'vision_enabled': false,
+          'export': {'duration_sec': 37, ...policyJson()},
+        },
       }),
     });
-    expect(cloud.highlightSnapshot!.modelExecution, 'cloud');
-    expect(cloud.highlightSnapshot!.localVisionEnabled, isFalse);
+    expect(center.highlightSnapshot!.isCenter, isTrue);
+    expect(center.highlightSnapshot!.frozenExport?.durationSec, 37);
+    expect(center.hasAmbiguousHighlightSnapshot, isFalse);
 
-    final cloudWithLocalVision = TaskInfo.fromJson({
-      'id': 4,
-      'task_mode': 'highlight',
-      'params_json': jsonEncode({
-        'highlight': snapshot('cloud', 'direct', 'volcano', vision: true),
-      }),
-    });
-    expect(cloudWithLocalVision.hasAmbiguousHighlightSnapshot, isTrue);
-
-    final ambiguous = TaskInfo.fromJson({
-      'id': 3,
-      'task_mode': 'highlight',
-      'params_json': jsonEncode({
-        'highlight': snapshot('local', 'direct', 'volcano'),
-      }),
-    });
-    expect(ambiguous.hasAmbiguousHighlightSnapshot, isTrue);
+    // 缺快照与坏快照仍判 ambiguous:不能拿当前全局配置顶替。
     expect(TaskInfo.fromJson(const {'task_mode': 'highlight'})
         .hasAmbiguousHighlightSnapshot, isTrue);
+    expect(TaskInfo.fromJson({
+      'task_mode': 'highlight',
+      'params_json': jsonEncode({'highlight': 'not-a-map'}),
+    }).hasAmbiguousHighlightSnapshot, isTrue);
   });
 
-  test('fake 后端:本地/云端创建续跑快照固定且普通任务请求不变', () async {
-    var execution = 'local';
+  test('fake 后端:中心创建续跑快照固定且普通任务请求不变', () async {
     var nextId = 0;
     final tasks = <int, Map<String, dynamic>>{};
     final createBodies = <Map<String, dynamic>>[];
     final runBodies = <String>[];
 
-    Map<String, dynamic> highlightSnapshot(int version, String route) => {
-          'version': version,
-          'analysis_chain': 'audio_text_v1',
+    Map<String, dynamic> centerSnapshot() => {
+          'schema': 2,
+          'model_execution': 'center',
+          'score_route': 'center',
+          'analysis_chain': 'audio_text_stream_v1',
           'audio_feature_schema': 'audio_features_v1',
           'prompt_version': 'audio_text_prompt_v1',
-          'model_execution': route,
-          'score_route': route == 'local' ? 'loopback' : 'direct',
-          'scoring': {
-            'provider': route == 'local' ? 'local' : 'deepseek',
-            'base_url': route == 'local'
-                ? 'http://127.0.0.1:11434/v1'
-                : 'https://api.deepseek.com/v1',
-            'model': route == 'local' ? 'qwen2.5:7b' : 'deepseek-chat',
-            'timeout_sec': 120,
-            'vision_enabled': false,
-          },
-          'secret_revision': 'revision-$version',
+          'vision_enabled': false,
+          'export': {'duration_sec': 37, ...policyJson()},
         };
 
     final client = EngineClient(httpClient: MockClient((request) async {
@@ -369,7 +370,7 @@ void main() {
           'target': body['target'],
           'task_mode': highlight ? 'highlight' : 'standard',
           'params_json': jsonEncode({
-            if (highlight) 'highlight': highlightSnapshot(20 + id, execution),
+            if (highlight) 'highlight_center_execution': centerSnapshot(),
           }),
         };
         tasks[id] = task;
@@ -388,33 +389,32 @@ void main() {
     client.attach('http://127.0.0.1:34567', 'token');
     addTearDown(client.dispose);
 
-    final local = await client.createTask(
-      name: 'local',
+    final first = await client.createTask(
+      name: 'center-a',
       srcDir: r'W:\src',
       target: 2,
       taskMode: TaskMode.highlight,
     );
-    expect(local.highlightSnapshot!.modelExecution, 'local');
-    execution = 'cloud';
-    expect(await client.runTask(local.id), 'started');
-    final resumedLocal = await client.taskDetail(local.id);
-    expect(resumedLocal.highlightSnapshot!.modelExecution, 'local');
-    expect(resumedLocal.highlightSnapshot!.version, local.highlightSnapshot!.version);
-    expect(resumedLocal.highlightSnapshot!.modelExecution,
-        local.highlightSnapshot!.modelExecution);
+    expect(first.highlightSnapshot!.isCenter, isTrue);
+    expect(await client.runTask(first.id), 'started');
+    final resumedFirst = await client.taskDetail(first.id);
+    expect(resumedFirst.highlightSnapshot!.isCenter, isTrue);
+    expect(resumedFirst.highlightSnapshot!.frozenExport?.durationSec,
+        first.highlightSnapshot!.frozenExport?.durationSec);
+    expect(resumedFirst.highlightSnapshot!.analysisChain,
+        first.highlightSnapshot!.analysisChain);
 
-    final cloud = await client.createTask(
-      name: 'cloud',
+    final second = await client.createTask(
+      name: 'center-b',
       srcDir: r'W:\src',
       target: 2,
       taskMode: TaskMode.highlight,
     );
-    expect(cloud.highlightSnapshot!.modelExecution, 'cloud');
-    execution = 'local';
-    expect(await client.runTask(cloud.id), 'started');
-    final resumedCloud = await client.taskDetail(cloud.id);
-    expect(resumedCloud.highlightSnapshot!.modelExecution, 'cloud');
-    expect(resumedCloud.highlightSnapshot!.version, cloud.highlightSnapshot!.version);
+    expect(second.highlightSnapshot!.isCenter, isTrue);
+    expect(await client.runTask(second.id), 'started');
+    final resumedSecond = await client.taskDetail(second.id);
+    expect(resumedSecond.highlightSnapshot!.frozenExport?.durationSec,
+        second.highlightSnapshot!.frozenExport?.durationSec);
 
     final ordinary = await client.createTask(srcDir: r'W:\src', target: 3);
     expect(ordinary.isHighlight, isFalse);

@@ -311,7 +311,7 @@ void main() {
     expect(find.text(kDepsCenterLabels[DepsCenter.resource]!), findsNWidgets(2));
     expect(find.text(kDepsCenterLabels[DepsCenter.model]!), findsOneWidget);
     expect(find.text(kDepsCenterLabels[DepsCenter.license]!), findsOneWidget);
-    expect(find.text('资源清单 · 媒体工具链 · 蒙版 / 音色 / 字体'), findsOneWidget);
+    expect(find.text('资源清单 · 媒体工具链 · 蒙版 / 字体'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const Key('deps-ring-resource'))),
       const Size(88, 88),
@@ -453,8 +453,8 @@ void main() {
     for (final id in depsIdsFor(mode)) {
       fake.result(
         id,
-        id == 'sidemodel' ? DepsStatus.fail : DepsStatus.pass,
-        id == 'sidemodel' ? '缺少音色模型' : '',
+        id == 'modelweights' ? DepsStatus.fail : DepsStatus.pass,
+        id == 'modelweights' ? '权重盘点为空' : '',
       );
       await tester.pump();
     }
@@ -464,7 +464,7 @@ void main() {
     _expectTabSelected(tester, DepsCenter.model, true);
     _expectTabSelected(tester, DepsCenter.resource, false);
     expect(_rowText('缺失'), findsOneWidget);
-    expect(find.text('缺少音色模型'), findsOneWidget);
+    expect(find.text('权重盘点为空'), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-fail')), findsOneWidget);
     expect(_tabText(DepsCenter.model, '1 缺失'), findsOneWidget);
     final resLen = depsGroupsFor(mode)[DepsCenter.resource]!.length;
@@ -477,7 +477,7 @@ void main() {
     await _openDialog(tester);
     const mode = WorkMode.traditional;
     for (final id in depsIdsFor(mode)) {
-      fake.result(id, id == 'sidemodel' ? DepsStatus.degraded : DepsStatus.pass);
+      fake.result(id, id == 'modelweights' ? DepsStatus.degraded : DepsStatus.pass);
       await tester.pump();
     }
     fake.doneFrame();
@@ -525,7 +525,7 @@ void main() {
     await tester.tap(find.byKey(const Key('deps-tab-license')));
     await tester.pump();
     for (final id in depsIdsFor(mode)) {
-      fake.result(id, id == 'sidemodel' ? DepsStatus.fail : DepsStatus.pass);
+      fake.result(id, id == 'modelweights' ? DepsStatus.fail : DepsStatus.pass);
       await tester.pump();
     }
     fake.doneFrame();
@@ -618,20 +618,20 @@ void main() {
     await _emitAll(tester, fake, mode, status: {
       'mask': DepsStatus.fail,
       'opencl': DepsStatus.degraded,
-      'sidemodel': DepsStatus.degraded,
-      'voices': DepsStatus.degraded,
+      'modelcenter': DepsStatus.degraded,
+      'modelcomponents': DepsStatus.degraded,
     }, detail: {
       'mask': '缺少 mode1 模板集',
     });
 
     expect(_rowText('缺失'), findsOneWidget);
     expect(find.text('缺少 mode1 模板集'), findsOneWidget);
-    expect(_rowText('降级可用'), findsNWidgets(2));
+    expect(_rowText('降级可用'), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-fail')), findsOneWidget);
     expect(find.text('3 项降级可用 · 不影响开始任务'), findsOneWidget);
     expect(find.byKey(const Key('deps-check-recheck')), findsOneWidget);
     expect(_tabText(DepsCenter.resource, '1 缺失'), findsOneWidget);
-    expect(_tabText(DepsCenter.model, '1 降级'), findsOneWidget);
+    expect(_tabText(DepsCenter.model, '2 降级'), findsOneWidget);
     expect(_tabText(DepsCenter.license, '1/1 通过'), findsOneWidget);
     final total = depsIdsFor(mode).length;
     expect(
@@ -641,10 +641,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('deps-tab-model')));
     await tester.pump();
-    expect(_rowText('降级可用'), findsOneWidget);
+    expect(_rowText('降级可用'), findsNWidgets(2));
     expect(
       tester.widget<Text>(find.byKey(const Key('deps-ring-total-model'))).data,
-      '3/4',
+      '1/3',
     );
   });
 

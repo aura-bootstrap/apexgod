@@ -41,17 +41,27 @@ func (s *countingHighlightSecretStore) Status(ctx context.Context, revision stri
 	return s.MemorySecretStore.Status(ctx, revision)
 }
 
-func validUserLocalHighlightConfig() HighlightConfig {
-	config := DefaultHighlightConfig()
-	config.Scoring.Model = "qwen2.5:7b"
-	return config
+func validUserHighlightConfig() HighlightConfig {
+	return DefaultHighlightConfig()
 }
 
-func validUserCloudHighlightConfig() HighlightConfig {
-	config := validUserLocalHighlightConfig()
-	config.ModelExecution = string(domain.ModelExecutionCloud)
-	config.ScoreRoute = string(domain.ScoreRouteHighlightAPI)
-	config.Scoring.Provider = HighlightProviderDeepSeek
+func centerHighlightSnapshot(config HighlightConfig) HighlightExecutionSnapshot {
+	return HighlightExecutionSnapshot{
+		Local: config.Local, Analysis: config.Analysis,
+		ConfigRef: config.Ref(), AnalysisChain: config.AnalysisChain,
+		AudioFeatureSchema: config.AudioFeatureSchema, PromptVersion: config.PromptVersion,
+		ModelExecution: config.ModelExecution, ScoreRoute: config.ScoreRoute,
+	}
+}
+
+// legacyUserCloudHighlightConfig 构造历史云端档案。cloud/highlight_api 与
+// scoring 子域已是只读 wire 字面量:枚举收敛为 center 单值后,这种身份只能来自
+// 升级前的落盘文件,不可运行,只供解码兼容与 fail-closed 回归。
+func legacyUserCloudHighlightConfig() legacyHighlightConfigWire {
+	config := legacyHighlightConfigDefaults()
+	config.ModelExecution = "cloud"
+	config.ScoreRoute = "highlight_api"
+	config.Scoring.Provider = "deepseek"
 	config.Scoring.BaseURL = "https://api.deepseek.com/v1"
 	config.Scoring.Model = "deepseek-chat"
 	config.SecretRevision = ""
@@ -64,11 +74,11 @@ func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *test
 	secrets := newCountingHighlightSecretStore()
 	manager := NewHighlightConfigManager(root, secrets)
 	initial, set, err := manager.Load(ctx)
-	if err != nil || set || initial.Version != 0 || initial.ModelExecution != string(domain.ModelExecutionLocal) || initial.ScoreRoute != string(domain.ScoreRouteLoopback) || initial.Scoring.BaseURL != HighlightLocalBaseURL || initial.Scoring.Model != "" {
+	if err != nil || set || initial.Version != 0 || initial.ModelExecution != string(domain.ModelExecutionCenter) || initial.ScoreRoute != string(domain.ScoreRouteCenter) {
 		t.Fatalf("全新默认配置错误: %+v set=%t err=%v", initial, set, err)
 	}
 	if _, err := manager.Snapshot(ctx); err == nil {
-		t.Fatal("未保存且模型名为空的默认配置不得启动任务")
+		t.Fatal("未保存的默认配置不得启动任务")
 	}
 
 	legacy := legacyHighlightConfigDefaults()
@@ -76,8 +86,11 @@ func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *test
 	legacy.Scoring.Model = "legacy-cloud-model"
 	writeHighlightArchive(t, root, legacy)
 	loaded, set, err := manager.Load(ctx)
-	if err != nil || set || loaded.Version != 7 || loaded.ModelExecution != string(domain.ModelExecutionCloud) || loaded.Scoring.Model != "legacy-cloud-model" || loaded.Scoring.Provider != HighlightProviderVolcano {
+	if err != nil || set || loaded.Version != 7 || loaded.ModelExecution != "cloud" || loaded.ScoreRoute != "highlight_api" {
 		t.Fatalf("已有 cloud 被迁移或丢失: %+v set=%t err=%v", loaded, set, err)
+	}
+	if err := loaded.Validate(); err == nil {
+		t.Fatal("历史云端身份仍可运行")
 	}
 	if _, err := manager.Snapshot(ctx); err == nil || !strings.Contains(err.Error(), "旧视觉配置") {
 		t.Fatalf("legacy 当前配置不得用于新任务: %v", err)
@@ -87,20 +100,17 @@ func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *test
 	}
 }
 
-func TestHighlightConfigLocalKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.T) {
+func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	secrets := newCountingHighlightSecretStore()
 	manager := NewHighlightConfigManager(root, secrets)
-	first, set, err := manager.Save(ctx, validUserLocalHighlightConfig(), "")
+	first, set, err := manager.Save(ctx, validUserHighlightConfig(), "")
 	if err != nil || set || first.Version != 1 || first.SecretRevision != "" {
-		t.Fatalf("无 Key 本地保存失败: %+v set=%t err=%v", first, set, err)
+		t.Fatalf("无 Key 保存失败: %+v set=%t err=%v", first, set, err)
 	}
 	if snapshot, err := manager.Snapshot(ctx); err != nil || snapshot.SecretRevision != "" {
-		t.Fatalf("无 Key 本地配置不可启动: %+v err=%v", snapshot, err)
-	}
-	if plaintext, err := manager.ResolveSecret(ctx, first); err != nil || plaintext != nil || secrets.gets != 0 {
-		t.Fatalf("空 Key 被错误解析或回退: %q err=%v", plaintext, err)
+		t.Fatalf("无 Key 配置不可启动: %+v err=%v", snapshot, err)
 	}
 	second, set, err := manager.Save(ctx, first, "sk-fixed-old")
 	if err != nil || !set || second.Version != 2 || second.SecretRevision == "" || second.SecretRevision == first.SecretRevision {
@@ -114,20 +124,20 @@ func TestHighlightConfigLocalKeyLifecycleCanonicalVersionAndFixedSnapshot(t *tes
 	if second.Ref().SHA256 != withoutSecret.Ref().SHA256 {
 		t.Fatal("秘密 revision 进入 canonical SHA-256")
 	}
-	pathChanged := second
-	pathChanged.Local.WhisperModelPath = `W:\private\models\whisper.bin`
-	if second.Ref().SHA256 != pathChanged.Ref().SHA256 {
-		t.Fatal("本机媒体路径进入 canonical SHA-256")
+	exportChanged := second
+	exportChanged.Export = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 40}}
+	if second.Ref().SHA256 != exportChanged.Ref().SHA256 {
+		t.Fatal("本地导出覆盖进入 canonical SHA-256")
 	}
-	modelChanged := second
-	modelChanged.Scoring.Model = "qwen2.5:14b"
-	if second.Ref().SHA256 == modelChanged.Ref().SHA256 {
-		t.Fatal("模型变化未改变 canonical SHA-256")
+	analysisChanged := second
+	analysisChanged.Analysis.CandidateTargetSec = 14
+	if second.Ref().SHA256 == analysisChanged.Ref().SHA256 {
+		t.Fatal("公开执行参数变化未改变 canonical SHA-256")
 	}
 	thresholdChanged := second
 	thresholdChanged.Local.SceneThreshold = 0.4
 	if second.Ref().SHA256 == thresholdChanged.Ref().SHA256 {
-		t.Fatal("公开执行参数未纳入 canonical SHA-256")
+		t.Fatal("本机场景阈值未纳入 canonical SHA-256")
 	}
 
 	params, err := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 2)
@@ -138,41 +148,40 @@ func TestHighlightConfigLocalKeyLifecycleCanonicalVersionAndFixedSnapshot(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	frozen.Local.WhisperCLIPath = `W:\private\whisper-cli.exe`
-	frozen.Local.WhisperModelPath = `W:\private\ggml-small.bin`
-	frozen.Local.VADModelPath = `W:\private\ggml-silero.bin`
-	updated, err := WithLocalHighlightExecution(string(params), frozen)
+	updated, err := WithCenterSnapshotHighlightExecution(string(params), frozen)
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := HighlightExecutionFromTask(updated)
 	if err != nil || snapshot == nil {
-		t.Fatalf("本地快照不可读: %+v err=%v", snapshot, err)
+		t.Fatalf("中心快照不可读: %+v err=%v", snapshot, err)
 	}
-	if snapshot.LocalConfigVersion != 2 || snapshot.LocalConfigSHA256 != snapshot.ConfigRef.SHA256 || snapshot.ModelExecution != string(domain.ModelExecutionLocal) || snapshot.ScoreRoute != string(domain.ScoreRouteLoopback) || snapshot.ConfigRef.SecretRevision != second.SecretRevision {
-		t.Fatalf("本地执行身份未固化: %+v", snapshot)
+	if snapshot.ModelExecution != string(domain.ModelExecutionCenter) || snapshot.ScoreRoute != string(domain.ScoreRouteCenter) || snapshot.ConfigRef.SecretRevision != second.SecretRevision {
+		t.Fatalf("中心执行身份未固化: %+v", snapshot)
 	}
 	if snapshot.Local != frozen.Local {
-		t.Fatalf("高光管理器的本机 Whisper 配置被普通任务配置覆盖: got=%+v want=%+v", snapshot.Local, frozen.Local)
+		t.Fatalf("高光管理器的本机媒体配置被普通任务配置覆盖: got=%+v want=%+v", snapshot.Local, frozen.Local)
 	}
 	if strings.Contains(updated, "sk-fixed-old") || strings.Contains(updated, "api_key") {
 		t.Fatalf("快照泄漏秘密: %s", updated)
 	}
 
 	global := second
-	global.Scoring.BaseURL = "http://localhost:9999/v1"
-	global.Scoring.Model = "changed-global-model"
+	global.Analysis.CandidateTargetSec = 14
 	third, set, err := manager.Save(ctx, global, "sk-new-global")
 	if err != nil || !set || third.Version != 3 || third.SecretRevision == second.SecretRevision {
 		t.Fatalf("全局轮换保存失败: %+v set=%t err=%v", third, set, err)
 	}
-	plaintext, err := manager.ResolveSecret(ctx, snapshot.ModelConfig())
-	if err != nil || string(plaintext) != "sk-fixed-old" {
-		t.Fatalf("续跑秘密被全局轮换污染: %q err=%v", plaintext, err)
+	// 续跑身份固定在快照里:全局轮换既不改快照的公开参数,也不改其秘密修订。
+	if snapshot.Analysis != second.Analysis || snapshot.ConfigRef.SecretRevision != second.SecretRevision {
+		t.Fatalf("续跑参数/revision 被全局轮换污染: %+v", snapshot)
 	}
-	clear(plaintext)
-	if snapshot.Scoring.BaseURL != second.Scoring.BaseURL || snapshot.Scoring.Model != second.Scoring.Model || len(secrets.getRevs) != 1 || secrets.getRevs[0] != second.SecretRevision {
-		t.Fatalf("续跑端点/模型/revision 未固定: %+v reads=%v", snapshot.Scoring, secrets.getRevs)
+	if snapshot.ModelConfig().SecretRevision != second.SecretRevision {
+		t.Fatalf("ModelConfig 未携带固定修订: %+v", snapshot.ModelConfig())
+	}
+	// 明文解析归中心:配置管理器只写修订与查状态,绝不读取明文。
+	if secrets.gets != 0 || len(secrets.getRevs) != 0 {
+		t.Fatalf("配置管理器读取了秘密明文: gets=%d revs=%v", secrets.gets, secrets.getRevs)
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -185,13 +194,13 @@ func TestHighlightConfigLocalKeyLifecycleCanonicalVersionAndFixedSnapshot(t *tes
 	}
 }
 
-func TestHighlightConfigCloudSaveUsesNoDeviceSecretAndSnapshotFreezesServerRef(t *testing.T) {
+func TestLegacyCloudArchiveLoadsWithoutDeviceSecretAndSaveRejects(t *testing.T) {
 	ctx := context.Background()
 	secrets := newCountingHighlightSecretStore()
 	root := t.TempDir()
 	manager := NewHighlightConfigManager(root, secrets)
-	cloud := validUserCloudHighlightConfig()
-	// 云端档只以历史档案形式存在:落盘构造,保存入口已收敛本地身份。
+	cloud := legacyUserCloudHighlightConfig()
+	// 云端档只以历史档案形式存在:落盘构造,保存入口已收敛中心身份。
 	cloud.Version = 1
 	writeHighlightArchive(t, root, cloud)
 	saved, err := manager.LoadPublic()
@@ -201,42 +210,28 @@ func TestHighlightConfigCloudSaveUsesNoDeviceSecretAndSnapshotFreezesServerRef(t
 	if secrets.puts != 0 || secrets.gets != 0 || secrets.status != 0 {
 		t.Fatalf("云端历史档读取触碰本机秘密: puts=%d gets=%d status=%d", secrets.puts, secrets.gets, secrets.status)
 	}
-	// 保存入口把历史云端档收敛为内置本地身份,此后本机 Provider Key 合法;
-	// 云端档只以历史档案形式存在,不再经保存入口产生。
-	converged, set, err := manager.Save(ctx, cloud, "sk-local-after-revision")
-	if err != nil || !set || converged.ModelExecution != string(domain.ModelExecutionLocal) || converged.ScoreRoute != string(domain.ScoreRouteLoopback) {
-		t.Fatalf("历史云端档保存未收敛本地身份: %+v set=%t err=%v", converged, set, err)
+	if err := saved.Validate(); err == nil {
+		t.Fatal("历史云端身份仍可表达")
 	}
-
-	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)
-	saved.Local.WhisperCLIPath = `W:\private\whisper-cli.exe`
-	saved.Local.WhisperModelPath = `W:\private\ggml-small.bin`
-	ref := HighlightConfigRef{Track: "traditional", Version: 9, SHA256: strings.Repeat("ab", 32), SecretRevision: "server-revision-9"}
-	updated, err := WithCloudHighlightExecution(string(params), saved, saved.Local, ref)
-	if err != nil {
-		t.Fatal(err)
+	// 历史档原样回存必须被拒:链不是音频文本,身份不是中心。
+	if _, _, err := manager.Save(ctx, saved, "sk-must-not-write"); err == nil {
+		t.Fatal("历史云端档被静默保存")
 	}
-	snapshot, err := HighlightExecutionFromTask(updated)
-	if err != nil || snapshot == nil || snapshot.ConfigRef != ref || snapshot.ModelExecution != string(domain.ModelExecutionCloud) || snapshot.ScoreRoute != string(domain.ScoreRouteHighlightAPI) || snapshot.LocalConfigVersion != 0 || snapshot.ModelConfig().SecretRevision != "" {
-		t.Fatalf("云端服务器引用/本机秘密边界错误: %+v err=%v", snapshot, err)
+	if secrets.puts != 0 {
+		t.Fatalf("拒绝前写入了秘密: puts=%d", secrets.puts)
 	}
-	if snapshot.Local != saved.Local {
-		t.Fatalf("云端任务未固化本机 Whisper 配置: got=%+v want=%+v", snapshot.Local, saved.Local)
-	}
-	legacy := saved
-	legacy.AnalysisChain = ""
-	legacy.AudioFeatureSchema = ""
-	legacy.PromptVersion = ""
-	if _, err := WithCloudHighlightExecution(string(params), legacy, saved.Local, ref); err == nil {
-		t.Fatal("legacy 当前配置不得固化为新云端任务")
+	// 显式保存音频文本档才收敛到中心身份。
+	converged, set, err := manager.Save(ctx, validUserHighlightConfig(), "sk-center-after-revision")
+	if err != nil || !set || converged.ModelExecution != string(domain.ModelExecutionCenter) || converged.ScoreRoute != string(domain.ScoreRouteCenter) {
+		t.Fatalf("显式保存未收敛中心身份: %+v set=%t err=%v", converged, set, err)
 	}
 }
 
-func TestHighlightExecutionRejectsAmbiguousAndDirectRoutes(t *testing.T) {
+func TestHighlightExecutionRejectsAmbiguousAndNonCenterRoutes(t *testing.T) {
 	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)
-	local := validUserLocalHighlightConfig()
-	local.Version = 1
-	updated, err := WithLocalHighlightExecution(string(params), local)
+	center := validUserHighlightConfig()
+	center.Version = 1
+	updated, err := WithCenterSnapshotHighlightExecution(string(params), center)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +244,6 @@ func TestHighlightExecutionRejectsAmbiguousAndDirectRoutes(t *testing.T) {
 		func(s *HighlightExecutionSnapshot) { s.ModelExecution = "" },
 		func(s *HighlightExecutionSnapshot) { s.ScoreRoute = "" },
 		func(s *HighlightExecutionSnapshot) { s.AudioFeatureSchema = "" },
-		func(s *HighlightExecutionSnapshot) { s.LocalConfigSHA256 = "" },
 	} {
 		ambiguous := *snapshot
 		mutate(&ambiguous)
@@ -258,106 +252,22 @@ func TestHighlightExecutionRejectsAmbiguousAndDirectRoutes(t *testing.T) {
 			t.Fatalf("含混快照未返回稳定错误: %v", err)
 		}
 	}
-	direct := *snapshot
-	direct.ModelExecution = string(domain.ModelExecutionCloud)
-	direct.ScoreRoute = string(domain.ScoreRouteDirect)
-	direct.LocalConfigVersion = 0
-	direct.LocalConfigSHA256 = ""
-	direct.ConfigRef.SecretRevision = "server-secret"
-	raw, _ := json.Marshal(direct)
-	if _, err := DecodeHighlightExecution(raw); err == nil {
-		t.Fatal("用户版 direct 路由必须拒绝")
-	}
-}
-
-func TestHighlightLocalVisionSecretLifecycleAndFixedSnapshot(t *testing.T) {
-	ctx := context.Background()
-	secrets := newCountingHighlightSecretStore()
-	manager := NewHighlightConfigManager(t.TempDir(), secrets)
-	initial := validUserLocalHighlightConfig()
-	initial.LocalVision.Enabled = true
-	initial.LocalVision.Model = "qwen2.5vl:7b"
-	saved, textSet, visionSet, err := manager.SaveWithKeys(ctx, initial, "sk-text-old", "sk-vision-old")
-	if err != nil || !textSet || !visionSet || saved.SecretRevision == "" || saved.LocalVision.SecretRevision == "" || saved.SecretRevision == saved.LocalVision.SecretRevision {
-		t.Fatalf("双秘密保存失败: %+v text=%t vision=%t err=%v", saved, textSet, visionSet, err)
-	}
-	loaded, textSet, visionSet, err := manager.LoadStatus(ctx)
-	if err != nil || !textSet || !visionSet || loaded.LocalVision != saved.LocalVision {
-		t.Fatalf("双秘密重开状态错误: %+v text=%t vision=%t err=%v", loaded, textSet, visionSet, err)
-	}
-	withoutRevision := saved.LocalVision
-	withoutRevision.SecretRevision = ""
-	if saved.LocalVision.PublicSHA256() != withoutRevision.PublicSHA256() {
-		t.Fatal("视觉秘密 revision 进入公开哈希")
-	}
-	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)
-	frozenJSON, err := WithLocalHighlightExecution(string(params), saved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	frozen, err := HighlightExecutionFromTask(frozenJSON)
-	if err != nil || frozen.LocalVision != saved.LocalVision {
-		t.Fatalf("视觉快照未固定: %+v err=%v", frozen, err)
-	}
-	if strings.Contains(frozenJSON, "sk-text-old") || strings.Contains(frozenJSON, "sk-vision-old") || strings.Contains(frozenJSON, "api_key") {
-		t.Fatalf("视觉任务快照泄漏秘密: %s", frozenJSON)
-	}
-
-	rotated := saved
-	rotated.Scoring.Model = "qwen2.5:14b"
-	rotated.LocalVision.Model = "qwen2.5vl:32b"
-	if _, _, _, err := manager.SaveWithKeys(ctx, rotated, "sk-text-new", "sk-vision-new"); err != nil {
-		t.Fatal(err)
-	}
-	text, err := manager.ResolveSecret(ctx, frozen.ModelConfig())
-	if err != nil || string(text) != "sk-text-old" {
-		t.Fatalf("固定文本秘密被轮换: %q err=%v", text, err)
-	}
-	clear(text)
-	vision, err := manager.ResolveLocalVisionSecret(ctx, frozen.ModelConfig())
-	if err != nil || string(vision) != "sk-vision-old" {
-		t.Fatalf("固定视觉秘密被轮换: %q err=%v", vision, err)
-	}
-	clear(vision)
-	if len(secrets.getRevs) != 2 || secrets.getRevs[0] != saved.SecretRevision || secrets.getRevs[1] != saved.LocalVision.SecretRevision {
-		t.Fatalf("续跑读取了非固定 revision: %v", secrets.getRevs)
-	}
-
-	beforePuts := secrets.puts
-	invalid := rotated
-	invalid.LocalVision.BaseURL = "https://vision.example.com/v1"
-	if _, _, _, err := manager.SaveWithKeys(ctx, invalid, "sk-must-not-write", "sk-must-not-write"); err == nil || !strings.Contains(err.Error(), "local_vision.base_url") {
-		t.Fatalf("非回环视觉端点未被拒绝: %v", err)
-	}
-	cloud := validUserCloudHighlightConfig()
-	if _, _, _, err := manager.SaveWithKeys(ctx, cloud, "", "sk-cloud-vision"); err == nil {
-		t.Fatal("云端视觉 Key 未被拒绝")
-	}
-	if secrets.puts != beforePuts {
-		t.Fatalf("非法配置在拒绝前写入秘密: before=%d after=%d", beforePuts, secrets.puts)
-	}
-}
-
-func TestHighlightWhisperPathsMustBeComplete(t *testing.T) {
-	config := validUserLocalHighlightConfig()
-	config.Local.WhisperCLIPath = `W:\tools\whisper-cli.exe`
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "须同时填写") {
-		t.Fatalf("单独 CLI 路径未被拒绝: %v", err)
-	}
-	config.Local.WhisperModelPath = `W:\models\ggml-small.bin`
-	if err := config.Validate(); err != nil {
-		t.Fatalf("完整 Whisper 路径不应被拒绝: %v", err)
-	}
-	config.Local.WhisperCLIPath = ""
-	config.Local.WhisperModelPath = ""
-	config.Local.VADModelPath = `W:\models\ggml-silero.bin`
-	if err := config.Validate(); err == nil || !strings.Contains(err.Error(), "配置 VAD 前") {
-		t.Fatalf("无 Whisper 的 VAD 路径未被拒绝: %v", err)
+	for _, identity := range []struct{ execution, route string }{
+		{"local", "loopback"},
+		{"cloud", "direct"},
+		{"cloud", "highlight_api"},
+	} {
+		nonCenter := *snapshot
+		nonCenter.ModelExecution, nonCenter.ScoreRoute = identity.execution, identity.route
+		raw, _ := json.Marshal(nonCenter)
+		if _, err := DecodeHighlightExecution(raw); !errors.Is(err, ErrHighlightAmbiguousExecution) {
+			t.Fatalf("非中心身份未返回稳定错误: %+v err=%v", identity, err)
+		}
 	}
 }
 
 func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
-	base := validUserLocalHighlightConfig()
+	base := validUserHighlightConfig()
 	if base.Export != nil {
 		t.Fatal("默认配置不应携带本地导出覆盖")
 	}
@@ -406,7 +316,7 @@ func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
 }
 
 func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
-	base := validUserLocalHighlightConfig()
+	base := validUserHighlightConfig()
 	if base.Analysis.ScoringSelectionDisabled {
 		t.Fatal("默认配置应开启评分选择(反向开关零值)")
 	}

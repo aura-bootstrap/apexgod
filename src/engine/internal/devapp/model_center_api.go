@@ -57,7 +57,6 @@ func (s *server) registerModelCenterRoutes(mux *http.ServeMux) {
 	// Unqualified patterns let handlers reject HEAD as well as other methods.
 	mux.HandleFunc("/api/model-center/status", s.handleModelCenterStatus)
 	mux.HandleFunc("/api/model-center/open", s.handleModelCenterOpen)
-	mux.HandleFunc("/api/model-center/capabilities", s.handleModelCapabilities)
 }
 
 func modelCenterRequest(w http.ResponseWriter, r *http.Request, method string) bool {

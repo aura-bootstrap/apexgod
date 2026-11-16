@@ -32,21 +32,18 @@ func (m *sourceEvidenceMedia) ExportClip(_ context.Context, r media.ExportReques
 }
 func TestPrepareHighlightSourceEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                  string
-		center, reusable, nilCut, stale, wrongRange, fallback bool
-		wantErr                                               bool
+		name                                          string
+		reusable, nilCut, stale, wrongRange, fallback bool
+		wantErr                                       bool
 	}{
-		{name: "center nil even reusable", center: true, reusable: true, nilCut: true, wantErr: true},
-		{name: "center fallback nil export", center: true, nilCut: true, fallback: true},
-		{name: "center fallback nil reuse", center: true, reusable: true, nilCut: true, fallback: true},
-		{name: "stale reusable", center: true, reusable: true, stale: true, wantErr: true},
-		{name: "stale export", center: true, stale: true, wantErr: true},
-		{name: "range mismatch", center: true, reusable: true, wrongRange: true, wantErr: true},
-		{name: "exact export", center: true},
-		{name: "exact reuse", center: true, reusable: true},
-		{name: "legacy nil reuse", nilCut: true, reusable: true},
-		{name: "legacy nil export", nilCut: true},
-		{name: "optional evidence export"},
+		{name: "nil evidence even reusable", reusable: true, nilCut: true, wantErr: true},
+		{name: "fallback nil export", nilCut: true, fallback: true},
+		{name: "fallback nil reuse", reusable: true, nilCut: true, fallback: true},
+		{name: "stale reusable", reusable: true, stale: true, wantErr: true},
+		{name: "stale export", stale: true, wantErr: true},
+		{name: "range mismatch", reusable: true, wrongRange: true, wantErr: true},
+		{name: "exact export"},
+		{name: "exact reuse", reusable: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "source.mp4")
@@ -72,7 +69,7 @@ func TestPrepareHighlightSourceEvidence(t *testing.T) {
 				source.SourceEnd = 4
 			}
 			client := &sourceEvidenceMedia{reusable: tc.reusable}
-			got, err := prepareHighlightSource(context.Background(), client, source, tc.center)
+			got, err := prepareHighlightSource(context.Background(), client, source)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("error=%v wantErr=%v", err, tc.wantErr)
 			}

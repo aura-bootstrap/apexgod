@@ -16,7 +16,6 @@ import (
 	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/generationapi"
-	"fengshen-slicer/engine/internal/dev/timbre"
 	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/shared/textimg"
 )
@@ -27,10 +26,9 @@ type Env struct {
 	ModelCenter func(context.Context) (Snapshot, error) // 只读 integration 接线；nil 明确 degraded
 	Edition     Edition
 	ExeDir      string
-	VoiceDir    string                // 音色库目录(绝对路径直接使用;相对路径相对 ExeDir 解析);空 = "voices"
 	FontsDir    string                // 字体目录;空 = ExeDir/fonts(未安装 assets 清单时的回退)
 	FontPath    string                // 全局字体回落(config env.font);FontsDir 有字体时优先用目录内字体
-	Runner      *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑 + 音色样本 ffprobe 解码
+	Runner      *ffmpeg.Runner        // ffmpeg 成对自检 + OpenCL 最小真跑
 	GenAPI      *generationapi.Client // 生成服务 Health 真实往返 + opencv_haar 正脸检测信号
 	Local       LocalChecks           // dev 版本地能力项闭包(不做远端往返)
 	Assets      assetclient.Assets    // 启动期资源清单解析结果;清单缺失时为 Fallback
@@ -55,8 +53,6 @@ func NewProductionRegistry(env Env) *Registry {
 	r.Register(IDFFmpeg, ffmpegProbe(env.Runner))
 	r.Register(IDOpenCL, openclProbe(env.Runner))
 	r.Register(IDMask, maskProbe(env.ExeDir))
-	r.Register(IDSideModel, sideModelProbe(env.ExeDir))
-	r.Register(IDVoices, voicesProbe(env.Runner, env.ExeDir, env.VoiceDir))
 	r.Register(IDFonts, fontsProbe(fontsDirOrDefault(env), env.FontPath))
 	if env.Edition == EditionDev {
 		r.Register(IDLocalAuth, localProbe("本地授权就绪", env.Local.Auth))
@@ -135,35 +131,6 @@ func decodePNGFile(path string) error {
 	defer f.Close()
 	_, err = png.Decode(f)
 	return err
-}
-
-// sideModelProbe internal/timbre:sidecar 自 2026-11-10 起停止分发,缺席属产品形态
-// (内置 DSP),判 pass;在场才真启动一次 venv python 自检,失败判 degraded 回落 DSP。
-func sideModelProbe(exeDir string) Probe {
-	return func(ctx context.Context) Result {
-		if !timbre.SidecarInstalled(exeDir) {
-			return Result{Status: StatusPass, Detail: "sidecar 不再分发,音色处理使用内置 DSP"}
-		}
-		if err := timbre.SidecarSelfCheck(ctx, exeDir); err != nil {
-			return Result{Status: StatusDegraded, Detail: err.Error() + "(音色处理回落 DSP)"}
-		}
-		return Result{Status: StatusPass, Detail: "sidecar venv python 真启动自检通过"}
-	}
-}
-
-// voicesProbe internal/timbre:解析 exeDir/voices 音色库清单并用 ffprobe 真解码一个样本。
-// 失败判 degraded:音色库属降级项,缺失时 VC 层禁用、人声保持原干声。
-func voicesProbe(runner *ffmpeg.Runner, exeDir, voiceDir string) Probe {
-	if strings.TrimSpace(voiceDir) == "" {
-		voiceDir = "voices"
-	}
-	return func(ctx context.Context) Result {
-		sample, err := timbre.VoicesSelfCheck(ctx, runner, exeDir, voiceDir)
-		if err != nil {
-			return Result{Status: StatusDegraded, Detail: err.Error() + "(语音转换层禁用,人声保持原干声)"}
-		}
-		return Result{Status: StatusPass, Detail: "音色库清单解析 + 样本真解码通过: " + sample}
-	}
 }
 
 func fontsDirOrDefault(env Env) string {

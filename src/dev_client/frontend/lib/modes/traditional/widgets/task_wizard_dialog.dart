@@ -326,9 +326,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       target: _targetNum,
       runNow: runNow,
       taskMode: _taskMode,
-      // 开发版引擎只接受「显式高光+中心」契约(task_v2.go:143);普通任务不带
-      // model_execution,保持既有创建字节不变(用户版普通任务走中心音色,不在本次范围)。
-      modelExecution: _highlight ? 'center' : '',
+      // 音色分离/转换一律经中心:普通任务与高光任务同样显式请求中心执行,引擎据此
+      // 冻结音色绑定;导出时长与策略引用仍是高光专属契约。
+      modelExecution: 'center',
       exportPolicyRef: _highlight ? _policy!.policyRef : null,
     );
     if (widget.onSubmit == null) {

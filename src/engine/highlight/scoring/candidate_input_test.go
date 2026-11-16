@@ -19,35 +19,9 @@ func audioTextCandidateForTest() CandidateInput {
 	}
 }
 
-func TestCandidateInputLegacyJSONAndDefaultsRemainUnchanged(t *testing.T) {
-	legacy := ContractCandidate()
-	legacy.ContactSheetPath = `C:\private\contact-sheet.jpg`
-	legacy.Transcript = "敏感台词正文"
-	legacy.Context = "敏感上下文"
-	data, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(data, &object); err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{"analysis_chain", "audio_features", "contact_sheet_path", "transcript", "context"} {
-		if _, exists := object[field]; exists {
-			t.Fatalf("legacy JSON gained or exposed field %q: %s", field, data)
-		}
-	}
-	for _, field := range []string{"audio_summary", "shot_summary", "eligible_units"} {
-		if _, exists := object[field]; !exists {
-			t.Fatalf("legacy JSON lost field %q: %s", field, data)
-		}
-	}
-	for _, sensitive := range []string{"contact-sheet.jpg", "敏感台词正文", "敏感上下文"} {
-		if strings.Contains(string(data), sensitive) {
-			t.Fatalf("local-only field leaked into JSON: %s", data)
-		}
-	}
-
+// TestCandidateInputOldJSONSemanticsRemainUnchanged 钉住 V2 线协议:旧调用方的
+// 无链 JSON 仍解码为 legacy 语义,零值省略与字段集不得被本次删除污染。
+func TestCandidateInputOldJSONSemanticsRemainUnchanged(t *testing.T) {
 	var decoded CandidateInput
 	oldJSON := `{"request_id":"old-request","task_id":"old-task","episode":1,"candidate_index":0,"candidate_start_sec":0,"candidate_end_sec":60,"audio_summary":"legacy audio","shot_summary":"legacy shots","image":{"mime_type":"image/jpeg","data_base64":"AA=="},"min_highlight_score":0.7,"min_completeness_score":0.8}`
 	if err := json.Unmarshal([]byte(oldJSON), &decoded); err != nil {
@@ -58,14 +32,6 @@ func TestCandidateInputLegacyJSONAndDefaultsRemainUnchanged(t *testing.T) {
 	}
 	if err := decoded.ValidateAnalysisInput(); err != nil {
 		t.Fatalf("old JSON rejected: %v", err)
-	}
-
-	normalized, err := normalizeScoringRequest(CandidateInput{EpisodeNumber: 2, CandidateIndex: 3, StartSec: 1, EndSec: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if normalized.RequestID != "E002-C0003" || normalized.MinHighlightScore != DefaultMinHighlightScore || normalized.MinCompletenessScore != DefaultMinCompletenessScore || normalized.AnalysisChain != "" || normalized.AudioFeatures != nil {
-		t.Fatalf("legacy normalization changed: %+v", normalized)
 	}
 }
 
@@ -112,12 +78,6 @@ func TestCandidateInputAnalysisChainIsolation(t *testing.T) {
 				t.Fatalf("sensitive path leaked in error: %v", err)
 			}
 		})
-	}
-
-	input := audioTextCandidateForTest()
-	input.ContactSheetPath = `C:\private\contact.jpg`
-	if _, err := normalizeScoringRequest(input); err == nil {
-		t.Fatal("normalization allowed audio-text legacy image state")
 	}
 }
 

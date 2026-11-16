@@ -16,6 +16,10 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 )
 
+// 历史成片清单的 schema 号:旧执行档已不可续跑,但既有清单字节必须继续可读、
+// 不被迁移或改写。
+const legacyManifestSchemaVersion = 1
+
 type Highlight struct {
 	Seq           int      `json:"seq"`
 	HighlightID   string   `json:"highlight_id"`
@@ -193,7 +197,7 @@ func (s *Store) load() (Manifest, error) {
 	if err := decodeStrict(data, &manifest); err != nil {
 		return Manifest{}, err
 	}
-	if manifest.SchemaVersion != catalog.LegacySchemaVersion && manifest.SchemaVersion != catalog.SchemaVersion {
+	if manifest.SchemaVersion != legacyManifestSchemaVersion && manifest.SchemaVersion != catalog.SchemaVersion {
 		return Manifest{}, fmt.Errorf("highlight manifest identity is invalid")
 	}
 	// A reused output directory may still hold another task's manifest. Archive

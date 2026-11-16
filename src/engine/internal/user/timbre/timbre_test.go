@@ -7,51 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 )
 
-// TestMain 兼任伪 nvidia-smi:被复制成 nvidia-smi.exe 召唤时直接退出 1,模拟无 GPU 环境。
+// TestMain 兼任模型媒体伪 ffprobe:被复制成同名 exe 召唤时按夹具应答。
 func TestMain(m *testing.M) {
 	modelMediaHelper()
-	if strings.HasSuffix(filepath.Base(os.Args[0]), "nvidia-smi.exe") {
-		os.Exit(1)
-	}
 	os.Exit(m.Run())
-}
-
-// TestResolveDeviceAutoFallback PATH 前置伪 nvidia-smi(必失败)后,auto 须回落 cpu。
-func TestResolveDeviceAutoFallback(t *testing.T) {
-	self, err := os.Executable()
-	if err != nil {
-		t.Skip(err)
-	}
-	dir := t.TempDir()
-	data, err := os.ReadFile(self)
-	if err != nil {
-		t.Skip(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "nvidia-smi.exe"), data, 0o755); err != nil {
-		t.Skip(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if got := resolveDevice(context.Background(), "auto"); got != "cpu" {
-		t.Fatalf("auto 无 GPU 应回落 cpu, got %s", got)
-	}
-	if got := resolveDevice(context.Background(), "cuda"); got != "cuda" {
-		t.Fatalf("显式 cuda 不应被探测左右, got %s", got)
-	}
-}
-
-func TestSidecarTimeout(t *testing.T) {
-	if got := sidecarTimeout(0, 4); got != time.Duration(120+600*4)*time.Second {
-		t.Fatalf("zero dur default 600s base: %v", got)
-	}
-	if got := sidecarTimeout(100, 4); got != 520*time.Second {
-		t.Fatalf("100s*4: %v, want 520s", got)
-	}
 }
 
 func TestParseAudioStreamJSON(t *testing.T) {
@@ -241,20 +205,35 @@ func TestRangeFloat(t *testing.T) {
 
 func TestProcessDisabledPassthrough(t *testing.T) {
 	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
-	out, rep := Process(context.Background(), r, config.AudioTimbreCfg{Enabled: false}, "m.mp4", t.TempDir(), "", func(string, ...any) {})
-	if out != "m.mp4" || rep.Fallback != "" || len(rep.Layers) != 0 {
-		t.Fatalf("disabled want passthrough: %s %+v", out, rep)
+	out, rep, err := ProcessWithModels(context.Background(), r, config.AudioTimbreCfg{Enabled: false}, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
+	if err != nil || out != "m.mp4" || rep.Fallback != "" || len(rep.Layers) != 0 {
+		t.Fatalf("disabled want passthrough: %s %+v %v", out, rep, err)
 	}
 }
 
-func TestProcessExtractFailureFallback(t *testing.T) {
+// 中心唯一语义:抽取失败即中止任务,母带保持原路径,不再回落 dsp/original。
+func TestProcessExtractFailureIsFatal(t *testing.T) {
 	cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
 	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
-	out, rep := Process(context.Background(), r, cfg, "m.mp4", t.TempDir(), "", func(string, ...any) {})
+	out, rep, err := ProcessWithModels(context.Background(), r, cfg, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
+	if err == nil {
+		t.Fatal("extract failure must abort the task")
+	}
 	if out != "m.mp4" {
 		t.Fatalf("failure want original path: %s", out)
 	}
-	if rep.Fallback != "dsp" || rep.Stage != "extract" {
-		t.Fatalf("want fallback=dsp stage=extract: %+v", rep)
+	if rep.Stage != "extract" || rep.Fallback != "" {
+		t.Fatalf("want stage=extract and no fallback: %+v", rep)
+	}
+}
+
+// 需要分离/转换却没有中心模型时 fail-closed,绝不静默出片。
+func TestProcessMissingCenterModelsIsFatal(t *testing.T) {
+	cfg := config.AudioTimbreCfg{Enabled: true}
+	cfg.StemSeparation.Enabled = true
+	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
+	out, rep, err := ProcessWithModels(context.Background(), r, cfg, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
+	if err == nil || out != "m.mp4" || rep.Stage != "separate" {
+		t.Fatalf("missing models want fatal separate: %s %+v %v", out, rep, err)
 	}
 }

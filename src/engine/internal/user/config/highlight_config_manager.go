@@ -35,7 +35,7 @@ func NewHighlightConfigManager(dataRoot string, secrets secret.Store) *Highlight
 	}
 }
 
-func highlightConfigDefaultsForStoredJSON(data []byte) HighlightConfig {
+func highlightConfigDefaultsForStoredJSON(data []byte) legacyHighlightConfigWire {
 	config := legacyHighlightConfigDefaults()
 	var identity struct {
 		AnalysisChain string `json:"analysis_chain"`
@@ -100,8 +100,11 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	if err := d.Decode(&extra); err != io.EOF {
 		return HighlightConfig{}, fmt.Errorf("高光配置包含多个 JSON 值")
 	}
-	foldArchiveLocalEnv(cfg, archived)
-	stored := archived
+	// 历史档逐字解码后投影到当前 schema:已删的 scoring/local_vision/whisper
+	// 子域整体丢弃,存储键与档案字节都不被改写。
+	migrated := archived.live()
+	foldArchiveLocalEnv(cfg, migrated)
+	stored := migrated
 	stored.Local = HighlightLocalCfg{}
 	stored.Export = nil
 	cfg.HighlightModel = &stored
@@ -157,7 +160,6 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		return HighlightConfig{}, fmt.Errorf("高光配置已变化，请重新读取后保存")
 	}
 	probe := DefaultHighlightConfig()
-	probe.Scoring.Model = "validation-only"
 	probe.Local, probe.Export = old.Local, old.Export
 	if old.Analysis != incoming.Analysis {
 		probe.Analysis = incoming.Analysis
@@ -169,14 +171,9 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 		return HighlightConfig{}, err
 	}
 	old.Analysis = incoming.Analysis
-	if HighlightIdentityRevisionAllowed(old, incoming) {
-		if HighlightIdentityRevised(old, incoming) {
-			resetHighlightExecutionForRevision(old, &old)
-		}
-		old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
-		old.ModelExecution, old.ScoreRoute = incoming.ModelExecution, incoming.ScoreRoute
-	}
-	convergeHighlightIdentity(&old)
+	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
+	// 执行身份是代码常量,不接受请求改写,也不再存在翻档重置。
+	old.ModelExecution, old.ScoreRoute = string(domain.ModelExecutionCenter), string(domain.ScoreRouteCenter)
 	if old.Version == int64(^uint64(0)>>1) {
 		return HighlightConfig{}, fmt.Errorf("高光配置版本已耗尽")
 	}
@@ -187,162 +184,100 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 	return old, nil
 }
 
-// Load returns public configuration plus local key status. Only a missing model
-// selects the new-install local default; an existing model retains its cloud choice.
+// Load returns public configuration plus local key status.
 func (m *HighlightConfigManager) Load(ctx context.Context) (HighlightConfig, bool, error) {
-	config, set, _, err := m.LoadStatus(ctx)
-	return config, set, err
+	return m.LoadStatus(ctx)
 }
 
-func (m *HighlightConfigManager) LoadStatus(ctx context.Context) (HighlightConfig, bool, bool, error) {
+func (m *HighlightConfigManager) LoadStatus(ctx context.Context) (HighlightConfig, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.loadStatusLocked(ctx)
 }
 
-func (m *HighlightConfigManager) loadStatusLocked(ctx context.Context) (HighlightConfig, bool, bool, error) {
+func (m *HighlightConfigManager) loadStatusLocked(ctx context.Context) (HighlightConfig, bool, error) {
 	config, err := m.loadModelLocked()
 	if err != nil {
-		return HighlightConfig{}, false, false, err
+		return HighlightConfig{}, false, err
 	}
 	config.Local, config.Export = m.localEnv()
-	if config.ModelExecution == string(domain.ModelExecutionCloud) && (config.SecretRevision != "" || config.LocalVision.SecretRevision != "") {
-		return HighlightConfig{}, false, false, fmt.Errorf("云端高光配置不得引用本机秘密修订")
-	}
-	set, visionSet := false, false
+	set := false
 	if config.SecretRevision != "" {
 		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
+			return HighlightConfig{}, false, secret.ErrSecretUnavailable
 		}
 		set, err = m.secrets.Status(ctx, config.SecretRevision)
 		if err != nil {
-			return HighlightConfig{}, false, false, err
+			return HighlightConfig{}, false, err
 		}
 	}
-	if config.LocalVision.SecretRevision != "" {
-		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
-		}
-		visionSet, err = m.secrets.Status(ctx, config.LocalVision.SecretRevision)
-		if err != nil {
-			return HighlightConfig{}, false, false, err
-		}
-	}
-	return config, set, visionSet, nil
+	return config, set, nil
 }
 
-// Save creates a monotonically increasing public version. Empty local API keys
-// are valid; blank input retains an existing immutable revision, while non-empty
-// input creates a new revision. Cloud saves never persist a device-local key.
+// Save creates a monotonically increasing public version. Empty API keys are
+// valid; blank input retains an existing immutable revision, while non-empty
+// input creates a new revision.
 func (m *HighlightConfigManager) Save(ctx context.Context, incoming HighlightConfig, apiKey string) (HighlightConfig, bool, error) {
-	config, set, _, err := m.SaveWithKeys(ctx, incoming, apiKey, "")
-	return config, set, err
-}
-
-func (m *HighlightConfigManager) SaveWithKeys(ctx context.Context, incoming HighlightConfig, apiKey, localVisionAPIKey string) (HighlightConfig, bool, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	existing, _, _, err := m.loadStatusLocked(ctx)
+	existing, _, err := m.loadStatusLocked(ctx)
 	if err != nil {
-		return HighlightConfig{}, false, false, err
+		return HighlightConfig{}, false, err
 	}
 	if existing.Version == int64(^uint64(0)>>1) {
-		return HighlightConfig{}, false, false, fmt.Errorf("高光配置版本已耗尽")
+		return HighlightConfig{}, false, fmt.Errorf("高光配置版本已耗尽")
 	}
 	incoming.Version = existing.Version + 1
 	incoming.Local, incoming.Export = existing.Local, existing.Export
-	incoming.Scoring.Provider = strings.ToLower(strings.TrimSpace(incoming.Scoring.Provider))
-	incoming.Scoring.BaseURL = strings.TrimRight(strings.TrimSpace(incoming.Scoring.BaseURL), "/")
-	incoming.Scoring.Model = strings.TrimSpace(incoming.Scoring.Model)
-	incoming.LocalVision.BaseURL = strings.TrimRight(strings.TrimSpace(incoming.LocalVision.BaseURL), "/")
-	incoming.LocalVision.Model = strings.TrimSpace(incoming.LocalVision.Model)
-	incoming.SecretRevision = ""
-	incoming.LocalVision.SecretRevision = ""
-	if incoming.ModelExecution == string(domain.ModelExecutionLocal) && existing.ModelExecution == string(domain.ModelExecutionLocal) {
-		incoming.SecretRevision = existing.SecretRevision
-		incoming.LocalVision.SecretRevision = existing.LocalVision.SecretRevision
-	}
+	incoming.SecretRevision = existing.SecretRevision
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(incoming.AnalysisChain)) {
-		return HighlightConfig{}, false, false, fmt.Errorf("新任务必须显式保存 audio_text_v1 或 audio_text_stream_v1 配置")
+		return HighlightConfig{}, false, fmt.Errorf("新任务必须显式保存 audio_text_v1 或 audio_text_stream_v1 配置")
 	}
-	convergeHighlightIdentity(&incoming)
-	if HighlightIdentityRevised(existing, incoming) {
-		resetHighlightExecutionForRevision(existing, &incoming)
-	}
+	// 执行身份是代码常量,不接受请求改写,也不再存在翻档重置。
+	incoming.ModelExecution, incoming.ScoreRoute = string(domain.ModelExecutionCenter), string(domain.ScoreRouteCenter)
 	if err := incoming.Validate(); err != nil {
-		return HighlightConfig{}, false, false, err
+		return HighlightConfig{}, false, err
 	}
 	plain := []byte(strings.TrimSpace(apiKey))
 	defer clear(plain)
-	visionPlain := []byte(strings.TrimSpace(localVisionAPIKey))
-	defer clear(visionPlain)
-	if incoming.ModelExecution == string(domain.ModelExecutionCloud) && (len(plain) > 0 || len(visionPlain) > 0) {
-		return HighlightConfig{}, false, false, fmt.Errorf("云端高光模型密钥仅由服务器管理")
-	}
 	set := false
 	if len(plain) > 0 {
 		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
+			return HighlightConfig{}, false, secret.ErrSecretUnavailable
 		}
 		revision, err := secret.NewSecretRevision()
 		if err != nil {
-			return HighlightConfig{}, false, false, err
+			return HighlightConfig{}, false, err
 		}
 		if err := m.secrets.Put(ctx, revision, plain); err != nil {
-			return HighlightConfig{}, false, false, err
+			return HighlightConfig{}, false, err
 		}
 		incoming.SecretRevision = revision
 		set = true
 	} else if incoming.SecretRevision != "" {
 		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
+			return HighlightConfig{}, false, secret.ErrSecretUnavailable
 		}
 		set, err = m.secrets.Status(ctx, incoming.SecretRevision)
 		if err != nil {
-			return HighlightConfig{}, false, false, err
+			return HighlightConfig{}, false, err
 		}
 		if !set {
-			return HighlightConfig{}, false, false, fmt.Errorf("高光 API Key 修订不可用")
-		}
-	}
-	visionSet := false
-	if len(visionPlain) > 0 {
-		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
-		}
-		revision, err := secret.NewSecretRevision()
-		if err != nil {
-			return HighlightConfig{}, false, false, err
-		}
-		if err := m.secrets.Put(ctx, revision, visionPlain); err != nil {
-			return HighlightConfig{}, false, false, err
-		}
-		incoming.LocalVision.SecretRevision = revision
-		visionSet = true
-	} else if incoming.LocalVision.SecretRevision != "" {
-		if m.secrets == nil {
-			return HighlightConfig{}, false, false, secret.ErrSecretUnavailable
-		}
-		visionSet, err = m.secrets.Status(ctx, incoming.LocalVision.SecretRevision)
-		if err != nil {
-			return HighlightConfig{}, false, false, err
-		}
-		if !visionSet {
-			return HighlightConfig{}, false, false, fmt.Errorf("本地视觉 API Key 修订不可用")
+			return HighlightConfig{}, false, fmt.Errorf("高光 API Key 修订不可用")
 		}
 	}
 	if err := m.saveModelLocked(incoming); err != nil {
-		return HighlightConfig{}, false, false, err
+		return HighlightConfig{}, false, err
 	}
-	return incoming, set, visionSet, nil
+	return incoming, set, nil
 }
 
 // Snapshot freezes a saved audio-text configuration for a new task. Legacy
-// cloud configuration remains readable but cannot silently start a new visual task.
+// archives remain readable but cannot start a new task.
 func (m *HighlightConfigManager) Snapshot(ctx context.Context) (HighlightConfig, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	config, set, visionSet, err := m.loadStatusLocked(ctx)
+	config, set, err := m.loadStatusLocked(ctx)
 	if err != nil {
 		return HighlightConfig{}, err
 	}
@@ -355,59 +290,8 @@ func (m *HighlightConfigManager) Snapshot(ctx context.Context) (HighlightConfig,
 	if err := config.Validate(); err != nil {
 		return HighlightConfig{}, err
 	}
-	if config.ModelExecution == string(domain.ModelExecutionLocal) && config.SecretRevision != "" && !set {
+	if config.SecretRevision != "" && !set {
 		return HighlightConfig{}, fmt.Errorf("高光 API Key 未设置或不可用")
 	}
-	if config.LocalVision.Enabled && config.LocalVision.SecretRevision != "" && !visionSet {
-		return HighlightConfig{}, fmt.Errorf("本地视觉 API Key 未设置或不可用")
-	}
 	return config, nil
-}
-
-// ResolveSecret reads only the local task snapshot's fixed revision. Cloud
-// execution never resolves a device-local or server provider secret here.
-func (m *HighlightConfigManager) ResolveSecret(ctx context.Context, snapshot HighlightConfig) ([]byte, error) {
-	if err := snapshot.Validate(); err != nil {
-		return nil, err
-	}
-	if snapshot.Version < 1 {
-		return nil, fmt.Errorf("任务高光配置版本无效")
-	}
-	if snapshot.ModelExecution != string(domain.ModelExecutionLocal) {
-		return nil, fmt.Errorf("云端高光任务不读取本机模型密钥")
-	}
-	if snapshot.SecretRevision == "" {
-		return nil, nil
-	}
-	if m.secrets == nil {
-		return nil, secret.ErrSecretUnavailable
-	}
-	plaintext, err := m.secrets.Get(ctx, snapshot.SecretRevision)
-	if err != nil {
-		return nil, fmt.Errorf("任务固定高光秘密修订 %s 不可用: %w", snapshot.SecretRevision, err)
-	}
-	return plaintext, nil
-}
-
-func (m *HighlightConfigManager) ResolveLocalVisionSecret(ctx context.Context, snapshot HighlightConfig) ([]byte, error) {
-	if err := snapshot.Validate(); err != nil {
-		return nil, err
-	}
-	if !snapshot.LocalVision.Enabled {
-		return nil, nil
-	}
-	if snapshot.ModelExecution != string(domain.ModelExecutionLocal) || snapshot.ScoreRoute != string(domain.ScoreRouteLoopback) {
-		return nil, fmt.Errorf("本地视觉补充只能使用本地回环执行快照")
-	}
-	if snapshot.LocalVision.SecretRevision == "" {
-		return nil, nil
-	}
-	if m.secrets == nil {
-		return nil, secret.ErrSecretUnavailable
-	}
-	plaintext, err := m.secrets.Get(ctx, snapshot.LocalVision.SecretRevision)
-	if err != nil {
-		return nil, fmt.Errorf("任务固定本地视觉秘密修订 %s 不可用: %w", snapshot.LocalVision.SecretRevision, err)
-	}
-	return plaintext, nil
 }
