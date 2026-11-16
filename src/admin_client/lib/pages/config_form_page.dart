@@ -128,8 +128,8 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
   }
 }
 
-/// 自动保存状态文本(页头右侧):saving=『自动保存…』、saved=『已自动保存 · 版本 N』、
-/// failed=『● 保存失败』(FR-5 可见性)。
+/// 自动保存状态文本(页头右侧):saving=『自动保存…』、failed=『● 保存失败』(FR-5 可见性);
+/// saved 不播报(自动保存是默认行为),当前版本徽标见版本管理页。
 class SaveStateText extends StatelessWidget {
   final ConfigStore store;
   final bool onBanner;
@@ -144,9 +144,8 @@ class SaveStateText extends StatelessWidget {
     final t = context.tokens;
     final (text, color) = switch (store.savePhase) {
       SavePhase.saving => ('自动保存…', t.dim),
-      SavePhase.saved => ('已自动保存${store.version > 0 ? ' · 版本 ${store.version}' : ''}', t.faint),
       SavePhase.failed => ('● 保存失败', t.danger),
-      SavePhase.idle => ('', t.faint),
+      SavePhase.saved || SavePhase.idle => ('', t.faint),
     };
     if (text.isEmpty) return const SizedBox.shrink();
     final failed = store.savePhase == SavePhase.failed;

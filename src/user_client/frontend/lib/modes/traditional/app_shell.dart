@@ -555,9 +555,6 @@ class _StatusBar extends StatelessWidget {
                 style: TextStyle(fontSize: 11.5, color: t.danger),
               ),
             ),
-          ] else if (st.savePhase == SavePhase.saved) ...[
-            const SizedBox(width: 18),
-            Text('● 已自动保存', style: TextStyle(fontSize: 11.5, color: t.success)),
           ],
           const Spacer(),
           if (st.running)

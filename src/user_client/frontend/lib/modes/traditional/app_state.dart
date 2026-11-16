@@ -11,7 +11,7 @@ import 'models.dart';
 /// config 最近一次变更来源:决定投影文本是否允许重写(防光标跳)。
 enum EditOrigin { form, json, remote }
 
-/// 自动保存相位:状态栏/版本管理页据此显示『自动保存…/已自动保存/保存失败』。
+/// 自动保存相位:状态栏显示『自动保存中…/保存失败』,saved 不播报;版本管理页据 saved 跳变刷新历史。
 enum SavePhase { idle, saving, saved, failed }
 
 /// 任务卡状态。

@@ -495,13 +495,10 @@ class _StatusBar extends StatelessWidget {
               ],
             ),
           ],
-          // 自动保存态(FR-8):saving/saved/failed 三相位取代原「配置已修改(未保存)」
+          // 自动保存态(FR-8):saving/failed 显示,saved 不播报(自动保存是默认行为)
           if (st.savePhase == SavePhase.saving) ...[
             const SizedBox(width: 18),
             Text('自动保存…', style: TextStyle(fontSize: 11.5, color: t.dim)),
-          ] else if (st.savePhase == SavePhase.saved) ...[
-            const SizedBox(width: 18),
-            Text('已自动保存', style: TextStyle(fontSize: 11.5, color: t.faint)),
           ] else if (st.savePhase == SavePhase.failed) ...[
             const SizedBox(width: 18),
             Flexible(

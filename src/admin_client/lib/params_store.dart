@@ -12,7 +12,7 @@ import 'state.dart';
 /// data 最近一次变更来源:决定 JSON 编辑器是否允许重写控制器文本(防光标跳,design §2)。
 enum EditOrigin { form, json, remote }
 
-/// 自动保存相位:页面据此显示「自动保存…/已自动保存/保存失败」。
+/// 自动保存相位:页面显示「自动保存…/保存失败」,saved 不播报;版本页据 saved 跳变刷新历史。
 enum SavePhase { idle, saving, saved, failed }
 
 /// 参数存储状态机(config-zone-dual-view T2,design §2 admin 实现):

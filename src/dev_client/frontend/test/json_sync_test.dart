@@ -180,7 +180,7 @@ void main() {
     await t.pump();
     expect(c.putCalls, 1);
     expect(getPath(c.lastPut!, 'master.assembly.target_duration_sec'), 1200);
-    expect(find.text('已自动保存'), findsOneWidget); // 状态栏 saved 相位
+    expect(find.text('已自动保存'), findsNothing); // saved 不播报(自动保存是默认行为)
   });
 
   testWidgets('JSON → 表单:setConfigJson 合法值反映到表单控件', (t) async {

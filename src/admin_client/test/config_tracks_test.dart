@@ -855,7 +855,7 @@ void main() {
       3,
     );
     expect(state.paramsV2.version, 8);
-    expect(find.text('已自动保存 · 版本 8'), findsOneWidget);
+    expect(find.text('已自动保存 · 版本 8'), findsNothing); // saved 不播报
 
     await tester.tap(find.byKey(const Key('work-mode-switch')));
     await tester.pumpAndSettle();
