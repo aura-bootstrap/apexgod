@@ -157,17 +157,43 @@ type inventoryDoc struct {
 // ComponentRecord is one entry of GET /api/components. It is the center's own
 // evidence shape, which is not the same as Evidence.
 type ComponentRecord struct {
-	ComponentID string `json:"component_id"`
-	Version     string `json:"version"`
-	Packaging   string `json:"packaging"`
-	Platform    string `json:"platform"`
-	FilesState  string `json:"files_state"`
-	Integrity   string `json:"integrity"`
-	Inference   string `json:"inference"`
+	ComponentID      string         `json:"component_id"`
+	Version          string         `json:"version"`
+	Packaging        string         `json:"packaging"`
+	Platform         string         `json:"platform"`
+	FilesState       string         `json:"files_state"`
+	Integrity        string         `json:"integrity"`
+	StartupTest      string         `json:"startup_test"`
+	ProtocolEvidence string         `json:"protocol_evidence"`
+	ManifestSHA256   string         `json:"manifest_sha256"`
+	StartupReport    *StartupReport `json:"startup_report"`
+	Inference        string         `json:"inference"`
+}
+
+// StartupReport is the read subset of the center's build-bound startup report.
+type StartupReport struct {
+	ComponentID    string `json:"component_id"`
+	Version        string `json:"version"`
+	ManifestSHA256 string `json:"manifest_sha256"`
+	StartupTest    string `json:"startup_test"`
+}
+
+// startupBuildBound mirrors the center's integration_snapshot binding formula.
+// The center additionally requires CachedCurrent freshness, which only the
+// center can judge; stale integrity is the client-visible boundary for it.
+func (r ComponentRecord) startupBuildBound() bool {
+	rep := r.StartupReport
+	return r.Integrity == "matched" && r.StartupTest == "passed" && r.Platform == "matched" && r.FilesState == "complete" &&
+		rep != nil && rep.StartupTest == "passed" && rep.ComponentID == r.ComponentID && rep.Version == r.Version &&
+		r.ManifestSHA256 != "" && strings.EqualFold(rep.ManifestSHA256, r.ManifestSHA256)
 }
 
 func (r ComponentRecord) evidence() Evidence {
-	return Evidence{ID: r.ComponentID, Packaging: r.Packaging, Platform: r.Platform, Files: r.FilesState, Integrity: r.Integrity, Inference: r.Inference}
+	return Evidence{
+		ID: r.ComponentID, Packaging: r.Packaging, Platform: r.Platform, Files: r.FilesState,
+		Integrity: r.Integrity, StartupTest: r.StartupTest, ProtocolEvidence: r.ProtocolEvidence,
+		StartupBuildBound: r.startupBuildBound(), Inference: r.Inference,
+	}
 }
 
 // Inspect reports whether the external service answers. It never starts it.
