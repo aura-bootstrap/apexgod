@@ -55,9 +55,10 @@ class _TasksPageState extends State<TasksPage> {
     }
     if (p.pixels >= p.maxScrollExtent - 160) st.loadOlderTasks();
     if (p.pixels <= 60) {
-      st.loadNewerTasks().then((_) {
-        // 前插后内容整体上移:回顶让新载入的更新任务进入视野
-        if (_scroll.hasClients && _scroll.position.pixels > 0) {
+      st.loadNewerTasks().then((loaded) {
+        // 前插后内容整体上移:回顶让新载入的更新任务进入视野;
+        // 仅真前插才回顶,空操作回拽会把滚轮/滚动条锁死在顶部 60px
+        if (loaded && _scroll.hasClients && _scroll.position.pixels > 0) {
           _scroll.jumpTo(0);
         }
       });

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -77,6 +79,42 @@ void main() {
     ));
     await t.pump(const Duration(milliseconds: 100));
   }
+
+  // 回归:顶部 60px 内曾无条件 jumpTo(0)(loadNewerTasks 空操作也回拽),
+  // 滚轮单 notch 与滚动条拖拽永远逃不出顶部,表现为整页「不能滚动」。
+  testWidgets('任务页:滚轮单格与滚动条拖拽能逃出顶部回拽区', (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final state = makeState();
+    state.taskList = [
+      for (var i = 12; i >= 1; i--) demoTask(id: 'job-$i', sequence: i),
+    ];
+    state.taskTotal = 12;
+    await pump(t, state);
+    final position =
+        t.state<ScrollableState>(find.byType(Scrollable).first).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    final center = t.getCenter(find.byType(ListView));
+    pointer.hover(center);
+    await t.sendEventToBinding(pointer.scroll(const Offset(0, 50)));
+    await t.pump();
+    expect(position.pixels, greaterThan(0),
+        reason: '滚轮单格(50px,回拽区内)应累积而不是被拽回 0');
+
+    final bar = t.getRect(find.byType(Scrollbar).first);
+    final thumbH = bar.height *
+        position.viewportDimension /
+        (position.viewportDimension + position.maxScrollExtent);
+    // 本文件 pump 只等 100ms,滚动条 painter 的 post-frame 几何须 settle 后才可抓
+    await t.pumpAndSettle();
+    await t.dragFrom(
+        Offset(bar.right - 5, bar.top + thumbH / 2), const Offset(0, 300));
+    await t.pumpAndSettle();
+    expect(position.pixels, greaterThan(60),
+        reason: '滚动条拖拽应能离开顶部回拽区');
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   testWidgets('任务页:空态打开截图模板表单，不再出现 Prompt 或 V2 素材流程', (t) async {
     final state = makeState();

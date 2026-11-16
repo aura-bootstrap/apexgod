@@ -334,15 +334,18 @@ class AppState extends ChangeNotifier {
   }
 
   /// 往上滚:载入更新的一页前插;超出窗口从尾部(更旧的)裁掉。
-  Future<void> loadNewerTasks() async {
-    if (_loadingNewer || !hasNewerTasks || taskList.isEmpty) return;
+  /// 返回是否真前插:调用方仅在前插时才回顶,空操作不得拽动滚动位置。
+  Future<bool> loadNewerTasks() async {
+    if (_loadingNewer || !hasNewerTasks || taskList.isEmpty) return false;
     _loadingNewer = true;
+    var prepended = false;
     try {
       final w = await client.tasks(
           afterSequence: taskList.first.sequence, limit: _taskPageStep);
       taskTotal = w.total;
       hasNewerTasks = w.hasNewer;
       if (w.tasks.isNotEmpty) {
+        prepended = true;
         taskList = [...w.tasks, ...taskList];
         if (taskList.length > taskWindowSize) {
           taskList = taskList.sublist(0, taskWindowSize);
@@ -350,7 +353,9 @@ class AppState extends ChangeNotifier {
         }
       }
       notifyListeners();
+      return prepended;
     } catch (_) {
+      return false;
     } finally {
       _loadingNewer = false;
     }
