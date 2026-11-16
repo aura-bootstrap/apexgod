@@ -105,10 +105,6 @@ func (s *server) runCenterHighlightTask(
 	taskInfo json.RawMessage, events chan<- engine.Event, progress *engine.HighlightProgressEmitter,
 	snapshot localhighlight.FrozenCenterExecution,
 ) error {
-	identity, err := centerCatalogExecution(snapshot)
-	if err != nil {
-		return err
-	}
 	// 开发版授权判据在本地:vf.Check 即 localAuthReady(development.key 绑定校验)。
 	if vf == nil {
 		return fmt.Errorf("高光任务需要有效的设备授权")
@@ -129,6 +125,10 @@ func (s *server) runCenterHighlightTask(
 	preparedVerifier := &localParamsVerifier{check: vf.Check, core: core, version: version}
 	defer preparedVerifier.zeroize(cfg)
 	vf = preparedVerifier
+	identity, err := centerCatalogExecution(snapshot)
+	if err != nil {
+		return err
+	}
 	ffmpegPath, ffprobePath, source := s.runner.Snapshot()
 	if source == "" {
 		return fmt.Errorf("ffmpeg 尚未就绪")

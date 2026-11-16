@@ -196,6 +196,57 @@ func TestCenterTaskLocalRestoration(t *testing.T) {
 	}
 }
 
+func TestCenterTaskLocalPersistsHighlightOverrides(t *testing.T) {
+	cfg := DefaultLocal()
+	cfg.Highlight.Local = HighlightLocalCfg{SubtitleEnabled: true, SceneThreshold: 0.3}
+	episodeMin := 0
+	cfg.HighlightOverride = HighlightLocalOverrideCfg{CandidateTargetSec: 20, MinHighlightsPerEpisode: &episodeMin, ScoringSelectionDisabled: true}
+	export := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 30}}
+	cfg.HighlightExportOverride = &export
+	local, err := MarshalTaskSnapshot(cfg, "highlight", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var localObject map[string]json.RawMessage
+	if err := json.Unmarshal(local, &localObject); err != nil {
+		t.Fatal(err)
+	}
+	delete(localObject, "env") // 与创建流程一致:env 不进中心任务快照
+	local, _ = json.Marshal(localObject)
+	params, err := WithCenterHighlightExecution(string(local), centerExecutionFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := DecodeCenterTaskLocal([]byte(params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored.HighlightOverride, cfg.HighlightOverride) {
+		t.Fatalf("本地调参覆盖层丢失: %+v", restored.HighlightOverride)
+	}
+	if restored.HighlightExportOverride == nil || *restored.HighlightExportOverride != export {
+		t.Fatalf("本地成片时长覆盖丢失: %+v", restored.HighlightExportOverride)
+	}
+	for name, block := range map[string]string{
+		"model":        `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"model":{}}`,
+		"unknown":      `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"scoring":{}}`,
+		"local drift":  `{"local":{"subtitle_enabled":false,"scene_threshold":0.3}}`,
+		"missing local": `{"analysis":{"candidate_target_sec":20}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(params), &object); err != nil {
+				t.Fatal(err)
+			}
+			object["highlight"] = json.RawMessage(block)
+			bad, _ := json.Marshal(object)
+			if _, err := DecodeCenterTaskLocal(bad); err == nil {
+				t.Fatal("非法本地投影块被接受")
+			}
+		})
+	}
+}
+
 func TestCenterExecutionRejectsIncompleteOrMixedIdentity(t *testing.T) {
 	mutations := map[string]func(*FrozenCenterExecution){
 		"schema":           func(s *FrozenCenterExecution) { s.Schema = 1 },

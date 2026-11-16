@@ -73,8 +73,20 @@ func TestHighlightTaskCreateValidationAndSnapshot(t *testing.T) {
 	if err != nil || mode != store.TaskModeHighlight || !strings.Contains(tk.ParamsJSON, `"task_target":4`) || !strings.Contains(tk.ParamsJSON, `"highlight_center_execution"`) {
 		t.Fatalf("高光快照未固化模式/目标/中心执行域: %s (%v)", tk.ParamsJSON, err)
 	}
-	if strings.Contains(tk.ParamsJSON, `"highlight":`) {
-		t.Fatalf("中心任务仍固化本机高光块: %s", tk.ParamsJSON)
+	var snapshotObject map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(tk.ParamsJSON), &snapshotObject); err != nil {
+		t.Fatal(err)
+	}
+	highlightRaw, has := snapshotObject["highlight"]
+	if !has {
+		t.Fatalf("中心任务未持久化本地高光投影块: %s", tk.ParamsJSON)
+	}
+	var highlightBlock map[string]json.RawMessage
+	if err := json.Unmarshal(highlightRaw, &highlightBlock); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasModel := highlightBlock["model"]; hasModel {
+		t.Fatalf("本机执行档路径进入任务快照: %s", highlightRaw)
 	}
 	for _, forbidden := range []string{"SecretARN", "SecretVersionID", "api_key", `"scoring"`, "whisper_cli_path", "whisper_model_path", "vad_model_path"} {
 		if strings.Contains(tk.ParamsJSON, forbidden) {

@@ -223,11 +223,11 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if centerExecution != nil {
-		// The legacy highlight block carries executable/cache/weight paths. Schema2
-		// freezes its media allowlist separately and must not persist that block.
+		// MarshalTaskSnapshot 已剥除 highlight.model(本机执行档路径);留下的
+		// highlight 块只含 local/analysis/export 本地投影,是运行时「服务器全量+
+		// 本地恒胜」叠加的本地来源,必须随快照持久化。env 仍不进快照。
 		var object map[string]json.RawMessage
 		if err = json.Unmarshal(snap, &object); err == nil {
-			delete(object, "highlight")
 			delete(object, "env") // Installer URLs and executable locations are not execution identity.
 			snap, err = json.Marshal(object)
 		}

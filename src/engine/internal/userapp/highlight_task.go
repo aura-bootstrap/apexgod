@@ -461,9 +461,11 @@ func highlightConfigClient() (*highlightapi.Client, error) {
 	return client, nil
 }
 
-// highlightAnalysisBase 取高光调参项的唯一 base：服务器下发优先，离线或解析失败
-// 回落代码默认流式档。档案不再作为调参源；执行身份与 scoring 由渠道代码常量决定。
-// 服务器若仍下发批处理档分析值，只取其共享调参项并补齐流式指标。
+// highlightAnalysisBase 取创建时冻结记录的高光调参 base：服务器下发优先，离线或
+// 解析失败回落代码默认流式档。档案不再作为调参源；执行身份与 scoring 由渠道代码
+// 常量决定。服务器若仍下发批处理档分析值，只取其共享调参项并补齐流式指标。
+// 运行时调参不以此为准:applyRuntimeHighlightOverrides 每次运行按 verify-task
+// 全量下发重新叠加本地覆盖层。
 func (s *server) highlightAnalysisBase(ctx context.Context, taskID string, info json.RawMessage) config.HighlightAnalysisCfg {
 	base := config.DefaultHighlightConfig().Analysis
 	if s.guard == nil {

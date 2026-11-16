@@ -653,6 +653,67 @@ func TestCenterRunRejectsChangedTimbreBeforeMediaAndSession(t *testing.T) {
 	}
 }
 
+func TestCenterRunMergesServerBaseWithLocalOverrideEachRun(t *testing.T) {
+	snapshot := centerRunSnapshot(t)
+	frozenIdentity, err := centerCatalogExecution(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := config.DefaultCoreProfile()
+	core.Highlight.Analysis.StatementPauseSec = 1.25
+	core.Highlight.Analysis.MinHighlightsPerEpisode = 4
+	core.Highlight.Analysis.MaxHighlightsPerEpisode = 9
+	cfg := config.DefaultLocal()
+	episodeMin := 2
+	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{MinHighlightsPerEpisode: &episodeMin}
+	export := config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 30}}
+	cfg.HighlightExportOverride = &export
+	s := &server{guard: &cardkey.Guard{}}
+	params := `{"highlight":{"local":{"subtitle_enabled":true,"scene_threshold":0.3}}}`
+	s.applyRuntimeHighlightOverrides(&snapshot, core, cfg, params)
+	if snapshot.Analysis.StatementPauseSec != 1.25 || snapshot.Analysis.MaxHighlightsPerEpisode != 9 {
+		t.Fatalf("服务器全量 base 未生效: %+v", snapshot.Analysis)
+	}
+	if snapshot.Analysis.MinHighlightsPerEpisode != 2 {
+		t.Fatalf("本地覆盖层未恒胜: %+v", snapshot.Analysis)
+	}
+	if snapshot.ExportOverride == nil || *snapshot.ExportOverride != export.ExportDurationSeconds {
+		t.Fatalf("本地成片时长覆盖未生效: %+v", snapshot.ExportOverride)
+	}
+	mergedIdentity, err := centerCatalogExecution(snapshot)
+	if err != nil || mergedIdentity.Center.SnapshotSHA256 == frozenIdentity.Center.SnapshotSHA256 {
+		t.Fatalf("执行身份未随运行时合并更新: %v", err)
+	}
+	// 第二次运行服务器改值:不依赖创建时冻结值,按本次下发重新叠加。
+	core.Highlight.Analysis.StatementPauseSec = 2.5
+	s.applyRuntimeHighlightOverrides(&snapshot, core, cfg, params)
+	if snapshot.Analysis.StatementPauseSec != 2.5 || snapshot.Analysis.MinHighlightsPerEpisode != 2 {
+		t.Fatalf("每次运行重新叠加失败: %+v", snapshot.Analysis)
+	}
+}
+
+func TestCenterRunLegacySnapshotFallsBackToDiskOverrides(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.DefaultLocal()
+	episodeMin := 0
+	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{MinHighlightsPerEpisode: &episodeMin, CandidateTargetSec: 20}
+	raw, err := config.MarshalLocal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json")}
+	snapshot := centerRunSnapshot(t)
+	core := config.DefaultCoreProfile()
+	core.Highlight.Analysis.MinHighlightsPerEpisode = 4
+	s.applyRuntimeHighlightOverrides(&snapshot, core, config.DefaultLocal(), `{}`)
+	if snapshot.Analysis.MinHighlightsPerEpisode != 0 || snapshot.Analysis.CandidateTargetSec != 20 {
+		t.Fatalf("旧快照未回落当前 config.json 覆盖层: %+v", snapshot.Analysis)
+	}
+}
+
 func TestCenterPipelineProjection(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
 	options := pipeline.Options{CandidateWorkers: 3, MinHighlightScore: .9, MinCompletenessScore: .95}

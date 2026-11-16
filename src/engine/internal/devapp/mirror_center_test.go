@@ -74,6 +74,14 @@ var centerMirrors = []centerMirror{
 				{"highlightEpisodes(tk)", "userHighlightEpisodes(tk)", "既有 dev/user 助手函数命名差异(highlight_task.go),非本次引入"},
 			},
 		},
+		declInserts: map[string][]mirrorInsert{
+			"server.runCenterHighlightTask": {{
+				anchor: "\tvf = preparedVerifier\n",
+				text:   "\ts.applyRuntimeHighlightOverrides(&snapshot, core, cfg, tk.ParamsJSON)\n",
+				reason: "配置源:用户版每次运行按 verify-task 全量下发重新叠加本地覆盖层;开发版本地参数库即唯一真值,冻结快照即执行值,无此运行时合并",
+			}},
+		},
+		userOnly:       []string{"server.applyRuntimeHighlightOverrides", "centerTaskPersistsLocalHighlight"},
 		devOnlyImports: []string{`localhighlight "fengshen-slicer/engine/internal/user/highlight"`},
 	},
 	{

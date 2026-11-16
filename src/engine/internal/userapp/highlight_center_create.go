@@ -258,7 +258,8 @@ func freezeCenterHighlight(public config.HighlightConfig, policy highlightapi.Ex
 
 // applyLocalHighlightOverlay 把用户版本地高光覆盖层(config.json,剪辑页同款层级
 // 叠加)叠加到公开高光配置:本地非零字段恒胜服务器/base 同名字段,成片时长上下限
-// 本地覆盖。任务创建/执行冻结快照前调用,使高光执行读取合并后配置。
+// 本地覆盖。创建时用于冻结记录;运行时由 applyRuntimeHighlightOverrides 按每次
+// 运行的服务器全量下发重新叠加,执行不以创建时冻结值为准。
 func (s *server) applyLocalHighlightOverlay(public config.HighlightConfig) config.HighlightConfig {
 	local, err := s.loadConfig()
 	if err != nil {

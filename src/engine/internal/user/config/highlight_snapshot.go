@@ -159,16 +159,34 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
 	}
-	for _, field := range []string{"highlight", "env"} {
-		if _, exists := object[field]; exists {
-			return nil, domain.ErrCenterExecutionInvalid
-		}
+	if _, exists := object["env"]; exists {
+		return nil, domain.ErrCenterExecutionInvalid
 	}
 	delete(object, "highlight_center_execution")
 	local := HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold}
-	object["highlight"], err = json.Marshal(struct {
-		Local HighlightLocalCfg `json:"local"`
-	}{Local: local})
+	// 本地覆盖层(analysis/export)随快照持久化,运行时「服务器全量+本地恒胜」
+	// 叠加需要它;local 以冻结 Media 为准,块内 local 必须一致。旧快照无此块,
+	// 覆盖层为零,由调用方回落当前 config.json。model 等未知键一律拒绝。
+	block := struct {
+		Local    HighlightLocalCfg          `json:"local"`
+		Analysis *HighlightLocalOverrideCfg `json:"analysis,omitempty"`
+		Export   *HighlightExportCfg        `json:"export,omitempty"`
+	}{Local: local}
+	if raw, exists := object["highlight"]; exists {
+		var persisted struct {
+			Local    HighlightLocalCfg          `json:"local"`
+			Analysis *HighlightLocalOverrideCfg `json:"analysis,omitempty"`
+			Export   *HighlightExportCfg        `json:"export,omitempty"`
+		}
+		if err := DecodeStrict(raw, &persisted); err != nil {
+			return nil, domain.ErrCenterExecutionInvalid
+		}
+		if persisted.Local != local {
+			return nil, domain.ErrCenterExecutionInvalid
+		}
+		block.Analysis, block.Export = persisted.Analysis, persisted.Export
+	}
+	object["highlight"], err = json.Marshal(block)
 	if err != nil {
 		return nil, err
 	}

@@ -233,9 +233,10 @@ func (p *highlightSimWAVPreparer) callCount() int {
 // highlightSimVerifier 替代设备参数库。每次 Fetch 返回新副本:生产会在早退与
 // 收尾路径清零秘方域,复用同一指针会让续跑拿到空核。
 type highlightSimVerifier struct {
-	mu       sync.Mutex
-	checkErr error
-	fetchErr error
+	mu        sync.Mutex
+	checkErr  error
+	fetchErr  error
+	highlight config.HighlightCfg
 }
 
 func (v *highlightSimVerifier) Check(context.Context) error {
@@ -251,6 +252,7 @@ func (v *highlightSimVerifier) Fetch(context.Context, json.RawMessage) (*config.
 		return nil, 0, v.fetchErr
 	}
 	core := *config.DefaultCoreProfile()
+	core.Highlight = v.highlight
 	return &core, 1, nil
 }
 
@@ -407,8 +409,9 @@ func highlightSimEvents(input integration.RuntimeScoreInput, preset string) []*i
 	}
 }
 
-// highlightSimResolveServer 只服务调参解析:中心创建链的 analysis base 必须来自
-// 服务器下发,离线会回落流式默认档并改变候选切分。
+// highlightSimResolveServer 只服务调参解析:创建链的 analysis 冻结记录必须来自
+// 服务器下发,离线会回落流式默认档。运行时 base 走 verify-task 全量下发,夹具把
+// 同一份 public 分析值镜像进 highlightSimVerifier 的 core.Highlight。
 func highlightSimResolveServer(t *testing.T, public highlightapi.PublicConfig) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -501,6 +504,9 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	}
 	s.modelCenterClient = shared
 	fixture.verifier = &highlightSimVerifier{}
+	if analysis, analysisErr := publicHighlightAnalysis(public); analysisErr == nil {
+		fixture.verifier.highlight = config.HighlightCfg{Analysis: analysis}
+	}
 
 	s.runner.Source = "highlight-simulation"
 	fixture.media = &highlightSimMedia{duration: options.duration, boundaries: options.boundaries}

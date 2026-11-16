@@ -104,10 +104,6 @@ func (s *server) runCenterHighlightTask(
 	taskInfo json.RawMessage, events chan<- engine.Event, progress *engine.HighlightProgressEmitter,
 	snapshot config.FrozenCenterExecution,
 ) error {
-	identity, err := centerCatalogExecution(snapshot)
-	if err != nil {
-		return err
-	}
 	if vf == nil || s.guard == nil {
 		return fmt.Errorf("高光任务需要有效的设备授权")
 	}
@@ -127,6 +123,11 @@ func (s *server) runCenterHighlightTask(
 	preparedVerifier := &prefetchedVerifier{delegate: vf, core: core, version: version}
 	defer preparedVerifier.zeroize(cfg)
 	vf = preparedVerifier
+	s.applyRuntimeHighlightOverrides(&snapshot, core, cfg, tk.ParamsJSON)
+	identity, err := centerCatalogExecution(snapshot)
+	if err != nil {
+		return err
+	}
 	ffmpegPath, ffprobePath, source := s.runner.Snapshot()
 	if source == "" {
 		return fmt.Errorf("ffmpeg 尚未就绪")
@@ -215,6 +216,33 @@ func (s *server) runCenterHighlightTask(
 		}
 		return journal.finish()
 	})
+}
+
+// applyRuntimeHighlightOverrides 与主链路同规格:每次运行以本次 verify-task 全量
+// 下发为调参 base,本地覆盖层恒胜同名字段。本地来源是任务快照的 highlight 投影块;
+// 旧快照缺该块时回落当前 config.json(与创建时叠加同源)。冻结快照的 Analysis 只是
+// 创建时记录,执行身份按合并后的快照哈希,服务器调参变化会使旧分析缓存失效。
+func (s *server) applyRuntimeHighlightOverrides(snapshot *config.FrozenCenterExecution, core *config.CoreProfile, cfg *config.Config, paramsJSON string) {
+	override, export := cfg.HighlightOverride, cfg.HighlightExportOverride
+	if !centerTaskPersistsLocalHighlight(paramsJSON) {
+		if disk, err := s.loadConfig(); err == nil {
+			override, export = disk.HighlightOverride, disk.HighlightExportOverride
+		}
+	}
+	snapshot.Analysis = config.ApplyHighlightLocalOverride(core.Highlight.Analysis, override)
+	if export != nil {
+		limits := export.ExportDurationSeconds
+		snapshot.ExportOverride = &limits
+	}
+}
+
+func centerTaskPersistsLocalHighlight(paramsJSON string) bool {
+	var object map[string]json.RawMessage
+	if json.Unmarshal([]byte(paramsJSON), &object) != nil {
+		return false
+	}
+	_, exists := object["highlight"]
+	return exists
 }
 
 type centerJobJournal struct {
