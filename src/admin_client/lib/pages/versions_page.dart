@@ -305,9 +305,8 @@ class _VersionsPageState extends State<VersionsPage> {
     if (m == null || !mounted) return;
     await store.mergeConfigAndSave(m);
     if (!mounted) return;
-    if (store.savePhase == SavePhase.failed) {
-      TopToast.show(context, '新建失败:${store.saveError}', error: true);
-    } else {
+    if (store.savePhase != SavePhase.failed) {
+      // 失败详情已由状态层经 TopToast 完整推送
       TopToast.show(context, '已新建版本 v${store.version}');
     }
   }

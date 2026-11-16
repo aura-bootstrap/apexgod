@@ -68,6 +68,7 @@ class _GenerationPolicyCardState extends State<GenerationPolicyCard> {
         _loading = false;
         _error = '本地生成策略读取失败：$error';
       });
+      _toast(_error, error: true);
     }
   }
 
@@ -217,6 +218,7 @@ class _GenerationPolicyCardState extends State<GenerationPolicyCard> {
         _busy = false;
         _error = '本地生成策略保存失败：$error';
       });
+      _toast(_error, error: true);
     }
   }
 

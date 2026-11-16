@@ -48,6 +48,8 @@ class AppState extends ChangeNotifier {
   String jsonError = '';
   SavePhase savePhase = SavePhase.idle;
   String saveError = '';
+  // 连续相同保存失败只推一次 TopToast,防防抖重试期间重复弹窗;保存成功即复位。
+  String _lastSaveToast = '';
   Timer? _cfgDebounce;
   bool _cfgInFlight = false;
   bool _cfgPending = false;
@@ -136,6 +138,7 @@ class AppState extends ChangeNotifier {
       savePhase = SavePhase.failed;
       saveError = '配置加载失败,禁止自动保存(防止覆盖参数库版本):'
           '${e is ApiException ? e.message : e}';
+      onErrorToast?.call(saveError);
       rethrow;
     }
   }
@@ -602,6 +605,7 @@ class AppState extends ChangeNotifier {
       final v = jsonDecode(text);
       if (v is! Map) {
         jsonError = 'JSON 顶层不是 object,未写回';
+        onErrorToast?.call(jsonError);
         notifyListeners();
         return;
       }
@@ -609,6 +613,7 @@ class AppState extends ChangeNotifier {
       final schemaError = validateSevenDomainConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
+        onErrorToast?.call(jsonError);
         notifyListeners();
         return;
       }
@@ -618,6 +623,7 @@ class AppState extends ChangeNotifier {
       _touchConfig();
     } catch (_) {
       jsonError = 'JSON 语法错误,未写回';
+      onErrorToast?.call(jsonError);
       notifyListeners();
     }
   }
@@ -627,8 +633,7 @@ class AppState extends ChangeNotifier {
     final schemaError = validateSevenDomainConfig(m);
     if (schemaError != null) {
       jsonError = schemaError;
-      savePhase = SavePhase.failed;
-      saveError = schemaError;
+      _failSave(schemaError);
       notifyListeners();
       return;
     }
@@ -673,16 +678,15 @@ class AppState extends ChangeNotifier {
           await client.putConfig(config, baseVersion: configBaseVersion);
       if (version != null) configBaseVersion = version;
       savePhase = SavePhase.saved;
+      _lastSaveToast = '';
       await _refreshAfterSave(sent);
     } on ConfigVersionConflictException catch (e) {
       await _takeOverRemoteConfig(e);
     } on ConfigValidationException catch (e) {
-      // 校验失败:引擎未落盘(C-4),状态栏/错误行展示问题串
-      savePhase = SavePhase.failed;
-      saveError = e.issues.map((i) => '${i.field} ${i.msg}').join('; ');
+      // 校验失败:引擎未落盘(C-4),状态栏展示相位,完整问题串经 TopToast 推送
+      _failSave(e.issues.map((i) => '${i.field} ${i.msg}').join('; '));
     } catch (e) {
-      savePhase = SavePhase.failed;
-      saveError = e is ApiException ? e.message : e.toString();
+      _failSave(e is ApiException ? e.message : e.toString());
     } finally {
       _cfgInFlight = false;
       if (_cfgPending) {
@@ -715,14 +719,25 @@ class AppState extends ChangeNotifier {
       loadFailed = false;
       savePhase = SavePhase.failed;
       saveError = notice;
+      onErrorToast?.call(notice);
       return;
     }
     try {
       await reloadConfig();
       savePhase = SavePhase.failed;
       saveError = notice;
+      onErrorToast?.call(notice);
     } catch (_) {
       // _loadConfig 已置 loadFailed 与禁存文案:等恢复后重试
+    }
+  }
+
+  void _failSave(String msg) {
+    savePhase = SavePhase.failed;
+    saveError = msg;
+    if (msg != _lastSaveToast) {
+      _lastSaveToast = msg;
+      onErrorToast?.call(msg);
     }
   }
 

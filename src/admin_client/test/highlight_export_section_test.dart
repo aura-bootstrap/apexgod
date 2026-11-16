@@ -84,15 +84,15 @@ void main() {
     expect(state.paramsV2.version, 3);
     expect(state.paramsV2.savePhase, SavePhase.saved);
 
-    // 区间控件按整数秒吸附:60.5 取整为 61 上行;焦点框保留原文,服务端拒绝后横幅报错。
+    // 区间控件按整数秒吸附:40.5 取整为 41 上行;焦点框保留原文,服务端拒绝后横幅报错。
     api.putError = const ApiException(400, 'BAD_REQUEST', '成片时长须为整数秒');
-    await tester.enterText(_exportBox('max'), '60.5');
+    await tester.enterText(_exportBox('max'), '40.5');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), 61);
+    expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), 41);
     expect(state.paramsV2.savePhase, SavePhase.failed);
     expect(state.paramsV2.bannerError, contains('整数秒'));
-    expect(_text(tester, 'max'), '60.5');
+    expect(_text(tester, 'max'), '40.5');
     expect(find.textContaining('整数秒'), findsWidgets);
 
     api.putError = null;
@@ -101,6 +101,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(getPath(api.putRequests.last.payload, highlightExportPath('max')), 45);
     expect(getPath(api.putRequests.last.payload, highlightExportPath('default')), 45);
+    expect(state.paramsV2.savePhase, SavePhase.saved);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('数字框越界输入钳制到 3–60，不再触发保存拒绝', (tester) async {
+    final api = HighlightParamsApi();
+    api.values[ConfigTrack.v2] = (
+      2,
+      jsonEncode({
+        'highlight': highlightDomainFixture(
+          export: {'min': 5, 'max': 45, 'default': 45},
+        ),
+      }),
+    );
+    final state = await highlightLoggedState(api);
+    addTearDown(state.dispose);
+    await _pumpExport(tester, state.paramsV2);
+
+    await tester.enterText(_exportBox('min'), '2');
+    await tester.enterText(_exportBox('max'), '99');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    final payload = api.putRequests.last.payload;
+    expect(getPath(payload, highlightExportPath('min')), 3);
+    expect(getPath(payload, highlightExportPath('max')), 60);
+    expect(getPath(payload, highlightExportPath('default')), 60);
     expect(state.paramsV2.savePhase, SavePhase.saved);
     expect(tester.takeException(), isNull);
   });

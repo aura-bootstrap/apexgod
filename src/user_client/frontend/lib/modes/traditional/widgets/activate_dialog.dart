@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../engine_client.dart';
 import '../../../theme.dart';
+import '../../../widgets/top_toast.dart';
 
 /// 授权码输入格式化:大写 + 每 4 位加横(XXXX-XXXX-XXXX-XXXX),只允许字母数字。
 class CardKeyFormatter extends TextInputFormatter {
@@ -74,6 +75,7 @@ class _ActivateDialogState extends State<_ActivateDialog> {
           _busy = false;
           _error = '激活未完成,请重试';
         });
+        TopToast.show(context, _error, error: true);
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -81,6 +83,7 @@ class _ActivateDialogState extends State<_ActivateDialog> {
           _busy = false;
           _error = e.message;
         });
+        TopToast.show(context, _error, error: true);
       }
     } catch (e) {
       if (mounted) {
@@ -88,6 +91,7 @@ class _ActivateDialogState extends State<_ActivateDialog> {
           _busy = false;
           _error = '网络连接失败,请检查网络或代理后重试';
         });
+        TopToast.show(context, _error, error: true);
       }
     }
   }

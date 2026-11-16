@@ -136,6 +136,7 @@ class _AuditPageState extends State<AuditPage> {
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted && seq == _querySeq) {
         setState(() => _error = e.message);
+        TopToast.show(context, _error, error: true);
       }
     } finally {
       if (mounted && seq == _querySeq) setState(() => _loading = false);

@@ -149,6 +149,7 @@ class _CardsPageState extends State<CardsPage> {
       if (seq != _loadSeq) return;
       if (!st.handleUnauthorized(e) && mounted) {
         setState(() => _error = e.message);
+        TopToast.show(context, _error, error: true);
       }
     } finally {
       if (mounted && seq == _loadSeq) setState(() => _loading = false);
@@ -1590,6 +1591,7 @@ class _GenerateDialogState extends State<GenerateDialog> {
         setState(
           () => _error = '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}',
         );
+        TopToast.show(context, _error, error: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);

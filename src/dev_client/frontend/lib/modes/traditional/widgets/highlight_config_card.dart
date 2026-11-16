@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../highlight_diagnostics.dart';
 import '../../../theme.dart';
 import '../../../widgets/model_center_action.dart';
+import '../../../widgets/top_toast.dart';
 import '../engine_client.dart';
 import '../models.dart';
 import 'highlight_params_section.dart';
@@ -67,6 +68,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
         _loading = false;
         _error = '高光配置读取失败：${highlightDiagnostic(error)}';
       });
+      TopToast.show(context, _error, error: true);
     }
   }
 
@@ -114,6 +116,7 @@ class _HighlightConfigCardState extends State<HighlightConfigCard> {
         _busy = false;
         _error = '高光配置保存失败：${highlightDiagnostic(error)}';
       });
+      TopToast.show(context, _error, error: true);
     }
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../../../theme.dart';
+import '../../../widgets/top_toast.dart';
 
 /// 智能扫描选择子界面:识别目录下所有视频文件,自动按自增文件名分组,
 /// 用户从候选中选择是哪部连续剧(唯一候选也需确认)。
@@ -55,6 +56,7 @@ class _ScanDialogState extends State<_ScanDialog> {
           _error = '$e';
           _loading = false;
         });
+        TopToast.show(context, _error!, error: true);
       }
     }
   }

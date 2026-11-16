@@ -144,7 +144,11 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('激活授权码'), findsOneWidget);
-    expect(find.text('激活未完成,请重试'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('激活未完成,请重试')),
+        findsOneWidget);
     expect(find.text('激活成功,核心参数将由服务器按任务下发'), findsNothing);
 
     c.activateResponse = const CardkeyStatus(

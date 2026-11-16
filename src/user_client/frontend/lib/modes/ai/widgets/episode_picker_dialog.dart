@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../../../theme.dart';
+import '../../../widgets/top_toast.dart';
 
 /// 手动指定模式的剧集多选对话框:列出目录下全部视频文件,复选确认。
 /// 返回选中的文件绝对路径列表;取消返回 null。
@@ -50,6 +51,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
           _error = '$e';
           _loading = false;
         });
+        TopToast.show(context, _error!, error: true);
       }
     }
   }

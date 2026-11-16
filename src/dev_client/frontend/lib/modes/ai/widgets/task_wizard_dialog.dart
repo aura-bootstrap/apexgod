@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../../../theme.dart';
+import '../../../widgets/top_toast.dart';
 
 const generationResolutions = <String>['480p', '768P', '1080p', '2K'];
 const generationRatios = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
@@ -595,6 +596,7 @@ class _TemplatePickerDialogState extends State<_TemplatePickerDialog> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
+      TopToast.show(context, _error, error: true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }

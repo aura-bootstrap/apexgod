@@ -72,6 +72,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       setState(() => _error = e.unauthorized
           ? '当前密码错误'
           : '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
+      TopToast.show(context, _error, error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

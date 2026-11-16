@@ -1147,12 +1147,14 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
     final id = _newId.text.trim();
     if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) {
       setState(() => _error = '新模板 ID 仅限 1–64 位字母、数字、下划线或连字符');
+      TopToast.show(context, _error, error: true);
       return;
     }
     try {
       final decoded = jsonDecode(_json.text);
       if (decoded is! Map) {
         setState(() => _error = 'JSON 顶层必须是 object');
+        TopToast.show(context, _error, error: true);
         return;
       }
       Navigator.pop(
@@ -1161,6 +1163,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
       );
     } catch (_) {
       setState(() => _error = 'JSON 语法错误，请检查后重试');
+      TopToast.show(context, _error, error: true);
     }
   }
 

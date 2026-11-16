@@ -21,8 +21,8 @@ const _exportDef = FieldDef(
   FieldKind.range,
   sliderMin: 3,
   sliderMax: 60,
-  hardMin: 0,
-  hardMax: 600,
+  hardMin: 3,
+  hardMax: 60,
   unit: '秒',
   rangeInteger: true,
 );

@@ -49,6 +49,7 @@ class _UsersPageState extends State<UsersPage> {
     } on ApiException catch (e) {
       if (!st.handleUnauthorized(e) && mounted) {
         setState(() => _error = _msg(e));
+        TopToast.show(context, _error, error: true);
       }
     } finally {
       if (mounted) setState(() => _loading = false);

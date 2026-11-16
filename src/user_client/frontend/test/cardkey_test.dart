@@ -355,7 +355,11 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();
-    expect(find.text('该授权码已被封禁,请联系发行方'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('该授权码已被封禁,请联系发行方')),
+        findsOneWidget);
     expect(c.lastKey, 'AAAA-BBBB-CCCC-DDDD'); // 上行已格式化
 
     // 引擎回的提示已带 [错误码],对话框须原样渲染(不截断、不二次加工)
@@ -365,7 +369,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();
-    expect(find.text('设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]'),
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('设备身份校验失败,请联系发行方处理 [DEVICE_PROOF_INVALID]')),
         findsOneWidget);
 
     // 200 但仍 inactive:不得关闭,错误留在框内
@@ -375,7 +382,11 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('激活'));
     await t.pumpAndSettle();
-    expect(find.text('激活未完成,请重试'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('激活未完成,请重试')),
+        findsOneWidget);
     expect(box, isEmpty);
     expect(st.cardkey.isActive, isFalse);
 
@@ -387,6 +398,9 @@ void main() {
     await t.pumpAndSettle();
     expect(box, [true]);
     expect(st.cardkey.isActive, isTrue);
+    // 走完错误 Toast 的自动消失定时器与退场动画,避免 pending timer 报错
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
   });
 
   testWidgets('向导:不再显示逐任务色带选项', (t) async {

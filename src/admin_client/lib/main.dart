@@ -232,6 +232,12 @@ class _AdminShellState extends State<AdminShell> {
     st.paramsV3.onToast = (m) {
       if (mounted) TopToast.show(context, m);
     };
+    st.paramsV2.onErrorToast = (m) {
+      if (mounted) TopToast.show(context, m, error: true);
+    };
+    st.paramsV3.onErrorToast = (m) {
+      if (mounted) TopToast.show(context, m, error: true);
+    };
   }
 
   @override
@@ -239,6 +245,8 @@ class _AdminShellState extends State<AdminShell> {
     st.stopUsagePolling();
     st.paramsV2.onToast = null;
     st.paramsV3.onToast = null;
+    st.paramsV2.onErrorToast = null;
+    st.paramsV3.onErrorToast = null;
     super.dispose();
   }
 

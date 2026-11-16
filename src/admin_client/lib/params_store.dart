@@ -55,6 +55,12 @@ class ConfigStore extends ChangeNotifier {
   /// 冲突接管等需要弹 Toast 时经此回调(AdminShell.initState 注册,design §4)。
   void Function(String msg)? onToast;
 
+  /// 错误统一经顶部错误推送框完整展示(AdminShell.initState 注册)。
+  void Function(String msg)? onErrorToast;
+
+  // 连续相同保存失败只推一次 TopToast,防防抖重试期间重复弹窗;保存成功即复位。
+  String _lastSaveToast = '';
+
   Timer? _debounce;
   bool _inFlight = false;
   bool _pending = false;
@@ -111,6 +117,7 @@ class ConfigStore extends ChangeNotifier {
         loadFailed = true;
         savePhase = SavePhase.failed;
         saveError = e.message;
+        onErrorToast?.call(bannerError);
         _loadStarted = false; // 加载失败允许重进页面重试(重新加载按钮已移除,FR-6)
       }
     } catch (e) {
@@ -118,6 +125,7 @@ class ConfigStore extends ChangeNotifier {
       loadFailed = true;
       savePhase = SavePhase.failed;
       saveError = e.toString();
+      onErrorToast?.call(bannerError);
       _loadStarted = false;
     } finally {
       if (_isCurrent(epoch)) {
@@ -148,6 +156,7 @@ class ConfigStore extends ChangeNotifier {
       if (v is! Map) {
         lastOrigin = EditOrigin.json;
         jsonError = 'JSON 顶层不是 object,未写回';
+        onErrorToast?.call(jsonError);
         notifyListeners();
         return;
       }
@@ -159,6 +168,7 @@ class ConfigStore extends ChangeNotifier {
     } catch (_) {
       lastOrigin = EditOrigin.json;
       jsonError = 'JSON 语法错误,未写回';
+      onErrorToast?.call(jsonError);
       notifyListeners();
     }
   }
@@ -223,6 +233,7 @@ class ConfigStore extends ChangeNotifier {
       );
       if (!_isCurrent(epoch)) return;
       savePhase = SavePhase.saved;
+      _lastSaveToast = '';
       await _refreshAfterSave(sent, epoch: epoch, api: api);
       if (!_isCurrent(epoch)) return;
     } on ApiException catch (e) {
@@ -233,22 +244,17 @@ class ConfigStore extends ChangeNotifier {
           applyRemote(_decodeObject(latest.payload), version: latest.version);
           onToast?.call('参数已被他人修改,已加载最新版本');
         } else {
-          savePhase = SavePhase.failed;
-          saveError = e.message;
+          _failSave(e.message);
         }
       } else if (_st.handleUnauthorized(e)) {
         if (!_isCurrent(epoch)) return;
-        savePhase = SavePhase.failed;
-        saveError = '会话失效';
+        _failSave('会话失效');
       } else {
-        savePhase = SavePhase.failed;
-        saveError =
-            '${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}';
+        _failSave('${e.code.isEmpty ? '' : '[${e.code}] '}${e.message}');
       }
     } catch (e) {
       if (!_isCurrent(epoch)) return;
-      savePhase = SavePhase.failed;
-      saveError = e.toString();
+      _failSave(e.toString());
     } finally {
       if (_isCurrent(epoch)) {
         _inFlight = false;
@@ -264,6 +270,15 @@ class ConfigStore extends ChangeNotifier {
         }
         notifyListeners();
       }
+    }
+  }
+
+  void _failSave(String msg) {
+    savePhase = SavePhase.failed;
+    saveError = msg;
+    if (msg != _lastSaveToast) {
+      _lastSaveToast = msg;
+      onErrorToast?.call(msg);
     }
   }
 
@@ -302,6 +317,7 @@ class ConfigStore extends ChangeNotifier {
     jsonError = '';
     savePhase = SavePhase.idle;
     saveError = '';
+    _lastSaveToast = '';
     loadFailed = false;
     loading = false;
     notifyListeners();
@@ -329,6 +345,7 @@ class ConfigStore extends ChangeNotifier {
     _pending = false;
     _inFlight = false;
     onToast = null;
+    onErrorToast = null;
     super.dispose();
   }
 }

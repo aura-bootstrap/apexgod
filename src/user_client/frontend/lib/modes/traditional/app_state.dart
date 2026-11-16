@@ -50,6 +50,8 @@ class AppState extends ChangeNotifier {
   String jsonError = '';
   SavePhase savePhase = SavePhase.idle;
   String saveError = '';
+  // 连续相同保存失败只推一次 TopToast,防防抖重试期间重复弹窗;保存成功即复位。
+  String _lastSaveToast = '';
   Timer? _cfgDebounce;
   bool _cfgInFlight = false;
   bool _cfgPending = false;
@@ -585,6 +587,7 @@ class AppState extends ChangeNotifier {
       final v = jsonDecode(text);
       if (v is! Map) {
         jsonError = 'JSON 顶层不是 object,未写回';
+        onErrorToast?.call(jsonError);
         notifyListeners();
         return;
       }
@@ -592,6 +595,7 @@ class AppState extends ChangeNotifier {
       final schemaError = validateVisibleConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
+        onErrorToast?.call(jsonError);
         notifyListeners();
         return;
       }
@@ -605,6 +609,7 @@ class AppState extends ChangeNotifier {
       _touchConfig();
     } catch (_) {
       jsonError = 'JSON 语法错误,未写回';
+      onErrorToast?.call(jsonError);
       notifyListeners();
     }
   }
@@ -614,8 +619,7 @@ class AppState extends ChangeNotifier {
     final schemaError = validateVisibleConfig(m);
     if (schemaError != null) {
       jsonError = schemaError;
-      savePhase = SavePhase.failed;
-      saveError = schemaError;
+      _failSave(schemaError);
       notifyListeners();
       return;
     }
@@ -659,14 +663,13 @@ class AppState extends ChangeNotifier {
       final sent = jsonEncode(config);
       await client.putConfig(config);
       savePhase = SavePhase.saved;
+      _lastSaveToast = '';
       await _refreshAfterSave(sent);
     } on ConfigValidationException catch (e) {
-      // 校验失败:引擎未落盘,状态栏/错误行展示问题串
-      savePhase = SavePhase.failed;
-      saveError = e.issues.map((i) => '${i.field} ${i.msg}').join('; ');
+      // 校验失败:引擎未落盘,状态栏展示相位,完整问题串经 TopToast 推送
+      _failSave(e.issues.map((i) => '${i.field} ${i.msg}').join('; '));
     } catch (e) {
-      savePhase = SavePhase.failed;
-      saveError = e is ApiException ? e.message : e.toString();
+      _failSave(e is ApiException ? e.message : e.toString());
     } finally {
       _cfgInFlight = false;
       if (_cfgPending) {
@@ -678,6 +681,15 @@ class AppState extends ChangeNotifier {
         });
       }
       notifyListeners();
+    }
+  }
+
+  void _failSave(String msg) {
+    savePhase = SavePhase.failed;
+    saveError = msg;
+    if (msg != _lastSaveToast) {
+      _lastSaveToast = msg;
+      onErrorToast?.call(msg);
     }
   }
 

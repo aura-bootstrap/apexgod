@@ -221,7 +221,9 @@ class _VersionsPageState extends State<VersionsPage> {
       widget.state.setConfigJson(
         const JsonEncoder.withIndent('    ').convert(_configOnly(payload)),
       );
-      if (mounted) TopToast.show(context, '已回滚到 v$v,自动保存中');
+      if (mounted && widget.state.jsonError.isEmpty) {
+        TopToast.show(context, '已回滚到 v$v,自动保存中');
+      }
     } catch (e) {
       if (mounted) TopToast.show(context, '回滚失败:$e', error: true);
     }
@@ -236,8 +238,7 @@ class _VersionsPageState extends State<VersionsPage> {
     await widget.state.mergeConfigAndSave(m);
     if (!mounted) return;
     if (widget.state.savePhase == SavePhase.failed) {
-      TopToast.show(context, '新建失败:${widget.state.saveError}', error: true);
-      return;
+      return; // 失败详情已由状态层经 TopToast 完整推送
     }
     await _loadHist();
     if (mounted && _hist.isNotEmpty) {
