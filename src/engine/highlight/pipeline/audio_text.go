@@ -330,11 +330,12 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		// Threshold-rejected events still resolve to safe ranges below and are
 		// kept as per-episode guarantee fallbacks instead of being discarded.
 		fallbackOutcome := ""
+		fallbackGap := 0.0
 		switch {
 		case event.HighlightScore < minHighlight:
-			fallbackOutcome = "low_score"
+			fallbackOutcome, fallbackGap = "low_score", minHighlight-event.HighlightScore
 		case event.CompletenessScore < minCompleteness:
-			fallbackOutcome = "incomplete"
+			fallbackOutcome, fallbackGap = "incomplete", minCompleteness-event.CompletenessScore
 		}
 		if event.StartUnitID == nil || event.EndUnitID == nil {
 			current.Outcome, current.Reason = "boundary_error", "对白事件必须选择语句 ID"
@@ -368,7 +369,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 			}
 		}
 		if finalScore < minHighlight {
-			fallbackOutcome = "low_score"
+			fallbackOutcome, fallbackGap = "low_score", minHighlight-finalScore
 		}
 		highlight := domain.HighlightSegment{
 			EpisodeNumber: candidate.Segment.EpisodeNumber, StartSec: start, EndSec: end,
@@ -390,6 +391,7 @@ func evaluateAudioTextCandidate(ctx context.Context, currentEpisode domain.Episo
 		}
 		if fallbackOutcome != "" {
 			current.Outcome = fallbackOutcome
+			current.ScoreGap = audioTextFloatPointer(fallbackGap)
 			evaluation.FallbackHighlights = append(evaluation.FallbackHighlights, highlight)
 		} else {
 			evaluation.Highlights = append(evaluation.Highlights, highlight)

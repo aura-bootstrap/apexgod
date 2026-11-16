@@ -126,10 +126,10 @@ func evaluateLocalVisionOnlyCandidate(ctx context.Context, currentEpisode domain
 			current.Outcome = "ai_excluded"
 			continue
 		case event.HighlightScore < minHighlight:
-			current.Outcome = "low_score"
+			current.Outcome, current.ScoreGap = "low_score", audioTextFloatPointer(minHighlight-event.HighlightScore)
 			continue
 		case event.CompletenessScore < minCompleteness:
-			current.Outcome = "incomplete"
+			current.Outcome, current.ScoreGap = "incomplete", audioTextFloatPointer(minCompleteness-event.CompletenessScore)
 			continue
 		}
 		if event.StartUnitID != nil || event.EndUnitID != nil || event.RecommendedStartSec == nil || event.RecommendedEndSec == nil {

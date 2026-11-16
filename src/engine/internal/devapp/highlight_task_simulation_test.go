@@ -701,8 +701,8 @@ func assertHighlightSimSecurity(t *testing.T, fixture *highlightSimFixture, task
 	}
 }
 
-// assertHighlightSimScoreLogLines 要求每候选一行 info 日志:成功行带真实分数,
-// 失败行只带稳定失败码。
+// assertHighlightSimScoreLogLines 要求每候选一行 info 日志:成功行带事件结论
+// (达标或低于标准的差值),失败行只带稳定失败码。
 func assertHighlightSimScoreLogLines(t *testing.T, events []engine.Event, candidates int) {
 	t.Helper()
 	var lines []string
@@ -715,13 +715,13 @@ func assertHighlightSimScoreLogLines(t *testing.T, events []engine.Event, candid
 		if strings.Contains(event.Msg, "失败（") {
 			continue
 		}
-		if !strings.Contains(event.Msg, "高光 ") || !strings.Contains(event.Msg, "完整 ") || !strings.Contains(event.Msg, "入选 ") {
-			t.Fatalf("评分日志缺少分数数字: %q", event.Msg)
+		if !strings.Contains(event.Msg, "事件") || !strings.Contains(event.Msg, "入选 ") {
+			t.Fatalf("评分日志缺少事件结论: %q", event.Msg)
 		}
 		scored++
 	}
 	if len(lines) != candidates || scored == 0 {
-		t.Fatalf("评分日志行数 = %d（含分数 %d）, want %d: %v", len(lines), scored, candidates, lines)
+		t.Fatalf("评分日志行数 = %d（含结论 %d）, want %d: %v", len(lines), scored, candidates, lines)
 	}
 }
 

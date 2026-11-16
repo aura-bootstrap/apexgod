@@ -147,8 +147,7 @@ func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.
 	}
 	parts := make([]string, 0, len(evaluation.Decisions)+2)
 	for _, decision := range evaluation.Decisions {
-		parts = append(parts, fmt.Sprintf("事件%d 高光 %s 完整 %s %s", decision.EventIndex,
-			candidateScoreText(decision.HighlightScore), candidateScoreText(decision.CompletenessScore), candidateOutcomeText(decision.Outcome)))
+		parts = append(parts, fmt.Sprintf("事件%d %s", decision.EventIndex, candidateDecisionText(decision)))
 	}
 	if len(parts) == 0 {
 		parts = append(parts, "AI 未返回事件")
@@ -161,11 +160,16 @@ func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.
 	return prefix + "：" + strings.Join(parts, "；")
 }
 
-func candidateScoreText(score *float64) string {
-	if score == nil {
-		return "-"
+func candidateDecisionText(decision domain.EventDecision) string {
+	if decision.ScoreGap != nil {
+		switch decision.Outcome {
+		case "low_score":
+			return fmt.Sprintf("高光低于标准 %.2f", *decision.ScoreGap)
+		case "incomplete":
+			return fmt.Sprintf("完整度低于标准 %.2f", *decision.ScoreGap)
+		}
 	}
-	return fmt.Sprintf("%.2f", *score)
+	return candidateOutcomeText(decision.Outcome)
 }
 
 func candidateOutcomeText(outcome string) string {

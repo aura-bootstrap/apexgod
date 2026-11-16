@@ -147,11 +147,12 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 			continue
 		}
 		fallbackOutcome := ""
+		fallbackGap := 0.0
 		switch {
 		case event.HighlightScore < minHighlight:
-			fallbackOutcome = "low_score"
+			fallbackOutcome, fallbackGap = "low_score", minHighlight-event.HighlightScore
 		case event.CompletenessScore < minCompleteness:
-			fallbackOutcome = "incomplete"
+			fallbackOutcome, fallbackGap = "incomplete", minCompleteness-event.CompletenessScore
 		}
 
 		var start, end float64
@@ -207,6 +208,7 @@ func EvaluateCandidateWithOptions(ctx context.Context, candidate domain.Candidat
 		}
 		if fallbackOutcome != "" {
 			current.Outcome = fallbackOutcome
+			current.ScoreGap = floatPointer(fallbackGap)
 			evaluation.FallbackHighlights = append(evaluation.FallbackHighlights, highlight)
 		} else {
 			evaluation.Highlights = append(evaluation.Highlights, highlight)
