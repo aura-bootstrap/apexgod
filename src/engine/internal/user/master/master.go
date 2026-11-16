@@ -3,6 +3,7 @@ package master
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -114,17 +115,34 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 			onLog(fmt.Sprintf("分段 第%d集 完成 (裁头%.1fs) 第%d/%d集", ep.Num, trim, i+1, len(plan)))
 		}
 	}
-	// 母带音频钳制目标 = 各段实际视频流时长之和。
-	// 分段 AAC 编码每段给音频补一个整帧(~+0.02s,源片尾段音长溢出同理),拼接逐段累积进母带
-	// (实测 2 段 +0.103s 超 0.1s 校验线,多集必败);钳到 Σ段视频时长后仅剩拼接自身一帧
-	// 补齐(≤+0.024s),与段数无关。必须在拼接前逐段实测(帧率重采样后视频时长不可预判)。
+	masterPath, err = concatSegments(ctx, r, segs, enc, spec, workDir, segDir, totalDur, report, onLog)
+	if err != nil {
+		return "", err
+	}
+	done++
+	report(0)
+	if onLog != nil {
+		onLog("母带拼接完成，校验中")
+	}
+	return masterPath, nil
+}
+
+// concatSegments 逐段实测最长流时长定音频钳制目标,concat 重编码合成母带。
+func concatSegments(ctx context.Context, r *ffmpeg.Runner, segs []string, enc config.EncodingCfg, spec config.SpecCfg, workDir, segDir string, totalDur float64, report func(float64), onLog func(msg string)) (string, error) {
+	masterPath := filepath.Join(workDir, "master.mp4")
+	// 母带音频钳制目标 = 各段"最长流时长"之和。
+	// concat demuxer 按每段最长流对齐偏移:分段 AAC 补帧(~+0.02s/段)会把母带视频
+	// 时间轴拉长到 Σ段音频时长;若只钳到 Σ段视频时长,音频反而比视频短 Σ补帧
+	// (实测 14 段差 0.11s 超 0.1s 校验线,多集必败)。钳到 Σmax(v,a) 后音视各自
+	// 只剩一帧级补齐(≤~0.05s),与段数无关。必须在拼接前逐段实测(帧率重采样后
+	// 视频时长不可预判)。
 	var clampDur float64
 	for _, s := range segs {
-		vd, _, serr := streamDurations(ctx, r, s)
+		vd, ad, serr := streamDurations(ctx, r, s)
 		if serr != nil {
 			return "", fmt.Errorf("读取分段音视时长失败: %v", serr)
 		}
-		clampDur += vd
+		clampDur += math.Max(vd, ad)
 	}
 	// concat list（正斜杠 + 单引号转义）
 	listPath := filepath.Join(segDir, "list.txt")
@@ -156,11 +174,6 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		}
 	}); err != nil {
 		return "", fmt.Errorf("母带拼接失败: %v", err)
-	}
-	done++
-	report(0)
-	if onLog != nil {
-		onLog("母带拼接完成，校验中")
 	}
 	return masterPath, nil
 }

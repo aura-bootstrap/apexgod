@@ -2,6 +2,7 @@ package master
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
@@ -219,4 +221,49 @@ func TestAnalyzeBadIntervals(t *testing.T) {
 	if len(a2.Bads) != 0 {
 		t.Fatalf("BadDetect off must yield no bads: %+v", a2.Bads)
 	}
+}
+
+// 回归:concat demuxer 按每段最长流对齐偏移,AAC 补帧逐段累积进母带时间轴。
+// 钳制目标须 Σmax(v,a):旧口径 Σvd 使音频比视频短 Σ补帧,8 段必超 0.1s 校验线。
+func TestConcatClampAACPadding(t *testing.T) {
+	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`
+	if _, err := os.Stat(filepath.Join(binDir, "ffmpeg.exe")); err != nil {
+		binDir = `W:\assets_root\runtime_bins`
+	}
+	r := ffmpeg.NewRunner(binDir)
+	if _, err := os.Stat(r.FFmpeg); err != nil {
+		t.Skip("无内置 ffmpeg")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	var segs []string
+	for i := 0; i < 8; i++ {
+		seg := filepath.Join(dir, fmt.Sprintf("seg_%02d.mp4", i))
+		cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg,
+			"-y", "-v", "error",
+			"-f", "lavfi", "-i", "color=s=64x64:r=30:d=2",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=2.02",
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", "44100", "-ac", "2", seg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("合成分段 %d 失败: %v\n%s", i, err, out)
+		}
+		segs = append(segs, seg)
+	}
+	enc := config.EncodingCfg{Encoder: config.EncoderCfg{Codec: "libx264", Preset: "veryfast"}}
+	spec := config.SpecCfg{OutputSpec: config.OutputSpecCfg{
+		VideoTargetBitrate: "500k", VideoMaxBitrate: "1000k", VideoBufferSize: "2000k",
+		AudioBitrate: "128k", AudioSampleRateHz: 44100}}
+	masterPath, err := concatSegments(ctx, r, segs, enc, spec, dir, dir, 16, nil, nil)
+	if err != nil {
+		t.Fatalf("concatSegments: %v", err)
+	}
+	if err := ValidateMaster(ctx, r, masterPath, 1); err != nil {
+		t.Fatalf("多段 AAC 补帧场景母带校验必须过: %v", err)
+	}
+	vd, ad, err := streamDurations(ctx, r, masterPath)
+	if err != nil {
+		t.Fatalf("streamDurations: %v", err)
+	}
+	t.Logf("master v=%.3f a=%.3f diff=%.3f", vd, ad, vd-ad)
 }
