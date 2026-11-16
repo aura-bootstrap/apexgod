@@ -742,6 +742,35 @@ func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) 
 	return nil
 }
 
+// pruneToShape 递归丢弃形状外的键,保留键的原始字节。只用于历史投影里已整域
+// 删除的子域:解码结果与裁剪前逐字段等价,故 Ref 哈希与落盘投影字节不受影响。
+func pruneToShape(raw json.RawMessage, shape map[string]any) json.RawMessage {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+		return raw
+	}
+	kept := map[string]json.RawMessage{}
+	for key, value := range object {
+		child, ok := shape[key]
+		if !ok {
+			continue
+		}
+		switch childShape := child.(type) {
+		case map[string]any:
+			kept[key] = pruneToShape(value, childShape)
+		case optionalShape:
+			kept[key] = pruneToShape(value, map[string]any(childShape))
+		default:
+			kept[key] = value
+		}
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
 // normalizeOptionalFeatures upgrades complete older seven-domain snapshots.
 // Only absent feature groups get defaults; partial groups, nulls and unknown
 // fields are intentionally preserved for the strict schema check to reject.
@@ -882,9 +911,11 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 	if exportRaw, ok := highlight["export"]; ok {
 		result["export"] = exportRaw
 	}
-	// 版本化高光执行档原样透传:键集/类型由 localShape 与严格解码把关。
+	// 版本化高光执行档按形状裁剪后透传:scoring/local_vision/whisper 路径子域已整域
+	// 删除,只留在只读 legacy wire 里供旧档案对账。磁盘上的旧投影仍带这些键,原样
+	// 透传会让整份 config.json 严格解码失败并每秒回退出厂默认。
 	if modelRaw, ok := highlight["model"]; ok {
-		result["model"] = modelRaw
+		result["model"] = pruneToShape(modelRaw, map[string]any(highlightModelShape))
 	}
 	value, err := json.Marshal(result)
 	if err != nil {
