@@ -165,7 +165,7 @@ const Map<String, String> kDepsDescriptions = {
   'ffmpeg': '视频解码、转码与媒体信息读取',
   'opencl': 'GPU 色彩转换与并行计算加速',
   'mask': '视频处理所需的 mode1 / mode2 模板',
-  'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
+  'modelcenter': '只读复核按端中心身份与健康（引擎启动期已自动拉起）',
   'modelcomponents': '适用组件的交付证据，不代表推理可用',
   'modelweights': '上次盘点的非空文件组成，不保证兼容或可信',
   'fonts': '字幕与文字渲染所需的字体文件',

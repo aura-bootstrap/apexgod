@@ -406,6 +406,7 @@ void main() {
     final boxFinder =
         find.descendant(of: dialogFinder, matching: find.byType(Material)).first;
     final stable = tester.getRect(boxFinder);
+    expect(stable.width, 672);
     expect(stable.height, lessThanOrEqualTo(600 - 48));
     expect(stable.height, greaterThan(400));
     for (final center in DepsCenter.values) {

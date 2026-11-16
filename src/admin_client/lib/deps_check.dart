@@ -116,7 +116,7 @@ String depsLabel(String id) => kDepsLabels[id] ?? id;
 
 const Map<String, String> kDepsDescriptions = {
   'engine': '管理端与本地引擎的控制通道',
-  'modelcenter': '只读检查管理工具身份、健康与界面，不自动启动',
+  'modelcenter': '只读检查外部中心身份与健康，不自动启动',
   'modelcomponents': '只读组件交付证据，无本地推理必需项',
   'modelweights': '上次盘点的文件组成，不保证兼容、可信或推理可用',
   'session': '登录态与记住令牌有效性',
