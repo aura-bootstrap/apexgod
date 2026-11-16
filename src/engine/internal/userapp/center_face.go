@@ -127,6 +127,9 @@ func (s *server) centerFacePreflight(ctx context.Context, request v3engine.FaceP
 	if err := s.guard.Check(ctx); err != nil {
 		return "", errors.New("center_authorization_required")
 	}
+	if err := s.ensureCenter(ctx); err != nil {
+		return "", err
+	}
 	shared, err := s.modelCenter()
 	if err != nil {
 		return "", errors.New("center_identity_unconfirmed")

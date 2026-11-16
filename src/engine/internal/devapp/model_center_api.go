@@ -53,6 +53,27 @@ func (s *server) modelCenterStatus(ctx context.Context) (integration.Status, err
 	return c.Inspect(ctx)
 }
 
+// ensureCenter 连接兼容:探测失败时按 PID 检查机制等待/重拉中心并确认就绪
+// (见 centerproc.Manager.Ensure)。被动 status/deps 投影不经此路径,避免轮询
+// 触发重启风暴;centerMgr nil(测试结构体字面量)或注入假客户端时保持原语义。
+func (s *server) ensureCenter(ctx context.Context) error {
+	if s.centerMgr == nil {
+		return nil
+	}
+	c, err := s.modelCenter()
+	if err != nil {
+		return err
+	}
+	client, ok := c.(*integration.Client)
+	if !ok {
+		return nil
+	}
+	return s.centerMgr.Ensure(ctx, func(ctx context.Context) error {
+		_, err := client.Inspect(ctx)
+		return err
+	})
+}
+
 func (s *server) registerModelCenterRoutes(mux *http.ServeMux) {
 	// Unqualified patterns let handlers reject HEAD as well as other methods.
 	mux.HandleFunc("/api/model-center/status", s.handleModelCenterStatus)
@@ -169,6 +190,9 @@ func (s *server) handleModelCenterOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.modelCenter()
 	var state integration.Status
+	if err == nil {
+		err = s.ensureCenter(r.Context())
+	}
 	if err == nil {
 		state, err = c.EnsureRunning(r.Context())
 	}

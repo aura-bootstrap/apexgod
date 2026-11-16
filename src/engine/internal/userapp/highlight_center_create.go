@@ -312,6 +312,11 @@ func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, 
 	// 调参项 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。
 	public.Analysis = s.highlightAnalysisBase(r.Context(), id, info)
 	public = s.applyLocalHighlightOverlay(public)
+	if err := s.ensureCenter(r.Context()); err != nil {
+		code, message := modelCenterDiagnostic(err)
+		modelCenterError(w, 503, code, message)
+		return nil, false
+	}
 	caps, err := s.readCenterCapabilities(r.Context())
 	if err != nil {
 		modelCenterError(w, 503, "center_identity_unconfirmed", "模型中心运行身份未确认")

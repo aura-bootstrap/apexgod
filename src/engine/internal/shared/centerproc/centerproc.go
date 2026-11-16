@@ -81,6 +81,14 @@ func Start(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
 	return &Supervisor{cmd: cmd, job: job, logs: []*os.File{out, errLog}}, nil
 }
 
+// PID 中心主进程 pid,供 PID 检查机制比对端口归属与自有进程判定。
+func (s *Supervisor) PID() int {
+	if s == nil || s.cmd == nil || s.cmd.Process == nil {
+		return 0
+	}
+	return s.cmd.Process.Pid
+}
+
 // Close 引擎退出时回收中心整树(Job KILL_ON_CLOSE),并关日志。
 func (s *Supervisor) Close() {
 	s.job.close()

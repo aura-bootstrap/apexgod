@@ -85,6 +85,11 @@ func (s *server) prepareCenterTimbre(w http.ResponseWriter, r *http.Request, cfg
 	}
 	var caps integration.RuntimeCapabilities
 	if selection.Separate || selection.Convert {
+		if err := s.ensureCenter(r.Context()); err != nil {
+			code, message := modelCenterDiagnostic(err)
+			modelCenterError(w, 503, code, message)
+			return nil, false
+		}
 		caps, err = s.readCenterCapabilities(r.Context())
 		if err != nil {
 			modelCenterError(w, 503, "center_identity_unconfirmed", "模型中心运行身份未确认")
@@ -173,6 +178,9 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	}
 	if len(snapshot.Bindings) == 0 {
 		return run(ctx, nil)
+	}
+	if err := s.ensureCenter(ctx); err != nil {
+		return err
 	}
 	shared, err := s.modelCenter()
 	if err != nil {

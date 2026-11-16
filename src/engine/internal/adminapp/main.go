@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/channel"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/dataroot"
 	"fengshen-slicer/engine/internal/shared/pidfile"
 )
@@ -47,6 +49,15 @@ func Run() {
 	}
 	dataroot.Migrate(channel.Admin, exeDir, "")
 	srv.rememberStore = newFileRememberStore(configRoot, os.Getenv)
+	// 按端独立中心:admin 启动期不拉起(可连外部实例),连接失败时
+	// Manager 按 PID 检查机制按需重拉(见 ensureCenter)。
+	assets, assetsErr := assetclient.LoadDefault(configRoot)
+	if assetsErr != nil {
+		assets = assetclient.Fallback(exeDir)
+	}
+	centerMgr := centerproc.NewManager(string(channel.Admin), configRoot, assets.RuntimeBinDir, exeDir)
+	defer centerMgr.Close()
+	srv.centerMgr = centerMgr
 	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。
 	pidPath := filepath.Join(configRoot, "engine-admin.pid")
 	if err := pidfile.Write(pidPath); err != nil {

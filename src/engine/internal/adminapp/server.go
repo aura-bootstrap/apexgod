@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/sysusage"
 )
 
@@ -51,6 +52,7 @@ type server struct {
 	modelCenterOnce sync.Once
 	modelCenterClient modelCenterClient
 	modelCenterErr error
+	centerMgr     *centerproc.Manager
 	upstream      *url.URL
 	client        httpClient
 	localToken    string

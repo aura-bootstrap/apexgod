@@ -125,12 +125,13 @@ func Run() {
 	}
 	defer pidfile.Remove(pidPath)
 	// 按端独立中心:共用二进制不共用进程,退出经 Job 整树回收。
-	centerSup, centerErr := centerproc.Start(string(channel.Dev), configRoot, assets.RuntimeBinDir, exeDir)
+	// Manager 持有 Supervisor:连接失败时按 PID 检查机制等待/重拉(见 ensureCenter)。
+	centerMgr := centerproc.NewManager(string(channel.Dev), configRoot, assets.RuntimeBinDir, exeDir)
+	centerErr := centerMgr.Start()
 	if centerErr != nil {
 		fmt.Fprintln(os.Stderr, "模型中心启动失败:", centerErr)
-	} else {
-		defer centerSup.Close()
 	}
+	srv.centerMgr = centerMgr
 	// 启动期拉起失败留痕:deps 投影据此把「不可达」归因为「未交付」等根因。
 	srv.centerStartErr = centerErr
 	// 构建变体诊断行(internal flavor 才可见;user flavor 在 publish 源头丢弃)
@@ -196,6 +197,7 @@ type server struct {
 	modelCenterClient modelCenterClient
 	modelCenterErr    error
 	centerStartErr    error
+	centerMgr         *centerproc.Manager
 	exeDir     string
 	dataRoot   string
 	configRoot string
@@ -386,6 +388,9 @@ func (s *server) close() {
 		}
 		if s.hub != nil && s.hub.logf != nil {
 			s.hub.logf.Close()
+		}
+		if s.centerMgr != nil {
+			s.centerMgr.Close()
 		}
 		if s.unlock != nil {
 			s.unlock()

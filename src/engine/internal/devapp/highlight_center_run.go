@@ -145,6 +145,9 @@ func (s *server) runCenterHighlightTask(
 	if err := journal.allowAnalysisResume(tk.WorkDir, identity); err != nil {
 		return err
 	}
+	if err := s.ensureCenter(ctx); err != nil {
+		return err
+	}
 	shared, err := s.modelCenter()
 	if err != nil {
 		return err
