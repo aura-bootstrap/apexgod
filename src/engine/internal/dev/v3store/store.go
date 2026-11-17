@@ -1479,14 +1479,6 @@ func (s *Store) Latest(ctx context.Context) (*Job, error) {
 	return s.Get(ctx, id)
 }
 
-func (s *Store) NextJobName(ctx context.Context) (string, error) {
-	var sequence int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='jobs'),0)`).Scan(&sequence); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("任务%d", sequence+1), nil
-}
-
 func (s *Store) Delete(ctx context.Context, localID string) error {
 	job, err := s.Get(ctx, localID)
 	if err != nil {

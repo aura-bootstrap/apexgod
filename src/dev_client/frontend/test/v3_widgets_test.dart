@@ -103,23 +103,24 @@ http.Response jsonResponse(Object value, [int status = 200]) => http.Response.by
 class WidgetHarness {
   final List<TemplateDetail> currentDetails;
   final List<TemplateDetail> archivedDetails;
-  final String nextTaskName;
+  final Map<String, dynamic> generationPolicy;
   Map<String, dynamic>? createdBody;
   Map<String, dynamic>? generationBody;
+  int detailFetches = 0;
   late final EngineClient client;
   late final AppState state;
 
   WidgetHarness({
     List<TemplateDetail>? details,
     List<TemplateDetail> archived = const [],
-    this.nextTaskName = '任务1',
+    this.generationPolicy = const {},
   })  : currentDetails = details ?? [initialDetail],
         archivedDetails = archived {
     final mock = MockClient((request) async {
       final path = request.url.path;
       final allDetails = [...currentDetails, ...archivedDetails];
-      if (request.method == 'GET' && path == '/api/tasks/next-name') {
-        return jsonResponse({'name': nextTaskName});
+      if (request.method == 'GET' && path == '/api/generation-config') {
+        return jsonResponse({'config': generationPolicy, 'version': 1});
       }
       if (request.method == 'GET' && path == '/api/generation/status') {
         return jsonResponse({'connected': true, 'face_detection_available': true});
@@ -154,6 +155,7 @@ class WidgetHarness {
         }
         if (parts.length == 5) {
           final version = int.parse(parts[4]);
+          detailFetches++;
           final detail = allDetails.firstWhere(
             (item) => item.template.id == id && item.template.version == version,
           );
@@ -212,7 +214,9 @@ class WidgetHarness {
             ))
         .toList();
     state.templateTotal = state.templates.length;
-    state.selectedTemplateId = state.templates.first.id;
+    if (state.templates.isNotEmpty) {
+      state.selectedTemplateId = state.templates.first.id;
+    }
   }
 
   Future<void> dispose() async {
@@ -233,44 +237,47 @@ Widget testApp(Widget child) => MaterialApp(
       home: Scaffold(body: child),
     );
 
-Future<PortraitVideoDraft?> Function() openWizard(
+Future<List<PortraitVideoDraft?>> openWizard(
   WidgetTester tester,
   WidgetHarness harness, {
-  PortraitImagePicker? imagePicker,
-}) {
-  PortraitVideoDraft? result;
-  return () async {
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: FilledButton(
-              key: const Key('open-wizard'),
-              onPressed: () async {
-                result = await showTaskWizard(context, harness.state, imagePicker: imagePicker);
-              },
-              child: const Text('打开向导'),
-            ),
+  required PortraitImagePicker imagePicker,
+}) async {
+  final box = <PortraitVideoDraft?>[];
+  await tester.pumpWidget(MaterialApp(
+    theme: buildAppTheme(),
+    home: Builder(
+      builder: (context) => Scaffold(
+        body: Center(
+          child: FilledButton(
+            key: const Key('open-wizard'),
+            onPressed: () async => box.add(await showTaskWizard(
+                context, harness.state,
+                imagePicker: imagePicker)),
+            child: const Text('打开向导'),
           ),
         ),
       ),
-    ));
-    await tester.tap(find.byKey(const Key('open-wizard')));
-    await tester.pumpAndSettle();
-    return result;
-  };
+    ),
+  ));
+  await tester.tap(find.byKey(const Key('open-wizard')));
+  await tester.pumpAndSettle();
+  return box;
 }
 
-Future<void> nextWizardStep(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('wizard-next')));
+Future<void> pickImage(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('portrait-image-picker')));
   await tester.pumpAndSettle();
 }
 
-void expectWizardHasNoScrollbar(WidgetTester tester) {
-  expect(find.byType(Scrollbar), findsNothing);
-  final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-  expect(position.maxScrollExtent, 0);
+Future<void> enterOutput(WidgetTester tester) async {
+  final output = find.byKey(const Key('output-dir'));
+  await tester.scrollUntilVisible(output, 250,
+      scrollable: find
+          .descendant(
+              of: find.byKey(const Key('task-wizard-scroll')),
+              matching: find.byType(Scrollable))
+          .first);
+  await tester.enterText(output, r'W:\videos');
 }
 
 Future<void> selectStyledDropdown(WidgetTester tester, String key, String option) async {
@@ -523,156 +530,226 @@ void main() {
     expect(find.byKey(const Key('run-log-console')), findsOneWidget);
   });
 
-  testWidgets('wizard guides each step and creates an offline draft from one immutable template version', (tester) async {
+  testWidgets('wizard single page returns a strict draft from wizard selections', (tester) async {
     setSurface(tester);
-    final detail = detailWith(
-      version: 3,
-      generation: const GenerationConfig(
-        resolution: '2K',
-        credits: 2,
-        durationSeconds: 8,
-        ratio: '16:9',
-        outputResolution: '1080P',
-        autoDownload: false,
-      ),
-    );
-    final harness = WidgetHarness(details: [detail]);
+    final harness = WidgetHarness();
     addTearDown(harness.dispose);
-    PortraitVideoDraft? result;
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-wizard'),
-            onPressed: () async {
-              result = await showTaskWizard(
-                context,
-                harness.state,
-                imagePicker: () async => testImage,
-              );
-            },
-            child: const Text('打开向导'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-wizard')));
-    await tester.pumpAndSettle();
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    expect(find.byType(StyledDropdown), findsNWidgets(4));
+    expect(find.byKey(const Key('wizard-next')), findsNothing);
+    expect(find.text('创建并运行'), findsOneWidget);
+    expect(find.text('AI生成分辨率（影响 credit 计费）'), findsOneWidget);
+    expect(find.text('成品分辨率只影响下载后的本地转换，不进入上游生成请求，也不改变 credit。'), findsOneWidget);
+    expect(find.text('默认正脸模板 · v1'), findsOneWidget);
 
-    expect(find.text('第 1 步 / 共 4 步 · 正脸截图'), findsOneWidget);
-    expect(tester.getSize(find.byType(SingleChildScrollView)).width, 560);
-    expectWizardHasNoScrollbar(tester);
-    expect(find.byKey(const Key('template-dropdown')), findsNothing);
-    expect(find.byKey(const Key('output-dir')), findsNothing);
-    expect(find.byKey(const Key('create-draft')), findsNothing);
-    expect(find.text('仅支持单张 PNG/JPEG，最大 15 MiB；未通过服务端正脸校验不会创建远程任务。'), findsNothing);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
-
-    await tester.tap(find.byKey(const Key('portrait-image-picker')));
-    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('task-name')), '本地测试');
+    await pickImage(tester);
     expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
-    expectWizardHasNoScrollbar(tester);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNotNull);
-    await nextWizardStep(tester);
-
-    expect(find.text('第 2 步 / 共 4 步 · 选择模板'), findsOneWidget);
-    expectWizardHasNoScrollbar(tester);
-    expect(find.text('默认正脸模板 · v3'), findsOneWidget);
-    expect(find.text('AI 2K · 2 credits'), findsOneWidget);
-    expect(find.text('8 秒 · 24 帧'), findsOneWidget);
-    expect(find.text('成品 1080P'), findsOneWidget);
-    expect(find.text('手动下载'), findsOneWidget);
-    expect(find.byKey(const Key('output-dir')), findsNothing);
-    expect(find.byKey(const Key('create-and-run')), findsNothing);
-    expect(find.text('AI生成分辨率影响 credit 计费；开发版无需激活，在线生成仍受活动配额、限流和审计约束。成品分辨率只用于下载后的本地转换。'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('wizard-back')));
+    expect(find.text('待本机正脸校验'), findsOneWidget);
+    await enterOutput(tester);
+    await tester.ensureVisible(find.byKey(const Key('resolution-dropdown')));
+    await tester.tap(find.byKey(const Key('resolution-dropdown')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);
-    expect(find.byKey(const Key('template-dropdown')), findsNothing);
-    await nextWizardStep(tester);
-    await nextWizardStep(tester);
-
-    expect(find.text('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
-    expectWizardHasNoScrollbar(tester);
-    expect(find.byKey(const Key('portrait-image-picker')), findsNothing);
-    expect(find.byKey(const Key('template-dropdown')), findsNothing);
-    expect(find.textContaining('生成参数已随'), findsNothing);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
-    await tester.enterText(find.byKey(const Key('task-name')), '离线草稿');
-    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
-    await tester.pump();
-    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNotNull);
-    await nextWizardStep(tester);
-
-    expect(find.text('第 4 步 / 共 4 步 · 确认创建'), findsOneWidget);
-    expectWizardHasNoScrollbar(tester);
-    expect(find.text('离线草稿'), findsOneWidget);
-    expect(find.text('默认正脸模板 · portrait-default · v3'), findsOneWidget);
-    expect(find.text('16 credits = 2 credits / 秒 * 8 秒'), findsOneWidget);
-    expect(find.text(r'W:\output'), findsOneWidget);
-    expect(find.text('无需激活，可创建并运行；在线生成仍受活动配额、限流和审计约束。'), findsNothing);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
-    await tester.tap(find.byKey(const Key('create-draft')));
+    expect(find.text('480P · 1 credits'), findsOneWidget);
+    expect(find.text('480p · 1 credits'), findsNothing);
+    await tester.tap(find.text('2K · 2 credits').last);
+    await tester.pumpAndSettle();
+    await selectStyledDropdown(tester, 'ratio-dropdown', '9:16');
+    await tester.ensureVisible(find.byKey(const Key('duration-seconds')));
+    await tester.enterText(find.byKey(const Key('duration-seconds')), '15');
+    await tester.tap(find.text('创建并运行'));
     await tester.pumpAndSettle();
 
-    expect(result, isNotNull);
-    expect(result!.runNow, isFalse);
-    expect(result!.localImagePath, testImage.path);
-    expect(result!.imageSHA256, sha256.convert(testImageBytes).toString());
-    expect(result!.templateId, 'portrait-default');
-    expect(result!.templateVersion, 3);
-    expect(result!.resolution, '2K');
-    expect(result!.durationSeconds, 8);
-    expect(result!.ratio, '16:9');
-    expect(result!.outputResolution, '1080P');
-    expect(result!.outputDir, r'W:\output');
+    expect(tester.takeException(), isNull);
+    expect(box, hasLength(1));
+    final result = box.single!;
+    expect(result.name, '本地测试');
+    expect(result.localImagePath, testImage.path);
+    expect(result.imageSHA256, sha256.convert(testImageBytes).toString());
+    expect(result.templateId, 'portrait-default');
+    expect(result.templateVersion, 1);
+    expect(result.resolution, '2K');
+    expect(result.ratio, '9:16');
+    expect(result.durationSeconds, 15);
+    expect(result.outputResolution, 'original');
+    expect(result.outputDir, r'W:\videos');
+    expect(result.runNow, isTrue);
   });
 
-  testWidgets('wizard requires an image and creates a real run without activation', (tester) async {
+  testWidgets('wizard create-only keeps local policy defaults and runNow=false', (tester) async {
     setSurface(tester);
-    final harness = WidgetHarness(nextTaskName: '任务7');
+    final harness = WidgetHarness();
     addTearDown(harness.dispose);
-    PortraitVideoDraft? result;
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-wizard'),
-            onPressed: () async {
-              result = await showTaskWizard(
-                context,
-                harness.state,
-                imagePicker: () async => testImage,
-              );
-            },
-            child: const Text('打开向导'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-wizard')));
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
     await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.byKey(const Key('wizard-next'))).onPressed, isNull);
-    expect(find.byKey(const Key('create-draft')), findsNothing);
-    expect(result, isNull);
+    final result = box.single!;
+    expect(result.resolution, '768P');
+    expect(result.ratio, '16:9');
+    expect(result.durationSeconds, 8);
+    expect(result.outputResolution, 'original');
+    expect(result.runNow, isFalse);
+  });
 
-    await tester.tap(find.byKey(const Key('portrait-image-picker')));
+  testWidgets('wizard resolution options follow the local generation policy', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness(generationPolicy: {'resolutions': ['2K']});
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.ensureVisible(find.byKey(const Key('resolution-dropdown')));
+    await tester.tap(find.byKey(const Key('resolution-dropdown')));
     await tester.pumpAndSettle();
-    await nextWizardStep(tester);
-    await nextWizardStep(tester);
-    await tester.enterText(find.byKey(const Key('output-dir')), r'W:\output');
+    expect(find.text('768P · 1 credits'), findsNothing);
+    await tester.tap(find.text('2K · 2 credits').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅创建'));
+    await tester.pumpAndSettle();
+    expect(box.single!.resolution, '2K');
+  });
+
+  testWidgets('wizard credits, duration, ratio and output defaults follow the local policy', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness(generationPolicy: {
+      'resolutions': ['2K'],
+      'resolution_credits': {'768P': 1, '2K': 3},
+      'duration_seconds': {'min': 6, 'max': 12, 'default': 10},
+      'allowed_ratios': ['9:16'],
+      'allowed_output_resolutions': ['original', '1080P'],
+      'default_output_resolution': '1080P',
+    });
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    expect(find.text('2K · 3 credits'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+    expect(find.text('9:16'), findsOneWidget);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.ensureVisible(find.byKey(const Key('output-resolution-dropdown')));
+    await tester.tap(find.byKey(const Key('output-resolution-dropdown')));
+    await tester.pumpAndSettle();
+    expect(find.text('720P'), findsNothing);
+    expect(find.text('4K'), findsNothing);
+    await tester.tap(find.text('1080P').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅创建'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final result = box.single!;
+    expect(result.resolution, '2K');
+    expect(result.durationSeconds, 10);
+    expect(result.ratio, '9:16');
+    expect(result.outputResolution, '1080P');
+  });
+
+  testWidgets('wizard refuses a draft without an image', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
     await tester.pump();
-    await nextWizardStep(tester);
-    expect(find.text('任务7'), findsOneWidget);
-    expect(find.text('按本地顺序自动命名'), findsNothing);
-    expect(find.text('运行需开发授权'), findsNothing);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('create-and-run'))).onPressed, isNotNull);
-    await tester.tap(find.byKey(const Key('create-and-run')));
+    expect(find.text('请选择一张 PNG/JPEG 正脸截图'), findsOneWidget);
+    expect(box, isEmpty);
+  });
+
+  testWidgets('wizard blocks creation when no local template exists', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness(details: []);
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    expect(find.text('请先在「模板管理」创建本地模板'), findsOneWidget);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
+    await tester.pump();
+    expect(find.text('请选择一个文本模板'), findsOneWidget);
+    expect(box, isEmpty);
+  });
+
+  testWidgets('wizard uses the new path and SHA-256 after swapping the image', (tester) async {
+    setSurface(tester);
+    final secondBytes = Uint8List.fromList([...testImageBytes, 0]);
+    final secondImage = _MemoryImage(r'W:\input\second.png', secondBytes);
+    final files = [testImage, secondImage];
+    var picks = 0;
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => files[picks++]);
+    await pickImage(tester);
+    expect(find.text('更换截图'), findsOneWidget);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
     await tester.pumpAndSettle();
-    expect(result!.runNow, isTrue);
+    expect(picks, 2);
+    expect(box.single!.localImagePath, secondImage.path);
+    expect(box.single!.imageSHA256, sha256.convert(secondBytes).toString());
+    expect(box.single!.imageSHA256, isNot(sha256.convert(testImageBytes).toString()));
+  });
+
+  testWidgets('wizard rejects non PNG/JPEG bytes without treating them as selected', (tester) async {
+    setSurface(tester);
+    final invalid = _MemoryImage(
+        r'W:\input\fake.png', Uint8List.fromList(utf8.encode('not an image')));
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => invalid);
+    await pickImage(tester);
+    expect(find.text('请选择有效的 PNG/JPEG 截图'), findsOneWidget);
+    expect(find.byKey(const Key('portrait-image-preview')), findsNothing);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
+    await tester.pump();
+    expect(box, isEmpty);
+  });
+
+  testWidgets('wizard shows the full template on demand and reuses the detail cache', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    await openWizard(tester, harness, imagePicker: () async => testImage);
+    expect(find.byKey(const Key('template-summary')), findsOneWidget);
+    expect(find.byKey(const Key('template-details')), findsNothing);
+    expect(find.text('明亮室内，人物保持正脸'), findsNothing);
+
+    await tester.tap(find.text('查看完整模板'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('template-details')), findsOneWidget);
+    expect(find.text('明亮室内，人物保持正脸'), findsOneWidget);
+    expect(find.text('固定机位，中近景'), findsOneWidget);
+    expect(find.text('欢迎收看本期内容。'), findsOneWidget);
+    expect(find.text('运镜需求（原文保留）'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看完整模板'));
+    await tester.pumpAndSettle();
+    expect(harness.detailFetches, 1);
+  });
+
+  testWidgets('wizard duration only accepts integers within 4～30', (tester) async {
+    setSurface(tester);
+    final harness = WidgetHarness();
+    addTearDown(harness.dispose);
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.ensureVisible(find.byKey(const Key('duration-seconds')));
+    for (final invalid in ['3', '31', '4.5']) {
+      await tester.enterText(find.byKey(const Key('duration-seconds')), invalid);
+      await tester.tap(find.text('仅创建'));
+      await tester.pump();
+      expect(find.text('时长必须是 4～30 秒的整数'), findsOneWidget);
+      expect(box, isEmpty);
+    }
+    await tester.enterText(find.byKey(const Key('duration-seconds')), '30');
+    await tester.tap(find.text('仅创建'));
+    await tester.pumpAndSettle();
+    expect(box.single!.durationSeconds, 30);
   });
 
   testWidgets('TemplatesPage creates a local template without provider settings', (tester) async {
@@ -761,7 +838,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('workspace wizard reads the latest saved user configuration', (tester) async {
+  testWidgets('wizard keeps selections independent of the template generation snapshot', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
@@ -776,35 +853,20 @@ void main() {
         autoDownload: false,
       ),
     );
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-updated-wizard'),
-            onPressed: () => showTaskWizard(
-              context,
-              harness.state,
-              imagePicker: () async => testImage,
-            ),
-            child: const Text('打开向导'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-updated-wizard')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('portrait-image-picker')));
-    await tester.pumpAndSettle();
-    await nextWizardStep(tester);
-
+    final box = await openWizard(tester, harness, imagePicker: () async => testImage);
     expect(find.text('默认正脸模板 · v2'), findsOneWidget);
-    expect(find.text('AI 2K · 2 credits'), findsOneWidget);
-    expect(find.text('12 秒 · 24 帧'), findsOneWidget);
-    expect(find.text('成品 720P'), findsOneWidget);
-    expect(find.text('手动下载'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    expect(find.text('768P · 1 credits'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.text('原始尺寸'), findsOneWidget);
+    await pickImage(tester);
+    await enterOutput(tester);
+    await tester.tap(find.text('仅创建'));
     await tester.pumpAndSettle();
+    final result = box.single!;
+    expect(result.templateVersion, 2);
+    expect(result.resolution, '768P');
+    expect(result.durationSeconds, 8);
+    expect(result.outputResolution, 'original');
   });
 
   testWidgets('VersionsPage reads immutable history and compares two versions offline', (tester) async {
@@ -871,26 +933,8 @@ void main() {
         r'W:\input\broken.png',
         Uint8List.fromList(
             [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]));
-    await tester.pumpWidget(MaterialApp(
-      theme: buildAppTheme(),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: FilledButton(
-            key: const Key('open-wizard'),
-            onPressed: () async {
-              await showTaskWizard(context, harness.state,
-                  imagePicker: () async => broken);
-            },
-            child: const Text('打开向导'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byKey(const Key('open-wizard')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('portrait-image-picker')));
-    await tester.pumpAndSettle();
+    await openWizard(tester, harness, imagePicker: () async => broken);
+    await pickImage(tester);
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byKey(const Key('portrait-image-preview')), findsOneWidget);

@@ -27,8 +27,6 @@ void main() {
       final route = '${request.method} ${request.url.path}';
       requests.add(route);
       switch (route) {
-        case 'GET /api/tasks/next-name':
-          return jsonResponse({'name': '任务3'});
         case 'GET /api/generation/status':
           return jsonResponse({'connected': true, 'face_detection_available': true});
         case 'POST /api/tasks':
@@ -84,7 +82,6 @@ void main() {
     );
     addTearDown(client.dispose);
 
-    expect(await client.nextTaskName(), '任务3');
     expect(await client.generationStatus(), {
       'connected': true,
       'face_detection_available': true,
@@ -100,7 +97,6 @@ void main() {
     expect((await client.artifacts(created.id)).single.canOpen, isTrue);
     await client.deleteTask(created.id);
     expect(requests, [
-      'GET /api/tasks/next-name',
       'GET /api/generation/status',
       'POST /api/tasks',
       'POST /api/tasks/task-1/run',

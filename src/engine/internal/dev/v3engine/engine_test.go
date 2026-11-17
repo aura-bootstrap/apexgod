@@ -683,6 +683,8 @@ func TestDevelopmentDraftAndGenerationRunAreOffline(t *testing.T) {
 	}
 	catalog := &fakeDevelopmentCatalog{template: template, config: json.RawMessage(`{"resolution":"768P","duration_seconds":4,"ratio":"9:16","output_resolution":"original"}`)}
 	engine.Development = catalog
+	converter := &fakeVideoConverter{body: []byte("development-video")}
+	engine.Converter = converter
 	runNow := false
 	output := t.TempDir()
 	draft := portraitDraft(t, output)
@@ -695,11 +697,14 @@ func TestDevelopmentDraftAndGenerationRunAreOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Input.Resolution != "768P" || job.Input.DurationSeconds != 4 || job.Input.Ratio != "9:16" || job.OutputResolution != "original" {
-		t.Fatalf("开发任务必须使用所选版本的完整生成配置快照: %+v", job)
+	if job.Input.Resolution != "2K" || job.Input.DurationSeconds != 15 || job.Input.Ratio != "16:9" || job.OutputResolution != "4K" {
+		t.Fatalf("开发任务必须保留向导选择并经本地策略校验: %+v", job)
 	}
-	if guard.fetchCalls != 0 || fake.imageCreateAttempts != 0 || fake.createAttempts != 0 {
-		t.Fatalf("offline draft performed network work: fetch=%d images=%d jobs=%d", guard.fetchCalls, fake.imageCreateAttempts, fake.createAttempts)
+	if string(job.DevelopmentConfig) != string(catalog.config) {
+		t.Fatalf("模板版本生成快照未冻结: %+v", job)
+	}
+	if guard.fetchCalls != 1 || fake.imageCreateAttempts != 0 || fake.createAttempts != 0 {
+		t.Fatalf("offline draft performed remote work: fetch=%d images=%d jobs=%d", guard.fetchCalls, fake.imageCreateAttempts, fake.createAttempts)
 	}
 	if job.ConfigRef != (contracts.ConfigRef{}) || job.DevelopmentTemplate == nil || *job.DevelopmentTemplate != template {
 		t.Fatalf("development snapshot was not persisted: %+v", job)
@@ -711,7 +716,7 @@ func TestDevelopmentDraftAndGenerationRunAreOffline(t *testing.T) {
 	if err := engine.Run(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
-	if guard.fetchCalls != 1 || len(fake.developmentTemplates) != 1 || fake.developmentTemplates[0] != template {
+	if guard.fetchCalls != 2 || len(fake.developmentTemplates) != 1 || fake.developmentTemplates[0] != template {
 		t.Fatalf("run did not submit the frozen template: fetch=%d templates=%+v", guard.fetchCalls, fake.developmentTemplates)
 	}
 	loaded, err := store.Get(context.Background(), job.ID)
@@ -733,10 +738,52 @@ func TestDevelopmentDraftAndGenerationRunAreOffline(t *testing.T) {
 	if err != nil || !bytes.Equal(body, []byte("development-video")) {
 		t.Fatalf("local delivery body mismatch: path=%q body=%q err=%v", delivery, body, err)
 	}
+	if converter.calls != 1 || converter.outputResolution != "4K" {
+		t.Fatalf("draft output resolution did not drive local conversion: calls=%d resolution=%q", converter.calls, converter.outputResolution)
+	}
 	loopback, forbidden := network.counts()
 	if loopback < 7 || forbidden != 0 {
 		t.Fatalf("offline AI regression made remote requests: loopback=%d forbidden=%d (%v)",
 			loopback, forbidden, network.forbidden)
+	}
+}
+
+func TestDevelopmentCreateRejectsSelectionOutsideLocalPolicy(t *testing.T) {
+	tests := []struct {
+		name   string
+		guard  *fakeGuard
+		mutate func(*PortraitVideoDraft)
+	}{
+		{name: "resolution", guard: &fakeGuard{resolutions: []string{"768P"}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.Resolution = "2K"
+		}},
+		{name: "duration", guard: &fakeGuard{duration: &cardkey.V3DurationConfig{Min: 4, Max: 10, Default: 8}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.DurationSeconds = 15
+		}},
+		{name: "output", guard: &fakeGuard{outputResolutions: []string{"original"}}, mutate: func(draft *PortraitVideoDraft) {
+			draft.OutputResolution = "1080P"
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fake := newFakeGeneration(t)
+			store := openEngineStore(t, t.TempDir())
+			defer store.Close()
+			test.guard.ref = cardkey.V3ConfigRef{Track: "v3", ParamVersion: 2, ContractVersion: 2}
+			engine := newTestEngine(t, store, fake, test.guard)
+			engine.Development = &fakeDevelopmentCatalog{
+				template: contracts.TextTemplate{ID: "portrait-template", Version: 7, Name: "本地模板"},
+				config:   json.RawMessage(`{"resolution":"768P","duration_seconds":8,"ratio":"16:9","output_resolution":"original"}`),
+			}
+			draft := portraitDraft(t, t.TempDir())
+			test.mutate(&draft)
+			if _, err := engine.Create(context.Background(), draft); err == nil || !strings.Contains(err.Error(), "not allowed") {
+				t.Fatalf("本地策略外的生成选择应拒绝: %v", err)
+			}
+			if fake.createAttempts != 0 {
+				t.Fatalf("本地校验失败不得创建远程任务: %d", fake.createAttempts)
+			}
+		})
 	}
 }
 

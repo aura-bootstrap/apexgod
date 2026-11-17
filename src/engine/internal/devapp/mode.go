@@ -75,7 +75,7 @@ func (s *server) traditionalOnly(h http.HandlerFunc) http.HandlerFunc {
 // unifiedRoutes 单端口同时注册两套路由:
 //   - 冲突端点(两模式都定义)按当前模式分发(byMode);
 //   - V2 专属端点仅传统模式放行(traditionalOnly),AI 模式 404,保持旧 V3 sidecar 表面;
-//   - V3 专属端点(tools/generation/templates/next-name/cancel/download/artifacts)恒挂;
+//   - V3 专属端点(tools/generation/templates/cancel/download/artifacts)恒挂;
 //   - /events 单流承载两模式事件(见 eventHub.handleSSE);/api/mode 为切换入口。
 func (s *server) unifiedRoutes() http.Handler {
 	mux := http.NewServeMux()
@@ -117,7 +117,6 @@ func (s *server) unifiedRoutes() http.Handler {
 	mux.HandleFunc("GET /api/templates/{id}/{version}", s.handleTemplateDetail)
 	mux.HandleFunc("PUT /api/templates/{id}", s.handleTemplateUpdate)
 	mux.HandleFunc("DELETE /api/templates/{id}", s.handleTemplateDelete)
-	mux.HandleFunc("GET /api/tasks/next-name", s.handleTaskNextName)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleTaskCancel)
 	mux.HandleFunc("POST /api/tasks/{id}/download", s.handleTaskDownload)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.handleTaskArtifacts)

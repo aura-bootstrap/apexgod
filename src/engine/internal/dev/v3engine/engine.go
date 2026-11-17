@@ -206,19 +206,21 @@ func (e *Engine) Create(ctx context.Context, draft PortraitVideoDraft) (*v3store
 		if err != nil {
 			return nil, err
 		}
-		var generation struct {
-			Resolution       string `json:"resolution"`
-			DurationSeconds  int    `json:"duration_seconds"`
-			Ratio            string `json:"ratio"`
-			OutputResolution string `json:"output_resolution"`
+		// 生成选择来自向导草稿,按本地 generation-config 投影校验(与用户版同构);
+		// 模板快照只冻结正文与自动下载,不再覆盖任务的生成参数。
+		config, _, err := e.Guard.FetchV3(ctx, e.ClientVersion)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(snapshot.Config, &generation); err != nil {
-			return nil, fmt.Errorf("development generation snapshot is invalid: %w", err)
+		if config == nil {
+			return nil, errors.New("V3 configuration is missing")
 		}
-		draft.Resolution = generation.Resolution
-		draft.DurationSeconds = generation.DurationSeconds
-		draft.Ratio = generation.Ratio
-		draft.OutputResolution = generation.OutputResolution
+		if err := validateUpstreamSelection(config, draft.Resolution, draft.DurationSeconds, draft.Ratio); err != nil {
+			return nil, err
+		}
+		if !containsString(config.AllowedOutputResolutions, draft.OutputResolution) {
+			return nil, fmt.Errorf("V3 output resolution %q is not allowed by the current configuration", draft.OutputResolution)
+		}
 		template = snapshot.Template
 		developmentTemplate = &template
 		developmentConfig = snapshot.Config

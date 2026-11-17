@@ -446,10 +446,6 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 		t.Fatalf("provider configuration was accepted: %d", status)
 	}
 
-	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/next-name", srv.token, nil)
-	if status != http.StatusOK || string(data) != "{\"name\":\"任务1\"}\n" {
-		t.Fatalf("next default task name failed: %d %s", status, data)
-	}
 	imagePath, imageSHA := writeAPIImage(t, root)
 	runNow := false
 	status, data = localRequest(t, client, http.MethodPost, httpServer.URL+"/api/tasks", srv.token, map[string]any{
@@ -469,8 +465,8 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	}
 	job := createdTask.Task
 	if job.RunRequested || job.DevelopmentTemplate == nil || job.DevelopmentTemplate.Name != "第二版模板" ||
-		job.Input.Resolution != "768P" || job.Input.DurationSeconds != 8 || job.Input.Ratio != "9:16" || job.OutputResolution != "original" {
-		t.Fatalf("draft did not freeze the selected revision: %+v", job)
+		job.Input.Resolution != "2K" || job.Input.DurationSeconds != 15 || job.Input.Ratio != "16:9" || job.OutputResolution != "4K" {
+		t.Fatalf("draft did not freeze the selected revision and keep the requested selection: %+v", job)
 	}
 	if job.ConfigRef != (contracts.ConfigRef{}) {
 		t.Fatalf("offline draft fetched a server config: %+v", job.ConfigRef)
@@ -486,10 +482,6 @@ func TestOfflineTemplateAndDraftAPIWithoutGenerationEndpoint(t *testing.T) {
 	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/tasks/"+job.ID, srv.token, nil)
 	if status != http.StatusOK {
 		t.Fatalf("draft delete failed: %d", status)
-	}
-	status, data = localRequest(t, client, http.MethodGet, httpServer.URL+"/api/tasks/next-name", srv.token, nil)
-	if status != http.StatusOK || string(data) != "{\"name\":\"任务2\"}\n" {
-		t.Fatalf("next default task name reused a deleted sequence: %d %s", status, data)
 	}
 	status, _ = localRequest(t, client, http.MethodDelete, httpServer.URL+"/api/templates/portrait-template", srv.token, nil)
 	if status != http.StatusOK {

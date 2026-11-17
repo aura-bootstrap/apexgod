@@ -122,6 +122,75 @@ class GenerationConfig {
       );
 }
 
+List<String> resolutionsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['480p', '768P', '1080p', '2K'];
+  final resolutions = (config['resolutions'] as List? ?? const [])
+      .whereType<String>()
+      .where((resolution) => fallback.contains(resolution))
+      .toSet()
+      .toList();
+  return resolutions.isEmpty ? fallback : resolutions;
+}
+
+Map<String, int> resolutionCreditsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String, int>{'480p': 1, '768P': 1, '1080p': 2, '2K': 2};
+  final raw = config['resolution_credits'];
+  if (raw is! Map) return fallback;
+  final credits = <String, int>{};
+  for (final resolution in const ['480p', '768P', '1080p', '2K']) {
+    final value = (raw[resolution] as num?)?.toInt();
+    if (value != null && value > 0) credits[resolution] = value;
+  }
+  return credits.isEmpty ? fallback : credits;
+}
+
+class GenerationDurationConfig {
+  final int min, max, defaultSeconds;
+  const GenerationDurationConfig(this.min, this.max, this.defaultSeconds);
+}
+
+GenerationDurationConfig durationFromConfig(Map<String, dynamic> config) {
+  const fallback = GenerationDurationConfig(4, 30, 8);
+  final raw = config['duration_seconds'];
+  if (raw is! Map) return fallback;
+  final min = (raw['min'] as num?)?.toInt();
+  final max = (raw['max'] as num?)?.toInt();
+  final defaultSeconds = (raw['default'] as num?)?.toInt();
+  if (min == null || max == null || defaultSeconds == null ||
+      min < 4 || min > defaultSeconds || defaultSeconds > max || max > 30) {
+    return fallback;
+  }
+  return GenerationDurationConfig(min, max, defaultSeconds);
+}
+
+List<String> ratiosFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
+  final ratios = (config['allowed_ratios'] as List? ?? const [])
+      .whereType<String>()
+      .where((ratio) => fallback.contains(ratio))
+      .toSet()
+      .toList();
+  return ratios.isEmpty ? fallback : ratios;
+}
+
+List<String> outputResolutionsFromConfig(Map<String, dynamic> config) {
+  const fallback = <String>['original', '720P', '1080P', '2K', '4K'];
+  final outputs = (config['allowed_output_resolutions'] as List? ?? const [])
+      .whereType<String>()
+      .where((output) => fallback.contains(output))
+      .toSet()
+      .toList();
+  return outputs.isEmpty ? fallback : outputs;
+}
+
+String defaultOutputResolutionFromConfig(Map<String, dynamic> config) {
+  final outputs = outputResolutionsFromConfig(config);
+  final configured = config['default_output_resolution'];
+  return configured is String && outputs.contains(configured)
+      ? configured
+      : outputs.first;
+}
+
 const highlightAudioTextChain = 'audio_text_v1';
 const highlightAudioTextStreamChain = 'audio_text_stream_v1';
 const highlightLegacyChain = 'legacy_contact_sheet_v1';
