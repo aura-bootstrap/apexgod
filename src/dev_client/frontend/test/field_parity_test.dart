@@ -143,7 +143,7 @@ void main() {
       );
     }
     final devCard =
-        _readRepoFile('lib/modes/ai/widgets/generation_policy_card.dart');
+        _readRepoFile('lib/modes/ai/widgets/generation_config_sections.dart');
     for (final key in const [
       'resolutions',
       'resolution_credits',
@@ -152,7 +152,11 @@ void main() {
       'allowed_output_resolutions',
       'default_output_resolution',
     ]) {
-      expect(devCard.contains("'$key'"), isTrue, reason: 'dev 策略面缺 $key');
+      expect(
+        devCard.contains("'$key'") || devCard.contains("'$key."),
+        isTrue,
+        reason: 'dev 策略面缺 $key',
+      );
     }
   });
 

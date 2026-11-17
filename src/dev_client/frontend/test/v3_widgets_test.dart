@@ -103,9 +103,10 @@ http.Response jsonResponse(Object value, [int status = 200]) => http.Response.by
 class WidgetHarness {
   final List<TemplateDetail> currentDetails;
   final List<TemplateDetail> archivedDetails;
-  final Map<String, dynamic> generationPolicy;
+  Map<String, dynamic> generationPolicy;
   Map<String, dynamic>? createdBody;
   Map<String, dynamic>? generationBody;
+  Map<String, dynamic>? generationPolicyPut;
   int detailFetches = 0;
   late final EngineClient client;
   late final AppState state;
@@ -121,6 +122,15 @@ class WidgetHarness {
       final allDetails = [...currentDetails, ...archivedDetails];
       if (request.method == 'GET' && path == '/api/generation-config') {
         return jsonResponse({'config': generationPolicy, 'version': 1});
+      }
+      if (request.method == 'PUT' && path == '/api/generation-config') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        generationPolicyPut = body;
+        final config = Map<String, dynamic>.from(body['config'] as Map);
+        config['version'] =
+            (config['version'] is num ? (config['version'] as num).toInt() : 0) + 1;
+        generationPolicy = config;
+        return jsonResponse({'config': config, 'api_key_set': true});
       }
       if (request.method == 'GET' && path == '/api/generation/status') {
         return jsonResponse({'connected': true, 'face_detection_available': true});
@@ -803,36 +813,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('GenerationPage saves credits and delivery settings as a new immutable version', (tester) async {
+  testWidgets('GenerationPage 策略区块自动保存,模板自动下载显式追加版本', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
     await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
     await tester.pumpAndSettle();
-    expect(find.text('AI生成帧率（固定24帧）'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('generation-nav-resolution')));
+    // 策略四区块对齐管理版:无显式保存按钮,编辑防抖后自动 PUT。
+    expect(find.byKey(const Key('save-generation-policy')), findsNothing);
+    expect(find.byKey(const Key('resolution-row-480p')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('credit-480p')), '3');
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('768P'), findsOneWidget);
-    final resolutionDropdown = tester.widget<StyledDropdown>(
-      find.byKey(const Key('generation-resolution')),
+    expect(harness.generationPolicyPut, isNotNull);
+    expect(
+      (harness.generationPolicyPut!['config'] as Map)['resolution_credits']['480p'],
+      3,
     );
-    expect(resolutionDropdown.labelOf!('480p'), '480P');
-    expect(resolutionDropdown.labelOf!('1080p'), '1080P');
-
-    await selectStyledDropdown(tester, 'generation-resolution', '2K');
-    expect(tester.widget<TextFormField>(find.byKey(const Key('generation-credits'))).controller!.text, '2');
-    await tester.tap(find.byKey(const ValueKey('generation-nav-download')));
-    await tester.pumpAndSettle();
+    // 模板自动下载为开发版独有区块:显式保存追加不可变模板版本。
+    await tester.ensureVisible(find.byKey(const Key('generation-auto-download')));
     await tester.tap(find.byKey(const Key('generation-auto-download')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save-generation-button')));
     await tester.pumpAndSettle();
-
     expect(harness.generationBody, isNotNull);
-    expect(harness.generationBody!['resolution'], '2K');
-    expect(harness.generationBody!['credits'], 2);
     expect(harness.generationBody!['auto_download'], isFalse);
-    expect(harness.generationBody!['duration_seconds'], 4);
+    expect(harness.generationBody!['resolution'], '768P');
     expect(harness.state.selectedTemplateDetail!.template.version, 2);
     expect(find.textContaining('当前编辑：默认正脸模板 · portrait-default · v2'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
@@ -899,31 +905,35 @@ void main() {
     expect(find.textContaining('"resolution": "2K"'), findsOneWidget);
   });
 
-  testWidgets('GenerationPage navigation workspace lists sections with icons and hides on toggle', (tester) async {
+  testWidgets('GenerationPage 导航工作区列出区块图标并可隐藏', (tester) async {
     setSurface(tester);
     final harness = WidgetHarness();
     addTearDown(harness.dispose);
     await tester.pumpWidget(testApp(GenerationPage(state: harness.state)));
     await tester.pumpAndSettle();
-    for (final id in ['template', 'resolution', 'duration', 'output', 'download']) {
-      expect(find.byKey(ValueKey('generation-nav-$id')), findsOneWidget);
+    for (final id in [
+      'generation-resolutions',
+      'generation-duration',
+      'generation-ratios',
+      'generation-output',
+      'generation-delivery',
+    ]) {
+      expect(find.byKey(Key('config-section-nav-$id')), findsOneWidget);
     }
-    expect(find.byIcon(Icons.article_outlined), findsWidgets);
-    expect(find.byIcon(Icons.hd), findsOneWidget);
+    expect(find.byIcon(Icons.view_module_outlined), findsWidgets);
+    expect(find.byIcon(Icons.schedule_outlined), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('generation-nav-duration')));
+    await tester.tap(find.byKey(const Key('config-section-nav-generation-duration')));
     await tester.pumpAndSettle();
-    expect(find.text('时长与画面比例'), findsOneWidget);
-    expect(find.byKey(const Key('generation-duration-seconds')), findsOneWidget);
-    expect(find.byKey(const Key('generation-resolution')), findsNothing);
+    expect(find.byKey(const Key('duration-min')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('config-navigation-toggle')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('generation-nav-duration')), findsNothing);
-    expect(find.byKey(const Key('generation-duration-seconds')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-generation-duration')), findsNothing);
+    expect(find.byKey(const Key('duration-min')), findsOneWidget);
     await tester.tap(find.byKey(const Key('config-navigation-toggle')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('generation-nav-duration')), findsOneWidget);
+    expect(find.byKey(const Key('config-section-nav-generation-duration')), findsOneWidget);
   });
 
   testWidgets('wizard preview degrades to inline hint when image bytes fail to decode', (tester) async {
