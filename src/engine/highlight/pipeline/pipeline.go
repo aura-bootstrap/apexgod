@@ -164,8 +164,14 @@ func candidateDecisionText(decision domain.EventDecision) string {
 	if decision.ScoreGap != nil {
 		switch decision.Outcome {
 		case "low_score":
+			if decision.HighlightScore != nil {
+				return fmt.Sprintf("高光分 %.2f 低于标准 %.2f", *decision.HighlightScore, *decision.HighlightScore+*decision.ScoreGap)
+			}
 			return fmt.Sprintf("高光低于标准 %.2f", *decision.ScoreGap)
 		case "incomplete":
+			if decision.CompletenessScore != nil {
+				return fmt.Sprintf("完整度 %.2f 低于标准 %.2f", *decision.CompletenessScore, *decision.CompletenessScore+*decision.ScoreGap)
+			}
 			return fmt.Sprintf("完整度低于标准 %.2f", *decision.ScoreGap)
 		}
 	}

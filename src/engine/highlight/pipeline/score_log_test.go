@@ -59,8 +59,8 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					ScoreGap: audioTextFloatPointer(0.28),
 				}},
 			},
-			want:    []string{"事件1 高光低于标准 0.28", "入选 0 条", "保底备选 1 条"},
-			notWant: []string{"高光 0.42", "完整 0.80"},
+			want:    []string{"事件1 高光分 0.42 低于标准 0.70", "入选 0 条", "保底备选 1 条"},
+			notWant: []string{"完整 0.80"},
 		},
 		{
 			name: "completeness shortfall names completeness",
@@ -71,7 +71,17 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					ScoreGap: audioTextFloatPointer(0.05),
 				}},
 			},
-			want: []string{"事件1 完整度低于标准 0.05", "入选 0 条"},
+			want: []string{"事件1 完整度 0.75 低于标准 0.80", "入选 0 条"},
+		},
+		{
+			name: "threshold rejection without score value keeps the gap only",
+			evaluation: domain.CandidateEvaluation{
+				Decisions: []domain.EventDecision{{
+					EventIndex: 1, Outcome: "low_score",
+					ScoreGap: audioTextFloatPointer(0.28),
+				}},
+			},
+			want: []string{"事件1 高光低于标准 0.28", "入选 0 条"},
 		},
 		{
 			name: "threshold rejection without gap keeps the plain verdict",

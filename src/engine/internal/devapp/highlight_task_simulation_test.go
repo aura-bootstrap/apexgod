@@ -702,7 +702,7 @@ func assertHighlightSimSecurity(t *testing.T, fixture *highlightSimFixture, task
 }
 
 // assertHighlightSimScoreLogLines 要求每候选一行 info 日志:成功行带事件结论
-// (达标或低于标准的差值),失败行只带稳定失败码。
+// (达标或指标实际值与标准),失败行只带稳定失败码。
 func assertHighlightSimScoreLogLines(t *testing.T, events []engine.Event, candidates int) {
 	t.Helper()
 	var lines []string
