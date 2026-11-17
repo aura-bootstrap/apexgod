@@ -4,14 +4,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../highlight_diagnostics.dart';
+import '../../widgets/save_state_text.dart';
 import 'engine_client.dart';
 import 'models.dart';
 
+export '../../widgets/save_state_text.dart' show SavePhase;
+
 /// config 最近一次变更来源:决定 JSON 编辑器是否允许重写控制器文本(防光标跳)。
 enum EditOrigin { form, json, remote }
-
-/// 自动保存相位:状态栏显示『自动保存…/保存失败』,saved 不播报;版本管理页据 saved 跳变刷新历史。
-enum SavePhase { idle, saving, saved, failed }
 
 /// 任务卡状态。
 class TaskState {

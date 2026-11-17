@@ -93,12 +93,14 @@ void main() {
     expect(ai.highlightExportDefaults, adminExport);
 
     final section = _readRepoFile(
-        'lib/modes/ai/widgets/highlight_params_section.dart');
+        'lib/modes/ai/widgets/highlight_config_section.dart');
     for (final key in adminDefaults.keys) {
       expect(section.contains("'$key'"), isTrue, reason: '编辑面缺 $key');
     }
-    expect(section.contains("_exportValue('min')"), isTrue);
-    expect(section.contains("_exportValue('max')"), isTrue);
+    final export = _readRepoFile(
+        'lib/modes/ai/widgets/highlight_export_section.dart');
+    expect(export.contains("_exportValue('min')"), isTrue);
+    expect(export.contains("_exportValue('max')"), isTrue);
   });
 
   test('dev/user 共享 widget 与 diff 段逐字节一致', () {

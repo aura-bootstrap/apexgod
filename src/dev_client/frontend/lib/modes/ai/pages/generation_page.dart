@@ -10,7 +10,6 @@ import '../../../widgets/page_banner.dart';
 import '../../../widgets/primary_action_button.dart';
 import '../widgets/styled_dropdown.dart';
 import '../widgets/generation_policy_card.dart';
-import '../widgets/highlight_config_card.dart';
 import '../../../widgets/top_toast.dart';
 
 class GenerationPage extends StatefulWidget {
@@ -299,8 +298,6 @@ class _GenerationPageState extends State<GenerationPage> {
                           children: [
                             if (section == 'template') ...[
                               _templateCard(options, selected),
-                              const SizedBox(height: 16),
-                              HighlightConfigCard(client: st.client),
                               const SizedBox(height: 16),
                               if (!hasDetail && !_loading && _loadError.isEmpty)
                                 _emptyHint(),

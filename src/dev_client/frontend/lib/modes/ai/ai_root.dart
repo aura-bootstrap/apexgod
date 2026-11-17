@@ -4,6 +4,7 @@ import 'app_shell.dart';
 import 'app_state.dart';
 import 'engine_client.dart';
 import 'pages/generation_page.dart';
+import 'pages/highlight_config_page.dart';
 import 'pages/run_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/templates_page.dart';
@@ -190,6 +191,8 @@ class _AiRootState extends State<AiRoot> {
           'run' => RunPage(state: state),
           'templates' => TemplatesPage(state: state),
           'generation' => GenerationPage(state: state),
+          'highlight' => HighlightConfigPage(
+              key: const ValueKey('highlight-config'), state: state),
           'versions' => VersionsPage(state: state),
           _ => TasksPage(state: state),
         };

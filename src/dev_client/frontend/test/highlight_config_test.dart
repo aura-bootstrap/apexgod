@@ -1,7 +1,8 @@
 import 'dart:convert';
+import 'package:fengshen_dev_client/modes/ai/app_state.dart';
 import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart';
-import 'package:fengshen_dev_client/modes/ai/widgets/highlight_config_card.dart';
+import 'package:fengshen_dev_client/modes/ai/pages/highlight_config_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,8 @@ const _retiredKeys = <String>[
 class _Fake {
   final puts = <Map<String, dynamic>>[];
   late Map<String, dynamic> config;
+  int putStatus = 200;
+  int getStatus = 200;
   late final EngineClient client;
 
   _Fake(Map<String, dynamic> initial) {
@@ -47,7 +50,13 @@ class _Fake {
           if (request.method == 'PUT') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             puts.add(body);
+            if (putStatus != 200) {
+              return http.Response(jsonEncode({'error': '拒绝'}), putStatus);
+            }
             config = (body['config'] as Map).cast<String, dynamic>();
+          }
+          if (getStatus != 200) {
+            return http.Response(jsonEncode({'error': '不可用'}), getStatus);
           }
           return http.Response(
               jsonEncode({'config': config, 'api_key_set': true}), 200);
@@ -60,19 +69,32 @@ Future<void> _pump(WidgetTester t, _Fake fake, {double height = 3200}) async {
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
+  final state = AppState(fake.client, enablePolling: false);
+  addTearDown(state.dispose);
   addTearDown(fake.client.dispose);
   await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
-      home: Scaffold(
-          body: SingleChildScrollView(
-              child: HighlightConfigCard(client: fake.client)))));
+      home: Scaffold(body: HighlightConfigPage(state: state))));
   await t.pumpAndSettle();
 }
 
-Future<void> _save(WidgetTester t) async {
-  final save = find.byKey(const Key('save-highlight-config'));
-  await t.ensureVisible(save);
-  await t.tap(save);
+Future<void> _editScore(WidgetTester t, String text) async {
+  final field = find.descendant(
+      of: find.byKey(const Key('highlight-field-min_highlight_score')),
+      matching: find.byType(TextField));
+  await t.ensureVisible(field);
+  await t.enterText(field, text);
+  await t.pump();
+}
+
+/// 防抖 1s 到期 + 在途 PUT 收尾。
+Future<void> _flushSave(WidgetTester t) async {
+  await t.pump(const Duration(seconds: 1));
+  await t.pumpAndSettle();
+}
+
+Future<void> _dismissToast(WidgetTester t) async {
+  await t.pump(const Duration(milliseconds: 2700));
   await t.pumpAndSettle();
 }
 
@@ -111,8 +133,9 @@ Map<String, dynamic> _historic({
 
 void main() {
   for (final local in [true, false]) {
-    testWidgets('历史${local ? '本地' : '云端'}直连档只读保留,模型字段一律不再落地', (t) async {
-      final original = _historic(local: local);
+    testWidgets('历史${local ? '本地' : '云端'}直连档只读保留,编辑自动保存时模型字段一律不再落地',
+        (t) async {
+      final original = _historic(local: local, vision: !local);
       final fake = _Fake(original);
       await _pump(t, fake);
       for (final key in _retiredKeys) {
@@ -124,10 +147,11 @@ void main() {
       for (final secret in ['historic-endpoint', 'endpoint-1', 'invalid-vision']) {
         expect(find.textContaining(secret), findsNothing, reason: secret);
       }
-      expect(find.byKey(const Key('highlight-revise-legacy')), findsNothing);
+      expect(find.byKey(const Key('highlight-start-audio-text')), findsNothing);
       expect(find.byKey(const Key('highlight-legacy-readonly')), findsNothing);
 
-      await _save(t);
+      await _editScore(t, '0.75');
+      await _flushSave(t);
       final body = fake.puts.single;
       final saved = body['config'] as Map;
       expect(saved['model_execution'], 'center');
@@ -137,25 +161,28 @@ void main() {
       expect(saved['analysis_chain'], 'audio_text_stream_v1');
       expect(saved['local'], original['local']);
       expect((saved['analysis'] as Map)['candidate_workers'], 2);
+      expect((saved['analysis'] as Map)['min_highlight_score'], 0.75);
       expect(saved['secret_revision'], 'text-r4');
       expect(body['api_key'], '');
-      expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+      expect(find.text('● 保存失败'), findsNothing);
     });
   }
 
-  testWidgets('已存批处理档经显式修订翻到内置流式链并补齐流式指标', (t) async {
+  testWidgets('已存批处理档经显式修订翻到内置流式链并补齐流式指标,修订即自动保存', (t) async {
     final fake = _Fake(_historic(local: true, chain: 'audio_text_v1'));
     await _pump(t, fake);
+    expect(fake.puts, isEmpty);
 
     // 界面已无换链下拉，修订按钮是批处理档唯一出路。
-    final revise = find.byKey(const Key('highlight-revise-legacy'));
+    final revise = find.byKey(const Key('highlight-start-audio-text'));
     expect(revise, findsOneWidget);
+    expect(find.byKey(const Key('highlight-legacy-readonly')), findsNothing);
     await t.ensureVisible(revise);
     await t.tap(revise);
-    await t.pumpAndSettle();
-    expect(find.byKey(const Key('highlight-revise-legacy')), findsNothing);
+    await t.pump();
+    await _flushSave(t);
+    expect(find.byKey(const Key('highlight-start-audio-text')), findsNothing);
 
-    await _save(t);
     final saved = fake.puts.single['config'] as Map;
     expect(saved['analysis_chain'], 'audio_text_stream_v1');
     expect(saved['audio_feature_schema'], 'audio_features_v1');
@@ -166,7 +193,7 @@ void main() {
     for (final key in highlightExtendedConfigKeys) {
       expect(analysis[key], highlightAnalysisDefaults[key], reason: key);
     }
-    expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+    expect(find.text('● 保存失败'), findsNothing);
   });
 
   testWidgets('历史 Contact Sheet 档只读展示,修订前指标与开关全部禁用', (t) async {
@@ -185,33 +212,18 @@ void main() {
         .first;
     expect(t.widget<IgnorePointer>(guard).ignoring, isTrue);
 
-    final revise = find.byKey(const Key('highlight-revise-legacy'));
+    final revise = find.byKey(const Key('highlight-start-audio-text'));
     await t.ensureVisible(revise);
     await t.tap(revise);
-    await t.pumpAndSettle();
+    await t.pump();
+    await _flushSave(t);
     expect(find.byKey(const Key('highlight-legacy-readonly')), findsNothing);
     expect(t.widget<Switch>(find.byKey(switchKey)).onChanged, isNotNull);
     expect(t.widget<IgnorePointer>(guard).ignoring, isFalse);
+    expect(fake.puts.single['config']['analysis_chain'], 'audio_text_stream_v1');
   });
 
-  testWidgets('历史云端流式档不再触发修订,执行身份恒为中心', (t) async {
-    final fake = _Fake(_historic(local: false, version: 6, vision: true));
-    await _pump(t, fake);
-    // 链已是内置流式：身份收敛后云端路由与视觉旗标都不再是修订理由。
-    expect(find.byKey(const Key('highlight-revise-legacy')), findsNothing);
-    expect(find.byKey(const Key('highlight-vision')), findsNothing);
-
-    await _save(t);
-    final saved = fake.puts.single['config'] as Map;
-    expect(saved['model_execution'], 'center');
-    expect(saved['score_route'], 'center');
-    expect(saved['analysis_chain'], 'audio_text_stream_v1');
-    expect(saved.containsKey('scoring'), isFalse);
-    expect(saved['secret_revision'], 'text-r6');
-    expect(find.byKey(const Key('highlight-config-error')), findsNothing);
-  });
-
-  testWidgets('评分选择开关随高光配置保存，其余分析指标不受污染', (t) async {
+  testWidgets('评分选择开关随高光配置自动保存，其余分析指标不受污染', (t) async {
     final fake = _Fake({
       'version': 2,
       'analysis_chain': 'audio_text_stream_v1',
@@ -233,16 +245,47 @@ void main() {
 
     await t.ensureVisible(find.byKey(switchKey));
     await t.tap(find.byKey(switchKey));
-    await t.pumpAndSettle();
+    await t.pump();
     expect(scoringSwitch().value, isTrue);
     expect(find.text('已开启'), findsOneWidget);
 
-    await _save(t);
+    await _flushSave(t);
     final analysis =
         (fake.puts.single['config']['analysis'] as Map).cast<String, dynamic>();
     expect(analysis['scoring_selection_disabled'], isTrue);
     expect(analysis['candidate_workers'], 2);
-    expect(find.byKey(const Key('highlight-config-error')), findsNothing);
+    expect(find.text('● 保存失败'), findsNothing);
+  });
+
+  testWidgets('保存失败页头可见,再次编辑自动重试成功后复位', (t) async {
+    final fake = _Fake(_historic(local: true));
+    await _pump(t, fake);
+    fake.putStatus = 500;
+    await _editScore(t, '0.7');
+    await _flushSave(t);
+    expect(find.text('● 保存失败'), findsOneWidget);
+    // 页头横幅与 TopToast 各展示一份完整错误。
+    expect(find.textContaining('高光配置保存失败'), findsNWidgets(2));
+    await _dismissToast(t);
+
+    fake.putStatus = 200;
+    await _editScore(t, '0.8');
+    await _flushSave(t);
+    expect(find.text('● 保存失败'), findsNothing);
+    expect((fake.puts.last['config']['analysis'] as Map)['min_highlight_score'],
+        0.8);
+  });
+
+  testWidgets('加载失败禁存保护:编辑不触发 PUT,页头横幅完整展示', (t) async {
+    final fake = _Fake(_historic(local: true));
+    fake.getStatus = 500;
+    await _pump(t, fake);
+    await _dismissToast(t);
+    expect(find.textContaining('禁止自动保存'), findsOneWidget);
+
+    await _editScore(t, '0.7');
+    await _flushSave(t);
+    expect(fake.puts, isEmpty);
   });
 
   test('评分选择开关只在开启时进入公开 canonical 投影', () {

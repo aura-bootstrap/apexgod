@@ -320,7 +320,8 @@ void main() {
     ));
 
     expect(navWorkspace.map((item) => item.id), ['tasks', 'run']);
-    expect(navUserConfig.map((item) => item.id), ['templates', 'generation', 'versions']);
+    expect(navUserConfig.map((item) => item.id),
+        ['templates', 'generation', 'highlight', 'versions']);
     expect(tester.getSize(find.byKey(const Key('app-sidebar'))).width, 236);
     expect(find.byKey(const Key('sidebar-brand-logo')), findsOneWidget);
     expect(find.text('挂载生成器'), findsOneWidget);

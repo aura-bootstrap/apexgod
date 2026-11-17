@@ -1,80 +1,66 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme.dart';
+import '../../../widgets/save_state_text.dart';
 import '../models.dart';
+import 'highlight_config_store.dart';
 import 'param_field.dart';
 
-/// 高光参数六区块，字段集与门控语义镜像管理版 highlight_config_section /
-/// highlight_export_section；数值项统一用滑杆控件，编辑经 onChanged 写回卡片配置，
-/// 保存仍由卡片承担。
-class HighlightParamsSection extends StatefulWidget {
-  final HighlightConfig config;
-  final ValueChanged<HighlightConfig> onChanged;
-  final bool busy;
+/// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
+enum HighlightConfigGroup { quality, window, stream, localAudio }
 
-  const HighlightParamsSection({
-    super.key,
-    required this.config,
-    required this.onChanged,
-    this.busy = false,
-  });
-
-  @override
-  State<HighlightParamsSection> createState() => _HighlightParamsSectionState();
-}
-
-const _qualityKeys = <String>[
-  'min_highlight_score',
-  'min_completeness_score',
-  'min_highlights_per_episode',
-  'max_highlights_per_episode',
-  'max_candidates_per_episode',
-  'candidate_workers',
-];
-
-const _windowKeys = <String>[
-  'long_shot_step_sec',
-  'min_candidate_start_gap_sec',
-  'statement_pause_sec',
-  'max_context_expansion_sec',
-  'max_event_duration_sec',
-  'max_lead_sec',
-  'max_trail_sec',
-  'min_mean_word_probability',
-  'min_boundary_word_probability',
-  'duplicate_overlap_ratio',
-];
-
-const _streamKeys = <String>[
-  'stream_window_sec',
-  'stream_step_sec',
-  'stream_stable_rounds',
-  'stream_timestamp_tolerance_sec',
-  'stream_finalize_delay_sec',
-];
-
-const _localAudioKeys = <String>[
-  'vad_noise_floor_percentile',
-  'vad_enter_offset_db',
-  'vad_exit_offset_db',
-  'vad_absolute_enter_dbfs',
-  'vad_absolute_exit_dbfs',
-  'vad_enter_frames',
-  'vad_exit_frames',
-  'vad_min_speech_duration_sec',
-  'vad_merge_speech_gap_sec',
-  'vad_pause_threshold_sec',
-  'pitch_min_hz',
-  'pitch_max_hz',
-  'pitch_min_rms',
-  'pitch_min_confidence',
-  'pitch_max_zero_crossing_rate',
-  'overlap_min_consecutive_frames',
-  'overlap_min_confidence',
-];
+const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
+  HighlightConfigGroup.quality: [
+    'min_highlight_score',
+    'min_completeness_score',
+    'min_highlights_per_episode',
+    'max_highlights_per_episode',
+    'max_candidates_per_episode',
+    'candidate_workers',
+  ],
+  HighlightConfigGroup.window: [
+    'long_shot_step_sec',
+    'min_candidate_start_gap_sec',
+    'statement_pause_sec',
+    'max_context_expansion_sec',
+    'max_event_duration_sec',
+    'max_lead_sec',
+    'max_trail_sec',
+    'min_mean_word_probability',
+    'min_boundary_word_probability',
+    'duplicate_overlap_ratio',
+  ],
+  HighlightConfigGroup.stream: [
+    'stream_window_sec',
+    'stream_step_sec',
+    'stream_stable_rounds',
+    'stream_timestamp_tolerance_sec',
+    'stream_finalize_delay_sec',
+  ],
+  HighlightConfigGroup.localAudio: [
+    'vad_noise_floor_percentile',
+    'vad_enter_offset_db',
+    'vad_exit_offset_db',
+    'vad_absolute_enter_dbfs',
+    'vad_absolute_exit_dbfs',
+    'vad_enter_frames',
+    'vad_exit_frames',
+    'vad_min_speech_duration_sec',
+    'vad_merge_speech_gap_sec',
+    'vad_pause_threshold_sec',
+    'pitch_min_hz',
+    'pitch_max_hz',
+    'pitch_min_rms',
+    'pitch_min_confidence',
+    'pitch_max_zero_crossing_rate',
+    'overlap_min_consecutive_frames',
+    'overlap_min_confidence',
+  ],
+};
 
 /// 高光数值指标的滑杆定义：与管理版 highlight_config_section.highlightFieldDefs 逐字一致。
 /// sliderMin/Max 是推荐行程，hardMin/Max 放宽到物理极限，超推荐但仍合法的输入原样上行由服务端裁决。
+/// rangeInteger=true 的计数项滑杆按整数步吸附。
 const highlightFieldDefs = <String, FieldDef>{
   'min_highlight_score': FieldDef('min_highlight_score', '高光质量门槛', FieldKind.slider,
       sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
@@ -154,100 +140,144 @@ const highlightFieldDefs = <String, FieldDef>{
       sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
 };
 
-const _exportDef = FieldDef(
-  'highlight-export',
-  '成片时长区间',
-  FieldKind.range,
-  sliderMin: 3,
-  sliderMax: 60,
-  hardMin: 0,
-  hardMax: 600,
-  unit: '秒',
-  rangeInteger: true,
-);
+/// 高光分析指标的分组投影：编辑即整包写回存储，自动保存与版本由 HighlightConfigStore 承担。
+class HighlightConfigSection extends StatefulWidget {
+  final HighlightConfigStore store;
+  final HighlightConfigGroup group;
+  const HighlightConfigSection({
+    super.key,
+    required this.store,
+    required this.group,
+  });
 
-class _HighlightParamsSectionState extends State<HighlightParamsSection> {
-  Object? _analysisValue(String key) =>
-      widget.config.analysis[key] ?? highlightAnalysisDefaults[key];
+  @override
+  State<HighlightConfigSection> createState() => _HighlightConfigSectionState();
+}
 
-  Object? _exportValue(String key) {
-    final duration = widget.config.export['export_duration_seconds'];
-    if (duration is Map && duration.containsKey(key)) return duration[key];
-    return highlightExportDefaults[key];
+class _HighlightConfigSectionState extends State<HighlightConfigSection> {
+  HighlightConfigStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_onStoreChanged);
+    store.ensureLoaded();
   }
 
-  void _editAnalysis(String key, double v) {
-    final def = highlightFieldDefs[key]!;
-    final value = def.rangeInteger ? v.round() : v;
-    final analysis = Map<String, dynamic>.from(widget.config.analysis)
-      ..[key] = value;
-    widget.onChanged(widget.config.copyWith(analysis: analysis));
+  @override
+  void didUpdateWidget(HighlightConfigSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != store) {
+      oldWidget.store.removeListener(_onStoreChanged);
+      store.addListener(_onStoreChanged);
+      store.ensureLoaded();
+    }
   }
 
-  void _editScoringSelection(bool value) {
-    final analysis = Map<String, dynamic>.from(widget.config.analysis)
-      ..['scoring_selection_disabled'] = value;
-    widget.onChanged(widget.config.copyWith(analysis: analysis));
+  void _onStoreChanged() {
+    if (!mounted) return;
+    // 滑杆控件自持编辑态：保存回读经版本键重建回同步，编辑期间不回冲光标。
+    setState(() {});
   }
 
-  void _editExport(double lo, double hi) {
-    final min = lo.round();
-    final max = hi.round();
-    widget.onChanged(widget.config.copyWith(export: {
-      'export_duration_seconds': {
-        'min': min,
-        'max': max,
-        // 线上协议要求 default 字段；界面不提供默认时长选项，保存时取上限。
-        'default': max,
-      },
-    }));
+  @override
+  void dispose() {
+    store.removeListener(_onStoreChanged);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final config = widget.config;
-    final legacy = config.isLegacy;
-    return Column(
-      key: const Key('highlight-params-section'),
+    return switch (widget.group) {
+      HighlightConfigGroup.quality => _qualityGroup(),
+      _ => _fields([
+          for (final key in _groupFieldKeys[widget.group]!) _numberField(key),
+        ]),
+    };
+  }
+
+  Widget _qualityGroup() {
+    final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (legacy)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '历史 Contact Sheet 配置仅只读展示，不会自动迁移或覆盖保存。',
-              key: const Key('highlight-legacy-readonly'),
-              style: TextStyle(fontSize: 12, color: context.tokens.dim),
-            ),
+        _scoringSelectionToggle(),
+        const SizedBox(height: 16),
+        _fields([
+          for (final key in _groupFieldKeys[HighlightConfigGroup.quality]!)
+            _numberField(key),
+        ], key: const Key('highlight-config-section')),
+      ],
+    );
+    if (!store.config.needsRevision) return fields;
+    // legacy/批处理档保存会被流式校验拒绝，迁移入口是它唯一的出路，不能随分析链卡一起消失。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (store.config.isLegacy)
+          Text(
+            '历史 Contact Sheet 配置仅只读展示，不会自动迁移或覆盖保存。',
+            key: const Key('highlight-legacy-readonly'),
+            style: TextStyle(fontSize: 12.5, color: context.tokens.dim),
+          )
+        else
+          Text(
+            '当前为整集批处理链，须显式修订为内置原生流式链；读取时不会自动切换。',
+            style: TextStyle(fontSize: 12.5, color: context.tokens.danger),
           ),
-        _groupHeader('高光质量门槛'),
-        _fields([for (final key in _qualityKeys) _numberField(key)]),
-        _scoringSelectionToggle(legacy: legacy),
-        _groupHeader('候选窗口'),
-        _fields([for (final key in _windowKeys) _numberField(key)]),
-        _groupHeader('流式 ASR'),
-        _fields([for (final key in _streamKeys) _numberField(key)]),
-        _groupHeader('本地音频分析'),
-        _fields([for (final key in _localAudioKeys) _numberField(key)]),
-        _groupHeader('成片时长'),
-        _exportGroup(legacy: legacy),
+        const SizedBox(height: 12),
+        _legacyMigrationButton(),
+        const SizedBox(height: 16),
+        fields,
       ],
     );
   }
 
-  Widget _groupHeader(String title) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 8),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: context.tokens.ink,
-          ),
-        ),
+  Widget _legacyMigrationButton() => FilledButton.tonalIcon(
+        key: const Key('highlight-start-audio-text'),
+        onPressed: store.loading || store.savePhase == SavePhase.saving
+            ? null
+            : store.reviseLegacy,
+        icon: const Icon(Icons.edit_note),
+        label: const Text('显式新建音频文本版本'),
       );
 
-  Widget _fields(List<Widget> fields) => Wrap(
+  /// 评分选择开关：不在 38 项分析指标默认表内，关闭态由后端 omitempty 省略，
+  /// 因此这里只认显式 true，缺项即关闭。
+  Widget _scoringSelectionToggle() {
+    final enabled = !store.config.isLegacy;
+    final value = store.config.analysis['scoring_selection_disabled'] == true;
+    return FieldShell(
+      def: const FieldDef(
+        'scoring_selection_disabled',
+        '快速模式',
+        FieldKind.bool,
+        hint: '开启后每个候选窗口直裁当高光，跳过质量门槛；总目标、每集上限与去重仍生效。',
+      ),
+      child: Row(children: [
+        Switch(
+          key: const Key('highlight-field-scoring_selection_disabled'),
+          value: value,
+          onChanged: enabled
+              ? (next) => store.update(store.config.copyWith(
+                    analysis: {
+                      ...store.config.analysis,
+                      'scoring_selection_disabled': next,
+                    },
+                  ))
+              : null,
+        ),
+        const SizedBox(width: 4),
+        Text(value ? '已开启' : '已关闭',
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: context.tokens.dim)),
+      ]),
+    );
+  }
+
+  Widget _fields(List<Widget> fields, {Key? key}) => Wrap(
+        key: key,
         spacing: 20,
         runSpacing: 16,
         children: fields,
@@ -255,16 +285,24 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
 
   Widget _numberField(String key) {
     final def = highlightFieldDefs[key]!;
-    final disabled = widget.config.isLegacy || widget.busy;
-    final value = asDouble(_analysisValue(key)) ?? 0;
+    final disabled = store.config.isLegacy;
+    final value = asDouble(
+            store.config.analysis[key] ?? highlightAnalysisDefaults[key]) ??
+        0;
     final control = FieldShell(
       def: def,
       child: SliderNumberField(
-        // 版本键：外部回读(版本号前进)时重建控件强制回同步，本地编辑期间保留光标。
-        key: ValueKey('hl-${widget.config.version}-$key'),
+        // 版本键：保存回读版本号前进时重建控件强制回同步，
+        // 本地编辑期间版本不变，控件自持编辑态不回冲光标。
+        key: ValueKey('hl-${store.version}-$key'),
         def: def,
         value: value,
-        onChanged: (v) => _editAnalysis(key, v),
+        onChanged: (v) => store.update(store.config.copyWith(
+          analysis: {
+            ...store.config.analysis,
+            key: def.rangeInteger ? v.round() : v,
+          },
+        )),
       ),
     );
     return SizedBox(
@@ -275,66 +313,5 @@ class _HighlightParamsSectionState extends State<HighlightParamsSection> {
         child: Opacity(opacity: disabled ? 0.45 : 1, child: control),
       ),
     );
-  }
-
-  /// 与管理版同一开关：不在 41 项分析指标默认表内，关闭态由后端 omitempty 省略。
-  Widget _scoringSelectionToggle({required bool legacy}) {
-    final t = context.tokens;
-    final value =
-        widget.config.analysis['scoring_selection_disabled'] == true;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('跳过评分（更快出片）',
-            style: TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w600, color: t.ink)),
-        const SizedBox(height: 9),
-        Row(children: [
-          Switch(
-            key: const Key('highlight-field-scoring_selection_disabled'),
-            value: value,
-            onChanged:
-                !legacy && !widget.busy ? _editScoringSelection : null,
-          ),
-          const SizedBox(width: 4),
-          Text(value ? '已开启' : '已关闭',
-              style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: t.dim)),
-        ]),
-        const SizedBox(height: 6),
-        Text(
-          '开启后每个候选窗口直裁当高光，跳过质量门槛；总目标、每集上限与去重仍生效。',
-          style: TextStyle(fontSize: 12, color: t.faint),
-        ),
-      ]),
-    );
-  }
-
-  Widget _exportGroup({required bool legacy}) {
-    final t = context.tokens;
-    final disabled = legacy || widget.busy;
-    final value = {'min': _exportValue('min'), 'max': _exportValue('max')};
-    final control = FieldShell(
-      def: _exportDef,
-      child: RangeField(
-        key: ValueKey('hl-export-${widget.config.version}'),
-        def: _exportDef,
-        value: value,
-        onChanged: _editExport,
-      ),
-    );
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      IgnorePointer(
-        ignoring: disabled,
-        child: Opacity(opacity: disabled ? 0.45 : 1, child: control),
-      ),
-      const SizedBox(height: 8),
-      Text(
-        '整数秒：3 ≤ 最小 ≤ 最大 ≤ 60；按内容自动选长，每条仅取单集连续区间',
-        style: TextStyle(color: t.dim, fontSize: 12),
-      ),
-    ]);
   }
 }

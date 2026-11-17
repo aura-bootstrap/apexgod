@@ -25,6 +25,7 @@ const navWorkspace = [
 const navUserConfig = [
   NavItem('templates', '模板管理', Icons.article_outlined),
   NavItem('generation', '生成配置', Icons.tune),
+  NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('versions', '版本管理', Icons.history),
 ];
 
