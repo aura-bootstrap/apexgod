@@ -53,6 +53,6 @@ func (s *Server) verifyAndResolveConfig(ctx context.Context, env Envelope, sourc
 	return &resolvedConfig{
 		Track: track, ParamVersion: row.Version,
 		ClientParams: clientParams,
-		ParamKeyEnc:  c.ParamKeyEnc, Principal: c.PK, ExpiresAt: c.ExpiresAt,
+		ParamKeyEnc:  c.ParamKeyEnc, ExpiresAt: c.ExpiresAt,
 	}, nil
 }

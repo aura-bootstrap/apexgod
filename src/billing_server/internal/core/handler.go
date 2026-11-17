@@ -49,13 +49,6 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		if err != nil {
 			return toResp(err)
 		}
-		if resolved.Unchanged {
-			return Resp{
-				OK: true, ParamVersion: resolved.ParamVersion,
-				ConfigTrack: resolved.Track,
-				ExpiresAt:   resolved.ExpiresAt,
-			}
-		}
 		paramKey, err := OpenWithMaster(s.MasterKey, resolved.ParamKeyEnc)
 		if err != nil {
 			log.Printf("cardkey: param_key 解封失败 card=%s: %v", MaskCard(env.Auth.CardKey), err)

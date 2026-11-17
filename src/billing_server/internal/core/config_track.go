@@ -64,9 +64,7 @@ const (
 type resolvedConfig struct {
 	Track        ConfigTrack
 	ParamVersion int64
-	Unchanged    bool
 	ClientParams map[string]any
 	ParamKeyEnc  string
-	Principal    string
 	ExpiresAt    int64
 }
