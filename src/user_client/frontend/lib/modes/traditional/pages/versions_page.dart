@@ -320,7 +320,7 @@ class _VersionsPageState extends State<VersionsPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '只管理界面上的本地配置(裁剪/蒙版);秘方参数由服务器按任务下发,不落盘、不进版本。'
+                '只管理界面上的本地配置(裁剪/蒙版);秘方参数不落盘、不进版本。'
                 '单击版本行单独查看;Ctrl+单击点选两个版本做红−/绿+对比;'
                 '顶部按钮(作用于单选版本)、行右侧拷贝按钮与右键菜单均可拷贝/回滚版本;'
                 '配置改动防抖 1s 自动保存并产生新版本;新建版本(粘贴 JSON)只覆盖界面配置项(任务/引擎键保留)。',
@@ -803,7 +803,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
             Text(
               '粘贴界面配置 JSON(与「拷贝配置」输出同构,仅含 clip/overlay)。'
               '确认后这两个配置域以粘贴为准、任务/引擎顶层键保留现值,并立即保存为新版本。'
-              '秘方域(master/dedup/encoding/spec/concurrency)不接受粘贴,由服务器按任务下发。',
+              '秘方域(master/dedup/encoding/spec/concurrency)不接受粘贴。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),
             const SizedBox(height: 10),

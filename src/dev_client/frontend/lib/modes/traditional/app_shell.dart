@@ -347,7 +347,7 @@ class _Sidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
             child: Text(
-              '全参数面板可调 · 不连服务器',
+              '全参数面板可调',
               style: TextStyle(fontSize: 10.5, color: t.faint),
             ),
           ),

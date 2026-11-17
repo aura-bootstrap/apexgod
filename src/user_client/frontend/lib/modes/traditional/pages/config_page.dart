@@ -640,10 +640,10 @@ class _ServerManagedPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(children: [
-                      Icon(Icons.cloud_done, size: 16, color: t.primary),
+                      Icon(Icons.lock_outline, size: 16, color: t.primary),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('核心参数由服务器按任务下发,本页只读',
+                        child: Text('核心参数为只读,无需手动调整',
                             style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
@@ -651,8 +651,8 @@ class _ServerManagedPage extends StatelessWidget {
                       ),
                     ]),
                     const SizedBox(height: 10),
-                    Text('这组参数(秘方)不保存在本机:激活授权码后,每次运行任务时由服务器'
-                        '按任务加密下发到内存,运行结束即清除。本机配置文件不再保存这些值,'
+                    Text('这组参数(秘方)不保存在本机:运行任务时自动加载到内存,'
+                        '运行结束即清除。本机配置文件不保存这些值,'
                         '也无需手动调整。',
                         style:
                             TextStyle(fontSize: 12.5, color: t.dim, height: 1.6)),

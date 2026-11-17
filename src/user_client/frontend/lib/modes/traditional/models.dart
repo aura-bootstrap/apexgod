@@ -183,7 +183,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('master', '前段', '核心参数由服务器按任务下发(只读)', [
+  ConfigPage('master', '前段', '拼接与重叠检测核心参数(只读)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
@@ -220,12 +220,12 @@ final configPages = <ConfigPage>[
           hint: '选择本地视频，拼接到正文之后'),
     ], section: '拼接'),
   ]),
-  ConfigPage('highlight', '高光', '管理版高光配置的可编辑子集,本地覆盖服务器下发(仅对新建高光任务生效)', [
+  ConfigPage('highlight', '高光', '高光任务参数,仅对新建高光任务生效', [
     // 分区标题/字段控件与管理版高光配置页同构(用户版仅暴露可本地覆盖子集);
     // 分组字段留空,实际控件由配置页注入管理版同款分区组件(见 config_page)。
     // 本机 Whisper 路径/模型中心不属管理版配置 UI,不在本页呈现。
-    FieldGroup('导出时长策略', '服务器共享策略 · 成片时长区间同时决定候选窗口上下限', []),
-    FieldGroup('质量与选取', '评分门槛与每集选取数量;本地非空值恒胜服务器下发', []),
+    FieldGroup('导出时长策略', '成片时长区间同时决定候选窗口上下限', []),
+    FieldGroup('质量与选取', '评分门槛与每集选取数量', []),
   ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [

@@ -239,7 +239,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场),服务端参数库下发', [
+  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场)', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef(
         'clip.cropping.mode',
@@ -1082,7 +1082,7 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('encoding', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [
-    FieldGroup('自动编码', '开启后服务器按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
+    FieldGroup('自动编码', '开启后按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
       FieldDef(
         'encoding.automatic_encoding.enabled',
         '自动编码',
@@ -1118,13 +1118,13 @@ final configPages = <ConfigPage>[
       FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,由用户版请求服务器下发)', [
-    FieldGroup('自动并发', '开启后服务器按各机上报硬件指派并发,本页其余参数只读', [
+  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64)', [
+    FieldGroup('自动并发', '开启后按各机上报硬件指派并发,本页其余参数只读', [
       FieldDef(
         'concurrency.automatic_concurrency.enabled',
         '自动并发',
         FieldKind.bool,
-        hint: '开启后服务器按各机上报的 CPU/GPU/内存指派并发;关闭则所有客户端共用本页固化值',
+        hint: '开启后按各机上报的 CPU/GPU/内存指派并发;关闭则所有客户端共用本页固化值',
       ),
     ]),
     FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [
