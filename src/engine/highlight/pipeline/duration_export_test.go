@@ -417,7 +417,7 @@ func TestExportDurationProposalRejectsCrossingSpeechUnit(t *testing.T) {
 	}
 }
 
-// 拒绝详情必须带参数数值进文件日志,否则无法定位该调哪个参数。
+// 拒绝详情必须带参数数值进 summary 文件,否则无法定位该调哪个参数;运行日志只给结论。
 func TestExportRejectionDetailCarriesParameterGaps(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -456,8 +456,11 @@ func TestExportRejectionDetailCarriesParameterGaps(t *testing.T) {
 				}
 			}
 			message := candidateScoreMessage(1, 1, c.Segment, r.evaluation)
-			if !strings.Contains(message, "无可行导出区间（"+*detail+"）") {
-				t.Fatalf("score log line lost the detail: %q", message)
+			if !strings.Contains(message, "无可行导出区间 1") {
+				t.Fatalf("score log line lost the verdict count: %q", message)
+			}
+			if strings.Contains(message, *detail) {
+				t.Fatalf("score log line must not enumerate the event detail: %q", message)
 			}
 		})
 	}

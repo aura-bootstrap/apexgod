@@ -29,7 +29,7 @@ func (r *scoreLogRecorder) snapshot() []string {
 	return append([]string{}, r.lines...)
 }
 
-func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
+func TestCandidateScoreMessageSummarizesOutcomes(t *testing.T) {
 	candidate := domain.CandidateSegment{EpisodeNumber: 1, StartSec: 12.44, EndSec: 18.96}
 	tests := []struct {
 		name       string
@@ -38,7 +38,7 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 		notWant    []string
 	}{
 		{
-			name: "accepted event states the verdict without scores",
+			name: "accepted candidate counts the verdict without scores",
 			evaluation: domain.CandidateEvaluation{
 				Highlights: []domain.HighlightSegment{{EpisodeNumber: 1, StartSec: 12.4, EndSec: 18.9, FinalScore: 0.95}},
 				Decisions: []domain.EventDecision{{
@@ -46,11 +46,11 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					HighlightScore: audioTextFloatPointer(0.95), CompletenessScore: audioTextFloatPointer(0.9),
 				}},
 			},
-			want:    []string{"第 1 集候选 3 评分 [12.4-19.0s]", "事件1 达标", "入选 1 条"},
-			notWant: []string{"高光 0.95", "完整 0.90"},
+			want:    []string{"第 1 集候选 3 评分 [12.4-19.0s]", "1 事件（达标 1）", "入选 1 条"},
+			notWant: []string{"事件1", "0.95", "0.9"},
 		},
 		{
-			name: "threshold rejected event states its shortfall and fallback pool",
+			name: "threshold rejection keeps the fallback pool but drops the numbers",
 			evaluation: domain.CandidateEvaluation{
 				FallbackHighlights: []domain.HighlightSegment{{EpisodeNumber: 1, StartSec: 12.4, EndSec: 18.9, FinalScore: 0.42}},
 				Decisions: []domain.EventDecision{{
@@ -59,11 +59,11 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					ScoreGap: audioTextFloatPointer(0.28),
 				}},
 			},
-			want:    []string{"事件1 高光分 0.42 低于标准 0.70", "入选 0 条", "保底备选 1 条"},
-			notWant: []string{"完整 0.80"},
+			want:    []string{"1 事件（高光分不足 1）", "入选 0 条", "保底备选 1 条"},
+			notWant: []string{"事件1", "0.42", "0.28", "0.8"},
 		},
 		{
-			name: "completeness shortfall names completeness",
+			name: "completeness shortfall names completeness without the score",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{
 					EventIndex: 1, Outcome: "incomplete",
@@ -71,31 +71,52 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					ScoreGap: audioTextFloatPointer(0.05),
 				}},
 			},
-			want: []string{"事件1 完整度 0.75 低于标准 0.80", "入选 0 条"},
+			want:    []string{"1 事件（完整度不足 1）", "入选 0 条"},
+			notWant: []string{"事件1", "0.75", "0.05"},
 		},
 		{
-			name: "threshold rejection without score value keeps the gap only",
+			name: "threshold rejection without score value still counts the outcome",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{
 					EventIndex: 1, Outcome: "low_score",
 					ScoreGap: audioTextFloatPointer(0.28),
 				}},
 			},
-			want: []string{"事件1 高光低于标准 0.28", "入选 0 条"},
+			want:    []string{"1 事件（高光分不足 1）", "入选 0 条"},
+			notWant: []string{"0.28"},
 		},
 		{
 			name: "threshold rejection without gap keeps the plain verdict",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{EventIndex: 1, Outcome: "low_score"}},
 			},
-			want: []string{"事件1 高光分不足", "入选 0 条"},
+			want: []string{"1 事件（高光分不足 1）", "入选 0 条"},
 		},
 		{
-			name: "invalid event has no scores to print",
+			name: "invalid event is counted without its index",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{EventIndex: 2, Outcome: "invalid_event"}},
 			},
-			want: []string{"事件2 事件无效", "入选 0 条"},
+			want:    []string{"1 事件（事件无效 1）", "入选 0 条"},
+			notWant: []string{"事件2"},
+		},
+		{
+			name: "mixed outcomes aggregate by verdict in first-appearance order",
+			evaluation: domain.CandidateEvaluation{
+				Highlights: []domain.HighlightSegment{
+					{EpisodeNumber: 1, StartSec: 12.4, EndSec: 18.9, FinalScore: 0.95},
+					{EpisodeNumber: 1, StartSec: 20.0, EndSec: 26.0, FinalScore: 0.91},
+				},
+				Decisions: []domain.EventDecision{
+					{EventIndex: 1, Outcome: "accepted"},
+					{EventIndex: 2, Outcome: "low_score", ScoreGap: audioTextFloatPointer(0.28)},
+					{EventIndex: 3, Outcome: "highlight_export_unachievable", ExportDetail: audioTextStringPointer("提案1 [0.0-4.0s] 源帧上找不到合法切点对")},
+					{EventIndex: 4, Outcome: "low_score"},
+					{EventIndex: 5, Outcome: "accepted"},
+				},
+			},
+			want:    []string{"5 事件（达标 2，高光分不足 2，无可行导出区间 1）", "入选 2 条"},
+			notWant: []string{"事件1", "事件3", "提案1", "0.28"},
 		},
 		{
 			name:       "scoring failure reports the stable label only",
@@ -120,19 +141,19 @@ func TestCandidateScoreMessageRendersNumbers(t *testing.T) {
 					HighlightScore: audioTextFloatPointer(0.75), CompletenessScore: audioTextFloatPointer(0.85),
 				}},
 			},
-			want:    []string{"事件1 无可行导出区间", "入选 0 条"},
-			notWant: []string{"highlight_export_unachievable", "高光 0.75", "完整 0.85"},
+			want:    []string{"1 事件（无可行导出区间 1）", "入选 0 条"},
+			notWant: []string{"highlight_export_unachievable", "0.75", "0.85", "事件1"},
 		},
 		{
-			name: "export rejection with detail states the parameter gap",
+			name: "export detail stays out of the run log",
 			evaluation: domain.CandidateEvaluation{
 				Decisions: []domain.EventDecision{{
 					EventIndex: 1, Outcome: "highlight_export_unachievable",
 					ExportDetail: audioTextStringPointer("事件跨度 25.0s 超过成片时长上限（3-20s）"),
 				}},
 			},
-			want:    []string{"事件1 无可行导出区间（事件跨度 25.0s 超过成片时长上限（3-20s））", "入选 0 条"},
-			notWant: []string{"highlight_export_unachievable"},
+			want:    []string{"1 事件（无可行导出区间 1）", "入选 0 条"},
+			notWant: []string{"事件跨度", "25.0s", "highlight_export_unachievable"},
 		},
 		{
 			name:       "empty model answer is stated explicitly",
@@ -171,7 +192,7 @@ func TestAnalyzeStreamingLogsCandidateScores(t *testing.T) {
 	t.Logf("stream score log:\n%s", strings.Join(lines, "\n"))
 	for index, line := range lines {
 		want := fmt.Sprintf("第 1 集候选 %d 评分", index+1)
-		if !strings.Contains(line, want) || !strings.Contains(line, "事件1 达标") ||
+		if !strings.Contains(line, want) || !strings.Contains(line, "1 事件（达标 1）") ||
 			!strings.Contains(line, "入选 1 条") {
 			t.Fatalf("candidate %d score line missing verdict: %q", index+1, line)
 		}
@@ -217,7 +238,7 @@ func TestAnalyzeLogsCandidateScores(t *testing.T) {
 	}
 	for index, line := range lines {
 		if !strings.Contains(line, fmt.Sprintf("第 1 集候选 %d 评分", index+1)) ||
-			!strings.Contains(line, "事件1 达标") {
+			!strings.Contains(line, "1 事件（达标 1）") {
 			t.Fatalf("candidate %d score line missing verdict: %q", index+1, line)
 		}
 	}

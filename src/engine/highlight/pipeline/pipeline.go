@@ -135,7 +135,8 @@ type candidateResult struct {
 }
 
 // candidateScoreMessage takes a 1-based candidateNumber so the line matches the
-// "候选 N 审核中" progress message the user already sees.
+// "候选 N 审核中" progress message the user already sees. 逐事件明细只留在 summary
+// JSON，运行日志给结论。
 func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.CandidateSegment, evaluation domain.CandidateEvaluation) string {
 	prefix := fmt.Sprintf("第 %d 集候选 %d 评分 [%.1f-%.1fs]", episodeNumber, candidateNumber, candidate.StartSec, candidate.EndSec)
 	if evaluation.Failure != "" {
@@ -145,12 +146,24 @@ func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.
 		}
 		return prefix + "：失败（" + text + "）"
 	}
-	parts := make([]string, 0, len(evaluation.Decisions)+2)
-	for _, decision := range evaluation.Decisions {
-		parts = append(parts, fmt.Sprintf("事件%d %s", decision.EventIndex, candidateDecisionText(decision)))
-	}
-	if len(parts) == 0 {
+	var parts []string
+	if len(evaluation.Decisions) == 0 {
 		parts = append(parts, "AI 未返回事件")
+	} else {
+		var labels []string
+		counts := make(map[string]int)
+		for _, decision := range evaluation.Decisions {
+			label := candidateOutcomeText(decision.Outcome)
+			if counts[label] == 0 {
+				labels = append(labels, label)
+			}
+			counts[label]++
+		}
+		verdicts := make([]string, 0, len(labels))
+		for _, label := range labels {
+			verdicts = append(verdicts, fmt.Sprintf("%s %d", label, counts[label]))
+		}
+		parts = append(parts, fmt.Sprintf("%d 事件（%s）", len(evaluation.Decisions), strings.Join(verdicts, "，")))
 	}
 	accepted := fmt.Sprintf("入选 %d 条", len(evaluation.Highlights))
 	if len(evaluation.FallbackHighlights) > 0 {
@@ -158,27 +171,6 @@ func candidateScoreMessage(episodeNumber, candidateNumber int, candidate domain.
 	}
 	parts = append(parts, accepted)
 	return prefix + "：" + strings.Join(parts, "；")
-}
-
-func candidateDecisionText(decision domain.EventDecision) string {
-	if decision.ScoreGap != nil {
-		switch decision.Outcome {
-		case "low_score":
-			if decision.HighlightScore != nil {
-				return fmt.Sprintf("高光分 %.2f 低于标准 %.2f", *decision.HighlightScore, *decision.HighlightScore+*decision.ScoreGap)
-			}
-			return fmt.Sprintf("高光低于标准 %.2f", *decision.ScoreGap)
-		case "incomplete":
-			if decision.CompletenessScore != nil {
-				return fmt.Sprintf("完整度 %.2f 低于标准 %.2f", *decision.CompletenessScore, *decision.CompletenessScore+*decision.ScoreGap)
-			}
-			return fmt.Sprintf("完整度低于标准 %.2f", *decision.ScoreGap)
-		}
-	}
-	if decision.Outcome == "highlight_export_unachievable" && decision.ExportDetail != nil && *decision.ExportDetail != "" {
-		return "无可行导出区间（" + *decision.ExportDetail + "）"
-	}
-	return candidateOutcomeText(decision.Outcome)
 }
 
 func candidateOutcomeText(outcome string) string {
