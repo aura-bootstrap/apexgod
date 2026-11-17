@@ -433,7 +433,7 @@ class TaskInfo {
           : '自动识别';
 
   bool get highlight => taskMode == 'highlight';
-  String get taskModeLabel => highlight ? '高光切片' : '普通切片';
+  String get taskModeLabel => highlight ? '高光切片' : '前段切片';
   int get displayTotal => plannedTotal ?? target;
 
   double get progress => displayTotal > 0

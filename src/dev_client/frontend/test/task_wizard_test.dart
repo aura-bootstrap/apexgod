@@ -418,7 +418,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('上一步'));
     await t.pumpAndSettle();
-    await t.tap(find.text('普通切片'));
+    await t.tap(find.text('前段切片'));
     await t.pumpAndSettle();
     client.policyFailure = false;
     await toHighlightInfo(t, dir.path);

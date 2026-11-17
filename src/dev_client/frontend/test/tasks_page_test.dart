@@ -156,7 +156,7 @@ void main() {
     ];
     await pump(t, state);
     expect(t.takeException(), isNull);
-    expect(find.text('普通切片'), findsOneWidget);
+    expect(find.text('前段切片'), findsOneWidget);
     expect(find.text('高光切片'), findsNWidgets(2));
     expect(find.text('出片 0/0 · 最多 10'), findsOneWidget);
     expect(find.text('出片 0/分析中 · 最多 8'), findsOneWidget);

@@ -506,7 +506,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       const SizedBox(height: 8),
       SegmentedButton<TaskMode>(
         segments: const [
-          ButtonSegment(value: TaskMode.standard, label: Text('普通切片')),
+          ButtonSegment(value: TaskMode.standard, label: Text('前段切片')),
           ButtonSegment(value: TaskMode.highlight, label: Text('高光切片')),
         ],
         selected: {_taskMode},

@@ -126,7 +126,7 @@ void main() {
     expect(tk.progress, closeTo(0.4, 0.001));
     expect(tk.statusLabel, '运行中');
     expect(tk.taskMode, 'standard');
-    expect(tk.taskModeLabel, '普通切片');
+    expect(tk.taskModeLabel, '前段切片');
     expect(tk.plannedTotal, isNull);
     // 空/坏 episode_files → 自动识别模式
     expect(TaskInfo.fromJson(const {}).manual, isFalse);

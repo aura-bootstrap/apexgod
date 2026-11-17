@@ -842,7 +842,7 @@ class TaskInfo {
           : '自动识别';
 
   String get taskModeLabel =>
-      taskMode == TaskMode.highlight ? '高光切片' : '普通切片';
+      taskMode == TaskMode.highlight ? '高光切片' : '前段切片';
 
   bool get isHighlight => taskMode == TaskMode.highlight;
 

@@ -135,7 +135,7 @@ void main() {
     expect(taskCreateModeField('highlight'), {'task_mode': 'highlight'});
   });
 
-  test('TaskWizardResult 旧调用点缺省普通切片', () {
+  test('TaskWizardResult 旧调用点缺省前段切片', () {
     const result = TaskWizardResult(
         name: 'n', srcDir: 's', outDir: 'o', target: 1, runNow: false);
     expect(result.taskMode, 'standard');
@@ -174,7 +174,7 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(find.widgetWithText(TextField, r'W:\素材'), findsOneWidget);
-    await t.tap(find.text('普通切片'));
+    await t.tap(find.text('前段切片'));
     await t.pumpAndSettle();
     expect(find.text('自定义母版'), findsOneWidget);
     await t.tap(find.text('高光切片'));

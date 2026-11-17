@@ -216,7 +216,7 @@ void main() {
     expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
         '自动识别');
     expect(TaskInfo.fromJson(const {}).taskMode, TaskMode.standard);
-    expect(TaskInfo.fromJson(const {}).taskModeLabel, '普通切片');
+    expect(TaskInfo.fromJson(const {}).taskModeLabel, '前段切片');
 
     final zero = TaskInfo.fromJson(const {
       'task_mode': 'highlight',

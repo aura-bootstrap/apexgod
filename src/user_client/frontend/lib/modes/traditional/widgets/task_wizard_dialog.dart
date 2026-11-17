@@ -490,8 +490,8 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         Expanded(
           child: _modeBtn(t,
               icon: Icons.content_cut,
-              title: '普通切片',
-              desc: '沿用传统母版与切片流程',
+              title: '前段切片',
+              desc: '直接拼接母带并切片出片,不做高光分析',
               on: !_highlight,
               onTap: () => _setTaskMode('standard')),
         ),
