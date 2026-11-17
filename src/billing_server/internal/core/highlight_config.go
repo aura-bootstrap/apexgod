@@ -538,3 +538,52 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 	}
 	return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光配置版本不存在")
 }
+
+// HighlightExecutionSnapshot 是配置版本与精确秘密修订的组合读结果。
+type HighlightExecutionSnapshot struct {
+	Config          HighlightConfig    `json:"config"`
+	ConfigRef       HighlightConfigRef `json:"config_ref"`
+	SecretARN       string             `json:"secret_arn"`
+	SecretVersionID string             `json:"secret_version_id"`
+}
+
+// ResolveHighlightExecution 按 ConfigRef 钉住配置哈希与秘密修订;ref 为 nil 取当前指针。
+// 哈希/修订不匹配一律报错,绝不回落当前线;秘密管理功能的不可变回归契约依赖此读路径。
+func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightConfigRef) (*HighlightExecutionSnapshot, error) {
+	if ref != nil {
+		if err := ref.Validate(); err != nil {
+			return nil, cerr(CodeBadRequest, "HighlightConfigRef 非法: "+err.Error())
+		}
+	}
+	version := int64(0)
+	if ref != nil {
+		version = ref.Version
+	}
+	snapshot, err := s.GetHighlightConfig(ctx, version)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Version < 1 {
+		return nil, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
+	}
+	if ref != nil && snapshot.SHA256 != ref.SHA256 {
+		return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
+	}
+	var secret *highlightSecretRevision
+	if ref == nil {
+		secret, err = s.highlightCurrentSecret(ctx, snapshot.Config.Provider)
+	} else {
+		secret, err = s.highlightExactSecret(ctx, snapshot.Config.Provider, ref.SecretRevision)
+	}
+	if err != nil {
+		return nil, err
+	}
+	actualRef := HighlightConfigRef{Track: HighlightTrackTraditional, Version: snapshot.Version, SHA256: snapshot.SHA256, SecretRevision: secret.Revision}
+	if ref != nil {
+		actualRef = *ref
+	}
+	return &HighlightExecutionSnapshot{
+		Config: snapshot.Config, ConfigRef: actualRef,
+		SecretARN: secret.SecretARN, SecretVersionID: secret.SecretVersionID,
+	}, nil
+}

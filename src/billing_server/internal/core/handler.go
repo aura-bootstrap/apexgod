@@ -6,8 +6,8 @@ import (
 	"log"
 )
 
-// handler.go Function URL 统一入口。verify-task 与 highlightauth 共用
-// 原始 task_info 验签、TS/nonce、卡/设备授权、track 选择与配置解析管线。
+// handler.go Function URL 统一入口:信封解析 + action 路由 + 统一错误/日志。
+// /admin/* 前缀走管理 API(见 admin.go);其余按信封 action 分发。
 
 // Request 本地入口与 Lambda 入口共用的请求抽象。
 type Request struct {

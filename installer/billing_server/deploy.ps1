@@ -4,11 +4,11 @@
   Lambda provided.al2023 / arm64 + Lambda Function URL(公网 HTTPS,无 API Gateway)+ DynamoDB 单表 redimo(PROVISIONED 25/25)+ zip 直传。
 
 .DESCRIPTION
-  流程:交叉编译 billingserver/highlightauth 两个静态二进制(linux/arm64)→ 各打成只含 bootstrap
-        的 function.zip / highlightauth.zip(强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建 redimo 单表 + 两个函数 + IAM 角色 + Function URL(需要机密参数)
+  流程:交叉编译 billingserver 静态二进制(linux/arm64)→ 打成只含 bootstrap
+        的 function.zip(强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
+    -First     首次:sam deploy 建 redimo 单表 + 函数 + IAM 角色 + Function URL(需要机密参数)
     -PreviewChangeset 与 -First 同用:只创建 changeset 不执行,动线上前先审阅差异
-    (默认)     日常:aws lambda update-function-code 换两个函数的代码,最快,不动机密/表
+    (默认)     日常:aws lambda update-function-code 换函数代码,最快,不动机密/表
     -BuildOnly 只编译打包自检,不碰云资源
 
   机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 同区 SSM Parameter Store
@@ -29,10 +29,10 @@ param(
   [string]$Profile      = 'default',
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
-  [string]$HighlightAuthFunctionName = 'fengshen-highlight-auth',
   [string]$AdminWebOrigin = '*',
   [string]$SsmPrefix = '/fengshen-cardkey',
-  [string]$HighlightApiRoleArn = $env:HIGHLIGHT_API_ROLE_ARN
+  [string]$VolcanoHighlightSecretArn = $env:VOLCANO_HIGHLIGHT_SECRET_ARN,
+  [string]$DeepSeekHighlightSecretArn = $env:DEEPSEEK_HIGHLIGHT_SECRET_ARN
 )
 $ErrorActionPreference = 'Stop'
 $runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_SLICER_RUNTIME)) { 'prod' } else { $env:FENGSHEN_SLICER_RUNTIME.Trim().ToLowerInvariant() }
@@ -103,7 +103,7 @@ function New-Key32Base64 {
   return [Convert]::ToBase64String($b)
 }
 
-# --- 1. 交叉编译 arm64 bootstrap(billingserver + highlightauth 两个函数)---
+# --- 1. 交叉编译 arm64 bootstrap(billingserver 单函数)---
 Assert-Tool 'go' 'go build 需要 Go 工具链(https://go.dev/dl/)'
 Assert-Tool 'python' '打 zip 需要 python'
 Write-Host "== 交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0" -ForegroundColor Cyan
@@ -112,18 +112,13 @@ try {
   $env:CGO_ENABLED = '0'; $env:GOOS = 'linux'; $env:GOARCH = 'arm64'
   & go build -trimpath -ldflags '-s -w' -o dist/bootstrap ./cmd/billingserver
   if ($LASTEXITCODE -ne 0) { throw 'go build billingserver 失败' }
-  # template.yaml 的 HighlightAuthFunction CodeUri 指向 dist/highlightauth.zip,
-  # 漏建会让 sam deploy 打包失败;日常更新也必须同步换它的代码。
-  & go build -trimpath -ldflags '-s -w' -o dist/highlightauth-bootstrap ./cmd/highlightauth
-  if ($LASTEXITCODE -ne 0) { throw 'go build highlightauth 失败' }
 
-  # --- 2. 打包 function.zip 与 highlightauth.zip(各仅含 bootstrap,强制 0755 可执行位)---
-  Write-Host "== 打包 dist/function.zip 与 dist/highlightauth.zip(bootstrap 0755)" -ForegroundColor Cyan
+  # --- 2. 打包 function.zip(仅含 bootstrap,强制 0755 可执行位)---
+  Write-Host "== 打包 dist/function.zip(bootstrap 0755)" -ForegroundColor Cyan
   $py = @'
 import zipfile
 for source, target in (
     ('dist/bootstrap', 'dist/function.zip'),
-    ('dist/highlightauth-bootstrap', 'dist/highlightauth.zip'),
 ):
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
         zi = zipfile.ZipInfo('bootstrap')
@@ -141,10 +136,7 @@ for source, target in (
 
 $boot = Get-Item (Join-Path $distDir 'bootstrap')
 $zip  = Get-Item (Join-Path $distDir 'function.zip')
-$authBoot = Get-Item (Join-Path $distDir 'highlightauth-bootstrap')
-$authZip  = Get-Item (Join-Path $distDir 'highlightauth.zip')
 Write-Host ("== 产物: bootstrap {0:N0}B, function.zip {1:N0}B" -f $boot.Length, $zip.Length) -ForegroundColor Green
-Write-Host ("== 产物: highlightauth-bootstrap {0:N0}B, highlightauth.zip {1:N0}B" -f $authBoot.Length, $authZip.Length) -ForegroundColor Green
 
 if ($BuildOnly) {
   Write-Host "BuildOnly:未部署。" -ForegroundColor Yellow
@@ -178,7 +170,8 @@ if ($First) {
   # 故 bootstrap 阶段省略不传,回填阶段才追加。
   $overrides = @("AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin")
   foreach ($pair in @(
-    @{ K = 'HighlightApiRoleArn'; V = $HighlightApiRoleArn }
+    @{ K = 'VolcanoHighlightSecretArn'; V = $VolcanoHighlightSecretArn },
+    @{ K = 'DeepSeekHighlightSecretArn'; V = $DeepSeekHighlightSecretArn }
   )) {
     if ($pair.V) { $overrides += "$($pair.K)=$($pair.V)" }
   }
@@ -217,8 +210,7 @@ if ($First) {
   Write-Host "   root 只管账号,不碰业务;admin 只管业务,不能开账号。" -ForegroundColor Green
 } else {
   $targets = @(
-    @{ Name = $FunctionName; Zip = $zip },
-    @{ Name = $HighlightAuthFunctionName; Zip = $authZip }
+    @{ Name = $FunctionName; Zip = $zip }
   )
   foreach ($t in $targets) {
     Write-Host "== update-function-code(仅换代码)→ $($t.Name) @ $Region" -ForegroundColor Cyan

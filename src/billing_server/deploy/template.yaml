@@ -33,10 +33,6 @@ Parameters:
     Type: String
     Default: '*'
     Description: 管理端 Web 托管源(CORS AllowOrigins;未定托管先 *)
-  HighlightApiRoleArn:
-    Type: String
-    Default: ''
-    Description: highlight API 执行角色 ARN;留空时暂不授予 highlightauth 调用权限
   VolcanoHighlightSecretArn:
     Type: String
     Default: ''
@@ -49,7 +45,6 @@ Parameters:
     Description: traditional highlight 的 DeepSeek Secret ARN;留空用于首次 bootstrap
 
 Conditions:
-  HasHighlightApiRole: !Not [!Equals [!Ref HighlightApiRoleArn, '']]
   HasHighlightSecretArns: !And
     - !Not [!Equals [!Ref VolcanoHighlightSecretArn, '']]
     - !Not [!Equals [!Ref DeepSeekHighlightSecretArn, '']]
@@ -127,46 +122,7 @@ Resources:
                   - !Ref DeepSeekHighlightSecretArn
               - !Ref AWS::NoValue
 
-  # 内部高光授权:仅 IAM InvokeFunction,不声明 FunctionUrlConfig,不暴露公网入口。
-  HighlightAuthFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      FunctionName: fengshen-highlight-auth
-      Description: fengshen-slicer traditional highlight authorization
-      Runtime: provided.al2023
-      Architectures: [ arm64 ]
-      Handler: bootstrap
-      CodeUri: ../dist/highlightauth.zip
-      MemorySize: 256
-      Timeout: 10
-      Environment:
-        Variables:
-          TABLE_REDIMO: !Ref RedimoTable
-          SESSION_KEY: !Ref SessionKey
-          MASTER_KEY: !Ref MasterKey
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref RedimoTable
-        - Statement:
-            - Sid: RedimoTransactWrite
-              Effect: Allow
-              Action:
-                - dynamodb:TransactWriteItems
-              Resource: !GetAtt RedimoTable.Arn
-
-  # highlight API 角色尚未创建时参数留空,Condition 不生成 Permission;以后只填角色 ARN 即可最小授权。
-  HighlightAuthInvokePermission:
-    Type: AWS::Lambda::Permission
-    Condition: HasHighlightApiRole
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName: !GetAtt HighlightAuthFunction.Arn
-      Principal: !Ref HighlightApiRoleArn
-
 Outputs:
   FunctionUrl:
     Description: billingserver Lambda Function URL 入口(客户端 baseUrl;形如 https://<id>.lambda-url.ap-east-1.on.aws/)
     Value: !GetAtt CardServerFunctionUrl.FunctionUrl
-  HighlightAuthFunctionName:
-    Description: highlight API 通过 IAM 调用的内部授权 Lambda(无 Function URL)
-    Value: !Ref HighlightAuthFunction

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# billingserver 发布脚本:交叉编译 billingserver/highlightauth 静态二进制 → 各自 zip(仅 bootstrap)
+# billingserver 发布脚本:交叉编译 billingserver 静态二进制 → zip(仅 bootstrap)
 # → aws lambda update-function-code → 等待生效 → 输出 LastModified。
 # 注意:Windows 日常部署以 installer\billing_server\deploy.ps1 为准;本脚本供类 Unix 环境使用。
 #
@@ -32,7 +32,6 @@ case "$runtime" in
 esac
 
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
-HIGHLIGHT_AUTH_FN=${HIGHLIGHT_AUTH_FUNCTION:-fengshen-highlight-auth}
 REGION=${AWS_REGION:-ap-east-1}
 SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 
@@ -48,14 +47,12 @@ ssm_get() {
 say "交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
 mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/bootstrap ./cmd/billingserver
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/highlightauth-bootstrap ./cmd/highlightauth
 
-say "打包 function.zip 与 highlightauth.zip(各仅含 bootstrap)"
+say "打包 function.zip(仅含 bootstrap)"
 python - <<'EOF'
 import zipfile
 for source, target in (
     ('dist/bootstrap', 'dist/function.zip'),
-    ('dist/highlightauth-bootstrap', 'dist/highlightauth.zip'),
 ):
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(source, 'bootstrap')
@@ -70,12 +67,9 @@ if [ "${1:-}" = "--first" ]; then
   master_key=${MASTER_KEY:-$(ssm_get master-key)}
   if [ -n "$root_pw" ] && [ -n "$session_key" ] && [ -n "$master_key" ]; then
     say "机密已从 SSM($SSM_PREFIX)读取,免交互 sam deploy"
-    # sam 拒绝 "Key=" 形式的空值 override;模板对三项 ARN 已有 Default '',
+    # sam 拒绝 "Key=" 形式的空值 override;模板对两项 ARN 已有 Default '',
     # 故 bootstrap 阶段省略不传,回填阶段才追加。
     overrides=("AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key")
-    if [[ -n "${HIGHLIGHT_API_ROLE_ARN:-}" ]]; then
-      overrides+=("HighlightApiRoleArn=$HIGHLIGHT_API_ROLE_ARN")
-    fi
     if [[ -n "${VOLCANO_HIGHLIGHT_SECRET_ARN:-}" ]]; then
       overrides+=("VolcanoHighlightSecretArn=$VOLCANO_HIGHLIGHT_SECRET_ARN")
     fi
@@ -103,14 +97,7 @@ say "update-function-code → $FN ($REGION)"
 aws lambda update-function-code --function-name "$FN" --region "$REGION" \
   --zip-file fileb://dist/function.zip --publish >/dev/null
 
-say "update-function-code → $HIGHLIGHT_AUTH_FN ($REGION)"
-aws lambda update-function-code --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION" \
-  --zip-file fileb://dist/highlightauth.zip --publish >/dev/null
-
 say "等待生效"
 aws lambda wait function-updated --function-name "$FN" --region "$REGION"
-aws lambda wait function-updated --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION"
 aws lambda get-function --function-name "$FN" --region "$REGION" \
-  --query 'Configuration.[LastModified,CodeSize,State]' --output text
-aws lambda get-function --function-name "$HIGHLIGHT_AUTH_FN" --region "$REGION" \
   --query 'Configuration.[LastModified,CodeSize,State]' --output text

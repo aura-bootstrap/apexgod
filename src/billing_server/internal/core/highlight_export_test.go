@@ -181,39 +181,3 @@ func TestHighlightExportAdminAuthAndHistory(t *testing.T) {
 		}
 	}
 }
-
-func TestHighlightExportAuthorizedWithoutSecret(t *testing.T) {
-	f := newHighlightDeviceFixture(t)
-	s := f.server
-	if _, err := s.ClearHighlightSecret(context.Background(), legacyHighlightProvider, "root"); err != nil {
-		t.Fatal(err)
-	}
-	putExportPolicy(t, s, exportDraft, 1)
-	req := core.HighlightAuthRequest{SignedEnvelope: f.envelope(t, highlightTask("export-task", "", "highlight"), "export-allowed"), SourceIP: "10.90.0.1", Purpose: core.HighlightAuthPurpose("policy-resolve"), TaskID: "export-task"}
-	response := s.AuthorizeHighlight(context.Background(), req)
-	wire, _ := json.Marshal(response)
-	if !response.OK || !strings.Contains(string(wire), `"policy_ref"`) || strings.Contains(string(wire), "secret_revision") || response.Execution != nil {
-		t.Fatalf("policy resolve: %s", wire)
-	}
-	for i, mutate := range []func(*core.HighlightAuthRequest){
-		func(r *core.HighlightAuthRequest) { r.Usage = &core.HighlightUsage{} },
-		func(r *core.HighlightAuthRequest) { r.RequestID = "request-1" },
-		func(r *core.HighlightAuthRequest) { r.ConfigRef = &f.ref },
-		func(r *core.HighlightAuthRequest) { r.Purpose = "invalid" },
-	} {
-		invalid := req
-		invalid.SignedEnvelope = f.envelope(t, highlightTask("export-task", "", "highlight"), "export-invalid-"+string(rune('a'+i)))
-		mutate(&invalid)
-		if denied := s.AuthorizeHighlight(context.Background(), invalid); denied.OK {
-			t.Fatalf("invalid auth accepted: %+v", invalid)
-		}
-	}
-	req.SignedEnvelope = f.envelope(t, highlightTask("wrong-task", "", "highlight"), "export-denied")
-	if denied := s.AuthorizeHighlight(context.Background(), req); denied.OK {
-		t.Fatal("unsigned task accepted")
-	}
-	req.SignedEnvelope = json.RawMessage(`{}`)
-	if denied := s.AuthorizeHighlight(context.Background(), req); denied.OK {
-		t.Fatal("unauthorized accepted")
-	}
-}

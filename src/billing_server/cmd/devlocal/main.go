@@ -20,10 +20,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
 
-const (
-	highlightAuthPath = "/highlightauth"
-)
-
 type memoryProviderSecrets struct {
 	mu       sync.Mutex
 	versions map[string]int
@@ -83,25 +79,6 @@ func localHandler(srv *core.Server) http.Handler {
 			path += "?" + r.URL.RawQuery
 		}
 		w.Header().Set("content-type", "application/json; charset=utf-8")
-		if r.URL.Path == highlightAuthPath {
-			if r.Method != http.MethodPost || !net.ParseIP(ip).IsLoopback() {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			var request core.HighlightAuthRequest
-			decoder := json.NewDecoder(strings.NewReader(string(body)))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&request); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			response := srv.AuthorizeHighlight(r.Context(), request)
-			if !response.OK {
-				w.WriteHeader(statusOfLocal(response.Code))
-			}
-			_ = json.NewEncoder(w).Encode(response)
-			return
-		}
 		resp := srv.HandleRequest(r.Context(), core.Request{
 			Method: r.Method, Path: path, Body: body, SourceIP: ip, AuthHeader: r.Header.Get("Authorization"),
 		})
