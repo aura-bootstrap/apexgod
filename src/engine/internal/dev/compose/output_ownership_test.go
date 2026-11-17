@@ -10,6 +10,7 @@ import (
 
 	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
@@ -72,7 +73,7 @@ func TestVersionOutputOwnership(t *testing.T) {
 			}
 			t.Run(label, func(t *testing.T) {
 				dir := t.TempDir()
-				cfg := config.Default()
+				cfg := configfixture.FullConfig()
 				cfg.OutDir, cfg.OutName = dir, "movie-{seq:03d}.mp4"
 				cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset = "libx264", "ultrafast"
 				cfg.Encoding.GPUColorPipeline.Enabled = false

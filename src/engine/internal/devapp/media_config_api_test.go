@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 )
 
 func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
@@ -16,12 +17,12 @@ func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
 	s.initTaskDB()
 	t.Cleanup(func() { s.taskDB.Close() })
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Dedup.DisplayMatrix.ZeroKeyValues = true
 	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "intro.mp4", OutroEnabled: true, OutroPath: "outro.mp4"}
 	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode2", SkipSeconds: 2, Opacity: .8}
 
-	raw, err := json.Marshal(config.Default())
+	raw, err := json.Marshal(configfixture.FullConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestMediaConfigAutosaveBeforeSelectingPaths(t *testing.T) {
 					if full {
 						cfg, err := s.composedConfig()
 						if err != nil {
-							cfg = config.Default()
+							cfg = configfixture.FullConfig()
 						}
 						if err := json.Unmarshal([]byte(body), cfg); err != nil {
 							t.Fatal(err)
@@ -237,6 +238,9 @@ func TestDisplayMatrixAutosave(t *testing.T) {
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
 	s.initTaskDB()
 	t.Cleanup(func() { s.taskDB.Close() })
+	if _, err := s.saveParams([]byte(paramsPayload(t, 900))); err != nil {
+		t.Fatal(err)
+	}
 	for _, enabled := range []bool{true, false} {
 		body := `{"dedup":{"display_matrix":{"zero_key_values":` + strconv.FormatBool(enabled) + `}}}`
 		rec := httptest.NewRecorder()

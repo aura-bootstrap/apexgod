@@ -17,6 +17,7 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlightapi"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/highlight"
 	integration "fengshen-slicer/engine/modelclient"
 )
@@ -237,12 +238,15 @@ func TestCenterExportPolicyZeroRemote(t *testing.T) {
 
 	// 创建期音色读取同样零远端:本地授权 + 本地参数库。
 	grantLocalAuthForTest(t, s, s.dataRoot)
+	if _, err := s.saveParams([]byte(paramsPayload(t, 900))); err != nil {
+		t.Fatal(err)
+	}
 	info := withClientVer(map[string]any{"band": true, "target": 1, "task_mode": "highlight", "task_id": "zero-remote"})
 	timbre, err := s.readCenterTimbre(context.Background(), info)
 	if err != nil {
 		t.Fatalf("local timbre read: %v", err)
 	}
-	if want := centerTimbreSelection(config.Default().Dedup.AudioTimbre); timbre != want {
+	if want := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre); timbre != want {
 		t.Fatalf("音色选择须与本地参数库一致: got %+v want %+v", timbre, want)
 	}
 	if hits.Load() != 0 {
@@ -258,6 +262,9 @@ func centerCreateFixture(t *testing.T) (*server, highlightapi.ExportPolicyResolv
 	s := newHighlightTestServer(t)
 	saveCenterPolicyConfig(t, s, &highlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}})
 	grantLocalAuthForTest(t, s, s.dataRoot)
+	if _, err := s.saveParams([]byte(paramsPayload(t, 900))); err != nil {
+		t.Fatal(err)
+	}
 	policy, w := getCenterExportPolicy(t, s)
 	if w.Code != http.StatusOK {
 		t.Fatalf("fixture policy: %d %s", w.Code, w.Body.String())
@@ -433,7 +440,7 @@ func TestCenterCreateTimbreAuthorizationFailsClosed(t *testing.T) {
 		t.Fatalf("missing authorization admitted: %d %s", w.Code, w.Body.String())
 	}
 	assertCenterNoWrites(t, s)
-	cfg := config.Default().Dedup.AudioTimbre
+	cfg := configfixture.FullConfig().Dedup.AudioTimbre
 	cfg.Enabled = false
 	cfg.VoiceConversion.Enabled = true
 	if centerTimbreSelection(cfg) != (domain.CenterTimbreConfig{}) {

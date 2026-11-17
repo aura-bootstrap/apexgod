@@ -3,11 +3,11 @@ package compose
 import (
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 )
 
 func TestFullModeCPUAndGPUReadToEOF(t *testing.T) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	for _, duration := range []float64{0.04, 0.48, 1.04, 981.4} {
 		p := baseParams()

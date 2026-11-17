@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 )
 
 func TestRunRejectsIncompleteMediaBeforeStartingWork(t *testing.T) {
@@ -20,7 +21,7 @@ func TestRunRejectsIncompleteMediaBeforeStartingWork(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.field, func(t *testing.T) {
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			tc.edit(cfg)
 			if errs := cfg.ValidateForSave(); len(errs) != 0 {
 				t.Fatalf("draft must save: %+v", errs)

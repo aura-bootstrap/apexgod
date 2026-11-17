@@ -24,6 +24,7 @@ import (
 	highlightmedia "fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
@@ -488,7 +489,7 @@ func (v *fakeHighlightVerifier) Fetch(context.Context, json.RawMessage) (*config
 	if v.fetchErr != nil {
 		return nil, 0, v.fetchErr
 	}
-	core := *config.DefaultCoreProfile()
+	core := *configfixture.FullCoreProfile()
 	// 开发版默认参数库开启音色分离/转换,而高光全链仿真固定无音色选择(音色绑定与
 	// 母带链由 center_timbre_task_test 覆盖)。创建期与运行期都读这一份核,音色漂移
 	// 门禁比较的正是这两次读取,故默认必须在这里显式关闭而不是只改冻结快照。

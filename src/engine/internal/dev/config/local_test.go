@@ -65,8 +65,11 @@ func TestDefaultLocalIsFactoryLocalOnly(t *testing.T) {
 	if c.Clip.Cropping.Mode != "shuffle" {
 		t.Fatalf("出厂裁剪模式应为 shuffle,实际 %q", c.Clip.Cropping.Mode)
 	}
-	if c.Project == "" || c.Env.Font == "" {
+	if c.Project == "" || !c.Overlay.TopBand.Enabled {
 		t.Fatal("出厂本地态应保留可见域默认值")
+	}
+	if c.Env.Font != "" {
+		t.Fatal("env 不进用户版界面,出厂默认应清空")
 	}
 }
 
@@ -108,6 +111,9 @@ func TestMergeCoreLocalPriority(t *testing.T) {
 	core.Clip.Cropping.Mode = "full"
 	core.Clip.Cropping.WindowDurationSec = RangeF{600, 720}
 	core.Master.Assembly.TargetDurationSec = 1234
+	// 生产默认秘方已清空,这里显式灌非零值,避免「零==零」恒真断言
+	core.Dedup.GeometryTransform.PixelShiftPX = RangeF{10, 18}
+	core.Concurrency.TaskScheduling.WorkerCount = 3
 
 	for _, tc := range []struct {
 		name        string

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 )
@@ -128,7 +129,7 @@ func TestVersionEmitsStageTrace(t *testing.T) {
 		t.Fatalf("master encode failed: %v\n%s", err, out)
 	}
 	dir := t.TempDir()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.OutDir, cfg.OutName = dir, "movie-{seq:03d}.mp4"
 	cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset = "libx264", "ultrafast"
 	cfg.Encoding.GPUColorPipeline.Enabled = false

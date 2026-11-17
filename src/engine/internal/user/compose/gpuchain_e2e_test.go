@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/diag"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
@@ -75,7 +76,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 	run := func(t *testing.T, gpuChain bool, wantMarkers, notWant []string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = gpuChain
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -115,7 +116,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		out := filepath.Join(dir, "out_001.mp4")
 		p := newParams()
 		p.NoiseStrength = 0
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = true
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -141,7 +142,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		framemd5 := func(p *dedup.Params) string {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -190,7 +191,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		render := func(p *dedup.Params) string {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -235,7 +236,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		render := func(p *dedup.Params) string {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -339,7 +340,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		render := func(p *dedup.Params) (string, float64) {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -410,7 +411,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		render := func(p *dedup.Params) string {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -464,7 +465,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		}
 		// 零值:跟随编码器默认,参数串不得出现 GOP 三参
 		zero := newParams()
-		cfgZero := config.Default()
+		cfgZero := configfixture.FullConfig()
 		cfgZero.Encoding.GPUColorPipeline.Enabled = true
 		zeroArgs := strings.Join(buildArgs(zero, cfgZero, "h264_nvenc", "p4", master, master, filepath.Join(t.TempDir(), "o.mp4"), t.TempDir(), TextLayers{}), " ")
 		if strings.Contains(zeroArgs, "-sc_threshold") || strings.Contains(zeroArgs, "-keyint_min") {
@@ -546,7 +547,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = false
 		cfg.Encoding.Encoder.Codec = "libx264"
 		cfg.Encoding.Encoder.Preset = "veryfast"
@@ -582,7 +583,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = true
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -629,7 +630,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		if err := writeSegmentList(listPath, master, p.Segments); err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = true
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -664,7 +665,7 @@ func TestGPUChainEndToEnd(t *testing.T) {
 		render := func(t *testing.T, p *dedup.Params, wantMarkers, notWant []string) string {
 			dir := t.TempDir()
 			out := filepath.Join(dir, "out_001.mp4")
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = true
 			cfg.Encoding.Encoder.Codec = "h264_nvenc"
 			cfg.Encoding.Encoder.Preset = "p4"
@@ -758,7 +759,7 @@ func TestTransitionEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		input := master
@@ -853,7 +854,7 @@ func TestMicroCutEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		input := master
@@ -936,7 +937,7 @@ func TestBlockGlitchEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = gpu
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -1064,7 +1065,7 @@ func TestConstGeometryEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = gpu
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -1166,7 +1167,7 @@ func TestColorDriftEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params, gpu bool) (string, string, time.Duration) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.GPUColorPipeline.Enabled = gpu
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
@@ -1338,7 +1339,7 @@ func TestPitchEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
@@ -1440,7 +1441,7 @@ func TestStereoEqEndToEnd(t *testing.T) {
 	render := func(t *testing.T, p *dedup.Params) (string, string) {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "out_001.mp4")
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Encoding.Encoder.Codec = "h264_nvenc"
 		cfg.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, cfg, cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset, master, master, out, dir, TextLayers{})
@@ -1548,7 +1549,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 		t.Fatal("clip45 应检出镜头边界")
 	}
 
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
@@ -1593,7 +1594,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 		if err := writeSegmentList(listPath, masterPath, p.Segments); err != nil {
 			t.Fatal(err)
 		}
-		enc := config.Default()
+		enc := configfixture.FullConfig()
 		enc.Encoding.Encoder.Codec = "h264_nvenc"
 		enc.Encoding.Encoder.Preset = "p4"
 		args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})
@@ -1605,7 +1606,7 @@ func TestShotAlignEndToEnd(t *testing.T) {
 		return out
 	}
 	// 同种子关闭档:demuxer 路径基线(既有 B 帧重排尾刷过读,阶段4 实测每段 +3~5 帧已登记)
-	offCfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	offCfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	offCfg.Clip.Cropping.Mode = "shuffle"
 	offCfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	offCfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
@@ -1678,7 +1679,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 	intersects := func(s dedup.Segment) bool { return s.Start < bk.End && s.Start+s.Dur > bk.Start }
 
 	mkCfg := func(avoid bool) *config.Config {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = "shuffle"
 		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 18, Max: 18}
@@ -1741,7 +1742,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 	if err := writeSegmentList(listPath, masterPath, p.Segments); err != nil {
 		t.Fatal(err)
 	}
-	enc := config.Default()
+	enc := configfixture.FullConfig()
 	enc.Encoding.Encoder.Codec = "h264_nvenc"
 	enc.Encoding.Encoder.Preset = "p4"
 	args := buildArgs(p, enc, enc.Encoding.Encoder.Codec, enc.Encoding.Encoder.Preset, masterPath, listPath, out, dir, TextLayers{})

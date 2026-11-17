@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/deps"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/v3"
@@ -292,20 +293,23 @@ func jsonQuote(s string) string {
 }
 
 // depsEnv 音色配置感知透传:dev 音色开关在本地参数库(config.json 本地投影秘方域恒清零),
-// 必须取合成配置。覆盖出厂全开/总开关关/仅分离/仅变声(VC 联动分离,AC4.5)四态。
+// 必须取合成配置。覆盖参数库全开/总开关关/仅分离/仅变声(VC 联动分离,AC4.5)四态。
 func TestDepsEnvTimbreFlagsFromParamsLibrary(t *testing.T) {
 	s := newParamsTestServer(t)
 	s.runner = &ffmpeg.Runner{}
+	if _, err := s.saveParams([]byte(paramsPayload(t, 900))); err != nil {
+		t.Fatal(err)
+	}
 
 	env := s.depsEnv(deps.EditionDev)
 	if !env.TimbreSeparationRequired || !env.TimbreConvertRequired {
-		t.Fatalf("dev 出厂默认音色全开,两旗应 true: sep=%v convert=%v",
+		t.Fatalf("参数库音色全开,两旗应 true: sep=%v convert=%v",
 			env.TimbreSeparationRequired, env.TimbreConvertRequired)
 	}
 
 	save := func(mutate func(*config.Config)) {
 		t.Helper()
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		mutate(cfg)
 		raw, err := config.MarshalParams(cfg)
 		if err != nil {

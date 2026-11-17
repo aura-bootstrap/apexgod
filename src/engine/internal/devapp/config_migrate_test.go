@@ -11,13 +11,14 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 )
 
 // legacyFullConfigBytes 旧开发版落盘形态:完整七域 + 任务级标量 + env(含已下线的 ffmpeg_url)。
 func legacyFullConfigBytes(t *testing.T) []byte {
 	t.Helper()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.OutName = "捕蟹王-{seq:03d}.mp4"
 	cfg.Env.Font = "msyh.ttc"
 	raw, err := json.Marshal(cfg)

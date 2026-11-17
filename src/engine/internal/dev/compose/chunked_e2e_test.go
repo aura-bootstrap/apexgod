@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
@@ -90,7 +91,7 @@ func TestChunkedEncodeE2E(t *testing.T) {
 	dir := t.TempDir()
 	master := chunkE2EMaster(t, r, dir)
 	p := chunkE2EParams()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	// 分段链固定走 CPU 滤镜(见 buildChunkArgs),对照组必须同链:强制关 GPU 色彩,
 	// 否则 dev 端配置默认全开时串行组走 program_opencl,两实现渲染结果天然有差
 	cfg.Encoding.GPUColorPipeline.Enabled = false

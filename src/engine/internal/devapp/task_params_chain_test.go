@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
@@ -88,7 +89,7 @@ func TestStartTaskRunLegacySnapshotSkipsParamsLibrary(t *testing.T) {
 	if _, err := s.taskDB.AddConfigHistory(`{"master":1}`); err != nil {
 		t.Fatal(err)
 	}
-	legacy := config.Default()
+	legacy := configfixture.FullConfig()
 	legacy.OutName = "旧任务-{seq:03d}.mp4"
 	// 本例只验参数库链路:旧任务不开音色,故不需要中心音色绑定。需要模型却没有
 	// 冻结绑定的历史任务另有 fail-closed 用例覆盖。
@@ -123,7 +124,7 @@ func TestStartTaskRunLegacyHighlightSnapshotUnchanged(t *testing.T) {
 	if _, err := s.taskDB.AddConfigHistory(`{"master":1}`); err != nil {
 		t.Fatal(err)
 	}
-	legacy := config.Default()
+	legacy := configfixture.FullConfig()
 	legacy.SrcDir = src
 	exec := localhighlight.DefaultConfig()
 	exec.Version = 1 // 旧任务快照恒带冻结时的配置版本
@@ -180,7 +181,7 @@ func TestStartTaskRunNewSnapshotUsesLocalParams(t *testing.T) {
 	appVersion = "2.12.16"
 	t.Cleanup(func() { appVersion = old })
 
-	payload, err := config.MarshalParams(config.Default())
+	payload, err := config.MarshalParams(configfixture.FullConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestStartTaskRunRejectsWhenAuthNotReady(t *testing.T) {
 // 合并后校验失败:错误含任务 ID,秘方就地清零,任务不置 running。
 func TestStartTaskRunValidationFailureZeroizes(t *testing.T) {
 	s, src := newChainTestServer(t, true)
-	bad := config.Default()
+	bad := configfixture.FullConfig()
 	bad.Concurrency.TaskScheduling.WorkerCount = 99 // 超出 1..64
 	payload, err := config.MarshalParams(bad)
 	if err != nil {
@@ -254,7 +255,7 @@ func TestStartTaskRunValidationFailureZeroizes(t *testing.T) {
 // 与用户版 prefetchedVerifier.zeroize 逐字同构:传入的是本地投影,秘方只在 core 上。
 func TestLocalParamsVerifierZeroize(t *testing.T) {
 	local := config.DefaultLocal()
-	core := coreFromConfig(config.Default())
+	core := coreFromConfig(configfixture.FullConfig())
 	vf := &localParamsVerifier{core: core, version: 7}
 
 	merged := config.MergeCore(local, core)
@@ -280,7 +281,7 @@ func TestLocalParamsVerifierZeroize(t *testing.T) {
 // 因此除 zeroize 外还须清 cfg 的秘方域——否则运行结束后内存里仍留着完整参数。
 func TestHighlightRunZeroizesInPlaceMergedConfig(t *testing.T) {
 	local := config.DefaultLocal()
-	core := coreFromConfig(config.Default())
+	core := coreFromConfig(configfixture.FullConfig())
 	vf := &localParamsVerifier{core: core, version: 7}
 	merged := config.MergeCore(local, core)
 	merged.Concurrency = core.Concurrency
@@ -301,7 +302,7 @@ func TestHighlightRunZeroizesInPlaceMergedConfig(t *testing.T) {
 
 // Fetch 返回预取结果(引擎在 Run 开头再取一次,拿到同一份 core 与版本号)。
 func TestLocalParamsVerifierFetchReturnsPrefetched(t *testing.T) {
-	core := coreFromConfig(config.Default())
+	core := coreFromConfig(configfixture.FullConfig())
 	vf := &localParamsVerifier{core: core, version: 7}
 	got, v, err := vf.Fetch(nil, json.RawMessage(`{"band":true}`))
 	if err != nil || v != 7 || got != core {
@@ -356,7 +357,7 @@ func TestCenterCreateChainHasNoOutboundRemote(t *testing.T) {
 // 任务快照只允许本地投影:秘方域不得随快照落盘(参数库才是本地秘方持有者)。
 func TestTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
 	s, src := newChainTestServer(t, true)
-	payload, err := config.MarshalParams(config.Default())
+	payload, err := config.MarshalParams(configfixture.FullConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

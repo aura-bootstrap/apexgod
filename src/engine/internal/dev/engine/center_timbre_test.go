@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
@@ -42,7 +43,7 @@ func init() {
 func ordinaryCenterFixture(t *testing.T) (*config.Config, *ffmpeg.Runner, string) {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.MasterFile = filepath.Join(dir, "master.mp4")
 	if err := os.WriteFile(cfg.MasterFile, []byte("fake media"), 0600); err != nil {
 		t.Fatal(err)
@@ -68,7 +69,7 @@ func ordinaryCenterFixture(t *testing.T) (*config.Config, *ffmpeg.Runner, string
 func TestCenterTimbreMissingModelsStopsBeforeLegacySidecar(t *testing.T) {
 	for _, conversion := range []bool{false, true} {
 		cfg := sourceTestConfig()
-		cfg.Dedup.AudioTimbre = config.DefaultCoreProfile().Dedup.AudioTimbre
+		cfg.Dedup.AudioTimbre = configfixture.FullCoreProfile().Dedup.AudioTimbre
 		cfg.Dedup.AudioTimbre.Enabled = true
 		cfg.Dedup.AudioTimbre.StemSeparation.Enabled = !conversion
 		cfg.Dedup.AudioTimbre.VoiceConversion.Enabled = conversion
@@ -99,7 +100,7 @@ func (s *centerTimbreSpy) Convert(context.Context, string, string, string) error
 
 func TestCenterTimbreCancellationStopsBeforeModelCalls(t *testing.T) {
 	cfg := sourceTestConfig()
-	cfg.Dedup.AudioTimbre = config.DefaultCoreProfile().Dedup.AudioTimbre
+	cfg.Dedup.AudioTimbre = configfixture.FullCoreProfile().Dedup.AudioTimbre
 	cfg.Dedup.AudioTimbre.Enabled = true
 	cfg.Dedup.AudioTimbre.StemSeparation.Enabled = true
 	models := &centerTimbreSpy{}

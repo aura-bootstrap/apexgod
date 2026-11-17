@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 )
 
 func TestRationalChunkFrameGrid(t *testing.T) {
@@ -15,7 +15,7 @@ func TestRationalChunkFrameGrid(t *testing.T) {
 	p.FPS, p.FullDuration, p.Atempo = "24000/1001", 20, 1
 	p.FPSInterp, p.FPSInterpMode, p.BlackRatio, p.BlackSeed = true, "black", 0.2, 1000
 	before := *p
-	c := config.Default()
+	c := configfixture.FullConfig()
 	const fps = 24000.0 / 1001
 	for i := 0; i < 3; i++ {
 		args := buildChunkArgs(p, c, "libx264", "ultrafast", "master.mp4", "chunk.mp4", TextLayers{}, i, 3, 20)

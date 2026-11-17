@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
@@ -925,7 +926,7 @@ func TestBuildFilterComplexScrollOnly(t *testing.T) {
 
 func TestBuildArgsStructure(t *testing.T) {
 	p := baseParams()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
 		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
@@ -993,7 +994,7 @@ func TestFitTextBars(t *testing.T) {
 func TestBuildArgsExpandsBarsToText(t *testing.T) {
 	p := baseParams()
 	p.BarTopHeight, p.BarBottomHeight = 43, 43
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	layers := TextLayers{
 		TopTitle:     TextLayer{PNG: `W:\t\tt.png`, Height: 29},
@@ -1018,7 +1019,7 @@ func TestBuildArgsExpandsBarsToText(t *testing.T) {
 
 func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 	p := baseParams()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Spec.OutputSpec.AudioSampleRateHz = 0
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
@@ -1028,7 +1029,7 @@ func TestBuildArgsAudioSampleRateZeroSkipped(t *testing.T) {
 }
 
 func TestBuildArgsGopAndMetadata(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	p := baseParams()
 	p.GopJitter = 120
 	p.MetadataJitter = true
@@ -1069,7 +1070,7 @@ func TestBuildArgsGopAndMetadata(t *testing.T) {
 func TestBuildArgsRuntimeDisablesGPUColorOnly(t *testing.T) {
 	p := baseParams()
 	p.Vibrance = 0.2
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Encoding.GPUColorPipeline.Enabled = true
 	workDir := t.TempDir()
 	gpuArgs, gpuOn := buildArgsWithGPU(p, cfg, "h264_nvenc", "p6", `W:\w\master.mp4`, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{}, true)
@@ -1094,7 +1095,7 @@ func TestBuildArgsRuntimeDisablesGPUColorOnly(t *testing.T) {
 
 func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 	p := baseParams()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Encoding.Encoder.Codec = "h264_mf"
 	cfg.Encoding.Encoder.Preset = "p6"
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
@@ -1110,7 +1111,7 @@ func TestBuildArgsMediaFoundationHardwareEncoding(t *testing.T) {
 func TestBuildArgsNoTextFallback(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 0.9993
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`, TextLayers{})
 	joined := strings.Join(args, " ")
 	if strings.Contains(joined, "top.png") {
@@ -1226,7 +1227,7 @@ func TestBuildArgsSerialSegments(t *testing.T) {
 	p.HeadCut, p.TargetDuration = 0, 0
 	p.Atempo = 1.0007
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
 		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
@@ -1256,7 +1257,7 @@ func TestBuildArgsSegmentsGPUChain(t *testing.T) {
 	p := baseParams()
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	p.ColorTemp = true // 触发 GPUChainable
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Encoding.GPUColorPipeline.Enabled = true
 	workDir := t.TempDir()
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir,
@@ -1346,7 +1347,7 @@ func TestBuildArgsSerialSegmentsTransition(t *testing.T) {
 	p.Atempo = 1.0007
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}, {Start: 300, Dur: 50}}
 	p.Transitions = []dedup.Transition{{AfterSeg: 0, Kind: "fade", Frames: 6}}
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, `W:\w`,
 		TextLayers{TopTitle: TextLayer{PNG: `W:\t\top.png`}, BottomScroll: TextLayer{PNG: `W:\t\scroll.png`}})
 	joined := strings.Join(args, " ")
@@ -1377,7 +1378,7 @@ func TestBuildArgsSegmentsGPUChainTransition(t *testing.T) {
 	p.Segments = []dedup.Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}
 	p.Transitions = []dedup.Transition{{AfterSeg: 0, Kind: "slideleft", Frames: 9}}
 	p.ColorTemp = true // 触发 GPUChainable
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Encoding.GPUColorPipeline.Enabled = true
 	workDir := t.TempDir()
 	args := BuildArgs(p, cfg, `W:\w\master.mp4`, `W:\o\out.mp4`, workDir, TextLayers{})
@@ -1577,7 +1578,7 @@ func TestBitrateKbpsParsesSISuffixes(t *testing.T) {
 }
 
 func sizeGateCfg(floorMB int, video, audio string) *config.Config {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Spec.OutputSpec.MinimumFileSizeMB = floorMB
 	cfg.Spec.OutputSpec.VideoTargetBitrate = video
 	cfg.Spec.OutputSpec.AudioBitrate = audio

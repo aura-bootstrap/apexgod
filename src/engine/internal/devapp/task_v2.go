@@ -623,6 +623,12 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		if err != nil {
 			return fmt.Errorf("任务 %d 本地参数下发失败: %v", tk.ID, err)
 		}
+		// 秘方空核门禁:出厂默认不含秘方,空参数库回退内置空核时拒跑,
+		// 必须先在配置页保存完整参数(与高光导出策略 Version<1 门禁同口径)。
+		if core.SecretEmpty() {
+			*core = config.CoreProfile{}
+			return fmt.Errorf("任务 %d 本地参数库尚无执行参数(内置空核): 请先在配置页保存完整参数", tk.ID)
+		}
 		merged := config.MergeCore(cfg, core)
 		if errs := merged.Validate(); len(errs) > 0 {
 			merged.ZeroizeCore()

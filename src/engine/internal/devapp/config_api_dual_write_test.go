@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 )
 
 func newConfigAPITestServer(t *testing.T, withDB bool) *server {
@@ -41,7 +42,7 @@ func (s *server) configReq(t *testing.T, method, body string) *httptest.Response
 
 func fullConfigBody(t *testing.T, mutate func(*config.Config)) string {
 	t.Helper()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -237,8 +238,11 @@ func TestConfigGetFallsBackToDefaultOnCorruptParams(t *testing.T) {
 	if err := config.DecodeStrict(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.CoreEmpty() {
-		t.Fatal("应回退内置默认核心域")
+	if !got.SecretEmpty() {
+		t.Fatal("应回退内置瘦身默认(秘方域为空)")
+	}
+	if !got.Overlay.TopBand.Enabled || got.Clip.Cropping.Mode != "shuffle" {
+		t.Fatal("回退默认仍应保留 UI 可见件(overlay/clip 三件)")
 	}
 	logs := strings.Join(drainLogs(events), "\n")
 	if !strings.Contains(logs, "本地参数库读取失败,配置页按内置默认参数展示") {

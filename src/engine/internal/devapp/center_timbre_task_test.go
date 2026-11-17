@@ -18,6 +18,7 @@ import (
 
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	highlight "fengshen-slicer/engine/internal/dev/highlight"
@@ -302,7 +303,7 @@ func TestDevStandardCenterSnapshotRoundTripAndExclusion(t *testing.T) {
 
 func TestDevStandardCenterRunConfigurationGateAndZeroize(t *testing.T) {
 	snapshot := highlight.FrozenCenterTimbre{Schema: 1, Bindings: []highlight.CenterExecutionBinding{}}
-	core := config.DefaultCoreProfile()
+	core := configfixture.FullCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = true
 	core.Dedup.AudioTimbre.StemSeparation.Enabled = true
 	cfg := config.DefaultLocal()
@@ -412,7 +413,7 @@ func TestDevStandardCenterJournalAcknowledgedResume(t *testing.T) {
 
 func TestDevStandardCenterDSPRunUsesProductionEngineWithoutSession(t *testing.T) {
 	work := t.TempDir()
-	core := config.DefaultCoreProfile()
+	core := configfixture.FullCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = false
 	cfg := config.DefaultLocal()
 	cfg.SrcDir = filepath.Join(work, "missing-source")

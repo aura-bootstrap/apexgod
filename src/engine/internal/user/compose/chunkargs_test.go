@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 )
 
 func TestChunkTilingFrameGridAligned(t *testing.T) {
@@ -35,7 +36,7 @@ func TestChunkTilingFrameGridAligned(t *testing.T) {
 
 func TestBuildChunkArgsWindowMode(t *testing.T) {
 	p := baseParams() // HeadCut=1.234 TargetDuration=980 Atempo=1 FPS=25
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := buildChunkArgs(p, cfg, "libx264", "veryfast", `W:\w\master.mp4`, `W:\o\out.chunk01.mp4`,
 		TextLayers{}, 1, 4, 980)
 	joined := strings.Join(args, " ")
@@ -60,7 +61,7 @@ func TestBuildChunkArgsWindowMode(t *testing.T) {
 func TestBuildChunkArgsAtempoOffset(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 1.0005 // 视频链首部出现 setpts=PTS/1.0005;偏移须加在其前
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := buildChunkArgs(p, cfg, "libx264", "veryfast", `W:\w\master.mp4`, `W:\o\c.mp4`,
 		TextLayers{}, 1, 4, 980)
 	joined := strings.Join(args, " ")
@@ -78,7 +79,7 @@ func TestBuildChunkArgsAtempoOffset(t *testing.T) {
 
 func TestBuildChunkArgsLastChunkPadsTail(t *testing.T) {
 	p := baseParams()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := buildChunkArgs(p, cfg, "libx264", "veryfast", `W:\w\master.mp4`, `W:\o\c.mp4`,
 		TextLayers{}, 3, 4, 980)
 	if !strings.Contains(strings.Join(args, " "), "-t 245.5 ") {
@@ -89,7 +90,7 @@ func TestBuildChunkArgsLastChunkPadsTail(t *testing.T) {
 func TestBuildChunkArgsBlackSeedOffset(t *testing.T) {
 	p := baseParams()
 	p.FPSInterp, p.FPSInterpMode, p.BlackRatio, p.BlackSeed = true, "black", 0.2, 1000
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	args := buildChunkArgs(p, cfg, "libx264", "veryfast", `W:\w\master.mp4`, `W:\o\c.mp4`,
 		TextLayers{}, 1, 4, 980)
 	joined := strings.Join(args, " ")
@@ -102,7 +103,7 @@ func TestBuildChunkArgsBlackSeedOffset(t *testing.T) {
 func TestBuildChunkArgsLayersNormalizeAfterOverlay(t *testing.T) {
 	p := baseParams()
 	p.Atempo = 1.0005
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	layers := TextLayers{
 		TopTitle:     TextLayer{PNG: `W:\t\top.png`, Height: 28},
 		BottomScroll: TextLayer{PNG: `W:\t\scroll.png`, Height: 28},

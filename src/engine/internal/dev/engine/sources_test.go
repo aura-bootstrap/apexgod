@@ -16,13 +16,14 @@ import (
 	"fengshen-slicer/engine/highlight/finalize"
 	"fengshen-slicer/engine/highlight/workspace"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/master"
 )
 
 func sourceTestConfig() *config.Config {
-	c := config.Default()
+	c := configfixture.FullConfig()
 	c.Project = "t"
 	c.OutDir = "."
 	c.Clip.Cropping.Mode = "full"
@@ -38,7 +39,7 @@ func sourceTestConfig() *config.Config {
 // 自动并发/编码/GPU/融合,使 RunSources 配置校验通过且行为确定。双端逐字一致。
 func sourceCompletionTestConfig() *config.Config {
 	c := sourceTestConfig()
-	c.Dedup.AudioTimbre = config.Default().Dedup.AudioTimbre
+	c.Dedup.AudioTimbre = configfixture.FullConfig().Dedup.AudioTimbre
 	c.Dedup.AudioTimbre.Enabled = false
 	c.SrcDir = "."
 	c.Concurrency.AutomaticConcurrency.Enabled = false

@@ -29,6 +29,7 @@ import (
 	"fengshen-slicer/engine/highlight/workspace"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
@@ -44,7 +45,7 @@ func centerRunSnapshot(t *testing.T) localhighlight.FrozenCenterExecution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, code := freezeCenterHighlight(public, policy, 60, caps, centerTimbreSelection(config.Default().Dedup.AudioTimbre))
+	snapshot, code := freezeCenterHighlight(public, policy, 60, caps, centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre))
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -459,7 +460,7 @@ func TestCenterRunCatalogCallerIdentity(t *testing.T) {
 	batchPublic.Analysis = localhighlight.LegacyAnalysisDefaults()
 	batchCaps.Capabilities[0].Component.ID = "whisper-batch"
 	batchCaps.Capabilities[0].Component.Protocol = domain.CenterWhisperBatchProtocol
-	batch, code := freezeCenterHighlight(batchPublic, batchPolicy, 60, batchCaps, centerTimbreSelection(config.Default().Dedup.AudioTimbre))
+	batch, code := freezeCenterHighlight(batchPublic, batchPolicy, 60, batchCaps, centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre))
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -513,7 +514,7 @@ func TestCenterRunExportOverrideFreezeAndProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timbre := centerTimbreSelection(config.Default().Dedup.AudioTimbre)
+	timbre := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre)
 	base, code := freezeCenterHighlight(public, policy, 60, caps, timbre)
 	if code != "" {
 		t.Fatal(code)
@@ -580,7 +581,7 @@ func (*centerTimbreVerifier) Check(context.Context) error { return nil }
 
 func TestCenterRunRejectsChangedTimbreBeforeMediaAndSession(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
-	core := config.DefaultCoreProfile()
+	core := configfixture.FullCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = false
 	core.Dedup.AudioTimbre.StemSeparation.Enabled = false
 	core.Dedup.AudioTimbre.VoiceConversion.Enabled = false
@@ -631,7 +632,7 @@ func TestCenterAuthorizationGateCreateAndRun(t *testing.T) {
 			w := centerCreateRequest(s, policy.PolicyRef, "")
 			work := t.TempDir()
 			s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
-			vf := &localParamsVerifier{check: s.localAuthReady, core: coreFromConfig(config.Default())}
+			vf := &localParamsVerifier{check: s.localAuthReady, core: coreFromConfig(configfixture.FullConfig())}
 			err := s.runCenterHighlightTask(context.Background(), &store.Task{ID: 1, WorkDir: work},
 				config.DefaultLocal(), vf, nil, nil, nil, snapshot)
 			if scenario == "ready" {
@@ -1044,7 +1045,7 @@ func TestCenterJournalRejectionGuards(t *testing.T) {
 func TestCenterRunStreamingAnalysisFailureDoesNotPublishCompletion(t *testing.T) {
 	identity := centerResumeExecution(t)
 	snapshot := centerRunSnapshot(t)
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.SrcDir, cfg.OutDir = t.TempDir(), filepath.Join(t.TempDir(), "output")
 	cfg.Overlay.TemplateFusion.Enabled = false
 	work := t.TempDir()
@@ -1082,7 +1083,7 @@ func TestCenterRunStreamingCompletionBoundary(t *testing.T) {
 				t.Fatalf("tasks=%v err=%v", tasks, err)
 			}
 			tk := &tasks[0]
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.SrcDir, cfg.OutDir = tk.SrcDir, filepath.Join(t.TempDir(), "output")
 			cfg.Concurrency.AutomaticConcurrency.Enabled = false
 			cfg.Concurrency.TaskScheduling.VersionsPerTask = 1

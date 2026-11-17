@@ -13,13 +13,14 @@ import (
 	_ "modernc.org/sqlite"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/paramlock"
 )
 
 // paramsPayload 完整七域 payload,用 target_duration_sec 区分不同版本便于断言取到了哪一份。
 func paramsPayload(t *testing.T, targetSec float64) string {
 	t.Helper()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Master.Assembly.TargetDurationSec = targetSec
 	raw, err := config.MarshalParams(cfg)
 	if err != nil {
@@ -50,8 +51,12 @@ func TestCurrentParamsStartsFromDefault(t *testing.T) {
 			if err != nil || v != 0 {
 				t.Fatalf("无历史应以默认起步 version=0: %d %v", v, err)
 			}
-			if c.CoreEmpty() {
-				t.Fatal("默认参数不应是零核心")
+			// 2026-11-17 拍板:出厂默认已瘦身,秘方域必须为空(UI 可见件仍在)
+			if !c.SecretEmpty() {
+				t.Fatal("默认参数秘方域必须为空")
+			}
+			if !c.Overlay.TopBand.Enabled || c.Clip.Cropping.Mode != "shuffle" {
+				t.Fatal("默认参数仍应保留 UI 可见件(overlay/clip 三件)")
 			}
 		})
 	}

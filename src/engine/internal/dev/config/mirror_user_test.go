@@ -1,7 +1,9 @@
 // 镜像守护:开发版执行链与用户版在「合并语义 + 归零保留集 + 域字段表」上同构。
 // 刻意不对称(不得当成漂移去"修"):
-//   - 默认值按渠道分化:开发版出厂即管理版当前默认(shuffle/音色开/GPU 色彩流水线开),
-//     用户版出厂是服务端下发前的保守默认(full/音色关);
+//   - 默认值按渠道分化:2026-11-17 起开发版出厂默认按「用户版 UI 可见集」划分,
+//     秘方域(master/dedup/encoding/spec/concurrency 与 clip 非 UI 子字段)全零,
+//     完整配方只存测试夹具 configfixture;用户版出厂仍是服务端下发前的保守默认
+//     (full/音色关),两侧默认值不可互比,本守护只比语义与字段表;
 //   - highlight 域为用户版独有;
 //   - env.ffmpeg_url 已下线,开发版迁移时精确剥除(本地化红线),用户版仍保留。
 //
@@ -119,34 +121,42 @@ func mergePatch(dst map[string]any, patch map[string]any) {
 	}
 }
 
-// sameInputs 造一组两渠道逐字节相同的输入:以开发版 Default() 为共同基线,
-// 跨类型灌进用户版 Config(highlight 留零,env 少 ffmpeg_url,均不入比对)。
+// sameInputs 造一组两渠道逐字节相同的输入:以用户版 Default() 为共同基线
+// (开发版生产默认已清空秘方,不再能当基线),跨类型灌进开发版 Config
+// (highlight/env.ffmpeg_url 等用户版独有键被忽略或落 RawMessage,均不入比对)。
 func sameInputs(t *testing.T) (*Config, *userconfig.Config, *CoreProfile, *userconfig.CoreProfile) {
 	t.Helper()
 	devLocal := Default()
 	userLocal := userconfig.Default()
-	b, err := json.Marshal(devLocal)
+	b, err := json.Marshal(userLocal)
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)
 	}
-	if err := json.Unmarshal(b, userLocal); err != nil {
+	if err := json.Unmarshal(b, devLocal); err != nil {
 		t.Fatalf("跨渠道灌入失败: %v", err)
 	}
 	devCore := DefaultCoreProfile()
 	userCore := userconfig.DefaultCoreProfile()
-	b, err = json.Marshal(devCore)
+	b, err = json.Marshal(userCore)
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)
 	}
-	if err := json.Unmarshal(b, userCore); err != nil {
+	if err := json.Unmarshal(b, devCore); err != nil {
 		t.Fatalf("跨渠道灌入失败: %v", err)
 	}
 	return devLocal, userLocal, devCore, userCore
 }
 
 func TestSharedDomainSchemaMirrorUser(t *testing.T) {
-	// 只比字段表,不比默认值(默认值按渠道刻意分化)
+	// 只比字段表,不比默认值(默认值按渠道刻意分化);基线同 sameInputs
 	dev, user := Default(), userconfig.Default()
+	b, err := json.Marshal(user)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if err := json.Unmarshal(b, dev); err != nil {
+		t.Fatalf("跨渠道灌入失败: %v", err)
+	}
 	dv, uv := reflect.ValueOf(*dev), reflect.ValueOf(*user)
 	for _, f := range coreFields {
 		dk := jsonKeyPaths(t, dv.FieldByName(f).Interface())
@@ -156,6 +166,13 @@ func TestSharedDomainSchemaMirrorUser(t *testing.T) {
 		}
 	}
 	devCore, userCore := DefaultCoreProfile(), userconfig.DefaultCoreProfile()
+	b, err = json.Marshal(userCore)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if err := json.Unmarshal(b, devCore); err != nil {
+		t.Fatalf("跨渠道灌入失败: %v", err)
+	}
 	dcv, ucv := reflect.ValueOf(*devCore), reflect.ValueOf(*userCore)
 	for _, f := range coreFields {
 		dk := jsonKeyPaths(t, dcv.FieldByName(f).Interface())

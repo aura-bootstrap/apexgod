@@ -16,7 +16,7 @@ import (
 	"fengshen-slicer/engine/highlight/pipeline"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
@@ -42,7 +42,7 @@ func (a *streamProjectionAnalyzer) AnalyzeWithOptions(ctx context.Context, prepa
 func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	s := newHighlightTestServer(t)
 	s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.SrcDir = t.TempDir()
 	cfg.OutDir = filepath.Join(t.TempDir(), "output")
 	cfg.Concurrency.AutomaticConcurrency.Enabled = false

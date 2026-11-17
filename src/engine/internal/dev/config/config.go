@@ -379,20 +379,37 @@ func (c *Config) CoreEmpty() bool {
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
 	}).IsZero()
 }
-func DefaultConcurrency() ConcurrencyCfg {
-	return ConcurrencyCfg{AutomaticConcurrency: AutomaticConcurrencyCfg{Enabled: true}, TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
+
+func (c *Config) SecretEmpty() bool {
+	return (&CoreProfile{
+		Master: c.Master, Clip: c.Clip, Dedup: c.Dedup,
+		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+	}).SecretEmpty()
 }
 
+// SecretEmpty 报告秘方域是否全零(overlay/clip 可见件是本地域,不参与判定)。
+// 出厂默认已清空秘方,空参数库回退 Default() 时本谓词为真,运行门禁据此拒跑。
+func (c *CoreProfile) SecretEmpty() bool {
+	clip := c.Clip
+	clip.Bookends = BookendsCfg{}
+	clip.Cropping.Mode = ""
+	clip.Cropping.WindowDurationSec = RangeF{}
+	return reflect.ValueOf(CoreProfile{
+		Master: c.Master, Clip: clip, Dedup: c.Dedup,
+		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+	}).IsZero()
+}
+// DefaultCoreProfile 出厂默认按「用户版 UI 可见集」划分(2026-11-17 拍板):
+// 用户版界面有的字段保留默认(任务级标量/clip.cropping.mode 与 window/bookends/
+// overlay 整组)——用户版用户本就能看到这些值,保留不泄露额外信息;
+// 用户版界面没有的秘方域(master/dedup/encoding/spec/concurrency 与 clip 其余
+// 子字段)一律清零,即便二进制被破解也拿不到出厂调参。运行参数只来自本地参数库
+// (tasks.db config_history),空库回退本默认时由 startTaskRun 的秘方空核门禁拒跑。
+// 旧完整配方只存测试夹具包 configfixture(仅 _test.go 引用,不进二进制)。
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
-		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10}},
-		Clip: ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
-			Transition: TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: RangeF{3, 9}}, ShuffleAlignShot: true, SceneThreshold: 0.3,
-			AvoidBadFrames: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
-		Dedup:    DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 0.3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{-.3, .3}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: true, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 1.0, ReverbDelayMS: RangeF{40, 65}, ReverbDecay: RangeF{0.2, 0.35}, ChorusProbability: 0.3, EQTiltPreset: "warm"}, StemSeparation: StemSeparationCfg{Enabled: true, Model: "htdemucs", VocalGain: RangeF{0.95, 1.05}, BgmGain: RangeF{0.88, 0.98}, BgmEqTilt: "off", BgmTempoPct: 3}, VoiceConversion: VoiceConversionCfg{Enabled: true, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "round_robin", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{48, 96}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, DisplayMatrix: DisplayMatrixCfg{ZeroKeyValues: true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
-		Overlay:  OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
-		Encoding: EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{true}},
-		Spec:     SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}}, Concurrency: DefaultConcurrency(),
+		Clip:    ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}},
+		Overlay: OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 	}
 }
 func bandColors() []string {
@@ -422,7 +439,9 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, ""}}
+	// env 不进用户版界面,同属清空集;字体回退由 textimg.FallbackFont 的内置
+	// fonts 目录与系统字体兜底,空值安全。
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{}}
 }
 
 var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"}

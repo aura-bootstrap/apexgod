@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	jsonstore "fengshen-slicer/engine/internal/dev/store"
 )
 
 func TestGenParamsAudioTimbreColoring(t *testing.T) {
-	offCfg := config.Default()
+	offCfg := configfixture.FullConfig()
 	offCfg.Dedup.AudioTimbre.Enabled = false // 开发版默认已开,显式关闭测零值语义
-	onCfg := config.Default()
+	onCfg := configfixture.FullConfig()
 	onCfg.Dedup.AudioTimbre.Enabled = true
 	onCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1
 	onCfg.Dedup.AudioTimbre.DSPColoring.ChorusProbability = 1
@@ -41,7 +42,7 @@ func TestGenParamsAudioTimbreColoring(t *testing.T) {
 		t.Fatal("着色抽参不得扰动既有字段序列")
 	}
 	// 概率 0 时零物化(默认已是混响 1.0/合唱 0.3/warm,须显式归零)
-	zeroCfg := config.Default()
+	zeroCfg := configfixture.FullConfig()
 	zeroCfg.Dedup.AudioTimbre.Enabled = true
 	zeroCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 0
 	zeroCfg.Dedup.AudioTimbre.DSPColoring.ChorusProbability = 0
@@ -53,7 +54,7 @@ func TestGenParamsAudioTimbreColoring(t *testing.T) {
 }
 
 func TestGenParamsFullMode(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4, nil, nil, nil)
@@ -85,7 +86,7 @@ func TestGenParamsFullMode(t *testing.T) {
 }
 
 func TestGenParamsFPSInterp(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.TemporalProcessing.InterpolationProbability = 0
 	offCfg.Dedup.TemporalProcessing.InterpolationMode = ""
@@ -111,7 +112,7 @@ func TestGenParamsFPSInterp(t *testing.T) {
 }
 
 func TestGenParamsFPSDrop(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.TemporalProcessing.DropProbability = 0
 	onCfg := *base
@@ -147,7 +148,7 @@ func TestGenParamsFPSDrop(t *testing.T) {
 }
 
 func TestGenParamsPitch(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.PitchSemitone = config.RangeF{}
 	onCfg := *base
@@ -195,7 +196,7 @@ func TestGenParamsPitch(t *testing.T) {
 }
 
 func TestGenParamsStereoEq(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	base.Dedup.AudioTimbre.Enabled = false // 本测试聚焦 stereo/eq 尾抽次序;默认开启的音色抽参会消费 rng 流,关掉防干扰
 	offCfg := *base
 	offCfg.Dedup.AudioAdjustment.StereoWidth = config.RangeF{}
@@ -259,7 +260,7 @@ func TestGenParamsStereoEq(t *testing.T) {
 }
 
 func TestGenParamsDrift(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.GeometryTransform.DriftAmplitudePX = config.RangeF{}
 	offCfg.Dedup.GeometryTransform.DriftSpeedPXPerSec = config.RangeF{}
@@ -307,7 +308,7 @@ func TestGenParamsDrift(t *testing.T) {
 }
 
 func TestGenParamsSoftGlow(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.SoftGlow.Probability = 0
 	offCfg.Dedup.SoftGlow.BlendMode = ""
@@ -345,7 +346,7 @@ func TestGenParamsSoftGlow(t *testing.T) {
 }
 
 func TestGenParamsGopMeta(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	offCfg := *base
 	offCfg.Dedup.EncodingVariation.GopJitter = config.RangeF{}
 	offCfg.Dedup.ContainerMetadata.MetadataJitter = false
@@ -399,7 +400,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 }
 
 func TestGenParamsBlockGlitch(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	base.Dedup.AudioTimbre.Enabled = false // 本测试聚焦 glitch 尾抽次序;默认开启的音色抽参会消费 rng 流,关掉防干扰
 	onCfg := *base
 	onCfg.Dedup.BlockGlitch.Probability = 1
@@ -480,7 +481,7 @@ func TestGenParamsBlockGlitch(t *testing.T) {
 }
 
 func TestGenParamsConstGeometry(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 
 	onCfg := *base
 	onCfg.Dedup.GeometryTransform.MirrorProbability = 1
@@ -549,7 +550,7 @@ func TestGenParamsConstGeometry(t *testing.T) {
 }
 
 func TestGenParamsColorDrift(t *testing.T) {
-	base := config.Default()
+	base := configfixture.FullConfig()
 	base.Dedup.ColorAdjustment.ExposureDrift = config.RangeF{Min: 0.01, Max: 0.03}
 	base.Dedup.ColorAdjustment.HueDriftDegrees = config.RangeF{Min: 1, Max: 3}
 	base.Dedup.ColorAdjustment.DriftPeriodSec = config.RangeF{Min: 5, Max: 12}
@@ -584,7 +585,7 @@ func TestGenParamsColorDrift(t *testing.T) {
 }
 
 func TestGenParamsBandDisabled(t *testing.T) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TopBand.Enabled = false
 	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil, nil)
@@ -598,7 +599,7 @@ func TestGenParamsBandDisabled(t *testing.T) {
 }
 
 func TestGenParamsBandIndependent(t *testing.T) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.BottomBand.Enabled = false
 	p := GenParams(rand.New(rand.NewSource(42)), cfg, 981.4, nil, nil, nil)
 	if p.BarTopHeight == 0 || p.TopText == "" {
@@ -616,7 +617,7 @@ func TestGenParamsBandIndependent(t *testing.T) {
 func TestGenParamsLayerCombos(t *testing.T) {
 	// 16 种层开关组合:层开且文案库非空→该层抽文案;层关→空串
 	for mask := 0; mask < 16; mask++ {
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Overlay.Title.TopEnabled = mask&1 != 0
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
@@ -645,7 +646,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 	}
 	// 仅文字层组合不同的版本指纹必须不同(同种子同文案库)
 	hashOf := func(mask int) string {
-		cfg := config.Default()
+		cfg := configfixture.FullConfig()
 		cfg.Overlay.Title.TopEnabled = mask&1 != 0
 		cfg.Overlay.ScrollingText.TopEnabled = mask&2 != 0
 		cfg.Overlay.ScrollingText.BottomEnabled = mask&4 != 0
@@ -659,7 +660,7 @@ func TestGenParamsLayerCombos(t *testing.T) {
 
 func TestGenParamsStackedBarHeight(t *testing.T) {
 	// 顶部两层(标题+滚动)自动厚度=(标题字号+滚动字号)×[1.3,1.8]
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.ScrollingText.TopEnabled = true
 	cfg.Overlay.TopBand.AutomaticHeight = true
 	cfg.Overlay.Title.FontSizePX = config.RangeF{Min: 20, Max: 20}
@@ -681,7 +682,7 @@ func TestGenParamsStackedBarHeight(t *testing.T) {
 }
 
 func TestGenParamsAutoBarHeight(t *testing.T) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TopBand.AutomaticHeight = true
 	cfg.Overlay.BottomBand.AutomaticHeight = true
 	rng := rand.New(rand.NewSource(5))
@@ -703,7 +704,7 @@ func TestGenParamsAutoBarHeight(t *testing.T) {
 }
 
 func TestGenParamsWindowMode(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "window"
 	rng := rand.New(rand.NewSource(7))
 	p := GenParams(rng, cfg, 3900, nil, nil, nil)
@@ -719,7 +720,7 @@ func TestGenParamsWindowMode(t *testing.T) {
 }
 
 func TestGenParamsBounds(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	// 极端：概率全 1
 	cfg.Dedup.ColorAdjustment.HueProbability = 1
 	cfg.Dedup.ColorAdjustment.TemperatureProbability = 1
@@ -747,7 +748,7 @@ func TestGenParamsBounds(t *testing.T) {
 }
 
 func TestGenParamsNoiseLegacyFallback(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Dedup.NoiseDisturbance.Probability = 1
 	cfg.Dedup.NoiseDisturbance.Strength = config.RangeF{}             // 旧 payload 无此键
 	cfg.Dedup.NoiseDisturbance.TemporalBucketFrames = config.RangeF{} // 三成分参数同样无键
@@ -789,7 +790,7 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 }
 
 func TestPHashUniqueness(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	rng := rand.New(rand.NewSource(99))
 	seen := map[string]bool{}
 	for i := 0; i < 10000; i++ {
@@ -803,7 +804,7 @@ func TestPHashUniqueness(t *testing.T) {
 }
 
 func TestGenParamsShuffleMode(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	rng := rand.New(rand.NewSource(3))
 	total := 0.0
@@ -832,7 +833,7 @@ func TestGenParamsShuffleMode(t *testing.T) {
 // 微裁(R11):window 抽中多段时拆连续读窗口,交界处删 1~5 帧,输出时长守恒。
 func TestGenParamsMicroCuts(t *testing.T) {
 	newCfg := func(mode string) *config.Config {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = mode
 		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 4}
 		return cfg
@@ -902,7 +903,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 
 	// 关闭档 {1,1}:full/window 既不填 Segments 也不填 Transitions,零 rng 消耗
 	for _, mode := range []string{"full", "window"} {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = mode
 		p := GenParams(rand.New(rand.NewSource(7)), cfg, 3900.9, nil, nil, nil)
 		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
@@ -1284,7 +1285,7 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	p, err := s.Reserve(2, 981.4, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -1315,7 +1316,7 @@ func TestStoreHashVersionPersistence(t *testing.T) {
 }
 
 func TestStoreReserveConcurrent(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1363,7 +1364,7 @@ func TestStoreReserveConcurrent(t *testing.T) {
 
 func TestStorePendingAndResume(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	s, _ := OpenStore(dir)
 	if p := s.Pending(5); len(p) != 5 {
 		t.Fatalf("initial pending = %v", p)
@@ -1403,7 +1404,7 @@ func TestStorePendingAndResume(t *testing.T) {
 // 无新增 PHash 键,CHash 由 Segments 序列化自动覆盖(12.5)。
 func TestGenParamsShotAlign(t *testing.T) {
 	mk := func(align bool) *config.Config {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = "shuffle"
 		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
 		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
@@ -1476,7 +1477,7 @@ func TestGenParamsShotAlign(t *testing.T) {
 // 9.4:可用区内无任何镜头边界 → 全部回退并逐段记日志,且整体输出与关闭档逐字段一致。
 func TestGenParamsShotAlignFullRevert(t *testing.T) {
 	mk := func(align bool) *config.Config {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = "shuffle"
 		cfg.Clip.ShuffleAlignShot = align
 		return cfg
@@ -1501,7 +1502,7 @@ func TestGenParamsShotAlignFullRevert(t *testing.T) {
 // 窗口达成率回归:shuffle+吸附下总长必须落在 [WindowMin,WindowMax]。
 // 旧实现按计划 t 扣配额,吸附缩段后配额被吞,生产实测 300~330 档产出 291.6s。
 func TestGenSegmentsWindowAttainment(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 11, Max: 11}
 	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 300, Max: 330}
@@ -1527,7 +1528,7 @@ func TestGenSegmentsWindowAttainment(t *testing.T) {
 // Store 接线:SetShots 登记后 Reserve 抽参走吸附路径。
 func TestStoreReserveShotAlign(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	cfg.Clip.ShuffleAlignShot = true
 	s, err := OpenStore(dir)
@@ -1563,7 +1564,7 @@ func TestStoreReserveShotAlign(t *testing.T) {
 // 无新增 Params 标量 → PHash 不升代(键数由 TestHashVersions 锁定),避开结果由 Segments 进 CHash(13.7)。
 func TestGenParamsAvoidBadFrames(t *testing.T) {
 	mk := func(avoid bool) *config.Config {
-		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 		cfg.Clip.Cropping.Mode = "shuffle"
 		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
 		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
@@ -1621,7 +1622,7 @@ func TestGenParamsAvoidBadFrames(t *testing.T) {
 
 // 13.4 回退:整段可用区都是黑帧时,重抽 8 次仍失败 → 按末次候选出片并逐段记日志,不 panic 不死循环。
 func TestGenParamsAvoidBadFramesFallback(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 60, Max: 60}
@@ -1711,7 +1712,7 @@ func TestShiftOffBlack(t *testing.T) {
 }
 
 func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	cfg.Clip.Cropping.MaxHeadTrimSec = 12
 	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
@@ -1725,7 +1726,7 @@ func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
 }
 
 func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	cfg.Clip.Cropping.MaxHeadTrimSec = 12
 	for _, duration := range []float64{0.04, 0.48, 1.04, 981.4} {
@@ -1740,7 +1741,7 @@ func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
 }
 
 func TestStoreReserveFullBatch(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "full"
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
@@ -1760,7 +1761,7 @@ func TestStoreReserveFullBatch(t *testing.T) {
 // ReserveWithScan 使用显式扫描产物，不读取/不污染 Store.SetScan 的共享状态。
 // 多母版并发预约时，每个版本必须使用自己的 shots/bads/logf 和 masterDur。
 func TestStoreReserveWithScanIsolatesSources(t *testing.T) {
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Clip.Cropping.Mode = "shuffle"
 	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 12, Max: 12}
 	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}

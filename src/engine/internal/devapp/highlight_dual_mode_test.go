@@ -17,7 +17,7 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/pipeline"
 	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
 )
 
@@ -169,7 +169,7 @@ func TestHighlightDualModeCenterBindingGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		public.Analysis.ScoringSelectionDisabled = skipScoring
-		timbre := centerTimbreSelection(config.Default().Dedup.AudioTimbre)
+		timbre := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre)
 		if _, code := freezeCenterHighlight(public, policy, 60, caps, timbre); code != "" {
 			t.Fatalf("skip=%v 齐备绑定被拒: %s", skipScoring, code)
 		}

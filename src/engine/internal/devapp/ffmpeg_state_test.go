@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/store"
@@ -27,7 +28,7 @@ func newFFTestServer(t *testing.T) *server {
 	binDir := filepath.Join(root, "bin")
 	cfgPath := filepath.Join(root, "config.json")
 	// 显式清空代理,避免调用方配置影响故障探测。
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Env.Proxy = ""
 	cfg.Encoding.Encoder.Codec = ffmpeg.GPUCodec
 	cfg.Encoding.Encoder.Preset = ffmpeg.GPUPreset

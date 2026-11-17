@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 )
 
@@ -43,7 +43,7 @@ func TestFullModeEndToEnd(t *testing.T) {
 				"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=160x120:rate=25:duration=%.2f", duration),
 				"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:sample_rate=48000:duration=%.2f", duration),
 				"-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", masterPath)
-			cfg := config.Default()
+			cfg := configfixture.FullConfig()
 			cfg.Encoding.GPUColorPipeline.Enabled = false
 			cfg.Encoding.Encoder.Codec, cfg.Encoding.Encoder.Preset = "libx264", "ultrafast"
 			p := &dedup.Params{

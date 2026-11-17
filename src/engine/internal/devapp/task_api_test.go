@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/store"
@@ -183,6 +183,9 @@ func TestTaskQueueAPI(t *testing.T) {
 	}
 	t.Cleanup(func() { s.taskDB.Close() })
 	grantLocalAuthForTest(t, s, filepath.Join(root, "v3"))
+	if _, err := s.saveParams([]byte(paramsPayload(t, 900))); err != nil {
+		t.Fatal(err)
+	}
 	// 引擎启动时会重置遗留 running/queued(此处无遗留,验证不炸即可)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
@@ -271,7 +274,7 @@ func TestTaskQueueAPI(t *testing.T) {
 }
 
 func TestTaskWorkerLimitMatchesConcurrencyMode(t *testing.T) {
-	c := config.DefaultConcurrency()
+	c := configfixture.FullConcurrency()
 	c.AutomaticConcurrency.Enabled = false // 默认档为自动并发,本用例先锁固定档路径
 	c.TaskScheduling.WorkerCount = 4
 	if got := taskWorkerLimit(c); got != 4 {

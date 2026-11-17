@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/shared/fusion"
 )
 
 func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
 	p := &finishPlan{intro: &finishMedia{path: "intro.mp4", duration: 1, audio: true}, outro: &finishMedia{path: "outro.mp4", duration: 2}, template: "alpha.png", templateW: 80, templateH: 60, anim: fusion.NewAnimation(1), skip: 0.5, opacity: 0.25}
 	body := finishMedia{path: "body.mp4", duration: 3.24, width: 320, height: 240, fps: "25/1", audio: true}
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	args, total := buildFinishArgs(p, body, baseParams(), cfg, "libx264", "fast", "result.mp4")
 	got := strings.Join(args, " ")
 	if total != 6.24 {
@@ -42,7 +42,7 @@ func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
 	}
 }
 func TestPrepareFinishingDisabledAndMissingFiles(t *testing.T) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TemplateFusion.Enabled = false
 	ctx := context.Background()
 	got, err := PrepareFinishing(ctx, cfg)
@@ -66,7 +66,7 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 	if err := os.WriteFile(path, []byte("untouched"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TemplateFusion.Enabled = false
 	cfg.Clip.Bookends.IntroEnabled = true
 	cfg.Clip.Bookends.IntroPath = path
@@ -87,7 +87,7 @@ func TestFinishTemplatesFollowVersionOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TemplateFusion.Enabled = true
 	pool, err := fusion.NewPool(dir)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestFinishTemplatesFollowVersionOrder(t *testing.T) {
 
 func TestPrepareBundledModesAndMissingPackage(t *testing.T) {
 	root := t.TempDir()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TemplateFusion.Enabled = true
 	for _, mode := range []string{"mode1", "mode2"} {
 		cfg.Overlay.TemplateFusion.Mode = mode

@@ -225,7 +225,8 @@ func TestDevLegacyCreateSnapshotGolden(t *testing.T) {
 	if mode, present, err := config.SnapshotTaskMode([]byte(first.ParamsJSON)); err != nil || !present || mode != "standard" {
 		t.Fatalf("task_mode stamp: %q present=%v err=%v", mode, present, err)
 	}
-	const wantSHA256 = "8480529d814a5e69f90f549c04db57552b4ed32d1871059a851cbb58efad94db"
+	// 2026-11-17 出厂默认瘦身:env.font 不在用户版 UI,清空后快照唯一字节差异即此。
+	const wantSHA256 = "7a75a25a98040aaba539f3424883210c817387102369dbb2fd0b47ced7f0e4bd"
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(first.ParamsJSON))); hash != wantSHA256 {
 		t.Fatalf("legacy snapshot hash = %s; want %s", hash, wantSHA256)
 	}

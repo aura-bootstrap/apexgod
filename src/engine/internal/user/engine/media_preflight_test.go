@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 )
@@ -19,7 +19,7 @@ func TestRunBrokenBookendLeavesVersionsPending(t *testing.T) {
 		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for isolated media regression")
 	}
 	dir := t.TempDir()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.MasterFile = filepath.Join(dir, "unused-master.mp4")
 	cfg.Clip.Bookends.IntroEnabled = true
 	cfg.Clip.Bookends.IntroPath = filepath.Join(dir, "broken.mp4")

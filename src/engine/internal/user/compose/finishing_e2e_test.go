@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/config/configfixture"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/shared/fusion"
@@ -80,7 +81,7 @@ func absFinish(x int) int {
 	return x
 }
 func finishTestConfig(dir string) (*config.Config, *dedup.Params) {
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.OutDir = dir
 	cfg.OutName = "result-{seq:03d}.mp4"
 	cfg.Encoding.Encoder.Codec = "libx264"

@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
 
 func TestRunPreservesConcurrency(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Concurrency.AutomaticConcurrency.Enabled = false // 默认档为自动并发,本用例专门锁定固定档路径
 	cfg.Concurrency.TaskScheduling.WorkerCount = 7
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 3
@@ -46,7 +47,7 @@ func TestRunPreservesConcurrency(t *testing.T) {
 
 func TestRunLogsAutomaticConcurrency(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Concurrency.AutomaticConcurrency.Enabled = true
 	cfg.Concurrency.TaskScheduling.WorkerCount = 9 // 应被自动指派覆盖为 1
 	cfg.MasterFile = filepath.Join(dir, "不存在.mp4")
@@ -160,7 +161,7 @@ func TestRunVerifierGate(t *testing.T) {
 
 	// 态① Fetch 失败
 	fv := &fakeVerifier{fetchErr: errors.New("CARD_BANNED")}
-	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
+	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.SrcDir = filepath.Join(dir, "无素材")
 	events := make(chan Event, 64)
 	err := Run(context.Background(), cfg, r, filepath.Join(dir, "w1"), "9", fv, nil, events)
@@ -181,10 +182,10 @@ func TestRunVerifierGate(t *testing.T) {
 	}
 
 	// 态② Fetch 成功(扫描阶段因无素材失败,但 MergeCore+Zeroize 可断言)
-	core := config.DefaultCoreProfile()
+	core := configfixture.FullCoreProfile()
 	core.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"a", "b", "c"}
 	fv2 := &fakeVerifier{core: core}
-	cfg2 := config.Default() // 空核
+	cfg2 := configfixture.FullConfig() // 空核
 	cfg2.SrcDir = filepath.Join(dir, "无素材")
 	cfg2.EpisodeRegex = `^x(\d+)\.mp4$`
 	events2 := make(chan Event, 64)
@@ -217,7 +218,7 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 	src := filepath.Join(dir, "素材")
 	os.MkdirAll(src, 0o755)
 
-	cfg := config.Default()
+	cfg := configfixture.FullConfig()
 	cfg.Overlay.TemplateFusion.Enabled = false
 	cfg.SrcDir = src
 	cfg.EpisodeRegex = `^第(\d+)集\.mp4$`
@@ -251,7 +252,7 @@ func TestRunCustomMasterSkipsPipeline(t *testing.T) {
 	if err := os.WriteFile(mf, []byte("不是视频"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg2 := config.Default()
+	cfg2 := configfixture.FullConfig()
 	cfg2.Overlay.TemplateFusion.Enabled = false
 	cfg2.SrcDir = src
 	cfg2.MasterFile = mf
