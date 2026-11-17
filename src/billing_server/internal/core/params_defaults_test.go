@@ -194,20 +194,21 @@ func TestCompleteParamsPayloadIdempotent(t *testing.T) {
 // 开发版默认值调整后此表须同步重导,失败即提醒同步。
 func TestParamsDefaultsTableContract(t *testing.T) {
 	def := defsDecode(t, paramsDefaultsJSON)
-	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"} {
+	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight", "generation"} {
 		if _, ok := def[d]; !ok {
 			t.Errorf("默认值表缺配置域 %s", d)
 		}
 	}
-	if len(def) != 8 {
-		t.Errorf("默认值表应恰有八域,得 %d", len(def))
+	if len(def) != 9 {
+		t.Errorf("默认值表应恰有九域,得 %d", len(def))
 	}
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
 	// 257 → 251:模型中心唯一入口断代删除 highlight.scoring 五字段与
 	// dedup.audio_timbre.stem_separation.device 共六条叶路径。
-	if len(leaves) != 251 {
-		t.Errorf("默认值表叶路径应 251 条(range 计 min/max 两条),得 %d", len(leaves))
+	// 251 → 285:V3 生成配置并入统一库,新增 generation 域 34 条叶路径。
+	if len(leaves) != 285 {
+		t.Errorf("默认值表叶路径应 285 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {
@@ -267,5 +268,37 @@ func TestParamsDefaultsHighlightDomainMatchesServer(t *testing.T) {
 	}
 	if !reflect.DeepEqual(cfg, DefaultStreamHighlightConfig()) {
 		t.Errorf("补全后的高光配置应等于服务器默认档位: %+v", cfg)
+	}
+}
+
+// TestParamsDefaultsGenerationDomainMatchesV3 锁定默认表 generation 域与 V3 用户默认表
+// 逐字段一致：任一侧调整后此测试失败即提醒同步，避免统一库首配与 V3 视图默认分叉。
+func TestParamsDefaultsGenerationDomainMatchesV3(t *testing.T) {
+	def := defsDecode(t, paramsDefaultsJSON)
+	want := defsDecode(t, paramsDefaultsV3JSON)
+	if !reflect.DeepEqual(def[generationDomainKey], want) {
+		gotJSON, _ := json.Marshal(def[generationDomainKey])
+		wantJSON, _ := json.Marshal(want)
+		t.Errorf("generation 默认域漂移:\n got=%s\nwant=%s", gotJSON, wantJSON)
+	}
+	payload, err := completeParamsPayload(json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := defsDecode(t, payload)
+	gen, present, err := generationDomainPayload(payload)
+	if err != nil || !present {
+		t.Fatalf("统一补全后缺 generation 域: present=%v err=%v", present, err)
+	}
+	if !reflect.DeepEqual(root[generationDomainKey], defsDecode(t, gen)) {
+		t.Error("generation 域投影与统一 payload 内容不一致")
+	}
+	client, err := V3ClientParams(&ParamsRow{Version: 1, Payload: gen})
+	if err != nil {
+		t.Fatalf("默认 generation 域应能构造 V3 client 投影: %v", err)
+	}
+	contractRaw, _ := json.Marshal(client["contract_version"])
+	if string(contractRaw) != itoa(V3ContractVersion) {
+		t.Errorf("默认 generation 域契约版本错误: %s", contractRaw)
 	}
 }

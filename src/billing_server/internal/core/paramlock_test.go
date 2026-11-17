@@ -450,15 +450,20 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 		t.Fatalf("锁已锁过的版本应 BAD_REQUEST: %+v", r)
 	}
 
-	// V3 独立命名空间:索引命中但 detail 缺失必须 fail-closed,不回退 V3 current 也不跨轨取 V2
+	// 统一锁索引:V3 视图建锁同样受全局约束;索引命中但 detail 缺失必须 fail-closed,
+	// 不回退 current 也不跨轨取 V2。
 	if _, err := s.PutParams(ctx(), json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-current"}}}`),
-		"admin", 0, core.ConfigTrackV3); err != nil {
+		"admin", 2, core.ConfigTrackV3); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateParamLock(ctx(), 1, "3.13.0", "admin", core.ConfigTrackV3); err != nil {
+	v3Lock, err := s.CreateParamLock(ctx(), 2, "3.13.0", "admin", core.ConfigTrackV3)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.DEL("fengshen-slicer:params:v3:lock:1"); err != nil {
+	if v3Lock.ID != 2 {
+		t.Fatalf("统一锁 ID 应续号: %+v", v3Lock)
+	}
+	if _, err := cli.DEL("fengshen-slicer:params:lock:2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetParamsForClient(ctx(), "3.13.0", core.ConfigTrackV3); err == nil {

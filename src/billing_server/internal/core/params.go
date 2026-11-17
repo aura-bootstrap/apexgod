@@ -42,10 +42,11 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		}
 		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
 	}
-	if track == ConfigTrackV2 {
-		return s.withHighlightDomain(ctx, row)
+	row, err = s.withHighlightDomain(ctx, row)
+	if err != nil {
+		return nil, err
 	}
-	return row, nil
+	return s.withGenerationDomain(ctx, row)
 }
 
 // GetV3SystemConfig 读取无版本系统配置；首次读取从旧用户 current 提取模型字段。
@@ -57,7 +58,7 @@ func (s *Server) GetV3SystemConfig(ctx context.Context) (json.RawMessage, error)
 	if found {
 		return payload, nil
 	}
-	current, currentFound, err := s.store.getParams(ctx, ConfigTrackV3)
+	current, currentFound, err := s.store.getParamsV3Legacy(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +107,13 @@ func (s *Server) PutV3SystemConfig(ctx context.Context, payload json.RawMessage,
 	if err := s.store.putV3SystemConfig(ctx, completed); err != nil {
 		return err
 	}
-	s.appendAuditLog(ctx, auditParamsV3, auditEntry{
-		Actor: actor, Action: "system_params_update", CardKey: auditParamsV3,
-		Detail: "track=" + string(ConfigTrackV3) + " scope=system",
+	auditPK, err := paramsAuditKey(ConfigTrackV3)
+	if err != nil {
+		return err
+	}
+	s.appendAuditLog(ctx, auditPK, auditEntry{
+		Actor: actor, Action: "system_params_update", CardKey: auditPK,
+		Detail: "scope=system",
 	})
 	return nil
 }
@@ -125,11 +130,15 @@ func (s *Server) v3RowWithSystem(ctx context.Context, row *ParamsRow) (*ParamsRo
 	return &ParamsRow{Version: row.Version, Payload: payload}, nil
 }
 
-// PutParams 在本轨补全、全量替换、版本自增、历史跟写与审计；baseVersion 只比较本轨 current。
+// PutParams 补全、全量替换、版本自增、历史跟写与审计；baseVersion 比较统一 current。
+// track 是视图选择器：V2 收统一形状,V3 收原 V3 形状并映射到 generation 域,共用一条历史。
 func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, track ConfigTrack) (int64, error) {
 	err := validateConfigTrack(track)
 	if err != nil {
 		return 0, err
+	}
+	if track == ConfigTrackV3 {
+		return s.putParamsV3View(ctx, payload, actor, baseVersion)
 	}
 	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "", track)
 }
@@ -159,13 +168,15 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	if found {
 		prev = cur.Payload
 	}
-	if track == ConfigTrackV2 {
-		prev, err = s.seedHighlightDomain(ctx, prev)
-		if err != nil {
-			return 0, err
-		}
+	prev, err = s.seedHighlightDomain(ctx, prev)
+	if err != nil {
+		return 0, err
 	}
-	payload, err = completeParamsPayloadForTrack(track, payload, prev)
+	prev, err = s.seedGenerationDomain(ctx, prev)
+	if err != nil {
+		return 0, err
+	}
+	payload, err = completeParamsPayload(payload, prev)
 	if err != nil {
 		msg := "参数补全失败: "
 		if track == ConfigTrackV3 {
@@ -189,9 +200,6 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 		return 0, err
 	}
 	detail := "version=" + itoa(version) + detailExtra
-	if track == ConfigTrackV3 {
-		detail = "track=" + string(track) + " " + detail
-	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: action, CardKey: auditPK,
 		Detail: detail,
@@ -251,9 +259,20 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 	if err != nil {
 		return 0, err
 	}
+	// 断代前的旧快照带模型直连字段(device/scoring),显式提交会被白名单拒绝;
+	// 回滚属隐式回填,先摘掉再提交,由 fillMissing 从当前线补回合法值。
+	stored, err := decodeParamsObject(d.Payload)
+	if err != nil {
+		return 0, cerr(CodeBadRequest, "历史快照解析失败: "+err.Error())
+	}
+	pruneLegacyModelFields(stored)
+	payload, err := json.Marshal(stored)
+	if err != nil {
+		return 0, err
+	}
 	cur, err := s.GetParams(ctx, track)
 	if err != nil {
 		return 0, err
 	}
-	return s.putParams(ctx, d.Payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version), track)
+	return s.putParams(ctx, payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version), track)
 }

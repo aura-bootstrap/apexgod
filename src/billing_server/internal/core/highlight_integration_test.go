@@ -371,7 +371,9 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 		switch {
 		case result.err == nil && result.version == 2:
 			succeeded++
-		case result.err != nil && strings.Contains(result.err.Error(), core.CodeConflict):
+		case result.err != nil && (strings.Contains(result.err.Error(), core.CodeConflict) ||
+			strings.Contains(result.err.Error(), core.CodeServerBusy)):
+			// 并发败者可能先过 baseVersion 检查再输掉 SETCAS,此时返回 SERVER_BUSY 而非 CONFLICT。
 			conflicted++
 		default:
 			t.Errorf("并发 CAS 结果错误: %+v", result)

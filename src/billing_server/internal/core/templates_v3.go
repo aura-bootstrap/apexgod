@@ -65,21 +65,29 @@ func V3ClientTemplateParams(row *ParamsRow, query, templateID string) (map[strin
 }
 
 func (s *Server) v3TemplateRow(ctx context.Context, version int64) (*ParamsRow, error) {
+	var payload json.RawMessage
+	var ver int64
 	if version > 0 {
 		detail, err := s.GetParamsHistoryDetail(ctx, version, ConfigTrackV3)
 		if err != nil {
 			return nil, err
 		}
-		return &ParamsRow{Version: detail.Version, Payload: detail.Payload}, nil
+		payload, ver = detail.Payload, detail.Version
+	} else {
+		row, err := s.GetParams(ctx, ConfigTrackV3)
+		if err != nil {
+			return nil, err
+		}
+		payload, ver = row.Payload, row.Version
 	}
-	row, found, err := s.store.getParams(ctx, ConfigTrackV3)
+	gen, present, err := generationDomainPayload(payload)
 	if err != nil {
 		return nil, err
 	}
-	if !found {
+	if !present {
 		return nil, &codedError{code: CodeNoParams, msg: "本配置轨道尚未配置参数,请先保存", track: ConfigTrackV3}
 	}
-	return row, nil
+	return &ParamsRow{Version: ver, Payload: gen}, nil
 }
 
 func (s *Server) V3TemplateSummaries(ctx context.Context, version int64) (int64, []V3TemplateSummary, error) {
@@ -155,16 +163,7 @@ func (s *Server) PutV3Template(ctx context.Context, templateID string, payload j
 	if id, present := template["id"]; present && id != templateID {
 		return 0, cerr(CodeBadRequest, "路径模板 ID 与 payload 不一致")
 	}
-	row, found, err := s.store.getParams(ctx, ConfigTrackV3)
-	if err != nil {
-		return 0, err
-	}
-	var root map[string]any
-	if found {
-		root, err = decodeDynamicObject(row.Payload)
-	} else {
-		root, err = decodeDynamicObject(paramsDefaultsV3JSON)
-	}
+	root, err := s.v3GenerationRoot(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -202,25 +201,14 @@ func (s *Server) PutV3Template(ctx context.Context, templateID string, payload j
 		rawTemplates = append(rawTemplates, template)
 	}
 	server["templates"] = rawTemplates
-	updatedPayload, err := json.Marshal(root)
-	if err != nil {
-		return 0, err
-	}
-	return s.putParams(ctx, updatedPayload, actor, baseVersion, "template_update", " template_id="+templateID, ConfigTrackV3)
+	return s.saveV3Shape(ctx, root, actor, baseVersion, "template_update", " template_id="+templateID)
 }
 
 func (s *Server) DeleteV3Template(ctx context.Context, templateID, actor string, baseVersion int64) (int64, error) {
 	if !v3TemplateIDPattern.MatchString(templateID) {
 		return 0, cerr(CodeBadRequest, "模板 ID 非法")
 	}
-	row, found, err := s.store.getParams(ctx, ConfigTrackV3)
-	if err != nil {
-		return 0, err
-	}
-	if !found {
-		return 0, &codedError{code: CodeNoParams, msg: "本配置轨道尚未配置参数,请先保存", track: ConfigTrackV3}
-	}
-	root, err := decodeDynamicObject(row.Payload)
+	root, err := s.v3GenerationRoot(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -243,11 +231,7 @@ func (s *Server) DeleteV3Template(ctx context.Context, templateID, actor string,
 		return 0, cerr(CodeTemplateInvalid, "所选模板不存在")
 	}
 	server["templates"] = kept
-	updatedPayload, err := json.Marshal(root)
-	if err != nil {
-		return 0, err
-	}
-	return s.putParams(ctx, updatedPayload, actor, baseVersion, "template_delete", " template_id="+templateID, ConfigTrackV3)
+	return s.saveV3Shape(ctx, root, actor, baseVersion, "template_delete", " template_id="+templateID)
 }
 
 func validateV3TemplateQuery(query, templateID string) error {

@@ -75,17 +75,6 @@ type V3ExecutionSnapshot struct {
 	MiniMax  V3ProviderExecution `json:"minimax"`
 }
 
-// completeParamsPayloadForTrack 冻结 V2 overlay 语义；V3 使用独立严格 schema。
-func completeParamsPayloadForTrack(track ConfigTrack, payload, current json.RawMessage) (json.RawMessage, error) {
-	if track == ConfigTrackV2 {
-		return completeParamsPayload(payload, current)
-	}
-	if track != ConfigTrackV3 {
-		return nil, cerr(CodeBadRequest, "config_track 非法")
-	}
-	return completeV3ParamsPayload(payload, current)
-}
-
 func completeV3ParamsPayload(payload, current json.RawMessage) (json.RawMessage, error) {
 	cur, err := decodeDynamicObject(payload)
 	if err != nil {

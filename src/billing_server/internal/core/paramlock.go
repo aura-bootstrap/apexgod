@@ -130,8 +130,9 @@ func pickLock(locks []ParamLockEntry, clientVer string) (int64, bool) {
 	return bestID, found
 }
 
-// GetParamsForClient 按本轨客户端版本锁取配置。V2 缺 detail 保留本轨 current 回退；
-// V3 缺 detail fail-closed，绝不回退 V3 current 或 V2。
+// GetParamsForClient 按客户端版本锁取配置。统一锁索引优先;V3 未命中再查旧 params:v3:locks
+// 只读别名(存量 V3 版本锁继续生效,快照包成 generation 域统一形状)。V2 缺 detail 回退 current;
+// V3 缺 detail fail-closed,绝不回退 current 或 V2。
 func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track ConfigTrack) (*ParamsRow, error) {
 	err := validateConfigTrack(track)
 	if err != nil {
@@ -153,6 +154,27 @@ func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track
 			return nil, &codedError{code: CodeNoParams, msg: "V3 锁定配置快照不可用,请重建锁定线", track: track}
 		}
 		log.Printf("cardkey: V2 锁定配置 %d 索引存在但 payload 缺失,回退本轨 current client=%s", id, clientVer)
+		return s.GetParams(ctx, track)
+	}
+	if track == ConfigTrackV3 {
+		legacyLocks, err := s.store.paramLocksV3Legacy(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if id, ok := pickLock(legacyLocks, clientVer); ok {
+			d, found, err := s.store.paramLockV3Legacy(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, &codedError{code: CodeNoParams, msg: "V3 锁定配置快照不可用,请重建锁定线", track: track}
+			}
+			wrapped, err := json.Marshal(map[string]any{generationDomainKey: json.RawMessage(d.Payload)})
+			if err != nil {
+				return nil, err
+			}
+			return &ParamsRow{Version: d.Version, Payload: wrapped}, nil
+		}
 	}
 	return s.GetParams(ctx, track)
 }
@@ -182,7 +204,8 @@ func (s *Server) GetParamLock(ctx context.Context, id int64, track ConfigTrack) 
 	return d, nil
 }
 
-// CreateParamLock 把本轨历史版本快照为本轨锁定线；版本规则和阈值唯一性均不跨轨。
+// CreateParamLock 把统一历史版本快照为锁定线；来源版本与阈值唯一性是全局约束,
+// 同时核对统一索引与旧 params:v3:locks 只读别名,避免存量 V3 锁定线被新线绕过。
 func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxClientVersion, actor string, track ConfigTrack) (*ParamLockEntry, error) {
 	err := validateConfigTrack(track)
 	if err != nil {
@@ -203,7 +226,14 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 	if err != nil {
 		return nil, err
 	}
-	for _, l := range locks {
+	legacyLocks, err := s.store.paramLocksV3Legacy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all := make([]ParamLockEntry, 0, len(locks)+len(legacyLocks))
+	all = append(all, locks...)
+	all = append(all, legacyLocks...)
+	for _, l := range all {
 		if l.Version >= sourceVersion {
 			return nil, cerr(CodeBadRequest,
 				"不得小于等于已锁定的版本:已有锁定线取自 v"+itoa(l.Version))
@@ -214,7 +244,7 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 		}
 	}
 	entry := ParamLockEntry{
-		ID:               nextParamLockID(locks),
+		ID:               nextParamLockID(all),
 		MaxClientVersion: threshold,
 		Version:          sourceVersion,
 		CreatedAt:        s.Now().Unix(),
@@ -229,9 +259,6 @@ func (s *Server) CreateParamLock(ctx context.Context, sourceVersion int64, maxCl
 	}
 	detail := "lock_id=" + itoa(entry.ID) + " max_client_version=" + threshold +
 		" snapshot_version=" + itoa(sourceVersion)
-	if track == ConfigTrackV3 {
-		detail = "track=" + string(track) + " " + detail
-	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: "params_lock", CardKey: auditPK,
 		Detail: detail,
@@ -266,13 +293,9 @@ func (s *Server) DeleteParamLock(ctx context.Context, id int64, actor string, tr
 	if err != nil {
 		return err
 	}
-	detail := "lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion
-	if track == ConfigTrackV3 {
-		detail = "track=" + string(track) + " " + detail
-	}
 	s.appendAuditLog(ctx, auditPK, auditEntry{
 		Actor: actor, Action: "params_unlock", CardKey: auditPK,
-		Detail: detail,
+		Detail: "lock_id=" + itoa(id) + " max_client_version=" + target.MaxClientVersion,
 	})
 	return nil
 }

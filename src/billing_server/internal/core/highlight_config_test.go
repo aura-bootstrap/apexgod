@@ -287,7 +287,7 @@ func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(t *testing.T) {
 }
 
 func TestHighlightDomainEntersTraditionalPayloadOnly(t *testing.T) {
-	v2, err := completeParamsPayloadForTrack(ConfigTrackV2, json.RawMessage(`{}`), nil)
+	v2, err := completeParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestHighlightDomainEntersTraditionalPayloadOnly(t *testing.T) {
 	if _, ok := domain["export"]; !ok {
 		t.Errorf("highlight 域缺少导出时长策略: %v", domain)
 	}
-	v3, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	v3, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

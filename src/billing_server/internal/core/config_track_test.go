@@ -93,7 +93,7 @@ func TestV3MiniMaxDefaultAllowsOnlyVideoArtifacts(t *testing.T) {
 }
 
 func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 	previous["client"].(map[string]any)["ui"].(map[string]any)["auto_download"] = false
 	previous["server"].(map[string]any)["max_jobs_per_principal"] = float64(9)
 	prevRaw, _ := json.Marshal(previous)
-	completed, err = completeParamsPayloadForTrack(ConfigTrackV3,
+	completed, err = completeV3ParamsPayload(
 		json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"同轨覆盖"}}}`), prevRaw)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestV3SchemaDefaultsAndSameTrackCompletion(t *testing.T) {
 }
 
 func TestV3ClientParamsProjectsGenerationConfigWithoutServerSecrets(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{
 		"client":{"ui":{"prompt_placeholder":"模板提示"}},
 		"server":{
 			"deepseek":{"url":"https://deepseek.example/v1/chat/completions","model":"deepseek-v4.1-flash"},
@@ -216,7 +216,7 @@ func TestV3ClientParamsProjectsGenerationConfigWithoutServerSecrets(t *testing.T
 }
 
 func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestV3ServerPolicyUnitsAndIndependentQuotaSources(t *testing.T) {
 }
 
 func TestV3GenerationPolicySeparatesResolutionCreditsFromQuotaAndValidatesSelection(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestV3GenerationPolicySeparatesResolutionCreditsFromQuotaAndValidatesSelect
 }
 
 func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
 }
 
 func TestV3LegacySingleResolutionQuotaRemainsValid(t *testing.T) {
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(`{}`), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestV3ProviderAndTemplateSchema(t *testing.T) {
 	}
 
 	validUser := `{"server":{"deepseek":{"url":"https://legacy.example/v1","model":"deepseek-v4.1-flash"},"templates":[{"id":"portrait-1","version":2,"name":"正脸模板","visual_requirement":"画面","camera_requirement":"原始运镜","dialogue_text":"台词"}]}}`
-	completed, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(validUser), nil)
+	completed, err := completeV3ParamsPayload(json.RawMessage(validUser), nil)
 	if err != nil {
 		t.Fatalf("合法用户模板配置应通过: %v", err)
 	}
@@ -486,7 +486,7 @@ func TestV3ProviderAndTemplateSchema(t *testing.T) {
 	}
 	for _, templates := range invalidTemplates {
 		payload := `{"server":{"templates":` + templates + `}}`
-		if _, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(payload), nil); err == nil {
+		if _, err := completeV3ParamsPayload(json.RawMessage(payload), nil); err == nil {
 			t.Errorf("非法模板应拒绝: %s", payload)
 		}
 	}
@@ -547,7 +547,7 @@ func TestV3SchemaRejectsInvalidFieldsRangesAndSecrets(t *testing.T) {
 		`{"master":{}}`,
 	}
 	for _, payload := range badPayloads {
-		if _, err := completeParamsPayloadForTrack(ConfigTrackV3, json.RawMessage(payload), nil); err == nil {
+		if _, err := completeV3ParamsPayload(json.RawMessage(payload), nil); err == nil {
 			t.Errorf("非法 V3 payload 应拒绝: %s", payload)
 		}
 	}

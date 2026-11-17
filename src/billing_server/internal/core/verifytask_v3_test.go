@@ -197,26 +197,28 @@ func (r *generationAuthOperationRecorder) count(name string) int {
 	return count
 }
 
-func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
+func TestSameCardUnifiedIssueAndCrossTrackAADFailure(t *testing.T) {
 	s := testutil.NewServer(t)
 	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
 	fixture := activateV3Device(t, s)
 
-	missing := call(t, s, v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "dual-v3-missing"), "10.30.0.1")
-	if missing.OK || missing.Code != core.CodeNoParams || missing.ConfigTrack != core.ConfigTrackV3 || missing.ParamVersion != 0 {
-		t.Fatalf("V3 未配置不得回落 V2: %+v", missing)
+	// 统一库:V2 保存后 V3 请求立即可取 generation 域默认投影,不再 NO_PARAMS。
+	defaulted := call(t, s, v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "dual-v3-default"), "10.30.0.1")
+	if !defaulted.OK || defaulted.ConfigTrack != core.ConfigTrackV3 || defaulted.ContractVersion != core.V3ContractVersion ||
+		defaulted.ParamVersion != 1 || defaulted.ParamPack == nil {
+		t.Fatalf("V2 保存后 V3 应取统一 current 的 generation 域: %+v", defaulted)
 	}
-	if version := saveV3Prompt(t, s, "same-card-v3", 0); version != 1 {
-		t.Fatalf("V3 首版=%d", version)
+	if version := saveV3Prompt(t, s, "same-card-v3", 1); version != 2 {
+		t.Fatalf("V3 视图保存应续统一版本号=%d", version)
 	}
 
 	v2Task := []byte(`{"band":true,"target":100}`)
 	v2Env := v3DeviceEnvelope(t, fixture, v2Task, "dual-v2")
 	v2Resp := call(t, s, v2Env, "10.30.0.1")
 	if !v2Resp.OK || v2Resp.ConfigTrack != core.ConfigTrackV2 || v2Resp.ContractVersion != 0 ||
-		v2Resp.ParamVersion != 1 || v2Resp.ParamPack == nil || v2Resp.ParamPack.V != 3 || v2Resp.ExpiresAt != fixture.expiresAt {
+		v2Resp.ParamVersion != 2 || v2Resp.ParamPack == nil || v2Resp.ParamPack.V != 3 || v2Resp.ExpiresAt != fixture.expiresAt {
 		t.Fatalf("同卡 V2 下发异常: %+v", v2Resp)
 	}
 	var v2Params map[string]any
@@ -230,11 +232,21 @@ func TestSameCardDualTrackIssueAndCrossTrackAADFailure(t *testing.T) {
 	if _, present := v2Params["master"]; !present {
 		t.Fatalf("V2 参数包缺少既有 master 配置: %v", v2Params)
 	}
+	gen, present := v2Params["generation"].(map[string]any)
+	if !present {
+		t.Fatalf("V2 参数包应透传 generation 域(老客户端宽松解码忽略): %v", v2Params)
+	}
+	genRaw, _ := json.Marshal(gen)
+	for _, forbidden := range []string{"deepseek", "minimax", "secret_arn", "api_key"} {
+		if strings.Contains(string(genRaw), forbidden) {
+			t.Fatalf("V2 透传的 generation 域不得含系统/秘密字段 %s: %s", forbidden, genRaw)
+		}
+	}
 
 	v3Env := v3DeviceEnvelope(t, fixture, v3TaskInfo(t, "3.0.0"), "dual-v3")
 	v3Resp := call(t, s, v3Env, "10.30.0.1")
 	if !v3Resp.OK || v3Resp.ConfigTrack != core.ConfigTrackV3 || v3Resp.ContractVersion != core.V3ContractVersion ||
-		v3Resp.ParamVersion != 1 || v3Resp.ParamPack == nil || v3Resp.ParamPack.V != 3 || v3Resp.ExpiresAt != fixture.expiresAt {
+		v3Resp.ParamVersion != 2 || v3Resp.ParamPack == nil || v3Resp.ParamPack.V != 3 || v3Resp.ExpiresAt != fixture.expiresAt {
 		t.Fatalf("同卡 V3 下发异常: %+v", v3Resp)
 	}
 	var v3Params map[string]any
@@ -344,7 +356,7 @@ func TestV3SignedLegacyContractFailsClosedWithoutV2Fallback(t *testing.T) {
 	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
-	saveV3Prompt(t, s, "current-v3", 0)
+	saveV3Prompt(t, s, "current-v3", 1)
 	fixture := activateV3Device(t, s)
 	legacy := []byte(`{"config_track":"v3","ver":"3.0.0","contract_version":1,"prompt":"legacy text"}`)
 	response := call(t, s, v3DeviceEnvelope(t, fixture, legacy, "signed-legacy-v3"), "10.30.0.1")
@@ -362,19 +374,22 @@ func TestV3MissingLockDetailFailsClosedWithoutCrossTrackFallback(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveV3Prompt(t, s, "locked-v3", 0)
 	saveV3Prompt(t, s, "current-v3", 1)
-	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 0, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "v2-test", 2, core.ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
 	v3Lock, err := s.CreateParamLock(ctx(), 1, "3.0.0", "v3-test", core.ConfigTrackV3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateParamLock(ctx(), 1, "3.0.0", "v2-test", core.ConfigTrackV2); err != nil {
+	if _, err := s.CreateParamLock(ctx(), 2, "2.12.13", "v2-test", core.ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
 	fixture := activateV3Device(t, s)
+	if v3Lock.ID != 1 {
+		t.Fatalf("首把统一锁 ID 应为 1: %+v", v3Lock)
+	}
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	if _, err := cli.DEL("fengshen-slicer:params:v3:lock:1"); err != nil {
+	if _, err := cli.DEL("fengshen-slicer:params:lock:1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -382,10 +397,17 @@ func TestV3MissingLockDetailFailsClosedWithoutCrossTrackFallback(t *testing.T) {
 	if v3Resp.OK || v3Resp.Code != core.CodeNoParams || v3Resp.ConfigTrack != core.ConfigTrackV3 || v3Resp.ParamVersion != 0 {
 		t.Fatalf("V3 锁 detail 缺失必须 fail-closed: lock=%+v resp=%+v", v3Lock, v3Resp)
 	}
+	// V2 客户端命中同一把缺 detail 的锁:保留回退 current 语义,不 fail-closed。
 	v2Task, _ := json.Marshal(map[string]any{"band": true, "target": 100, "ver": "3.0.0"})
-	v2Resp := call(t, s, v3DeviceEnvelope(t, fixture, v2Task, "v2-lock-still-works"), "10.30.0.1")
-	if !v2Resp.OK || v2Resp.ConfigTrack != core.ConfigTrackV2 || v2Resp.ParamVersion != 1 {
-		t.Fatalf("V3 锁缺失不得影响同号 V2 锁: %+v", v2Resp)
+	v2Resp := call(t, s, v3DeviceEnvelope(t, fixture, v2Task, "v2-lock-fallback-current"), "10.30.0.1")
+	if !v2Resp.OK || v2Resp.ConfigTrack != core.ConfigTrackV2 || v2Resp.ParamVersion != 3 {
+		t.Fatalf("V2 锁 detail 缺失应回退统一 current: %+v", v2Resp)
+	}
+	// 另一把 V2 阈值锁不受影响,旧客户端仍命中冻结快照。
+	v2OldTask, _ := json.Marshal(map[string]any{"band": true, "target": 100, "ver": "2.12.13"})
+	v2OldResp := call(t, s, v3DeviceEnvelope(t, fixture, v2OldTask, "v2-old-lock-works"), "10.30.0.1")
+	if !v2OldResp.OK || v2OldResp.ConfigTrack != core.ConfigTrackV2 || v2OldResp.ParamVersion != 2 {
+		t.Fatalf("V2 旧阈值锁应命中 v2 冻结快照: %+v", v2OldResp)
 	}
 }
 

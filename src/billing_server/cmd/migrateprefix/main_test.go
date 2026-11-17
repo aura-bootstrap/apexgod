@@ -178,7 +178,7 @@ func TestMigratePrefixIntegration(t *testing.T) {
 	if c.ParamKeyEnc != pkeA || c.MachineHash != "mh-"+keyA || c.Status != core.StatusBound {
 		t.Errorf("改名卡字段不符: pke=%q mh=%q status=%q", c.ParamKeyEnc, c.MachineHash, c.Status)
 	}
-	if p, err := srv.GetParams(ctx, core.ConfigTrackV2); err != nil || p.Version != 7 || string(p.Payload) != `{"concat":1}` {
+	if p, err := srv.GetParams(ctx, core.ConfigTrackV2); err != nil || p.Version != 7 || paramsWithoutGeneration(t, p.Payload) != `{"concat":1}` {
 		t.Errorf("GetParams: %+v err=%v", p, err)
 	}
 	if n, err := srv.BatchNext(ctx); err != nil || n != 42 {
@@ -214,3 +214,18 @@ func mustSet(t *testing.T, cli redimo.Client, key string, val any) {
 }
 
 func getenv(k string) string { return envOr(k, "") }
+
+// GetParams 只读投影会补 generation 域;落库字节契约比较前先摘掉。
+func paramsWithoutGeneration(t *testing.T, payload json.RawMessage) string {
+	t.Helper()
+	var domains map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &domains); err != nil {
+		t.Fatalf("参数 payload 解析失败: %v", err)
+	}
+	delete(domains, "generation")
+	raw, err := json.Marshal(domains)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}

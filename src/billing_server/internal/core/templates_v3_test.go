@@ -51,7 +51,11 @@ func TestV3TemplateCatalogVersioningProjectionAndRollback(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("读取原始配置失败: found=%v err=%v", found, err)
 	}
-	client, err := V3ClientParams(row)
+	gen, present, err := generationDomainPayload(row.Payload)
+	if err != nil || !present {
+		t.Fatalf("统一存储行缺 generation 域: present=%v err=%v", present, err)
+	}
+	client, err := V3ClientParams(&ParamsRow{Version: row.Version, Payload: gen})
 	if err != nil || !reflect.DeepEqual(client["templates"], []string{"portrait-1"}) {
 		t.Fatalf("用户投影必须只含模板 ID: %+v err=%v", client["templates"], err)
 	}

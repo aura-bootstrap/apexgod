@@ -351,9 +351,9 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		}
 		return Resp{OK: true}
 	case seg == "params" && len(parts) == 1 && req.Method == "PUT":
-		v, err := s.PutParams(ctx, body.Payload, actor, body.BaseVersion, track)
-		if err != nil {
-			return toRespForTrack(err, track)
+		v, perr := s.PutParams(ctx, body.Payload, actor, body.BaseVersion, track)
+		if perr != nil {
+			return toRespForTrack(perr, track)
 		}
 		return Resp{OK: true, ParamVersion: v, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
 	case seg == "params" && len(parts) == 1 && req.Method == "GET":
@@ -362,7 +362,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toRespForTrack(err, track)
 		}
 		if track == ConfigTrackV3 {
-			row.Payload, err = projectV3UserPayload(row.Payload)
+			row.Payload, err = projectV3View(row.Payload)
 			if err != nil {
 				return toRespForTrack(err, track)
 			}
@@ -393,7 +393,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toRespForTrack(err, track)
 		}
 		if track == ConfigTrackV3 {
-			d.Payload, err = projectV3UserPayload(d.Payload)
+			d.Payload, err = projectV3View(d.Payload)
 			if err != nil {
 				return toRespForTrack(err, track)
 			}
@@ -431,7 +431,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toRespForTrack(err, track)
 		}
 		if track == ConfigTrackV3 {
-			d.Payload, err = projectV3UserPayload(d.Payload)
+			d.Payload, err = projectV3View(d.Payload)
 			if err != nil {
 				return toRespForTrack(err, track)
 			}

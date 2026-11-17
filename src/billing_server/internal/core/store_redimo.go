@@ -39,7 +39,8 @@ const (
 	keyParamsLockIdx = keyNS + "params:locks" // 锁定线索引 []ParamLockEntry(小 JSON,按阈值升序)
 	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
 
-	// V3 是独立逻辑命名空间；V2 以上原键字节保持不变。
+	// V3 旧版本化命名空间：配置域统一后只读保留,作迁移基线与存量 ConfigRef/版本锁别名,永不改写。
+	// 系统配置与 provider-secret 元数据非版本化、与轨道无关,仍用原键。
 	keyParamsV3         = keyNS + "params:v3:current"
 	keyParamsSystemV3   = keyNS + "params:v3:system:current"
 	keyParamsHistV3     = keyNS + "params:v3:hist:"
@@ -49,59 +50,41 @@ const (
 	auditParamsV3       = "__params__:v3"
 )
 
+// 配置域统一：V2/V3 共用 params:current/hist/locks/lock 与 __params__ 审计链。
+// track 仅作视图选择器,存储键不再分轨;下列选择器保留 track 校验以拒绝非法值。
 func paramsCurrentKey(track ConfigTrack) (string, error) {
-	switch track {
-	case ConfigTrackV2:
-		return keyParams, nil
-	case ConfigTrackV3:
-		return keyParamsV3, nil
-	default:
-		return "", cerr(CodeBadRequest, "config_track 非法")
+	if err := validateConfigTrack(track); err != nil {
+		return "", err
 	}
+	return keyParams, nil
 }
 
 func paramsHistKey(track ConfigTrack, version int64) (string, error) {
-	switch track {
-	case ConfigTrackV2:
-		return keyParamsHist + strconv.FormatInt(version, 10), nil
-	case ConfigTrackV3:
-		return keyParamsHistV3 + strconv.FormatInt(version, 10), nil
-	default:
-		return "", cerr(CodeBadRequest, "config_track 非法")
+	if err := validateConfigTrack(track); err != nil {
+		return "", err
 	}
+	return keyParamsHist + strconv.FormatInt(version, 10), nil
 }
 
 func paramsLockIdxKey(track ConfigTrack) (string, error) {
-	switch track {
-	case ConfigTrackV2:
-		return keyParamsLockIdx, nil
-	case ConfigTrackV3:
-		return keyParamsLockIdxV3, nil
-	default:
-		return "", cerr(CodeBadRequest, "config_track 非法")
+	if err := validateConfigTrack(track); err != nil {
+		return "", err
 	}
+	return keyParamsLockIdx, nil
 }
 
 func paramsLockKey(track ConfigTrack, id int64) (string, error) {
-	switch track {
-	case ConfigTrackV2:
-		return keyParamsLock + strconv.FormatInt(id, 10), nil
-	case ConfigTrackV3:
-		return keyParamsLockV3 + strconv.FormatInt(id, 10), nil
-	default:
-		return "", cerr(CodeBadRequest, "config_track 非法")
+	if err := validateConfigTrack(track); err != nil {
+		return "", err
 	}
+	return keyParamsLock + strconv.FormatInt(id, 10), nil
 }
 
 func paramsAuditKey(track ConfigTrack) (string, error) {
-	switch track {
-	case ConfigTrackV2:
-		return "__params__", nil
-	case ConfigTrackV3:
-		return auditParamsV3, nil
-	default:
-		return "", cerr(CodeBadRequest, "config_track 非法")
+	if err := validateConfigTrack(track); err != nil {
+		return "", err
 	}
+	return "__params__", nil
 }
 
 // store 持有强一致 redimo.Client、原生 DynamoDB 句柄与可注入时钟。
@@ -519,6 +502,85 @@ func (st *store) getParamsHistDetail(ctx context.Context, version int64, track C
 	return &ParamsHistoryDetail{
 		ParamsHistoryEntry: ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor},
 		Payload:            h.Payload,
+	}, true, nil
+}
+
+// ---- 旧 V3 版本化键只读别名(配置域统一迁移期路由用,永不改写) ----
+
+// getParamsV3Legacy 读旧 params:v3:current;不存在返回 (nil, false, nil)。
+func (st *store) getParamsV3Legacy(ctx context.Context) (*ParamsRow, bool, error) {
+	rv, err := st.cli.WithContext(ctx).GET(keyParamsV3)
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	var ps paramsStored
+	if err := json.Unmarshal([]byte(rv.String()), &ps); err != nil {
+		return nil, false, err
+	}
+	return &ParamsRow{Version: ps.Version, Payload: ps.Payload}, true, nil
+}
+
+// getParamsHistV3Detail 读旧 params:v3:hist:<version>;不存在或已过 180 天返回 (nil, false, nil)。
+func (st *store) getParamsHistV3Detail(ctx context.Context, version int64) (*ParamsHistoryDetail, bool, error) {
+	rv, err := st.cli.WithContext(ctx).GET(keyParamsHistV3 + strconv.FormatInt(version, 10))
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	var h paramsHistStored
+	if err := json.Unmarshal([]byte(rv.String()), &h); err != nil {
+		return nil, false, err
+	}
+	if h.SavedAt > 0 && st.now().Unix()-h.SavedAt > paramsHistTTLSeconds {
+		return nil, false, nil
+	}
+	return &ParamsHistoryDetail{
+		ParamsHistoryEntry: ParamsHistoryEntry{Version: h.Version, SavedAt: h.SavedAt, Actor: h.Actor},
+		Payload:            h.Payload,
+	}, true, nil
+}
+
+// paramLocksV3Legacy 读旧 params:v3:locks 索引(按阈值升序);不存在返回空表。
+func (st *store) paramLocksV3Legacy(ctx context.Context) ([]ParamLockEntry, error) {
+	rv, err := st.cli.WithContext(ctx).GET(keyParamsLockIdxV3)
+	if err != nil {
+		return nil, err
+	}
+	if rv.Empty() {
+		return []ParamLockEntry{}, nil
+	}
+	var entries []ParamLockEntry
+	if err := json.Unmarshal([]byte(rv.String()), &entries); err != nil {
+		return nil, err
+	}
+	sortParamLocks(entries)
+	return entries, nil
+}
+
+// paramLockV3Legacy 读旧 params:v3:lock:<id> 详情;不存在返回 (nil, false, nil)。
+func (st *store) paramLockV3Legacy(ctx context.Context, id int64) (*ParamLockDetail, bool, error) {
+	rv, err := st.cli.WithContext(ctx).GET(keyParamsLockV3 + strconv.FormatInt(id, 10))
+	if err != nil {
+		return nil, false, err
+	}
+	if rv.Empty() {
+		return nil, false, nil
+	}
+	var ls paramLockStored
+	if err := json.Unmarshal([]byte(rv.String()), &ls); err != nil {
+		return nil, false, err
+	}
+	return &ParamLockDetail{
+		ParamLockEntry: ParamLockEntry{
+			ID: ls.ID, MaxClientVersion: ls.MaxClientVersion, Version: ls.Version,
+			CreatedAt: ls.CreatedAt, Actor: ls.Actor,
+		},
+		Payload: ls.Payload,
 	}, true, nil
 }
 

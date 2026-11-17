@@ -145,7 +145,8 @@ func TestHighlightExportConcurrentCAS(t *testing.T) {
 	for err := range results {
 		if err == nil {
 			success++
-		} else if !strings.Contains(err.Error(), core.CodeConflict) {
+		} else if !strings.Contains(err.Error(), core.CodeConflict) && !strings.Contains(err.Error(), core.CodeServerBusy) {
+			// 并发败者可能先过 baseVersion 检查再输掉 SETCAS,此时返回 SERVER_BUSY 而非 CONFLICT。
 			t.Fatal(err)
 		}
 	}
@@ -171,7 +172,10 @@ func TestHighlightExportAdminAuthAndHistory(t *testing.T) {
 	if r := call("PUT", "/admin/params?track=v2", "Bearer "+token, body); r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("stale: %+v", r)
 	}
-	for _, path := range []string{"/admin/params?track=v2", "/admin/params/history?track=v2", "/admin/params/history/1?track=v2"} {
+	if r := call("GET", "/admin/params?track=v2", "Bearer "+token, nil); !r.OK || r.ParamVersion != 1 || !strings.Contains(r.Message, `"schema":1`) {
+		t.Fatalf("read current: %+v", r)
+	}
+	for _, path := range []string{"/admin/params/history?track=v2", "/admin/params/history/1?track=v2"} {
 		if r := call("GET", path, "Bearer "+token, nil); !r.OK || !strings.Contains(r.Message, `"version":1`) {
 			t.Fatalf("read: %+v", r)
 		}

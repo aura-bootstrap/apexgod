@@ -100,6 +100,14 @@ func (s *Server) verifyAndResolveConfigForClient(ctx context.Context, env Envelo
 		if err != nil {
 			return nil, err
 		}
+		gen, present, err := generationDomainPayload(row.Payload)
+		if err != nil {
+			return nil, cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error())
+		}
+		if !present {
+			return nil, &codedError{code: CodeNoParams, msg: "V3 锁定配置快照不可用,请重建锁定线", track: ConfigTrackV3}
+		}
+		row = &ParamsRow{Version: row.Version, Payload: gen}
 		paramVersion = row.Version
 		contractVersion = V3ContractVersion
 		if rawBase, present := ti["base_param_version"]; present {
@@ -244,11 +252,10 @@ func (s *Server) AuthorizeGeneration(ctx context.Context, req GenerationAuthRequ
 			ServerPolicy: &policy, ExpiresAt: resolved.ExpiresAt,
 		}
 	}
-	detail, err := s.GetParamsHistoryDetail(ctx, resolved.ParamVersion, ConfigTrackV3)
+	row, err := s.v3RowForVersion(ctx, resolved.ParamVersion)
 	if err != nil {
 		return generationAuthError(err)
 	}
-	row := &ParamsRow{Version: detail.Version, Payload: detail.Payload}
 	row, err = s.v3RowWithSystem(ctx, row)
 	if err != nil {
 		return generationAuthError(cerr(CodeBadRequest, "V3 配置校验失败: "+err.Error()))

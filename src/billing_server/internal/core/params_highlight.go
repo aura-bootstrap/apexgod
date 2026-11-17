@@ -285,8 +285,11 @@ func (s *Server) withHighlightDomain(ctx context.Context, row *ParamsRow) (*Para
 		return row, nil
 	}
 	domain, found, err := s.legacyHighlightDomain(ctx)
-	if err != nil || !found {
+	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return row, nil
 	}
 	root[highlightDomainKey] = domain
 	payload, err := json.Marshal(root)
