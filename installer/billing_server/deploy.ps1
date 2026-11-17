@@ -30,9 +30,7 @@ param(
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
   [string]$AdminWebOrigin = '*',
-  [string]$SsmPrefix = '/fengshen-cardkey',
-  [string]$VolcanoHighlightSecretArn = $env:VOLCANO_HIGHLIGHT_SECRET_ARN,
-  [string]$DeepSeekHighlightSecretArn = $env:DEEPSEEK_HIGHLIGHT_SECRET_ARN
+  [string]$SsmPrefix = '/fengshen-cardkey'
 )
 $ErrorActionPreference = 'Stop'
 $runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_SLICER_RUNTIME)) { 'prod' } else { $env:FENGSHEN_SLICER_RUNTIME.Trim().ToLowerInvariant() }
@@ -166,15 +164,7 @@ if ($First) {
   if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
 
   Write-Host "== sam deploy(建/更新 redimo 单表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
-  # sam 拒绝 "Key=" 形式的空值 override;模板对 ARN 参数已有 Default '',
-  # 故 bootstrap 阶段省略不传,回填阶段才追加。
   $overrides = @("AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin")
-  foreach ($pair in @(
-    @{ K = 'VolcanoHighlightSecretArn'; V = $VolcanoHighlightSecretArn },
-    @{ K = 'DeepSeekHighlightSecretArn'; V = $DeepSeekHighlightSecretArn }
-  )) {
-    if ($pair.V) { $overrides += "$($pair.K)=$($pair.V)" }
-  }
   $samArgs = @(
     'deploy',
     '--template-file', $templatePath,

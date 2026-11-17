@@ -23,7 +23,7 @@ func exportPayload(export string) json.RawMessage {
 
 func putExportPolicy(t *testing.T, s *core.Server, export string, base int64) int64 {
 	t.Helper()
-	version, err := s.PutParams(context.Background(), exportPayload(export), "root", base, core.ConfigTrackV2)
+	version, err := s.PutParams(context.Background(), exportPayload(export), "root", base)
 	if err != nil {
 		t.Fatalf("保存导出策略 base=%d: %v", base, err)
 	}
@@ -52,14 +52,14 @@ func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 	s := testutil.NewServerWithAPIOptions(t, option)
 	ctx := context.Background()
 	fail = true
-	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0, core.ConfigTrackV2); err == nil {
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0); err == nil {
 		t.Fatal("failure injection did not reject commit")
 	}
 	fail = false
 	if _, err := s.GetHighlightExportPolicy(ctx, 1); err == nil {
 		t.Fatal("failed commit published orphan history")
 	}
-	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "retry", 0, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "retry", 0); err != nil {
 		t.Fatalf("retry blocked: %v", err)
 	}
 }
@@ -76,7 +76,7 @@ func TestHighlightExportStore(t *testing.T) {
 	if err != nil || v1.Version != 1 || len(v1.SHA256) != 64 {
 		t.Fatalf("create: %+v %v", v1, err)
 	}
-	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0, core.ConfigTrackV2); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("stale base accepted: %v", err)
 	}
 	boundary := `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":3}}`
@@ -89,7 +89,7 @@ func TestHighlightExportStore(t *testing.T) {
 	if err != nil || old != v1 {
 		t.Fatalf("history changed: %+v %v", old, err)
 	}
-	history, err := s.ParamsHistory(ctx, core.ConfigTrackV2)
+	history, err := s.ParamsHistory(ctx)
 	if err != nil || len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 {
 		t.Fatalf("history: %+v %v", history, err)
 	}
@@ -115,7 +115,7 @@ func TestHighlightExportInvalidJSON(t *testing.T) {
 	)
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
-			if _, err := s.PutParams(context.Background(), exportPayload(raw), "root", 0, core.ConfigTrackV2); err == nil {
+			if _, err := s.PutParams(context.Background(), exportPayload(raw), "root", 0); err == nil {
 				t.Fatal("invalid JSON accepted")
 			}
 		})
@@ -135,7 +135,7 @@ func TestHighlightExportConcurrentCAS(t *testing.T) {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()
-			_, err := s.PutParams(ctx, exportPayload(strings.Replace(exportDraft, `"default":60`, `"default":`+n, 1)), "root", 1, core.ConfigTrackV2)
+			_, err := s.PutParams(ctx, exportPayload(strings.Replace(exportDraft, `"default":60`, `"default":`+n, 1)), "root", 1)
 			results <- err
 		}(n)
 	}
@@ -162,20 +162,20 @@ func TestHighlightExportAdminAuthAndHistory(t *testing.T) {
 	call := func(method, path, auth string, payload json.RawMessage) core.Resp {
 		return s.HandleRequest(context.Background(), core.Request{Method: method, Path: path, AuthHeader: auth, SourceIP: "10.91.0.1", Body: payload})
 	}
-	if r := call("GET", "/admin/params?track=v2", "", nil); r.OK || r.Code != core.CodeUnauthorized {
+	if r := call("GET", "/admin/params", "", nil); r.OK || r.Code != core.CodeUnauthorized {
 		t.Fatalf("unauthorized: %+v", r)
 	}
 	body := json.RawMessage(`{"base_version":0,"payload":{"highlight":{"export":` + exportDraft + `}}}`)
-	if r := call("PUT", "/admin/params?track=v2", "Bearer "+token, body); !r.OK || r.ParamVersion != 1 {
+	if r := call("PUT", "/admin/params", "Bearer "+token, body); !r.OK || r.ParamVersion != 1 {
 		t.Fatalf("save: %+v", r)
 	}
-	if r := call("PUT", "/admin/params?track=v2", "Bearer "+token, body); r.OK || r.Code != core.CodeConflict {
+	if r := call("PUT", "/admin/params", "Bearer "+token, body); r.OK || r.Code != core.CodeConflict {
 		t.Fatalf("stale: %+v", r)
 	}
-	if r := call("GET", "/admin/params?track=v2", "Bearer "+token, nil); !r.OK || r.ParamVersion != 1 || !strings.Contains(r.Message, `"schema":1`) {
+	if r := call("GET", "/admin/params", "Bearer "+token, nil); !r.OK || r.ParamVersion != 1 || !strings.Contains(r.Message, `"schema":1`) {
 		t.Fatalf("read current: %+v", r)
 	}
-	for _, path := range []string{"/admin/params/history?track=v2", "/admin/params/history/1?track=v2"} {
+	for _, path := range []string{"/admin/params/history", "/admin/params/history/1"} {
 		if r := call("GET", path, "Bearer "+token, nil); !r.OK || !strings.Contains(r.Message, `"version":1`) {
 			t.Fatalf("read: %+v", r)
 		}

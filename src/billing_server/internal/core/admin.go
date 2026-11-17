@@ -17,14 +17,12 @@ import (
 // AdminReq 管理端请求体:业务字段 + 账户/会话/乐观锁字段。
 // 去 project 重构后不再有 Project 字段;老客户端上行的 project 键被 json 解码忽略。
 type AdminReq struct {
-	Reason            string            `json:"reason"`
-	Count             int               `json:"count"`
-	Batch             string            `json:"batch"`
-	ValidDays         int64             `json:"valid_days"`
-	Note              string            `json:"note"`
-	Payload           json.RawMessage   `json:"payload"`
-	Key               string            `json:"key"`
-	HighlightProvider HighlightProvider `json:"highlight_provider,omitempty"`
+	Reason    string          `json:"reason"`
+	Count     int             `json:"count"`
+	Batch     string          `json:"batch"`
+	ValidDays int64           `json:"valid_days"`
+	Note      string          `json:"note"`
+	Payload   json.RawMessage `json:"payload"`
 
 	// 账户 / 会话 / 乐观锁
 	Username        string `json:"username"`         // 登录、建号
@@ -72,6 +70,12 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return toResp(err)
 	}
 
+	var body AdminReq
+	if len(req.Body) > 0 {
+		if err := json.Unmarshal(req.Body, &body); err != nil {
+			return errResp(CodeBadRequest, "请求体不是合法 JSON")
+		}
+	}
 	q := parseQuery(req)
 
 	// 角色闸(服务端为准):不符 → FORBIDDEN(403)
@@ -89,24 +93,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		// 两角色皆可
 	default:
 		return errResp(CodeBadRequest, "未知管理路由: "+req.Path)
-	}
-
-	track := ConfigTrackV2
-	if seg == "params" {
-		track, err = configTrackFromAdminRequest(req)
-		if err != nil {
-			return toResp(err)
-		}
-	}
-
-	var body AdminReq
-	if len(req.Body) > 0 {
-		if err := json.Unmarshal(req.Body, &body); err != nil {
-			if seg == "params" {
-				return toRespForTrack(cerr(CodeBadRequest, "请求体不是合法 JSON"), track)
-			}
-			return errResp(CodeBadRequest, "请求体不是合法 JSON")
-		}
 	}
 
 	actor := user.Username
@@ -157,29 +143,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		return Resp{OK: true, Message: "账号已删除"}
 
 	// ---- 业务(admin)----
-	// 高光配置与导出时长策略已并入传统轨道 params 的 highlight 域，版本管理走统一 params 路由；
-	// 这里只保留秘密材料子路由，秘密永不进入 payload。
-	case seg == "params" && len(parts) == 2 && parts[1] == "highlight-secret" && req.Method == "GET":
-		statuses, err := s.HighlightSecretStatuses(ctx)
-		if err != nil {
-			return toResp(err)
-		}
-		payload, _ := json.Marshal(statuses)
-		return Resp{OK: true, Message: string(payload)}
-	case seg == "params" && len(parts) == 2 && parts[1] == "highlight-secret" && req.Method == "PUT":
-		status, err := s.SetHighlightSecret(ctx, body.HighlightProvider, body.Key, actor)
-		if err != nil {
-			return toResp(err)
-		}
-		payload, _ := json.Marshal(status)
-		return Resp{OK: true, IsSet: status.IsSet, MaskedKey: status.MaskedKey, UpdatedAt: status.UpdatedAt, Message: string(payload)}
-	case seg == "params" && len(parts) == 3 && parts[1] == "highlight-secret" && parts[2] == "clear" && req.Method == "POST":
-		status, err := s.ClearHighlightSecret(ctx, body.HighlightProvider, actor)
-		if err != nil {
-			return toResp(err)
-		}
-		payload, _ := json.Marshal(status)
-		return Resp{OK: true, IsSet: status.IsSet, UpdatedAt: status.UpdatedAt, Message: string(payload)}
 	case seg == "cards" && len(parts) == 2 && parts[1] == "next" && req.Method == "GET":
 		// 批次自动累加:生成对话框只读展示下一个批次号(提交时 batch 留空由服务端分配)
 		n, err := s.BatchNext(ctx)
@@ -240,76 +203,76 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		}
 		return Resp{OK: true}
 	case seg == "params" && len(parts) == 1 && req.Method == "PUT":
-		v, perr := s.PutParams(ctx, body.Payload, actor, body.BaseVersion, track)
-		if perr != nil {
-			return toRespForTrack(perr, track)
+		v, err := s.PutParams(ctx, body.Payload, actor, body.BaseVersion)
+		if err != nil {
+			return toResp(err)
 		}
-		return Resp{OK: true, ParamVersion: v, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
+		return Resp{OK: true, ParamVersion: v}
 	case seg == "params" && len(parts) == 1 && req.Method == "GET":
-		row, err := s.GetParams(ctx, track)
+		row, err := s.GetParams(ctx)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
-		return Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
+		return Resp{OK: true, ParamVersion: row.Version, Message: string(row.Payload)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "history" && req.Method == "GET":
-		list, err := s.ParamsHistory(ctx, track)
+		list, err := s.ParamsHistory(ctx)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
 		b, _ := json.Marshal(list)
-		return Resp{OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
+		return Resp{OK: true, Message: string(b)}
 	case seg == "params" && len(parts) == 3 && parts[1] == "history" && req.Method == "GET":
 		v, perr := strconv.ParseInt(parts[2], 10, 64)
 		if perr != nil {
-			return toRespForTrack(cerr(CodeBadRequest, "历史版本号须为整数: "+parts[2]), track)
+			return errResp(CodeBadRequest, "历史版本号须为整数: "+parts[2])
 		}
-		d, err := s.GetParamsHistoryDetail(ctx, v, track)
+		d, err := s.GetParamsHistoryDetail(ctx, v)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
 		b, _ := json.Marshal(d)
-		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
+		return Resp{OK: true, ParamVersion: d.Version, Message: string(b)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "rollback" && req.Method == "POST":
-		v, err := s.RollbackParams(ctx, body.Version, actor, track)
+		v, err := s.RollbackParams(ctx, body.Version, actor)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
-		return Resp{OK: true, ParamVersion: v, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
+		return Resp{OK: true, ParamVersion: v}
 	// ---- 配置版本锁定(见 paramlock.go):锁定线只读,不提供编辑与回滚 ----
 	case seg == "params" && len(parts) == 2 && parts[1] == "locks" && req.Method == "GET":
-		list, err := s.ParamLocks(ctx, track)
+		list, err := s.ParamLocks(ctx)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
 		b, _ := json.Marshal(list)
-		return Resp{OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
+		return Resp{OK: true, Message: string(b)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "locks" && req.Method == "POST":
-		e, err := s.CreateParamLock(ctx, body.Version, body.MaxClientVersion, actor, track)
+		e, err := s.CreateParamLock(ctx, body.Version, body.MaxClientVersion, actor)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
 		b, _ := json.Marshal(e)
-		return Resp{OK: true, ParamVersion: e.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
+		return Resp{OK: true, ParamVersion: e.Version, Message: string(b)}
 	case seg == "params" && len(parts) == 3 && parts[1] == "locks" && req.Method == "GET":
 		id, perr := strconv.ParseInt(parts[2], 10, 64)
 		if perr != nil || id < 1 {
-			return toRespForTrack(cerr(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2]), track)
+			return errResp(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2])
 		}
-		d, err := s.GetParamLock(ctx, id, track)
+		d, err := s.GetParamLock(ctx, id)
 		if err != nil {
-			return toRespForTrack(err, track)
+			return toResp(err)
 		}
 		b, _ := json.Marshal(d)
-		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
+		return Resp{OK: true, ParamVersion: d.Version, Message: string(b)}
 	case seg == "params" && len(parts) == 4 && parts[1] == "locks" && parts[3] == "delete" && req.Method == "POST":
 		id, perr := strconv.ParseInt(parts[2], 10, 64)
 		if perr != nil || id < 1 {
-			return toRespForTrack(cerr(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2]), track)
+			return errResp(CodeBadRequest, "锁定配置 ID 须为正整数: "+parts[2])
 		}
-		if err := s.DeleteParamLock(ctx, id, actor, track); err != nil {
-			return toRespForTrack(err, track)
+		if err := s.DeleteParamLock(ctx, id, actor); err != nil {
+			return toResp(err)
 		}
-		return Resp{OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
+		return Resp{OK: true}
 	case seg == "audit" && len(parts) == 1 && req.Method == "GET":
 		// 去 project 重构后审计按 pk 查询,两个互斥维度:
 		//   ?card_key=<KEY>  业务卡审计(pk=裸授权码;"*"/"__"前缀为生成/参数占位,跳归一化)
@@ -340,9 +303,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		b, _ := json.Marshal(list)
 		return Resp{OK: true, Message: string(b)}
 	default:
-		if seg == "params" {
-			return toRespForTrack(cerr(CodeBadRequest, "未知管理路由: "+req.Path), track)
-		}
 		return errResp(CodeBadRequest, "未知管理路由: "+req.Path)
 	}
 }
@@ -429,31 +389,6 @@ func adminParts(path string) ([]string, string) {
 		seg = parts[0]
 	}
 	return parts, seg
-}
-
-// configTrackFromAdminRequest 是管理配置接口唯一选轨入口。只有 track 完全缺失才兼容 V2；
-// 空值、非法值、重复值及非法 query 编码都直接拒绝，body 不参与选轨。
-func configTrackFromAdminRequest(req Request) (ConfigTrack, error) {
-	rawQuery := ""
-	if i := strings.Index(req.Path, "?"); i >= 0 {
-		rawQuery = req.Path[i+1:]
-	}
-	values, err := url.ParseQuery(rawQuery)
-	if err != nil {
-		return "", cerr(CodeBadRequest, "query 编码非法")
-	}
-	tracks, present := values["track"]
-	if !present {
-		return ConfigTrackV2, nil
-	}
-	if len(tracks) != 1 {
-		return "", cerr(CodeBadRequest, "track 只能指定一次")
-	}
-	track, err := ParseConfigTrack(tracks[0])
-	if err != nil {
-		return "", cerr(CodeBadRequest, "track 须为 v2")
-	}
-	return track, nil
 }
 
 func parseQuery(req Request) map[string]string {

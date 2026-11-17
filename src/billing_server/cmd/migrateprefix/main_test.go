@@ -178,7 +178,7 @@ func TestMigratePrefixIntegration(t *testing.T) {
 	if c.ParamKeyEnc != pkeA || c.MachineHash != "mh-"+keyA || c.Status != core.StatusBound {
 		t.Errorf("改名卡字段不符: pke=%q mh=%q status=%q", c.ParamKeyEnc, c.MachineHash, c.Status)
 	}
-	if p, err := srv.GetParams(ctx, core.ConfigTrackV2); err != nil || p.Version != 7 || string(p.Payload) != `{"concat":1}` {
+	if p, err := srv.GetParams(ctx); err != nil || p.Version != 7 || string(p.Payload) != `{"concat":1}` {
 		t.Errorf("GetParams: %+v err=%v", p, err)
 	}
 	if n, err := srv.BatchNext(ctx); err != nil || n != 42 {

@@ -54,33 +54,6 @@ func TestValidateTaskInfo(t *testing.T) {
 	}
 }
 
-func TestValidateTaskInfoOptionalModeKeepsLegacyContract(t *testing.T) {
-	for _, mode := range []any{nil, "", "standard", "highlight"} {
-		ti := map[string]any{"band": true, "target": 3.0}
-		if mode != nil {
-			ti["task_mode"] = mode
-		}
-		if err := ValidateTaskInfo(ti); err != nil {
-			t.Fatalf("task_mode=%v 应合法: %v", mode, err)
-		}
-	}
-	for _, mode := range []any{"HIGHLIGHT", "v3", true, 1.0, nil} {
-		ti := map[string]any{"band": true, "target": 3.0, "task_mode": mode}
-		if err := ValidateTaskInfo(ti); err == nil || err.Error() != "task_info.task_mode 须为 standard、highlight 或空字符串" {
-			t.Fatalf("task_mode=%v 错误合约变化: %v", mode, err)
-		}
-	}
-	// 旧字段错误优先级不变，即使同时存在非法 mode。
-	legacy := map[string]any{"band": "yes", "target": 0.0, "task_mode": "bad"}
-	if err := ValidateTaskInfo(legacy); err == nil || err.Error() != "task_info.band 必填且为 bool" {
-		t.Fatalf("旧 band 错误被改变: %v", err)
-	}
-	legacy = map[string]any{"band": true, "target": 1.0, "ver": 3.0, "task_mode": "bad"}
-	if err := ValidateTaskInfo(legacy); err == nil || err.Error() != "task_info.ver 须为字符串" {
-		t.Fatalf("旧 ver 错误被改变: %v", err)
-	}
-}
-
 func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	ti := map[string]any{"band": true, "target": 100.0}
 	legacy := map[string]any{

@@ -214,27 +214,27 @@ func TestStoreBatchSeqBranchesAndConcurrency(t *testing.T) {
 func TestStoreParamsVersionLock(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	if _, found, err := st.getParams(ctx, ConfigTrackV2); err != nil || found {
+	if _, found, err := st.getParams(ctx); err != nil || found {
 		t.Fatalf("未配置应 found=false: found=%v err=%v", found, err)
 	}
 	// 首写(attribute_not_exists 语义)
-	if ok, err := st.casParams(ctx, nil, 1, json.RawMessage(`{"a":1}`), true, ConfigTrackV2); err != nil || !ok {
+	if ok, err := st.casParams(ctx, nil, 1, json.RawMessage(`{"a":1}`), true); err != nil || !ok {
 		t.Fatalf("首写应成功: ok=%v err=%v", ok, err)
 	}
-	row, found, _ := st.getParams(ctx, ConfigTrackV2)
+	row, found, _ := st.getParams(ctx)
 	if !found || row.Version != 1 {
 		t.Fatalf("应读到 version=1: %+v", row)
 	}
 	// 正确基线推进到 v2
-	if ok, _ := st.casParams(ctx, row, 2, json.RawMessage(`{"a":2}`), false, ConfigTrackV2); !ok {
+	if ok, _ := st.casParams(ctx, row, 2, json.RawMessage(`{"a":2}`), false); !ok {
 		t.Fatal("正确基线 CAS 应成功")
 	}
 	// 陈旧基线(v1)写 v3 必败
 	stale := &ParamsRow{Version: 1, Payload: json.RawMessage(`{"a":1}`)}
-	if ok, _ := st.casParams(ctx, stale, 3, json.RawMessage(`{"a":3}`), false, ConfigTrackV2); ok {
+	if ok, _ := st.casParams(ctx, stale, 3, json.RawMessage(`{"a":3}`), false); ok {
 		t.Fatal("陈旧基线 CAS 应失败")
 	}
-	cur, _, _ := st.getParams(ctx, ConfigTrackV2)
+	cur, _, _ := st.getParams(ctx)
 	if cur.Version != 2 {
 		t.Fatalf("应停留在 version=2: %d", cur.Version)
 	}
@@ -247,41 +247,41 @@ func TestStoreParamsHistoryAndExpiry(t *testing.T) {
 	base := time.Now()
 	st, adv := newTestStoreClocked(t, base)
 	ctx := context.Background()
-	if err := st.putParamsHist(ctx, 1, json.RawMessage(`{"x":1}`), "root", st.now().Unix(), ConfigTrackV2); err != nil {
+	if err := st.putParamsHist(ctx, 1, json.RawMessage(`{"x":1}`), "root", st.now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	adv(time.Second)
-	if err := st.putParamsHist(ctx, 2, json.RawMessage(`{"x":2}`), "root", st.now().Unix(), ConfigTrackV2); err != nil {
+	if err := st.putParamsHist(ctx, 2, json.RawMessage(`{"x":2}`), "root", st.now().Unix()); err != nil {
 		t.Fatal(err)
 	}
 	// current 行是 hist 存在的前提(生产上 hist 只在 current CAS 成功后跟写);
 	// paramsHistory 以 current 版本为锚直接寻址,直写历史行的测试须同步落 current。
-	if ok, err := st.casParams(ctx, nil, 2, json.RawMessage(`{"x":2}`), true, ConfigTrackV2); err != nil || !ok {
+	if ok, err := st.casParams(ctx, nil, 2, json.RawMessage(`{"x":2}`), true); err != nil || !ok {
 		t.Fatalf("落 current: ok=%v err=%v", ok, err)
 	}
-	hist, err := st.paramsHistory(ctx, ConfigTrackV2)
+	hist, err := st.paramsHistory(ctx)
 	if err != nil || len(hist) != 2 {
 		t.Fatalf("应有 2 条历史: %v len=%d", err, len(hist))
 	}
 	if hist[0].Version != 2 || hist[1].Version != 1 {
 		t.Fatalf("应按版本倒序: %+v", hist)
 	}
-	d, found, err := st.getParamsHistDetail(ctx, 1, ConfigTrackV2)
+	d, found, err := st.getParamsHistDetail(ctx, 1)
 	if err != nil || !found || string(d.Payload) != `{"x":1}` {
 		t.Fatalf("v1 详情应可读: found=%v payload=%s err=%v", found, d.Payload, err)
 	}
 	// 推进超过 180 天 → 详情按不存在、列表过滤
 	adv(181 * 24 * time.Hour)
-	if _, found, _ := st.getParamsHistDetail(ctx, 1, ConfigTrackV2); found {
+	if _, found, _ := st.getParamsHistDetail(ctx, 1); found {
 		t.Fatal("超 180 天详情应判为不存在")
 	}
 	// 非当前版本(v1)过期即过滤;当前版本(v2)过期触发自愈补记——
 	// 「使用中」版本必须始终在列表中,补记后详情可读且内容与 current 一致
-	hist2, _ := st.paramsHistory(ctx, ConfigTrackV2)
+	hist2, _ := st.paramsHistory(ctx)
 	if len(hist2) != 1 || hist2[0].Version != 2 || hist2[0].Actor != paramsHistRepairActor {
 		t.Fatalf("过期后应只剩自愈补记的当前版本: %+v", hist2)
 	}
-	if d, found, _ := st.getParamsHistDetail(ctx, 2, ConfigTrackV2); !found || string(d.Payload) != `{"x":2}` {
+	if d, found, _ := st.getParamsHistDetail(ctx, 2); !found || string(d.Payload) != `{"x":2}` {
 		t.Fatalf("补记后当前版本详情应可读: found=%v payload=%s", found, d.Payload)
 	}
 }

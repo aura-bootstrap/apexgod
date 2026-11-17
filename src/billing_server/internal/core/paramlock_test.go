@@ -222,7 +222,7 @@ func assertBadRequest(t *testing.T, r core.Resp) {
 // TestParamLockSurvivesCurrentEdits 锁定线取历史版本快照,不随当前线后续编辑/回滚漂移。
 func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), lockPayload(t, 900), "admin", 0, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 900), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	admin := seedAdmin(t, s)
@@ -230,16 +230,16 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 		t.Fatalf("锁 v1: %+v", r)
 	}
 	// 当前线连续改两版,再回滚到版本 1
-	if _, err := s.PutParams(ctx(), lockPayload(t, 1000), "admin", 1, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 1000), "admin", 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutParams(ctx(), lockPayload(t, 1200), "admin", 2, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), lockPayload(t, 1200), "admin", 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RollbackParams(ctx(), 1, "admin", core.ConfigTrackV2); err != nil {
+	if _, err := s.RollbackParams(ctx(), 1, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.GetParamLock(ctx(), 1, core.ConfigTrackV2)
+	d, err := s.GetParamLock(ctx(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	if duration := targetDuration(locked); duration != 900 {
 		t.Fatalf("锁定线快照被污染: target_duration_sec=%v payload=%s", duration, d.Payload)
 	}
-	row, err := s.GetParamsForClient(ctx(), "0.0.0", core.ConfigTrackV2)
+	row, err := s.GetParamsForClient(ctx(), "0.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 
 	route := func(clientVer string) (int64, map[string]any) {
 		t.Helper()
-		row, err := s.GetParamsForClient(ctx(), clientVer, core.ConfigTrackV2)
+		row, err := s.GetParamsForClient(ctx(), clientVer)
 		if err != nil {
 			t.Fatalf("路由 ver=%s: %v", clientVer, err)
 		}
@@ -432,7 +432,7 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	}
 
 	// 锁定线只读:当前线换成新 schema 后,快照仍是旧字节
-	detail, err := s.GetParamLock(ctx(), 1, core.ConfigTrackV2)
+	detail, err := s.GetParamLock(ctx(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	}
 
 	// 锁索引命中但 detail 缺失:V2 回退 current,且不影响其他锁定线。
-	lock2, err := s.CreateParamLock(ctx(), 2, "3.13.0", "admin", core.ConfigTrackV2)
+	lock2, err := s.CreateParamLock(ctx(), 2, "3.13.0", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	if _, err := cli.DEL("fengshen-slicer:params:lock:2"); err != nil {
 		t.Fatal(err)
 	}
-	row, err := s.GetParamsForClient(ctx(), "3.13.0", core.ConfigTrackV2)
+	row, err := s.GetParamsForClient(ctx(), "3.13.0")
 	if err != nil || row.Version != 2 {
 		t.Fatalf("V2 锁 detail 缺失应回退 current: row=%+v err=%v", row, err)
 	}

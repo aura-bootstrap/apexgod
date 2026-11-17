@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	HighlightTrackTraditional = "traditional"
-	HighlightConfigNotFound   = "HIGHLIGHT_CONFIG_NOT_FOUND"
-	HighlightConfigChanged    = "HIGHLIGHT_CONFIG_CHANGED"
+	HighlightConfigNotFound = "HIGHLIGHT_CONFIG_NOT_FOUND"
+	HighlightConfigChanged  = "HIGHLIGHT_CONFIG_CHANGED"
 
 	HighlightAnalysisChainAudioTextV1       = "audio_text_v1"
 	HighlightAnalysisChainAudioTextStreamV1 = "audio_text_stream_v1"
@@ -30,41 +29,7 @@ const (
 	HighlightProviderDeepSeek HighlightProvider = "deepseek"
 )
 
-// HighlightConfigRef 是传统高光执行引用，与 V3 ConfigRef 的字段和语义均不兼容。
-type HighlightConfigRef struct {
-	Track          string `json:"track"`
-	Version        int64  `json:"version"`
-	SHA256         string `json:"sha256"`
-	SecretRevision string `json:"secret_revision"`
-}
-
-func (r HighlightConfigRef) Validate() error {
-	if r.Track != HighlightTrackTraditional {
-		return fmt.Errorf("track 须为 traditional")
-	}
-	if r.Version < 1 {
-		return fmt.Errorf("version 须为正整数")
-	}
-	if !highlightSHA256Pattern.MatchString(r.SHA256) {
-		return fmt.Errorf("sha256 须为 64 位小写十六进制")
-	}
-	if !highlightRevisionPattern.MatchString(r.SecretRevision) {
-		return fmt.Errorf("secret_revision 非法")
-	}
-	return nil
-}
-
-func (r HighlightConfigRef) Equal(other HighlightConfigRef) bool {
-	return r.Track == other.Track && r.Version == other.Version &&
-		r.SHA256 == other.SHA256 && r.SecretRevision == other.SecretRevision
-}
-
-var (
-	highlightSHA256Pattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	highlightRevisionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	highlightIDPattern       = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	highlightModelPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
-)
+var highlightSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // HighlightConfig 只含可公开下发的执行参数。秘密材料与 SecretARN 永远不属于该结构。
 type HighlightConfig struct {
@@ -537,53 +502,4 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 		return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
 	}
 	return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光配置版本不存在")
-}
-
-// HighlightExecutionSnapshot 是配置版本与精确秘密修订的组合读结果。
-type HighlightExecutionSnapshot struct {
-	Config          HighlightConfig    `json:"config"`
-	ConfigRef       HighlightConfigRef `json:"config_ref"`
-	SecretARN       string             `json:"secret_arn"`
-	SecretVersionID string             `json:"secret_version_id"`
-}
-
-// ResolveHighlightExecution 按 ConfigRef 钉住配置哈希与秘密修订;ref 为 nil 取当前指针。
-// 哈希/修订不匹配一律报错,绝不回落当前线;秘密管理功能的不可变回归契约依赖此读路径。
-func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightConfigRef) (*HighlightExecutionSnapshot, error) {
-	if ref != nil {
-		if err := ref.Validate(); err != nil {
-			return nil, cerr(CodeBadRequest, "HighlightConfigRef 非法: "+err.Error())
-		}
-	}
-	version := int64(0)
-	if ref != nil {
-		version = ref.Version
-	}
-	snapshot, err := s.GetHighlightConfig(ctx, version)
-	if err != nil {
-		return nil, err
-	}
-	if snapshot.Version < 1 {
-		return nil, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
-	}
-	if ref != nil && snapshot.SHA256 != ref.SHA256 {
-		return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
-	}
-	var secret *highlightSecretRevision
-	if ref == nil {
-		secret, err = s.highlightCurrentSecret(ctx, snapshot.Config.Provider)
-	} else {
-		secret, err = s.highlightExactSecret(ctx, snapshot.Config.Provider, ref.SecretRevision)
-	}
-	if err != nil {
-		return nil, err
-	}
-	actualRef := HighlightConfigRef{Track: HighlightTrackTraditional, Version: snapshot.Version, SHA256: snapshot.SHA256, SecretRevision: secret.Revision}
-	if ref != nil {
-		actualRef = *ref
-	}
-	return &HighlightExecutionSnapshot{
-		Config: snapshot.Config, ConfigRef: actualRef,
-		SecretARN: secret.SecretARN, SecretVersionID: secret.SecretVersionID,
-	}, nil
 }

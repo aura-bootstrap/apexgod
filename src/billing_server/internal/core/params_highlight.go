@@ -8,10 +8,9 @@ import (
 	"fmt"
 )
 
-// highlight 域并入传统轨道(v2) params payload：高光配置与导出时长策略和其余参数共用
+// highlight 域并入传统 params payload：高光配置与导出时长策略和其余参数共用
 // 一个 JSON、一条历史与一把乐观锁，版本管理由既有 params 路由统一承担。客户端
-// CoreProfile.Highlight 早已声明同构的 analysis/scoring 子域。秘密材料仍只走
-// highlight-secret，永不进入 payload。
+// CoreProfile.Highlight 早已声明同构的 analysis/scoring 子域。秘密材料永不进入 payload。
 const highlightDomainKey = "highlight"
 
 // highlightLegacyWireFields 是只读历史 wire 字段。HighlightConfig 仍保留它们,因为
@@ -239,13 +238,13 @@ func (s *Server) highlightParamsSnapshot(ctx context.Context, version int64) (*h
 	var payload json.RawMessage
 	snapshot := highlightParamsSnapshot{}
 	if version == 0 {
-		row, found, err := s.store.getParams(ctx, ConfigTrackV2)
+		row, found, err := s.store.getParams(ctx)
 		if err != nil || !found {
 			return nil, err
 		}
 		payload, snapshot.version = row.Payload, row.Version
 	} else {
-		detail, err := s.GetParamsHistoryDetail(ctx, version, ConfigTrackV2)
+		detail, err := s.GetParamsHistoryDetail(ctx, version)
 		if err != nil {
 			var coded *codedError
 			if errors.As(err, &coded) && coded.code == CodeBadRequest {

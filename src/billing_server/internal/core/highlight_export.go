@@ -23,11 +23,6 @@ type HighlightExportPolicy struct {
 	Schema                int                   `json:"schema"`
 	ExportDurationSeconds ExportDurationSeconds `json:"export_duration_seconds"`
 }
-type HighlightExportPolicyRef struct {
-	Kind    string `json:"kind"`
-	Version int64  `json:"version"`
-	SHA256  string `json:"sha256"`
-}
 type HighlightExportPolicyVersion struct {
 	Version int64                 `json:"version"`
 	SHA256  string                `json:"sha256"`

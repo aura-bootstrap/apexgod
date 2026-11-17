@@ -20,9 +20,7 @@ case "$runtime" in
     : "${ADMIN_ROOT_PASSWORD:=qweasdzx}"
     : "${SESSION_KEY:=fedcba9876543210fedcba9876543210}"
     : "${MASTER_KEY:=0123456789abcdef0123456789abcdef}"
-    : "${VOLCANO_HIGHLIGHT_SECRET_ARN:=sandbox:highlight-volcano}"
-    : "${DEEPSEEK_HIGHLIGHT_SECRET_ARN:=sandbox:highlight-deepseek}"
-    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY VOLCANO_HIGHLIGHT_SECRET_ARN DEEPSEEK_HIGHLIGHT_SECRET_ARN
+    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY
     go run ./cmd/mktables
     go run ./cmd/backfillcardindex --apply
     exec go run ./cmd/devlocal
@@ -67,15 +65,7 @@ if [ "${1:-}" = "--first" ]; then
   master_key=${MASTER_KEY:-$(ssm_get master-key)}
   if [ -n "$root_pw" ] && [ -n "$session_key" ] && [ -n "$master_key" ]; then
     say "机密已从 SSM($SSM_PREFIX)读取,免交互 sam deploy"
-    # sam 拒绝 "Key=" 形式的空值 override;模板对两项 ARN 已有 Default '',
-    # 故 bootstrap 阶段省略不传,回填阶段才追加。
     overrides=("AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key")
-    if [[ -n "${VOLCANO_HIGHLIGHT_SECRET_ARN:-}" ]]; then
-      overrides+=("VolcanoHighlightSecretArn=$VOLCANO_HIGHLIGHT_SECRET_ARN")
-    fi
-    if [[ -n "${DEEPSEEK_HIGHLIGHT_SECRET_ARN:-}" ]]; then
-      overrides+=("DeepSeekHighlightSecretArn=$DEEPSEEK_HIGHLIGHT_SECRET_ARN")
-    fi
     sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
       --capabilities CAPABILITY_IAM --region "$REGION" \
       --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \

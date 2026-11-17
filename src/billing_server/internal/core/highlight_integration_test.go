@@ -12,22 +12,17 @@ import (
 
 	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
-	"fengshen-slicer/billingserver/testsupport"
 )
 
 const (
-	highlightVolcanoARN  = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:traditional-highlight-volcano"
-	highlightDeepSeekARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:traditional-highlight-deepseek"
-
-	// 模型直连五字段已从下发面删除,DefaultHighlightConfig 不再带它们。仍走云端直连的
-	// 旧客户端路径(resolve/score + 秘密)由锁定线冻结的历史快照承载,故这些用例必须显式
-	// 种入历史 wire 值,不能依赖默认值。
+	// 模型直连五字段已从下发面删除,DefaultHighlightConfig 不再带它们。历史快照仍带
+	// 只读历史 wire,故这些用例必须显式种入历史值,不能依赖默认值。
 	legacyHighlightProvider = core.HighlightProviderVolcano
 	legacyHighlightBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
 	legacyHighlightModel    = "doubao-vision-pro-32k"
 )
 
-// legacyCloudHighlightConfig 是断代删除前签发的云端直连档位,只用于旧客户端路径用例。
+// legacyCloudHighlightConfig 是断代删除前签发的云端直连档位,只用于历史快照用例。
 func legacyCloudHighlightConfig() core.HighlightConfig {
 	cfg := core.DefaultHighlightConfig()
 	cfg.Provider = legacyHighlightProvider
@@ -37,7 +32,7 @@ func legacyCloudHighlightConfig() core.HighlightConfig {
 	return cfg
 }
 
-// seedHighlightParamsVersion 把带 scoring 的历史档位以原始字节种进传统 params 库。
+// seedHighlightParamsVersion 把带 scoring 的历史档位以原始字节种进 params 库。
 // 新写入面已拒绝这五个字段,历史档位只能像线上那样绕过 completeParamsPayload 种入,
 // 由 highlightConfigFromDomain 的 scoring 只读分支解析。
 func seedHighlightParamsVersion(t *testing.T, s *core.Server, cfg core.HighlightConfig, version int64) core.HighlightConfigVersion {
@@ -80,7 +75,7 @@ func highlightParamsPayload(t *testing.T, cfg core.HighlightConfig) json.RawMess
 
 func saveHighlightConfig(t *testing.T, s *core.Server, cfg core.HighlightConfig, base int64) core.HighlightConfigVersion {
 	t.Helper()
-	version, err := s.PutParams(context.Background(), highlightParamsPayload(t, cfg), "root", base, core.ConfigTrackV2)
+	version, err := s.PutParams(context.Background(), highlightParamsPayload(t, cfg), "root", base)
 	if err != nil {
 		t.Fatalf("保存高光配置 base=%d: %v", base, err)
 	}
@@ -91,38 +86,13 @@ func saveHighlightConfig(t *testing.T, s *core.Server, cfg core.HighlightConfig,
 	return saved
 }
 
-func configureHighlightSecrets(s *core.Server) *testsupport.SecretStore {
-	secrets := testsupport.NewSecretStore()
-	s.ConfigureHighlightSecrets(secrets, highlightVolcanoARN, highlightDeepSeekARN)
-	return secrets
-}
-
-func highlightSecretARN(provider core.HighlightProvider) string {
-	if provider == core.HighlightProviderDeepSeek {
-		return highlightDeepSeekARN
-	}
-	return highlightVolcanoARN
-}
-
-func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
+func TestHighlightImmutableConfigAndDirectAddressing(t *testing.T) {
 	recorder := &highlightOperationRecorder{}
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
-	configureHighlightSecrets(s)
 
 	v1 := seedHighlightParamsVersion(t, s, legacyCloudHighlightConfig(), 1)
 	if v1.Version != 1 || len(v1.SHA256) != 64 {
 		t.Fatalf("unexpected first version: %+v", v1)
-	}
-	provider := legacyHighlightProvider
-	if _, err := s.SetHighlightSecret(context.Background(), provider, "highlight-key-one", "root"); err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.ResolveHighlightExecution(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.ConfigRef.Version != 1 || first.SecretVersionID != "version-1" || first.SecretARN != highlightSecretARN(provider) {
-		t.Fatalf("first execution did not pin exact metadata: %+v", first)
 	}
 
 	updated := legacyCloudHighlightConfig()
@@ -131,24 +101,16 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 	if v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("second immutable version is invalid: %+v", v2)
 	}
-	if _, err := s.PutParams(context.Background(), highlightParamsPayload(t, updated), "root", 0, core.ConfigTrackV2); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
+	if _, err := s.PutParams(context.Background(), highlightParamsPayload(t, updated), "root", 0); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("stale base_version must conflict: %v", err)
-	}
-	status, err := s.SetHighlightSecret(context.Background(), provider, "highlight-key-two", "root")
-	if err != nil || !status.IsSet || status.MaskedKey != "********" {
-		t.Fatalf("replacement status leaked or failed: status=%+v err=%v", status, err)
-	}
-	second, err := s.ResolveHighlightExecution(context.Background(), nil)
-	if err != nil || second.ConfigRef.Version != 2 || second.SecretVersionID != "version-2" || second.Config.MinHighlightScore != 0.75 {
-		t.Fatalf("current pointers must select v2/version-2: execution=%+v err=%v", second, err)
 	}
 
 	recorder.reset()
-	old, err := s.ResolveHighlightExecution(context.Background(), &first.ConfigRef)
-	if err != nil || old.ConfigRef != first.ConfigRef || old.SecretVersionID != "version-1" || old.Config.MinHighlightScore != 0.70 {
-		t.Fatalf("current rotation changed an old execution: old=%+v err=%v", old, err)
+	old, err := s.GetHighlightConfig(context.Background(), 1)
+	if err != nil || old.Version != 1 || old.SHA256 != v1.SHA256 || old.Config.MinHighlightScore != 0.70 {
+		t.Fatalf("current edit changed an old version: old=%+v err=%v", old, err)
 	}
-	history, err := s.ParamsHistory(context.Background(), core.ConfigTrackV2)
+	history, err := s.ParamsHistory(context.Background())
 	if err != nil || len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 {
 		t.Fatalf("highlight history is not direct and immutable: history=%+v err=%v", history, err)
 	}
@@ -156,54 +118,21 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 		t.Fatalf("highlight reads must use direct keys without Scan: Scan=%d GetItem=%d", recorder.count("Scan"), recorder.count("GetItem"))
 	}
 
-	badHash := first.ConfigRef
-	badHash.SHA256 = strings.Repeat("0", 64)
-	if _, err := s.ResolveHighlightExecution(context.Background(), &badHash); err == nil || !strings.Contains(err.Error(), core.HighlightConfigChanged) {
-		t.Fatalf("hash mismatch must not fall back to current: %v", err)
+	if _, err := s.GetHighlightConfig(context.Background(), 99); err == nil || !strings.Contains(err.Error(), core.HighlightConfigNotFound) {
+		t.Fatalf("missing version must fail closed: %v", err)
 	}
-	badRevision := first.ConfigRef
-	badRevision.SecretRevision = strings.Repeat("a", 32)
-	if _, err := s.ResolveHighlightExecution(context.Background(), &badRevision); err == nil || !strings.Contains(err.Error(), core.HighlightConfigNotFound) {
-		t.Fatalf("missing secret revision must not fall back to current: %v", err)
-	}
-
-	cleared, err := s.ClearHighlightSecret(context.Background(), provider, "root")
-	if err != nil || cleared.IsSet || cleared.MaskedKey != "" {
-		t.Fatalf("clear must only clear the current pointer: status=%+v err=%v", cleared, err)
-	}
-	if _, err := s.ResolveHighlightExecution(context.Background(), nil); err == nil {
-		t.Fatal("new execution must fail after the current secret pointer is cleared")
-	}
-	if _, err := s.ResolveHighlightExecution(context.Background(), &first.ConfigRef); err != nil {
-		t.Fatalf("clearing current must not delete an old exact revision: %v", err)
-	}
-	statuses, err := s.HighlightSecretStatuses(context.Background())
-	clearedStatus := statuses.Volcano
-	if provider == core.HighlightProviderDeepSeek {
-		clearedStatus = statuses.DeepSeek
-	}
-	if err != nil || clearedStatus.IsSet || clearedStatus.MaskedKey != "" {
-		t.Fatalf("cleared status is invalid: %+v err=%v", statuses, err)
-	}
-	wire, _ := json.Marshal(statuses)
-	for _, forbidden := range []string{"highlight-key-one", "highlight-key-two", "high", highlightVolcanoARN, highlightDeepSeekARN, "version-1", "version-2", "secret_arn", "secret_version_id"} {
-		if strings.Contains(string(wire), forbidden) {
-			t.Fatalf("public secret status contains %q: %s", forbidden, wire)
-		}
+	if _, err := s.GetHighlightConfig(context.Background(), -1); err == nil || !strings.Contains(err.Error(), core.CodeBadRequest) {
+		t.Fatalf("negative version must be rejected: %v", err)
 	}
 }
 
-func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T) {
+func TestHighlightAdminSaveDropsModelDirectFields(t *testing.T) {
 	s := testutil.NewServer(t)
-	configureHighlightSecrets(s)
 	ctx := context.Background()
 	cfg := legacyCloudHighlightConfig()
 	cfg.BaseURL = "http://127.0.0.1:11434/historical/v1"
 	seedHighlightParamsVersion(t, s, cfg, 1)
-	if _, err := s.SetHighlightSecret(ctx, cfg.Provider, "historical-secret", "root"); err != nil {
-		t.Fatal(err)
-	}
-	before, err := s.ResolveHighlightExecution(ctx, nil)
+	before, err := s.GetHighlightConfig(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,11 +141,11 @@ func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T
 		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"volcano","model":"updated-model","timeout_sec":42}}}`,
 		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","analysis":{"provider":"volcano"}}}`,
 	} {
-		if _, err := s.PutParams(ctx, json.RawMessage(payload), "root", 1, core.ConfigTrackV2); err == nil {
+		if _, err := s.PutParams(ctx, json.RawMessage(payload), "root", 1); err == nil {
 			t.Fatalf("模型直连字段被接受: %s", payload)
 		}
 	}
-	version, err := s.PutParams(ctx, highlightParamsPayload(t, core.DefaultHighlightConfig()), "root", 1, core.ConfigTrackV2)
+	version, err := s.PutParams(ctx, highlightParamsPayload(t, core.DefaultHighlightConfig()), "root", 1)
 	if err != nil {
 		t.Fatalf("统一保存失败: %v", err)
 	}
@@ -225,13 +154,9 @@ func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T
 		saved.Config.Model != "" || saved.Config.TimeoutSec != 0 || saved.Config.VisionEnabled {
 		t.Fatalf("新档位仍带模型直连字段: %+v err=%v", saved, err)
 	}
-	after, err := s.ResolveHighlightExecution(ctx, &before.ConfigRef)
-	if err != nil || after.ConfigRef != before.ConfigRef || after.SecretVersionID != before.SecretVersionID || after.Config != before.Config {
-		t.Fatalf("old execution or secret changed: %+v err=%v", after, err)
-	}
-	statuses, err := s.HighlightSecretStatuses(ctx)
-	if err != nil || !statuses.Volcano.IsSet {
-		t.Fatalf("config save cleared secret: %+v err=%v", statuses, err)
+	after, err := s.GetHighlightConfig(ctx, 1)
+	if err != nil || after.SHA256 != before.SHA256 || after.Config != before.Config {
+		t.Fatalf("new save rewrote old config history: %+v err=%v", after, err)
 	}
 	current, err := s.GetHighlightConfig(ctx, 0)
 	if err != nil || current.Version != 2 || current.SHA256 != saved.SHA256 {
@@ -259,7 +184,7 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			version, err := s.PutParams(context.Background(), payload, "concurrent-admin", 1, core.ConfigTrackV2)
+			version, err := s.PutParams(context.Background(), payload, "concurrent-admin", 1)
 			results <- result{version: version, err: err}
 		}()
 	}
@@ -286,15 +211,14 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 	if err != nil || current.Version != 2 {
 		t.Fatalf("CAS 后 current 错误: current=%+v err=%v", current, err)
 	}
-	history, err := s.ParamsHistory(context.Background(), core.ConfigTrackV2)
+	history, err := s.ParamsHistory(context.Background())
 	if err != nil || len(history) != 2 {
 		t.Fatalf("CAS 冲突不得产生额外历史: history=%+v err=%v", history, err)
 	}
 }
 
-func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
+func TestHighlightAdminHTTPPermissionCASAndValidation(t *testing.T) {
 	s := testutil.NewServer(t)
-	configureHighlightSecrets(s)
 	testutil.SeedUser(t, s, "root", "test-root-password", core.RoleRoot)
 	token := testutil.LoginToken(t, s, "root", "test-root-password")
 	callAdmin := func(method, path string, body any, auth string) core.Resp {
@@ -306,14 +230,14 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		return s.HandleRequest(context.Background(), core.Request{Method: method, Path: path, Body: raw, SourceIP: "10.91.0.1", AuthHeader: auth})
 	}
 
-	unauthorized := callAdmin("GET", "/admin/params?track=v2", nil, "")
+	unauthorized := callAdmin("GET", "/admin/params", nil, "")
 	if unauthorized.OK || unauthorized.Code != core.CodeUnauthorized {
 		t.Fatalf("highlight admin route requires a session: %+v", unauthorized)
 	}
 	bearer := "Bearer " + token
 	putHighlight := func(domain map[string]any, base int64) core.Resp {
 		t.Helper()
-		return callAdmin("PUT", "/admin/params?track=v2", map[string]any{"payload": map[string]any{"highlight": domain}, "base_version": base}, bearer)
+		return callAdmin("PUT", "/admin/params", map[string]any{"payload": map[string]any{"highlight": domain}, "base_version": base}, bearer)
 	}
 	newDomain := func() map[string]any {
 		t.Helper()
@@ -375,9 +299,13 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		want   func(core.HighlightConfig) bool
 	}{
 		{"missing chain", func(domain map[string]any) { delete(domain, "analysis_chain") },
-			func(cfg core.HighlightConfig) bool { return cfg.AnalysisChain == core.HighlightAnalysisChainAudioTextStreamV1 }},
+			func(cfg core.HighlightConfig) bool {
+				return cfg.AnalysisChain == core.HighlightAnalysisChainAudioTextStreamV1
+			}},
 		{"stale schema", func(domain map[string]any) { domain["audio_feature_schema"] = "audio_features_v2" },
-			func(cfg core.HighlightConfig) bool { return cfg.AudioFeatureSchema == core.HighlightAudioFeatureSchemaV1 }},
+			func(cfg core.HighlightConfig) bool {
+				return cfg.AudioFeatureSchema == core.HighlightAudioFeatureSchemaV1
+			}},
 	} {
 		domain := newDomain()
 		test.mutate(domain)
@@ -390,48 +318,17 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 			t.Fatalf("%s 补全/收敛结果错误: %+v %v", test.name, saved, err)
 		}
 	}
-	wrongProviderField := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"provider": "volcano", "key": "s3cr-highlight-key"}, bearer)
-	if wrongProviderField.OK || wrongProviderField.Code != core.CodeBadRequest {
-		t.Fatalf("V3 provider field must not address highlight secrets: %+v", wrongProviderField)
+	// 秘密材料永不进入 payload:管理 GET 响应不得出现 api_key 一类键。
+	wire, _ := json.Marshal(callAdmin("GET", "/admin/params", nil, bearer))
+	if strings.Contains(string(wire), "api_key") {
+		t.Fatalf("admin GET leaked secret-shaped field: %s", wire)
 	}
-	const audioTextKey = "s3cr-audio-text-9Z8"
-	provider := legacyHighlightProvider
-	set := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": provider, "key": audioTextKey}, bearer)
-	if !set.OK || !set.IsSet || set.MaskedKey != "********" {
-		t.Fatalf("set highlight secret over HTTP: %+v", set)
-	}
-	for _, response := range []core.Resp{
-		set,
-		callAdmin("GET", "/admin/params/highlight-secret", nil, bearer),
-		callAdmin("GET", "/admin/params?track=v2", nil, bearer),
-	} {
-		wire, _ := json.Marshal(response)
-		for _, forbidden := range []string{audioTextKey, "s3cr", "9Z8", highlightVolcanoARN, highlightDeepSeekARN, "version-1", "secret_arn", "secret_version_id", "api_key"} {
-			if strings.Contains(string(wire), forbidden) {
-				t.Fatalf("admin GET/PUT leaked %q: %s", forbidden, wire)
-			}
-		}
-	}
-	history := callAdmin("GET", "/admin/params/history?track=v2", nil, bearer)
+	history := callAdmin("GET", "/admin/params/history", nil, bearer)
 	if !history.OK || !strings.Contains(history.Message, `"version":1`) {
 		t.Fatalf("highlight history route failed: %+v", history)
 	}
-	detail := callAdmin("GET", "/admin/params/history/1?track=v2", nil, bearer)
+	detail := callAdmin("GET", "/admin/params/history/1", nil, bearer)
 	if !detail.OK || detail.ParamVersion != 1 {
 		t.Fatalf("highlight history detail route failed: %+v", detail)
-	}
-	// 模型直连字段已下线:新档位不再带 provider。云端秘密轮换只服务锁定线冻结的历史快照,
-	// 且不得改写任何已入库历史。
-	rotated := callAdmin("PUT", "/admin/params/highlight-secret", map[string]any{"highlight_provider": legacyHighlightProvider, "key": "new-volcano-cloud-key"}, bearer)
-	if !rotated.OK || !rotated.IsSet {
-		t.Fatalf("rotate historical provider secret: %+v", rotated)
-	}
-	detailAgain := callAdmin("GET", "/admin/params/history/1?track=v2", nil, bearer)
-	if !detailAgain.OK || detailAgain.Message != detail.Message {
-		t.Fatal("secret rotation rewrote old config history")
-	}
-	cleared := callAdmin("POST", "/admin/params/highlight-secret/clear", map[string]any{"highlight_provider": provider}, bearer)
-	if !cleared.OK || cleared.IsSet || cleared.MaskedKey != "" {
-		t.Fatalf("clear highlight current pointer over HTTP: %+v", cleared)
 	}
 }

@@ -91,17 +91,6 @@ func ValidateTaskInfo(ti map[string]any) error {
 			}
 		}
 	}
-	// task_mode 在传统 V2 task_info 中可选。缺失和空字符串均保持旧客户端的
-	// standard 语义；校验放在全部旧字段之后，避免改变既有错误优先级与文案。
-	if raw, present := ti["task_mode"]; present {
-		mode, isString := raw.(string)
-		if !isString {
-			return fmt.Errorf("task_info.task_mode 须为 standard、highlight 或空字符串")
-		}
-		if mode != "" && mode != "standard" && mode != "highlight" {
-			return fmt.Errorf("task_info.task_mode 须为 standard、highlight 或空字符串")
-		}
-	}
 	return nil
 }
 

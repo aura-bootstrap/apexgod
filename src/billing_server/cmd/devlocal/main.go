@@ -5,39 +5,17 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"fengshen-slicer/billingserver/internal/core"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
-
-type memoryProviderSecrets struct {
-	mu       sync.Mutex
-	versions map[string]int
-}
-
-func (s *memoryProviderSecrets) PutSecretValue(_ context.Context, input *secretsmanager.PutSecretValueInput, _ ...func(*secretsmanager.Options)) (*secretsmanager.PutSecretValueOutput, error) {
-	if input == nil || input.SecretId == nil || input.SecretString == nil {
-		return nil, fmt.Errorf("secret id and value are required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.versions == nil {
-		s.versions = make(map[string]int)
-	}
-	s.versions[*input.SecretId]++
-	version := fmt.Sprintf("sandbox-%d", s.versions[*input.SecretId])
-	return &secretsmanager.PutSecretValueOutput{ARN: input.SecretId, VersionId: aws.String(version)}, nil
-}
 
 func main() {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")), "test") {
@@ -47,11 +25,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
-	secrets := &memoryProviderSecrets{}
-	srv.ConfigureHighlightSecrets(secrets,
-		envOr("VOLCANO_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-volcano"),
-		envOr("DEEPSEEK_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-deepseek"),
-	)
 	if err := srv.EnsureRoot(context.Background()); err != nil {
 		log.Printf("devlocal: 种入 root 跳过/失败: %v", err)
 	}

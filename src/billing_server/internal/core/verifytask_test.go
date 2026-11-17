@@ -34,7 +34,7 @@ const (
 // params 段区间按卡收窄(泄露溯源水印):仍在配置区间内,窄于等于原区间。
 func TestVerifyTaskRoundTrip(t *testing.T) {
 	s := testutil.NewServer(t)
-	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s)
@@ -238,7 +238,7 @@ func TestVerifyTaskRateLimitSplit(t *testing.T) {
 	s := testutil.NewServer(t)
 	// Keep all requests in one rate-limit window even on a slow local database.
 	testutil.FixNow(s, time.Now())
-	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0, core.ConfigTrackV2); err != nil {
+	if _, err := s.PutParams(ctx(), currentParamsJSON(t, 3600), "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	key := newCard(t, s)

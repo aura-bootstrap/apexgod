@@ -316,16 +316,16 @@ func TestMigrateRedimoIntegration(t *testing.T) {
 		t.Errorf("审计 ts 内嵌不符: %v", alAll[0]["ts"])
 	}
 	// 参数当前态/历史/详情
-	p, err := srv.GetParams(ctx, core.ConfigTrackV2)
+	p, err := srv.GetParams(ctx)
 	if err != nil || p.Version != 7 || string(p.Payload) != `{"concat":1}` {
 		t.Errorf("GetParams: %+v err=%v", p, err)
 	}
-	hist, err := srv.ParamsHistory(ctx, core.ConfigTrackV2)
+	hist, err := srv.ParamsHistory(ctx)
 	// 迁移态 current=v7 但无 v7 历史行(存量断口)→ 列表自愈补记 v7 在前
 	if err != nil || len(hist) != 3 || hist[0].Version != 7 || hist[1].Version != 6 {
 		t.Errorf("ParamsHistory: %+v err=%v(新→旧,自愈补记的 v7 在前)", hist, err)
 	}
-	d6, err := srv.GetParamsHistoryDetail(ctx, 6, core.ConfigTrackV2)
+	d6, err := srv.GetParamsHistoryDetail(ctx, 6)
 	if err != nil || string(d6.Payload) != `{"v":6}` {
 		t.Errorf("GetParamsHistoryDetail(6): %+v err=%v", d6, err)
 	}

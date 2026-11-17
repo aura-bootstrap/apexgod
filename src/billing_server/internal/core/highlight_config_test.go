@@ -250,30 +250,6 @@ func TestHighlightDomainEntersTraditionalPayloadOnly(t *testing.T) {
 	}
 }
 
-func TestHighlightConfigRefIsNotV3ConfigRef(t *testing.T) {
-	ref := HighlightConfigRef{Track: HighlightTrackTraditional, Version: 7, SHA256: strings.Repeat("a", 64), SecretRevision: "revision-1"}
-	if err := ref.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	for _, invalid := range []HighlightConfigRef{
-		{Track: "v3", Version: 7, SHA256: ref.SHA256, SecretRevision: ref.SecretRevision},
-		{Track: ref.Track, Version: 0, SHA256: ref.SHA256, SecretRevision: ref.SecretRevision},
-		{Track: ref.Track, Version: 7, SHA256: strings.Repeat("A", 64), SecretRevision: ref.SecretRevision},
-		{Track: ref.Track, Version: 7, SHA256: ref.SHA256, SecretRevision: "../current"},
-	} {
-		if err := invalid.Validate(); err == nil {
-			t.Fatalf("非法 HighlightConfigRef 被接受: %+v", invalid)
-		}
-	}
-	highlightWire, _ := json.Marshal(ref)
-	if string(highlightWire) != `{"track":"traditional","version":7,"sha256":"`+ref.SHA256+`","secret_revision":"revision-1"}` {
-		t.Fatalf("高光 ref wire 错误: %s", highlightWire)
-	}
-	if HighlightSecretMask != "********" || strings.Contains(HighlightSecretMask, "abcd") {
-		t.Fatal("高光状态掩码必须为纯星号")
-	}
-}
-
 func TestStreamHighlightConfigDefaultsAndFieldPresenceMerge(t *testing.T) {
 	cfg := DefaultStreamHighlightConfig()
 	canonical, hash, err := CanonicalHighlightConfig(cfg)
