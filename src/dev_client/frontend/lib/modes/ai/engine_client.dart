@@ -383,6 +383,8 @@ class EngineClient {
     }
   }
 
+  void closeEvents() => _eventsHttp.close();
+
   Future<void> dispose() => _disposal ??= _stopSidecar();
 
   Future<void> _stopSidecar() async {

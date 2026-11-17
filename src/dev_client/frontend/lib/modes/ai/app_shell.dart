@@ -90,7 +90,7 @@ class AppShell extends StatelessWidget {
           );
     return Scaffold(
       body: Column(children: [
-        const _V3TitleBar(),
+        const _TitleBar(),
         Expanded(child: content),
         _StatusBar(
           state: state,
@@ -365,73 +365,134 @@ class _UsageBadgeState extends State<_UsageBadge>
 Widget _usageBadge(String label, double value, AppTokens t) =>
     _UsageBadge(label, value, t);
 
-class _V3TitleBar extends StatelessWidget {
-  const _V3TitleBar();
+/// 自定义标题栏:融合主题色,品牌 + 版本徽章 + 窗口按钮,可拖拽/双击最大化。
+/// 与用户版同构;开发版无授权体系,不展示授权徽章。
+class _TitleBar extends StatelessWidget {
+  const _TitleBar();
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Container(
       height: 44,
-      color: t.surface,
-      child: Row(children: [
-        Expanded(
-          child: DragToMoveArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: const ThemedLogo(size: 20),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border(bottom: BorderSide(color: t.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: DragToMoveArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: const ThemedLogo(size: 20),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      '峰神引擎-挂载生成器',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.primarySoft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        '开发版 v$kAppVersion',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: t.primaryInk,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 9),
-                Flexible(
-                  child: Text('峰神引擎-挂载生成器',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.ink)),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: t.primarySoft, borderRadius: BorderRadius.circular(20)),
-                  child: Text('开发版 v$kAppVersion', style: TextStyle(fontSize: 10, color: t.primaryInk)),
-                ),
-              ]),
+              ),
             ),
           ),
-        ),
-        _WindowButton(icon: Icons.remove, onTap: () => windowManager.minimize()),
-        _WindowButton(
-          icon: Icons.crop_square,
-          onTap: () async {
-            if (await windowManager.isMaximized()) {
-              await windowManager.unmaximize();
-            } else {
-              await windowManager.maximize();
-            }
-          },
-        ),
-        _WindowButton(icon: Icons.close, danger: true, onTap: () => windowManager.close()),
-      ]),
+          _WinBtn(
+            icon: Icons.remove,
+            tooltip: '最小化',
+            onTap: () => windowManager.minimize(),
+          ),
+          _WinBtn(
+            icon: Icons.crop_square,
+            onTap: () async {
+              if (await windowManager.isMaximized()) {
+                windowManager.unmaximize();
+              } else {
+                windowManager.maximize();
+              }
+            },
+          ),
+          _WinBtn(
+            icon: Icons.close,
+            danger: true,
+            onTap: () => windowManager.close(),
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _WindowButton extends StatelessWidget {
+class _WinBtn extends StatefulWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool danger;
-  const _WindowButton({required this.icon, required this.onTap, this.danger = false});
+  final String? tooltip;
+  const _WinBtn({
+    required this.icon,
+    required this.onTap,
+    this.danger = false,
+    this.tooltip,
+  });
+
+  @override
+  State<_WinBtn> createState() => _WinBtnState();
+}
+
+class _WinBtnState extends State<_WinBtn> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 42,
+    final t = context.tokens;
+    final dangerHover = widget.danger && _hover;
+    final btn = Container(
+      width: 46,
       height: 44,
-      child: IconButton(
-        tooltip: danger ? '关闭' : null,
-        onPressed: onTap,
-        icon: Icon(icon, size: 16, color: danger ? context.tokens.danger : context.tokens.dim),
+      color: dangerHover
+          ? const Color(0xFFE81123)
+          : (_hover ? t.primarySoft : Colors.transparent),
+      child: Icon(
+        widget.icon,
+        size: 16,
+        color: dangerHover ? Colors.white : t.dim,
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: widget.tooltip != null
+            ? Tooltip(message: widget.tooltip!, child: btn)
+            : btn,
       ),
     );
   }

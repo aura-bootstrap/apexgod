@@ -129,9 +129,10 @@ class _AiRootState extends State<AiRoot> {
     if (_tornDown) return;
     _tornDown = true;
     state.removeListener(_onFFmpegPhase);
-    final subscriptionsClosed = state.close();
+    final activityStopped = state.shutdown();
+    // 空闲 SSE 的取消可能永不完成，先断开 http 并做有界等待。
     await client.dispose();
-    await subscriptionsClosed;
+    await activityStopped;
     state.dispose();
   }
 
@@ -150,7 +151,15 @@ class _AiRootState extends State<AiRoot> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     if (booting) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text('正在启动引擎…', style: TextStyle(fontSize: 12.5, color: t.dim)),
+          ]),
+        ),
+      );
     }
     if (bootError != null) {
       return Scaffold(
@@ -161,12 +170,14 @@ class _AiRootState extends State<AiRoot> {
             Text('引擎连接失败',
                 style: TextStyle(
                     fontSize: 17, fontWeight: FontWeight.w700, color: t.ink)),
+            const SizedBox(height: 8),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.symmetric(horizontal: 60),
               child: Text(bootError!,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12.5, color: t.dim)),
             ),
+            const SizedBox(height: 18),
             FilledButton(onPressed: _boot, child: const Text('重试')),
           ]),
         ),
@@ -185,10 +196,12 @@ class _AiRootState extends State<AiRoot> {
         return AppShell(
           state: state,
           currentNav: nav,
+          // 切页兜底同步:任务/运行页进度除 SSE 实时刷新外,切入时再对一次账
           onNav: (id) {
             setState(() => nav = id);
             if (id == 'tasks' || id == 'run') {
               state.refreshTasks().catchError((_) {});
+              state.refreshRunState().catchError((_) => false);
             }
             if (id == 'templates' || id == 'generation' || id == 'versions') {
               state.refreshTemplates().catchError((_) {});

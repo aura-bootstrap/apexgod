@@ -708,21 +708,34 @@ class AppState extends ChangeNotifier {
     if (logs.length > maxLogs) logs.removeRange(0, logs.length - maxLogs);
   }
 
-  Future<void> close() => _closingFuture ??= _closeSubscriptions();
+  Future<void> shutdown() => _closingFuture ??= _cancelActivity();
 
-  Future<void> _closeSubscriptions() async {
+  Future<void> _cancelActivity() async {
     _closing = true;
     _pollTimer?.cancel();
     _generationStatusTimer?.cancel();
     _ffmpegStartupReconcile?.cancel();
     _resourceUsageTimer?.cancel();
     _reconnectTimer?.cancel();
-    await _events?.cancel();
+    client.closeEvents();
+    // 空闲 SSE 的取消可能永不完成,先断开 http 并做有界等待。
+    final cancellation = _events?.cancel();
+    if (cancellation != null) {
+      try {
+        await cancellation.timeout(const Duration(seconds: 1), onTimeout: () {});
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (_closing) return;
+    super.notifyListeners();
   }
 
   @override
   void dispose() {
-    unawaited(close());
+    unawaited(shutdown());
     super.dispose();
   }
 }
