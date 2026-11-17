@@ -112,7 +112,8 @@ func TestModelCenterSoleRouteRequirementsCoverageMatrix(t *testing.T) {
 			{"src/engine/modelclient/highlightclient/client_test.go", "func TestCompleteResultDurableBeforeAck(", []string{"local", "generation"}},
 			{"src/engine/modelclient/highlightclient/client_test.go", "func TestCompletionRequiredAndFrozenSessionScope(", []string{"local", "generation"}},
 			{"src/engine/internal/user/compose/chunkargs_test.go", "func TestBuildChunkArgsAtempoOffset(", []string{"user", "local", "generation"}},
-			{"src/billing_server/internal/core/highlight_config_test.go", "func TestLegacyHighlightConfigDecodeIsReadOnlyAndHashStable(", []string{"billing", "legacy"}},
+			{"src/billing_server/internal/core/v2_storage_golden_test.go", "func TestV2ParamsStorageGoldenBytes(", []string{"billing", "legacy"}},
+			{"src/billing_server/internal/core/highlight_config_test.go", "func TestHighlightConfigDefaultsAndCanonicalHash(", []string{"billing", "legacy"}},
 		}},
 	}
 
