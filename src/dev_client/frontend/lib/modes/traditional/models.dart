@@ -202,7 +202,7 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场),本机可调,随任务快照固化', [
-    FieldGroup('裁剪', '不裁剪 / 窗口 / 乱序重组', [
+    FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
           optionLabels: {'full': '不裁剪 (full)', 'window': '窗口 (window)', 'shuffle': '乱序重组 (shuffle)'},

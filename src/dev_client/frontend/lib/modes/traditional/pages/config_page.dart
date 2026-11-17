@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 
-import '../app_shell.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
-import '../../../widgets/page_banner.dart';
+import '../../../widgets/config_workspace.dart';
+import '../../../widgets/save_state_text.dart';
 import '../widgets/param_field.dart';
 
-/// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
+/// 配置区块图标:按分组标题映射(用户版/开发版/管理版逐字一致)。
 const Map<String, IconData> kGroupIcons = {
   '拼接': Icons.call_merge,
   '重叠检测': Icons.layers,
@@ -48,11 +48,10 @@ const Map<String, IconData> kGroupIcons = {
   '编码': Icons.memory,
 };
 
-/// 通用配置工作区:页头(标题/副标题/导航开关)+ 页内导航卡 + 分组卡片。
-/// 导航设计参照管理版 ConfigWorkspace:宽窗口显示可隐藏的页内导航,
-/// 每个配置区块卡头带独立图标。无保存/重置按钮——任一改动经 AppState
-/// 防抖 1s 自动落盘(FR-6/FR-8,自动保存态见底部状态栏)。
-class ConfigPageView extends StatefulWidget {
+/// 通用配置工作区(管理版 ConfigFormPage 同构):页头(标题/副标题/自动保存状态)
+/// + ConfigWorkspace 页内导航 + 分组卡片。无保存/重置按钮——任一改动经
+/// AppState 防抖 1s 自动落盘(FR-6/FR-8,自动保存态见页头与底部状态栏)。
+class ConfigPageView extends StatelessWidget {
   final AppState state;
   final ConfigPage page;
   const ConfigPageView({
@@ -62,337 +61,49 @@ class ConfigPageView extends StatefulWidget {
   });
 
   @override
-  State<ConfigPageView> createState() => _ConfigPageViewState();
-}
-
-class _ConfigPageViewState extends State<ConfigPageView> {
-  final Map<String, GlobalKey> _groupKeys = {};
-  final Set<String> _collapsed = {};
-  bool _navVisible = true;
-  String _activeGroup = '';
-  // 导航跳转瞬时折叠:折叠动画与滚动动画并行时 ensureVisible 按中途布局算落点,动画结束后目标已偏离视口顶部。
-  bool _snapCollapse = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncGroups();
-  }
-
-  @override
-  void didUpdateWidget(ConfigPageView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncGroups();
-  }
-
-  void _syncGroups() {
-    for (final group in widget.page.groups) {
-      _groupKeys.putIfAbsent(group.title, GlobalKey.new);
-    }
-    final titles = widget.page.groups.map((group) => group.title).toSet();
-    _groupKeys.removeWhere((title, _) => !titles.contains(title));
-    _collapsed.removeWhere((title) => !titles.contains(title));
-    if (!titles.contains(_activeGroup)) {
-      _activeGroup = titles.isEmpty ? '' : titles.first;
-    }
-  }
-
-  void _toggle(String title) {
-    setState(() {
-      _activeGroup = title;
-      if (!_collapsed.contains(title)) {
-        _collapsed.add(title);
-        return;
-      }
-      _collapsed.remove(title);
-      for (final group in widget.page.groups) {
-        if (group.title != title) _collapsed.add(group.title);
-      }
-    });
-  }
-
-  void _go(String title) {
-    setState(() {
-      _snapCollapse = true;
-      _activeGroup = title;
-      _collapsed.remove(title);
-      for (final group in widget.page.groups) {
-        if (group.title != title) _collapsed.add(group.title);
-      }
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() => _snapCollapse = false);
-      final target = _groupKeys[title]?.currentContext;
-      if (target == null) return;
-      Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-        alignment: 0.02,
-      );
-    });
-  }
-
-  IconData _navIcon(String navId) {
-    for (final item in navConfig) {
-      if (item.id == navId) return item.icon;
-    }
-    return Icons.settings;
-  }
-
-  AppAccent _groupAccent(String title) {
-    final index = widget.page.groups.indexWhere((group) => group.title == title);
-    return AppAccent.values[index % AppAccent.values.length];
-  }
-
-  List<Widget> _navEntries(ConfigPage page) {
-    final out = <Widget>[];
-    var cluster = '';
-    for (var i = 0; i < page.groups.length; i++) {
-      final g = page.groups[i];
-      if (g.section.isNotEmpty && g.section != cluster) {
-        cluster = g.section;
-        // 簇内只有一项时簇头凭空多一层层级,退化为与未分簇页相同的平铺形态。
-        var size = 0;
-        while (i + size < page.groups.length &&
-            page.groups[i + size].section == cluster) {
-          size++;
-        }
-        if (size > 1) {
-          out.add(_NavClusterLabel(
-            key: ValueKey('config-nav-cluster-${page.navId}-$cluster'),
-            label: cluster,
-            first: out.isEmpty,
-          ));
-        }
-      }
-      out.add(_NavTile(
-        key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
-        label: g.title,
-        icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
-        active: g.title == _activeGroup,
-        accent: _groupAccent(g.title),
-        onTap: () => _go(g.title),
-      ));
-    }
-    return out;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final active = widget.page;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
-    final showNav = _navVisible && wide;
-    return CenteredContent(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-            child: PageBanner(
-              icon: _navIcon(active.navId),
-              breadcrumb: '配置',
-              title: active.title,
-              subtitle: active.subtitle,
-              trailing: wide
-                  ? IconButton(
-                      key: const Key('config-navigation-toggle'),
-                      tooltip: _navVisible ? '隐藏导航' : '显示导航',
-                      onPressed: () =>
-                          setState(() => _navVisible = !_navVisible),
-                      style: IconButton.styleFrom(
-                        foregroundColor: t.dim,
-                        backgroundColor: t.surface,
-                        side: BorderSide(color: PageBanner.softBorder(t)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      icon: Icon(_navVisible ? Icons.menu_open : Icons.menu,
-                          size: 20),
-                    )
-                  : null,
+    final p = page;
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => ConfigWorkspace(
+        icon: switch (p.navId) {
+          'master' => Icons.link,
+          'clip' => Icons.content_cut,
+          'dedup' => Icons.tune,
+          'overlay' => Icons.palette_outlined,
+          'encoding' => Icons.memory,
+          'spec' => Icons.straighten,
+          'concurrency' => Icons.account_tree_outlined,
+          _ => Icons.tune,
+        },
+        title: p.title,
+        sectionLabel: '用户配置',
+        subtitle: p.subtitle,
+        trailing: SaveStateText(phase: state.savePhase, onBanner: true),
+        errorMessage: state.loadFailed || state.savePhase == SavePhase.failed
+            ? state.saveError
+            : '',
+        sections: [
+          for (final (index, g) in p.groups.indexed)
+            ConfigWorkspaceSection(
+              id: '${p.navId}-$index',
+              title: g.title,
+              caption: g.caption,
+              icon: kGroupIcons[g.title] ?? Icons.tune,
+              accent: AppAccent.values[index % AppAccent.values.length],
+              navSection: g.section,
+              child: _GroupFields(group: g, state: state),
             ),
-          ),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showNav)
-                  SizedBox(
-                    width: 208,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(24, 14, 12, 24),
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(4, 2, 4, 10),
-                                child: Text(
-                                  '导航',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: t.faint,
-                                  ),
-                                ),
-                              ),
-                              ..._navEntries(active),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  // 正文非懒布局:懒布局下远处分组没有 element,导航定位会静默失败。
-                  child: SingleChildScrollView(
-                    key: ValueKey('config-body-${active.navId}'),
-                    padding: showNav
-                        ? const EdgeInsets.fromLTRB(4, 14, 24, 24)
-                        : const EdgeInsets.fromLTRB(24, 14, 24, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final g in active.groups) ...[
-                          _GroupCard(
-                            key: _groupKeys[g.title],
-                            group: g,
-                            state: widget.state,
-                            icon: kGroupIcons[g.title] ?? _navIcon(active.navId),
-                            accent: _groupAccent(g.title),
-                            collapsed: _collapsed.contains(g.title),
-                            collapseDuration: _snapCollapse
-                                ? Duration.zero
-                                : const Duration(milliseconds: 240),
-                            onToggle: () => _toggle(g.title),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// 导航簇头:把同一页内的分组按语义分簇(如剪辑页的取段/拼接)。
-class _NavClusterLabel extends StatelessWidget {
-  final String label;
-  final bool first;
-  const _NavClusterLabel({
-    super.key,
-    required this.label,
-    required this.first,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(4, first ? 0 : 12, 4, 6),
-      child: Row(children: [
-        Container(
-          width: 3,
-          height: 10,
-          decoration: BoxDecoration(
-            color: t.primary.withValues(alpha: .55),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-              color: t.faint,
-            )),
-        const SizedBox(width: 8),
-        Expanded(child: Container(height: 1, color: t.border)),
-      ]),
-    );
-  }
-}
-
-class _NavTile extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final AppAccent accent;
-  final VoidCallback onTap;
-  const _NavTile({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.accent,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final accentColors = t.accent(accent);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            color: active ? accentColors.soft : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(children: [
-            Icon(icon, size: 16, color: accentColors.ink),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? accentColors.ink : t.dim)),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _GroupCard extends StatelessWidget {
+class _GroupFields extends StatelessWidget {
   final FieldGroup group;
   final AppState state;
-  final IconData icon;
-  final AppAccent accent;
-  final bool collapsed;
-  final Duration collapseDuration;
-  final VoidCallback onToggle;
-  const _GroupCard({
-    super.key,
-    required this.group,
-    required this.state,
-    required this.icon,
-    required this.accent,
-    required this.collapsed,
-    required this.collapseDuration,
-    required this.onToggle,
-  });
+  const _GroupFields({required this.group, required this.state});
 
   Future<void> _browse(BuildContext context, FieldDef def) async {
     try {
@@ -418,143 +129,62 @@ class _GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final accentColors = t.accent(accent);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        InkWell(
-          key: Key('config-group-toggle-${group.title}'),
-          onTap: onToggle,
-          child: Row(children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 12, 12),
-                child: Row(children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: accentColors.soft,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(icon, size: 17, color: accentColors.ink),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(group.title,
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: t.ink)),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(group.caption,
-                        style: TextStyle(fontSize: 12, color: t.faint),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                ]),
-              ),
-            ),
-            SizedBox(
-              width: 48,
-              height: 48,
-              child: Tooltip(
-                message: collapsed ? '展开${group.title}' : '折叠${group.title}',
-                child: Icon(
-                  collapsed ? Icons.expand_more : Icons.expand_less,
-                  color: t.dim,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ]),
-        ),
-        ClipRect(
-          child: AnimatedAlign(
-            key: Key('config-group-body-${group.title}'),
-            duration: collapseDuration,
-            curve: Curves.easeInOutCubic,
-            alignment: Alignment.topCenter,
-            heightFactor: collapsed ? 0 : 1,
-            child: IgnorePointer(
-              ignoring: collapsed,
-              child: ExcludeFocus(
-                excluding: collapsed,
-                child: ExcludeSemantics(
-                  excluding: collapsed,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-        const Divider(indent: 0),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          child: LayoutBuilder(builder: (context, c) {
-            final cols = Responsive.fieldColumns(c.maxWidth);
-            final gap = 36.0;
-            final w = (c.maxWidth - gap * (cols - 1)) / cols;
-            return Wrap(
-              spacing: gap,
-              runSpacing: 20,
-              children: [
-                for (final def in group.fields)
-                  Builder(builder: (context) {
-                    final disabled = fieldDisabled(state.config, def.key);
-                    final ctl = buildFieldControl(
-                      def: def,
-                      fontsLoader: state.loadFonts,
-                      onBrowse: () => _browse(context, def),
-                      value: getPath(state.config, def.key),
-                      onChanged: (key, value) {
-                        if (def.kind == FieldKind.range && value is Map) {
-                          final lo = asDouble(value['min']);
-                          final hi = asDouble(value['max']);
-                          if (lo == null || hi == null) return;
-                          state.editConfig(key, {
-                            'min': def.rangeInteger ? lo.round() : lo,
-                            'max': def.rangeInteger ? hi.round() : hi,
-                          });
-                        } else {
-                          state.editConfig(key, value);
-                        }
-                      },
-                    );
-                    final pathPrompt = switch (def.key) {
-                      'clip.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
-                      'clip.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
-                      _ => null,
-                    };
-                    final needsPath = !disabled && pathPrompt != null &&
-                        (getPath(state.config, def.key)?.toString().trim().isEmpty ?? true);
-                    return SizedBox(
-                      width: w,
-                      child: disabled
-                          ? IgnorePointer(
-                              child: Opacity(opacity: 0.45, child: ctl))
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ctl,
-                                if (needsPath) ...[
-                                  const SizedBox(height: 6),
-                                  Text(pathPrompt,
-                                      style: TextStyle(fontSize: 12, color: t.warn)),
-                                ],
-                              ],
-                            ),
-                    );
-                  }),
-              ],
-            );
-          }),
-        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ]),
-    );
+    return LayoutBuilder(builder: (context, c) {
+      final cols = Responsive.fieldColumns(c.maxWidth);
+      final gap = 36.0;
+      final w = (c.maxWidth - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: 20,
+        children: [
+          for (final def in group.fields)
+            Builder(builder: (context) {
+              final disabled = fieldDisabled(state.config, def.key);
+              final ctl = buildFieldControl(
+                def: def,
+                fontsLoader: state.loadFonts,
+                onBrowse: () => _browse(context, def),
+                value: getPath(state.config, def.key),
+                onChanged: (key, value) {
+                  if (def.kind == FieldKind.range && value is Map) {
+                    final lo = asDouble(value['min']);
+                    final hi = asDouble(value['max']);
+                    if (lo == null || hi == null) return;
+                    state.editConfig(key, {
+                      'min': def.rangeInteger ? lo.round() : lo,
+                      'max': def.rangeInteger ? hi.round() : hi,
+                    });
+                  } else {
+                    state.editConfig(key, value);
+                  }
+                },
+              );
+              final pathPrompt = switch (def.key) {
+                'clip.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
+                'clip.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
+                _ => null,
+              };
+              final needsPath = !disabled && pathPrompt != null &&
+                  (getPath(state.config, def.key)?.toString().trim().isEmpty ?? true);
+              return SizedBox(
+                width: w,
+                child: disabled
+                    ? IgnorePointer(child: Opacity(opacity: 0.45, child: ctl))
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ctl,
+                          if (needsPath) ...[
+                            const SizedBox(height: 6),
+                            Text(pathPrompt,
+                                style: TextStyle(fontSize: 12, color: t.warn)),
+                          ],
+                        ],
+                      ),
+              );
+            }),
+        ],
+      );
+    });
   }
 }

@@ -332,7 +332,7 @@ final configPages = <ConfigPage>[
         hint: '单段内容忍的黑帧累计时长(0~30);0=完全不容忍',
       ),
     ], section: '取段'),
-    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频；路径在用户机本地，用户版可本地覆盖', [
+    FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
       FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
           hint: '用户机本地视频路径，拼接到正文之前'),
@@ -877,7 +877,7 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('overlay', '蒙版', '色带与文字层独立开关;厚度/透明度/字号按区间每版本随机', [
-    FieldGroup('模板融合', '服务端默认参数；用户版本地设置优先，仅处理正文', [
+    FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
       FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
       FieldDef('overlay.template_fusion.mode', '模式选择', FieldKind.dropdown,
           options: ['mode1', 'mode2'],
