@@ -491,7 +491,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           child: _modeBtn(t,
               icon: Icons.content_cut,
               title: '前段切片',
-              desc: '剧集拼接成母带,再按规则切段出片',
+              desc: '从母带按规则批量出多条去重切片',
               on: !_highlight,
               onTap: () => _setTaskMode('standard')),
         ),
