@@ -226,7 +226,7 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		e = emit(transcript.StreamCommit{EpisodeNumber: commit.EpisodeNumber, Revision: commit.Revision, CommittedThroughSec: commit.CommittedThroughSec, Items: items, Final: commit.Final})
 		return e != nil, e
 	}, func(r integration.RuntimeResult) error {
-		if !matchesCumulative(r.Stream) || r.Items != nil || r.Events != nil || r.Media != nil || r.Face != "" || len(all) == 0 || !validItems(all, 0, audioDuration(p)) {
+		if !matchesCumulative(r.Stream) || r.Items != nil || r.Events != nil || r.Media != nil || r.Face != "" || len(all) == 0 || !validItems(all, 0, p.DurationSec) {
 			return errResult
 		}
 		items, e := mapItems(all)
@@ -239,8 +239,11 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		return streamingBackendFailure(e)
 	}
 	// Result.Stream must match the observed final identity and all ordered SSE items.
-	// The cumulative result cannot repair an SSE gap.
-	if !matchesCumulative(result.Stream) || result.Items != nil || result.Events != nil || result.Media != nil || result.Face != "" || len(all) == 0 || !validItems(all, 0, audioDuration(p)) {
+	// The cumulative result cannot repair an SSE gap. The bound is the WAV length,
+	// same as the SSE checks: the untrimmed WAV can outlast the container by a few
+	// milliseconds and whisper timestamps quantize to WAV frames, so bounding by
+	// the container here would reject items the SSE path already accepted.
+	if !matchesCumulative(result.Stream) || result.Items != nil || result.Events != nil || result.Media != nil || result.Face != "" || len(all) == 0 || !validItems(all, 0, p.DurationSec) {
 		return errResult
 	}
 	items, e := mapItems(all)

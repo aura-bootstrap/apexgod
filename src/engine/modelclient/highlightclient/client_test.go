@@ -730,6 +730,22 @@ func TestStreamMapsEveryCommitAndChecksCumulativeResult(t *testing.T) {
 		t.Fatalf("bad commits: %+v", got)
 	}
 }
+
+// The untrimmed WAV can outlast the container by a few milliseconds; whisper
+// timestamps quantize to WAV frames. The post-result bound must equal the SSE
+// bound (WAV length), not the shorter container length.
+func TestStreamResultBoundMatchesWAVNotContainer(t *testing.T) {
+	c, f, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	ep, p := prepared(t)
+	p.MediaDurationSec = .99
+	f.events = commits()
+	f.result = integration.RuntimeResult{Component: testBinding("highlight.transcribe", "whisper-stream").Component, Stream: cumulativeStream(f.events)}
+	emitted := 0
+	e := c.StreamingTranscriber(false).TranscribeStream(context.Background(), ep, p, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { emitted++; return nil })
+	if e != nil || emitted != 2 || !slices.Contains(f.calls, "ack") {
+		t.Fatalf("WAV-bound stream rejected by container bound: error=%v emitted=%d calls=%v", e, emitted, f.calls)
+	}
+}
 func TestStreamRejectsLostDuplicateReorderedAndMismatchedFinal(t *testing.T) {
 	for _, tc := range []struct {
 		kind    string
