@@ -7,7 +7,6 @@ import '../../theme.dart';
 import '../../widgets/deps_check_capsule.dart';
 import '../../widgets/theme_color_capsule.dart';
 import '../../widgets/themed_logo.dart';
-import '../../widgets/top_toast.dart';
 import '../../widgets/work_mode_capsule.dart';
 import '../../work_mode.dart';
 
@@ -38,7 +37,7 @@ const navConfig = [
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
   NavItem('spec', '规格', Icons.straighten),
-  NavItem('highlight', '高光', Icons.highlight),
+  NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('concurrency', '并发', Icons.account_tree_outlined),
   NavItem('versions', '版本管理', Icons.history),
 ];
@@ -497,7 +496,7 @@ class _StatusBar extends StatelessWidget {
           // 自动保存态(FR-8):saving/failed 显示,saved 不播报(自动保存是默认行为)
           if (st.savePhase == SavePhase.saving) ...[
             const SizedBox(width: 18),
-            Text('自动保存…', style: TextStyle(fontSize: 11.5, color: t.dim)),
+            Text('● 自动保存中…', style: TextStyle(fontSize: 11.5, color: t.warn)),
           ] else if (st.savePhase == SavePhase.failed) ...[
             const SizedBox(width: 18),
             Flexible(

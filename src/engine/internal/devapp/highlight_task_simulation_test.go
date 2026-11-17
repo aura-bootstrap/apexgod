@@ -600,11 +600,11 @@ func readHighlightSimSummary(t *testing.T, task *store.Task, selected int) domai
 	return summary
 }
 
-func assertHighlightSimActualPlan(t *testing.T, f *highlightSimFixture, task *store.Task, target, actual int) {
+func assertHighlightSimPlannedTotal(t *testing.T, f *highlightSimFixture, task *store.Task, target, actual int) {
 	t.Helper()
 	stored := f.storedTask(t, task.ID)
-	if stored.Target != target || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != actual {
-		t.Fatalf("目标/实际计划 = %d/%v, want %d/%d", stored.Target, stored.ActualPlanTotal, target, actual)
+	if stored.Target != target || stored.PlannedTotal == nil || *stored.PlannedTotal != actual {
+		t.Fatalf("目标/实际计划 = %d/%v, want %d/%d", stored.Target, stored.PlannedTotal, target, actual)
 	}
 }
 
@@ -733,7 +733,7 @@ func TestHighlightSimFullChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := fixture.storedTask(t, task.ID)
-	if stored.Status != store.TaskDone || stored.Done != 2 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 2 {
+	if stored.Status != store.TaskDone || stored.Done != 2 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 2 {
 		t.Fatalf("完整任务状态错误: %+v", stored)
 	}
 	raw, err := config.CenterHighlightExecutionFromTask(stored.ParamsJSON)
@@ -791,7 +791,7 @@ func TestHighlightSimFullChain(t *testing.T) {
 	if len(fixture.media.probes) == 0 || len(fixture.media.verifies) == 0 {
 		t.Fatalf("媒体复查缺失: probes=%v verifies=%v", fixture.media.probes, fixture.media.verifies)
 	}
-	assertHighlightSimActualPlan(t, fixture, stored, 2, 2)
+	assertHighlightSimPlannedTotal(t, fixture, stored, 2, 2)
 	assertHighlightSimSourcesRemoved(t, stored)
 	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
 	assertHighlightSimScoreLogLines(t, run.snapshotEvents(), value.AnalysisSummary.Candidates)
@@ -840,7 +840,7 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if stored.Status != store.TaskFailed || stored.Done != 2 || *stored.ActualPlanTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
+		if stored.Status != store.TaskFailed || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
 			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
 		}
 	})
@@ -869,7 +869,7 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 1 || len(value.Selected) != 1 {
+		if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
 			t.Fatalf("候选保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 		}
 		if value.Selected[0].SourceCut != nil {
@@ -898,7 +898,7 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 			}
 			stored := fixture.storedTask(t, task.ID)
 			value, _ := readHighlightSimCatalog(t, stored)
-			if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.ActualPlanTotal == nil || *stored.ActualPlanTotal != 1 || len(value.Selected) != 1 {
+			if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
 				t.Fatalf("硬保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 			}
 			if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 {
@@ -1369,7 +1369,7 @@ func TestHighlightSimOutputFailureIsolation(t *testing.T) {
 			if !foundDiagnostic {
 				t.Fatal("传统失败没有诊断事件")
 			}
-			assertHighlightSimActualPlan(t, fixture, stored, 2, 2)
+			assertHighlightSimPlannedTotal(t, fixture, stored, 2, 2)
 			assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
 		})
 	}

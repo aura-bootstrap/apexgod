@@ -80,17 +80,16 @@ void main() {
     expect(start.onPressed, isNull);
   });
 
-  testWidgets('运行页头部:高光徽章展示目标上限和实际零计划', (t) async {
+  testWidgets('运行页头部:高光文字标识与实际零计划', (t) async {
     final state = makeState();
     state.taskList = [
       demoTask(id: 55, status: 'done', done: 0, target: 10,
-          taskMode: TaskMode.highlight, actualPlanTotal: 0),
+          taskMode: 'highlight', plannedTotal: 0),
     ];
     state.selectedTaskId = 55;
     state.ffmpegReady = true;
     await pump(t, state);
-    expect(find.text('高光切片'), findsOneWidget);
-    expect(find.text('已选任务 #55「捕蟹王」 · 最多 10 版本 · 实际计划 0 · 已完成'),
+    expect(find.text('已选任务 #55「捕蟹王」 · 高光切片 · 目标 0 个高光成片 · 已完成'),
         findsOneWidget);
     expect(find.text('目标 10 版本'), findsNothing);
   });
@@ -483,7 +482,7 @@ void main() {
   testWidgets('高光总进度卡:传统无度量阶段仍显示总体百分比', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(id: 1, status: 'running', taskMode: TaskMode.highlight)
+      demoTask(id: 1, status: 'running', taskMode: 'highlight')
     ];
     state.selectedTaskId = 1;
     state.running = true;

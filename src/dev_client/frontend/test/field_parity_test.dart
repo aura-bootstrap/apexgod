@@ -154,7 +154,7 @@ void main() {
     }
   });
 
-  test('向导 center 字段与创建 wire 键 dev↔user 同构,TaskMode 枚举为登记例外', () {
+  test('向导 center 字段与创建 wire 键 dev↔user 同构', () {
     const wireKeys = [
       'model_execution',
       'export_duration_sec',
@@ -173,16 +173,8 @@ void main() {
     final user = _parseCreateTask(userClient);
     expect(dev.params, user.params, reason: 'createTask 命名参数集漂移');
     expect(dev.params, containsAll(dartParams));
-    // 登记例外:dev taskMode 是 TaskMode 枚举,user 是 String(既有结构差异,
-    // 不是 wire 漂移);归一后请求体必须逐字一致。
-    expect(dev.bodyMap.replaceAll('TaskMode.highlight', "'highlight'"),
-        user.bodyMap,
-        reason: 'createTask 请求体 wire 键漂移');
-    expect(dev.modeField.replaceAll('TaskMode taskMode', 'String taskMode')
-        .replaceAll('TaskMode.highlight', "'highlight'"),
-        user.modeField.replaceAll('TaskMode taskMode', 'String taskMode')
-            .replaceAll('TaskMode.highlight', "'highlight'"),
-        reason: 'taskCreateModeField 漂移');
+    expect(dev.bodyMap, user.bodyMap, reason: 'createTask 请求体 wire 键漂移');
+    expect(dev.modeField, user.modeField, reason: 'taskCreateModeField 漂移');
     for (final key in [...wireKeys, 'task_mode']) {
       final haystack = '${dev.bodyMap}${dev.modeField}';
       expect(haystack.contains("'$key'"), isTrue, reason: 'dev 创建面缺 $key');
@@ -298,7 +290,7 @@ void main() {
   return (params: params, bodyMap: bodyMap, modeField: modeField);
 }
 
-/// TaskWizardResult 的字段名集合(顺序无关,类型差异属登记例外)。
+/// TaskWizardResult 的字段名集合(顺序无关)。
 Set<String> _wizardResultFields(String src) {
   const marker = 'class TaskWizardResult {';
   final start = src.indexOf(marker);

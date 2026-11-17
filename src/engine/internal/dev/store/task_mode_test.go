@@ -119,31 +119,77 @@ func TestMigrateV4ToV5PreservesTaskAndModeCRUD(t *testing.T) {
 		t.Fatalf("reopen changed old task:\nbefore=%+v\nafter=%+v\nerr=%v", old, after, err)
 	}
 	var version int
-	if err := reopened.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+	if err := reopened.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 }
 
-func TestActualPlanTotalIndependentFromTarget(t *testing.T) {
+func TestPlannedTotalIndependentFromTarget(t *testing.T) {
 	db := openTestDB(t)
 	id, err := db.CreateTask(&Task{Mode: TaskModeHighlight, Target: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, total := range []int{3, 0} {
-		if err := db.SetActualPlanTotal(id, total); err != nil {
+		if err := db.SetPlannedTotal(id, total); err != nil {
 			t.Fatal(err)
 		}
 		task, err := db.GetTask(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if task.Target != 10 || task.ActualPlanTotal == nil || *task.ActualPlanTotal != total {
-			t.Fatalf("target=%d actual=%v, want target=10 actual=%d", task.Target, task.ActualPlanTotal, total)
+		if task.Target != 10 || task.PlannedTotal == nil || *task.PlannedTotal != total {
+			t.Fatalf("target=%d planned=%v, want target=10 planned=%d", task.Target, task.PlannedTotal, total)
 		}
 	}
-	if err := db.SetActualPlanTotal(id, -1); err == nil {
+	if err := db.SetPlannedTotal(id, -1); err == nil {
 		t.Fatal("negative plan accepted")
+	}
+}
+
+// v6 旧库计划数存 kv 侧表:迁移到 v7 须回填进 planned_total 列并清除旧键。
+func TestPlannedTotalBackfillFromLegacyKV(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(taskSchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(kvSchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`ALTER TABLE tasks DROP COLUMN planned_total`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`PRAGMA user_version = 6`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO tasks(name, created_at, task_mode, target) VALUES('高光', 1, 'highlight', 10)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO kv(key, value) VALUES('task_actual_plan_total:1', '2')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenTaskDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tk, err := db.GetTask(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.PlannedTotal == nil || *tk.PlannedTotal != 2 || tk.Target != 10 {
+		t.Fatalf("backfill: planned=%v target=%d", tk.PlannedTotal, tk.Target)
+	}
+	value, err := db.GetKV("task_actual_plan_total:1")
+	if err != nil || value != "" {
+		t.Fatalf("legacy kv not cleared: %q %v", value, err)
 	}
 }
 

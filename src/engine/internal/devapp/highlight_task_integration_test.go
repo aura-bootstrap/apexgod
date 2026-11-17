@@ -106,7 +106,7 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 			} else if math.Abs(info.DurationSec-(selected.EndSec-selected.StartSec)) > 1 {
 				t.Fatalf("%s 实际时长 %.3f 与高光母版 %.3f 不一致", mode, info.DurationSec, selected.EndSec-selected.StartSec)
 			}
-			assertHighlightSimActualPlan(t, fixture, stored, 1, 1)
+			assertHighlightSimPlannedTotal(t, fixture, stored, 1, 1)
 			assertHighlightSimSourcesRemoved(t, stored)
 		})
 	}

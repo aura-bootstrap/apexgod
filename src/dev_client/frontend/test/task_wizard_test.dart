@@ -289,7 +289,7 @@ void main() {
     expect(box.single!.target, 5);
   });
 
-  testWidgets('向导:高光模式拒绝空目录与不存在的路径', (t) async {
+  testWidgets('向导:高光模式空目录禁下一步,填目录即放行', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -302,31 +302,14 @@ void main() {
         of: find.text('下一步'), matching: find.byType(FilledButton)));
     expect(next.onPressed, isNull);
 
-    final dir = Directory.systemTemp.createTempSync('highlight-wizard-');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    await t.enterText(find.byType(TextField).first, '${dir.path}\\missing');
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
-    expect(find.text('素材目录不存在或不可用'), findsOneWidget);
-    next = t.widget(find.ancestor(
-        of: find.text('下一步'), matching: find.byType(FilledButton)));
-    expect(next.onPressed, isNull);
-
-    await t.enterText(find.byType(TextField).first, '${dir.path}\\bad|path');
-    await t.pumpAndSettle();
-    expect(find.text('素材目录不存在或不可用'), findsOneWidget);
-    next = t.widget(find.ancestor(
-        of: find.text('下一步'), matching: find.byType(FilledButton)));
-    expect(next.onPressed, isNull);
-
-    await t.enterText(find.byType(TextField).first, dir.path);
-    await t.pumpAndSettle();
-    expect(find.text('素材目录不存在或不可用'), findsNothing);
     next = t.widget(find.ancestor(
         of: find.text('下一步'), matching: find.byType(FilledButton)));
     expect(next.onPressed, isNotNull);
   });
 
-  testWidgets('向导:高光模式禁用自定义母版,目标与两阶段摘要独立', (t) async {
+  testWidgets('向导:高光模式禁用自定义母版,目标上限摘要独立', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -365,15 +348,16 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('切片模式'), findsOneWidget);
+    expect(find.text('任务模式'), findsOneWidget);
     expect(find.text('高光切片'), findsOneWidget);
-    expect(find.text('最多高光成片数'), findsOneWidget);
-    expect(find.textContaining('两阶段生成'), findsOneWidget);
-    expect(find.textContaining('每个高光执行完整传统生成链'), findsOneWidget);
+    expect(find.text('目标上限'), findsOneWidget);
+    expect(find.text('最多 2 个高光成片'), findsOneWidget);
+    // 确认步不渲染两阶段/成片规则说明块(与用户版一致)
+    expect(find.textContaining('两阶段生成'), findsNothing);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     final result = box.single!;
-    expect(result.taskMode, TaskMode.highlight);
+    expect(result.taskMode, 'highlight');
     expect(result.masterFile, isEmpty);
     expect(result.target, 2);
     expect(result.episodeRegex, isNotEmpty);
@@ -433,7 +417,7 @@ void main() {
     expect(create.onPressed, isNotNull);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
-    expect(box.single!.taskMode, TaskMode.highlight);
+    expect(box.single!.taskMode, 'highlight');
   });
 
   testWidgets('向导:高光默认目标 1 且模式间各自记忆,提交携带中心契约', (t) async {
@@ -483,7 +467,7 @@ void main() {
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     final result = box.single!;
-    expect(result.taskMode, TaskMode.standard);
+    expect(result.taskMode, 'standard');
     expect(result.modelExecution, 'center');
     expect(result.exportPolicyRef, isNull);
     expect(client.policyCalls, 0);

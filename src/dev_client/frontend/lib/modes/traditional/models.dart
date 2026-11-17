@@ -659,17 +659,6 @@ class TaskWindow {
   const TaskWindow(this.tasks, this.total, this.hasNewer, this.hasOlder);
 }
 
-/// 任务级切片模式，与输入方式（自动识别/手动指定/自定义母版）相互独立。
-enum TaskMode {
-  standard,
-  highlight;
-
-  static TaskMode parse(Object? value) => switch (value) {
-        'highlight' => TaskMode.highlight,
-        _ => TaskMode.standard,
-      };
-}
-
 /// 高光执行快照的身份分类。模型推理一律经客户端模型中心,历史直连/云端
 /// 执行档已随传输层删除,只作只读证据,不再判定可运行性。
 enum HighlightSnapshotKind { pending, legacy, ambiguous, center }
@@ -765,16 +754,15 @@ class TaskInfo {
   final String workdir;
   final int workers; // 并行任务数快照(从 params_json 提取,0=未知)
   final String masterFile; // 自定义母版路径(非空=跳过拼接与重叠检测)
-  final TaskMode taskMode;
-  final int? actualPlanTotal; // null=高光目录尚未形成；0 是有效的零产出计划
-  final HighlightTaskSnapshot? highlightSnapshot;
+  final String taskMode; // standard|highlight;旧记录缺省 standard
+  final int? plannedTotal; // 高光目录实际计划数;null=沿用 target,0=合法零产出
+  final HighlightTaskSnapshot? highlightExecution; // null=普通任务
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
       [this.workers = 0, this.masterFile = '',
-      this.taskMode = TaskMode.standard, this.actualPlanTotal,
-      this.highlightSnapshot]);
+      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -794,9 +782,9 @@ class TaskInfo {
         j['workdir'] as String? ?? '',
         _parseWorkers(j['params_json']),
         j['master_file'] as String? ?? '',
-        TaskMode.parse(j['task_mode']),
-        (j['actual_plan_total'] as num?)?.toInt(),
-        TaskMode.parse(j['task_mode']) == TaskMode.highlight
+        (j['task_mode'] as String?) == 'highlight' ? 'highlight' : 'standard',
+        (j['planned_total'] as num?)?.toInt(),
+        (j['task_mode'] as String?) == 'highlight'
             ? HighlightTaskSnapshot.fromParams(j['params_json'])
             : null,
       );
@@ -841,18 +829,13 @@ class TaskInfo {
           ? '手动指定'
           : '自动识别';
 
-  String get taskModeLabel =>
-      taskMode == TaskMode.highlight ? '高光切片' : '前段切片';
+  bool get highlight => taskMode == 'highlight';
+  String get taskModeLabel => highlight ? '高光切片' : '前段切片';
+  int get displayTotal => plannedTotal ?? target;
 
-  bool get isHighlight => taskMode == TaskMode.highlight;
-
-  bool get hasAmbiguousHighlightSnapshot =>
-      isHighlight && (highlightSnapshot?.isAmbiguous ?? true);
-
-  int get displayPlanTotal => actualPlanTotal ?? target;
-
-  double get progress =>
-      displayPlanTotal > 0 ? (done / displayPlanTotal).clamp(0.0, 1.0) : 0;
+  double get progress => displayTotal > 0
+      ? (done / displayTotal).clamp(0.0, 1.0)
+      : 0;
 
   String get statusLabel => switch (status) {
         'queued' => '排队中',

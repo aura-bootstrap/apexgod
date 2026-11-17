@@ -75,8 +75,8 @@ func TestMigrateV2OldDBBumpsToHead(t *testing.T) {
 	}
 	defer db2.Close()
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-		t.Fatalf("v2 库应 bump 到 6: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 7 {
+		t.Fatalf("v2 库应 bump 到 7: %d err=%v", ver, err)
 	}
 	if _, err := db2.AddConfigHistory(`{"x":1}`); err != nil {
 		t.Fatalf("补表后应可写历史: %v", err)

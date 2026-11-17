@@ -118,11 +118,12 @@ class _TasksPageState extends State<TasksPage> {
               : '任务 #${tk.id} 已开始运行');
       st.openTask(tk.id); // 跳运行页看详情
     } on ApiException catch (e) {
+      final snapshot = tk.highlightExecution;
       _toast(
-        tk.isHighlight
+        tk.highlight
             ? highlightDiagnostic(
                 e,
-                ambiguousSnapshot: tk.hasAmbiguousHighlightSnapshot,
+                ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
               )
             : e.message,
         error: true,
@@ -306,9 +307,7 @@ class _TaskCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis),
                   ),
                   const SizedBox(width: 10),
-                  _badge(tk.taskModeLabel,
-                      tk.isHighlight ? t.primaryInk : t.dim,
-                      tk.isHighlight ? t.primarySoft : t.bg),
+                  _badge(tk.taskModeLabel, t.primaryInk, t.primarySoft),
                   const SizedBox(width: 6),
                   _badge(tk.modeLabel, t.primaryInk, t.primarySoft),
                   const SizedBox(width: 6),
@@ -326,12 +325,8 @@ class _TaskCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Row(children: [
-              Text(
-                  tk.isHighlight && tk.actualPlanTotal == null
-                      ? '出片 ${tk.done}/分析中 · 最多 ${tk.target}'
-                      : '出片 ${tk.done}/${tk.displayPlanTotal}'
-                          '${tk.isHighlight ? ' · 最多 ${tk.target}' : ''}'
-                          '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
+              Text('出片 ${tk.done}/${tk.highlight && tk.plannedTotal == null ? '最多 ${tk.target}' : tk.displayTotal}'
+                  '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),
               // 运行中/排队中 → 停止(暂停);已完成 → 不再提供运行入口;

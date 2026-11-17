@@ -92,8 +92,6 @@ class AppState extends ChangeNotifier {
   int doneCount = 0;
   int failCount = 0;
   int targetTotal = 0;
-  int? actualPlanTotal;
-  int get displayPlanTotal => actualPlanTotal ?? targetTotal;
   final Map<int, TaskState> tasks = {};
   final List<LogLine> logs = [];
   static const maxLogs = 500;
@@ -194,9 +192,6 @@ class AppState extends ChangeNotifier {
 
   /// 引擎正在运行的任务 id(来自 /api/run/state,0=空闲)。
   int runningTaskId = 0;
-
-  /// 引擎活动任务 id(来自 /api/run/state)，产品切换门禁使用完整集合。
-  List<int> activeTaskIds = [];
 
   /// 引擎出片阶段实际上报的生效版本并发(来自 /api/run/state 的 version_workers,
   /// 0=引擎尚未上报或空闲)。任务页「并发数」徽章按此显示,不读本地配置值:
@@ -346,6 +341,7 @@ class AppState extends ChangeNotifier {
   /// target>0 时覆盖生成目标数快照(0=沿用全局配置)。
   /// 返回创建出的任务(status 为 running/queued/created)。
   Future<TaskInfo> createTask({
+    String taskMode = 'standard',
     String name = '',
     required String srcDir,
     String episodeRegex = '',
@@ -354,18 +350,14 @@ class AppState extends ChangeNotifier {
     String outDir = '',
     int target = 0,
     bool runNow = false,
-    TaskMode taskMode = TaskMode.standard,
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
   }) async {
     validateHighlightCreateRoute(
-        taskMode == TaskMode.highlight ? 'highlight' : 'standard',
-        modelExecution,
-        exportDurationSec,
-        exportPolicyRef);
+        taskMode, modelExecution, exportDurationSec, exportPolicyRef);
     // 新建与复制新建共用当前策略门禁；续跑不读取或改写冻结快照。
-    if (taskMode == TaskMode.highlight && modelExecution == 'center') {
+    if (taskMode == 'highlight' && modelExecution == 'center') {
       final current = await client.highlightExportPolicy();
       if (!current.policyRef.matches(exportPolicyRef!)) {
         throw HighlightExportPolicyChangedException(
@@ -377,6 +369,7 @@ class AppState extends ChangeNotifier {
       }
     }
     final tk = await client.createTask(
+      taskMode: taskMode,
       name: name,
       srcDir: srcDir,
       episodeRegex: episodeRegex,
@@ -385,13 +378,12 @@ class AppState extends ChangeNotifier {
       outDir: outDir,
       target: target,
       runNow: runNow,
-      taskMode: taskMode,
       modelExecution: modelExecution,
       exportDurationSec: exportDurationSec,
       exportPolicyRef: exportPolicyRef,
     );
     if (runNow && tk.status == 'running') {
-      _resetRunView(taskId: tk.id, target: tk.target, actual: tk.actualPlanTotal);
+      _resetRunView(taskId: tk.id, target: tk.target);
       await refreshRunState();
     } else if (tk.status == 'queued') {
       refreshRunState(); // 入队:同步队列计数(头部「队列中还有 N 个」)
@@ -408,17 +400,15 @@ class AppState extends ChangeNotifier {
   Future<String> runTask(int id) async {
     final status = await client.runTask(id);
     var target = 0;
-    int? actual;
     TaskInfo? hit;
     for (final t in taskList) {
       if (t.id == id) {
         target = t.target;
-        actual = t.actualPlanTotal;
         hit = t;
       }
     }
     if (status == 'started') {
-      _resetRunView(taskId: id, target: target, actual: actual);
+      _resetRunView(taskId: id, target: target);
       _runningTaskCache = hit;
       if (hit == null) {
         // 窗口外启动(理论罕见):拉详情补目标数与快照
@@ -427,7 +417,6 @@ class AppState extends ChangeNotifier {
             .then((t) {
               if (runningTaskId == id) {
                 targetTotal = t.target;
-                actualPlanTotal = t.actualPlanTotal;
                 _runningTaskCache = t;
                 notifyListeners();
               }
@@ -454,7 +443,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// 清版本卡/计数并绑定运行中的任务 id;target 来自任务快照(秒级展示 0/N)。
-  void _resetRunView({required int taskId, int target = 0, int? actual}) {
+  void _resetRunView({required int taskId, int target = 0}) {
     tasks.clear();
     doneCount = 0;
     failCount = 0;
@@ -462,7 +451,6 @@ class AppState extends ChangeNotifier {
     stageId = '';
     overallPct = null;
     targetTotal = target;
-    actualPlanTotal = actual;
     running = true;
     runningTaskId = taskId;
     selectedTaskId = taskId;
@@ -562,9 +550,6 @@ class AppState extends ChangeNotifier {
       versionWorkers = (j['version_workers'] as num?)?.toInt() ?? 0;
       stage = j['stage'] as String? ?? '';
       runningTaskId = (j['task_id'] as num?)?.toInt() ?? 0;
-      activeTaskIds = (j['active_task_ids'] as List? ?? const [])
-          .map((id) => (id as num).toInt())
-          .toList();
       queuedCount = (j['queued'] as num?)?.toInt() ?? 0;
       // 引擎在跑而界面未选中/正看着别的任务时,跟随运行中的任务
       // (队列自动推进时运行页随之切到新任务)
@@ -575,7 +560,6 @@ class AppState extends ChangeNotifier {
         }
         _resetRunView(taskId: runningTaskId, target: target);
       }
-      actualPlanTotal = (j['actual_plan_total'] as num?)?.toInt();
       // 运行中任务的窗口外快照(名字/目标供运行页头部显示)
       if (runningTaskId > 0 &&
           !taskList.any((t) => t.id == runningTaskId) &&
@@ -807,12 +791,12 @@ class AppState extends ChangeNotifier {
     final task = _eventTask(ev.taskId);
     // dev 扩展:无任务上下文时按 highlight_ 阶段 ID 兜底脱敏,宁紧不松。
     final highlight =
-        task?.isHighlight == true || stageId.startsWith('highlight_');
+        task?.highlight == true || stageId.startsWith('highlight_');
     if (!highlight) return ev.msg;
     return highlightDiagnostic(
       ev.msg,
-      ambiguousSnapshot:
-          task?.isHighlight == true && task!.hasAmbiguousHighlightSnapshot,
+      ambiguousSnapshot: task?.highlight == true &&
+          (task!.highlightExecution?.isAmbiguous ?? true),
     );
   }
 
@@ -931,8 +915,8 @@ class AppState extends ChangeNotifier {
     final overall = overallPct;
     if (overall != null) return overall;
     if (!running && doneCount == 0) return stagePct < 0 ? 0 : stagePct;
-    if (displayPlanTotal > 0 && stage == '出片') {
-      return (doneCount / displayPlanTotal).clamp(0.0, 1.0);
+    if (targetTotal > 0 && stage == '出片') {
+      return (doneCount / targetTotal).clamp(0.0, 1.0);
     }
     return stagePct < 0 ? 0 : stagePct;
   }
@@ -956,8 +940,8 @@ class AppState extends ChangeNotifier {
   /// 预计剩余(秒):平均单版本耗时是单版本墙钟时长,须按实际生效并发折算。
   double? get etaSeconds {
     final avg = avgSeconds;
-    if (avg == null || displayPlanTotal == 0) return null;
-    final remaining = displayPlanTotal - doneCount - failCount;
+    if (avg == null || targetTotal == 0) return null;
+    final remaining = targetTotal - doneCount - failCount;
     if (remaining <= 0) return 0;
     final par = versionWorkers > 0 ? versionWorkers : 1;
     return remaining * avg / par;

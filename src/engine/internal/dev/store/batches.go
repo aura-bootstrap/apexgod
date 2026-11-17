@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,9 +46,7 @@ type Task struct {
 	FinishedAt   int64    `json:"finished_at"`
 	WorkDir      string   `json:"workdir"`
 	Mode         TaskMode `json:"task_mode"`
-	// ActualPlanTotal is nil until a highlight catalog establishes the actual
-	// plan. A non-nil zero is meaningful: analysis completed with no outputs.
-	ActualPlanTotal *int `json:"actual_plan_total,omitempty"`
+	PlannedTotal *int     `json:"planned_total,omitempty"` // 高光目录实际计划数；nil=沿用 Target，0=合法零产出
 }
 
 // TaskDB 任务存储(SQLite)。
@@ -78,7 +77,8 @@ CREATE TABLE IF NOT EXISTS tasks(
   started_at INTEGER NOT NULL DEFAULT 0,
   finished_at INTEGER NOT NULL DEFAULT 0,
   workdir TEXT NOT NULL DEFAULT '',
-  task_mode TEXT NOT NULL DEFAULT 'standard'
+  task_mode TEXT NOT NULL DEFAULT 'standard',
+  planned_total INTEGER
 );
 `
 
@@ -105,7 +105,8 @@ CREATE TABLE IF NOT EXISTS config_history(
 // v3:新增 config_history 表(CREATE IF NOT EXISTS 幂等补表,旧库仅 bump 版本);
 // v4:tasks 补 master_file 列(自定义母版,旧行默认空=拼接模式);
 // v5:tasks 补 task_mode 列(旧行默认 standard,不改写其他字段或参数快照);
-// v6:新增 param_locks 表(本地参数库锁定线,只读快照;CREATE IF NOT EXISTS 幂等补表)。
+// v6:新增 param_locks 表(本地参数库锁定线,只读快照;CREATE IF NOT EXISTS 幂等补表);
+// v7:tasks 补 planned_total 列,旧 kv 侧表(task_actual_plan_total:*)回填后清除。
 func OpenTaskDB(path string) (*TaskDB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -152,8 +153,57 @@ func OpenTaskDB(path string) (*TaskDB, error) {
 			return nil, fmt.Errorf("任务库迁移 →v5 失败: %v", err)
 		}
 	}
-	if ver < 6 {
-		if _, err := db.Exec(`PRAGMA user_version = 6`); err != nil {
+	if ver > 0 && ver < 7 {
+		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN planned_total INTEGER`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v7 失败: %v", err)
+		}
+		// 旧库计划数存 kv 侧表:逐键回填到列,再清除侧表键(幂等:重跑时键已不存在)。
+		rows, err := db.Query(`SELECT key, value FROM kv WHERE key LIKE 'task_actual_plan_total:%'`)
+		if err != nil {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v7 读取旧计划数失败: %v", err)
+		}
+		type planKV struct {
+			id    int64
+			total int
+		}
+		var plans []planKV
+		for rows.Next() {
+			var key, value string
+			if err := rows.Scan(&key, &value); err != nil {
+				rows.Close()
+				db.Close()
+				return nil, fmt.Errorf("任务库迁移 →v7 扫描旧计划数失败: %v", err)
+			}
+			id, err := strconv.ParseInt(strings.TrimPrefix(key, "task_actual_plan_total:"), 10, 64)
+			if err != nil {
+				continue
+			}
+			total, err := strconv.Atoi(value)
+			if err != nil || total < 0 {
+				continue
+			}
+			plans = append(plans, planKV{id: id, total: total})
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v7 遍历旧计划数失败: %v", err)
+		}
+		for _, p := range plans {
+			if _, err := db.Exec(`UPDATE tasks SET planned_total=? WHERE id=? AND planned_total IS NULL`, p.total, p.id); err != nil {
+				db.Close()
+				return nil, fmt.Errorf("任务库迁移 →v7 回填计划数失败: %v", err)
+			}
+		}
+		if _, err := db.Exec(`DELETE FROM kv WHERE key LIKE 'task_actual_plan_total:%'`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("任务库迁移 →v7 清除旧计划数键失败: %v", err)
+		}
+	}
+	if ver < 7 {
+		if _, err := db.Exec(`PRAGMA user_version = 7`); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("写 schema 版本失败: %v", err)
 		}
@@ -194,11 +244,11 @@ func (b *TaskDB) CreateTask(tk *Task) (int64, error) {
 	}
 	tk.Mode = mode
 	res, err := b.db.Exec(
-		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO tasks(name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode, planned_total)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		tk.Name, tk.SrcDir, tk.EpisodeRegex, tk.EpisodeFiles, tk.MasterFile, tk.OutDir, tk.OutName,
 		tk.ParamsJSON, tk.ParamVersion, boolInt(tk.Band), tk.Status, tk.Target, tk.Done, tk.Failed,
-		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir, tk.Mode)
+		tk.CreatedAt, tk.StartedAt, tk.FinishedAt, tk.WorkDir, tk.Mode, tk.PlannedTotal)
 	if err != nil {
 		return 0, err
 	}
@@ -216,9 +266,11 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var tk Task
 	var band int
 	var mode string
+	var planned sql.NullInt64
 	err := row.Scan(&tk.ID, &tk.Name, &tk.SrcDir, &tk.EpisodeRegex, &tk.EpisodeFiles,
 		&tk.MasterFile, &tk.OutDir, &tk.OutName, &tk.ParamsJSON, &tk.ParamVersion, &band, &tk.Status,
-		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir, &mode)
+		&tk.Target, &tk.Done, &tk.Failed, &tk.CreatedAt, &tk.StartedAt, &tk.FinishedAt, &tk.WorkDir,
+		&mode, &planned)
 	if err != nil {
 		return nil, err
 	}
@@ -227,18 +279,18 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	if planned.Valid {
+		value := int(planned.Int64)
+		tk.PlannedTotal = &value
+	}
 	return &tk, nil
 }
 
-const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode`
+const taskCols = `id, name, src_dir, episode_regex, episode_files, master_file, out_dir, out_name, params_json, param_version, band, status, target, done, failed, created_at, started_at, finished_at, workdir, task_mode, planned_total`
 
 // GetTask 按 id 查询。
 func (b *TaskDB) GetTask(id int64) (*Task, error) {
-	tk, err := scanTask(b.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=?`, id))
-	if err != nil {
-		return nil, err
-	}
-	return b.hydrateActualPlan(tk)
+	return scanTask(b.db.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=?`, id))
 }
 
 // LatestTask 最近一次运行的任务(started_at 最大);从未有运行返回 (nil, nil)。
@@ -251,7 +303,7 @@ func (b *TaskDB) LatestTask() (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.hydrateActualPlan(tk)
+	return tk, nil
 }
 
 // ListTasks 列表(id 倒序,limit<=0 全部)。
@@ -279,7 +331,7 @@ func (b *TaskDB) ListTasks(limit int) ([]Task, error) {
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	return b.hydrateActualPlans(out)
+	return out, nil
 }
 
 // NextQueued 取队列中最先入队的任务(id 升序,即先入队先跑);空队列返回 (nil, nil)。
@@ -292,7 +344,7 @@ func (b *TaskDB) NextQueued() (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.hydrateActualPlan(tk)
+	return tk, nil
 }
 
 // ---- 窗口化分页(任务页滚动加载:内存窗口 ≤100,上下滚动按需从库拉取)----
@@ -364,7 +416,7 @@ func (b *TaskDB) queryTasks(q string, args ...any) ([]Task, error) {
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	return b.hydrateActualPlans(out)
+	return out, nil
 }
 
 // ListQueued 全部排队任务(id 升序)。
@@ -386,7 +438,7 @@ func (b *TaskDB) ListQueued() ([]Task, error) {
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	return b.hydrateActualPlans(out)
+	return out, nil
 }
 
 // ResetStale 启动时把遗留的 running/queued 重置为 stopped
@@ -430,6 +482,15 @@ func (b *TaskDB) DeleteTask(id int64) error {
 // UpdateWorkDir 回填任务工作区路径(建行后才知道自增 id)。
 func (b *TaskDB) UpdateWorkDir(id int64, dir string) error {
 	_, err := b.db.Exec(`UPDATE tasks SET workdir=? WHERE id=?`, dir, id)
+	return err
+}
+
+// SetPlannedTotal 固化高光目录实际计划数，不改变 Target 的创建上限语义。
+func (b *TaskDB) SetPlannedTotal(id int64, total int) error {
+	if total < 0 {
+		return fmt.Errorf("实际计划数不得为负数")
+	}
+	_, err := b.db.Exec(`UPDATE tasks SET planned_total=? WHERE id=?`, total, id)
 	return err
 }
 

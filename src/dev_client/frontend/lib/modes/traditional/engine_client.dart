@@ -8,8 +8,8 @@ import 'package:http/io_client.dart' show IOClient;
 import 'models.dart';
 
 /// 普通旧请求不发送 task_mode；只有显式高光创建才增加该字段。
-Map<String, dynamic> taskCreateModeField(TaskMode taskMode) => {
-      if (taskMode == TaskMode.highlight) 'task_mode': 'highlight',
+Map<String, dynamic> taskCreateModeField(String taskMode) => {
+      if (taskMode == 'highlight') 'task_mode': 'highlight',
     };
 
 /// EngineClient 驱动 Go 引擎(-serve 模式)。
@@ -40,43 +40,52 @@ class EngineClient {
         'Content-Type': 'application/json',
       };
 
-  /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n / TOKEN=n 完成握手。
-  Future<void> start(String engineExe) async {
+  /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n 与 TOKEN=hex 完成握手;
+  /// 此后全部请求(含 SSE)携带 X-Fengshen-Token 头。
+  ///
+  /// [appVersion] 由调用方传 kAppVersion:引擎随生成授权上报;留空则引擎不上报。
+  Future<void> start(String engineExe, {String appVersion = ''}) async {
     if (_proc != null) return;
     // 引擎以 windowsgui 子系统构建(见 build.ps1),本身无控制台窗口;
     // dart:io 在 Windows 上没有 windowHidden 参数,无需也不能再传。
+    final args = ['-serve', '-port', '0'];
+    if (appVersion.isNotEmpty) {
+      args.addAll(['-app-version', appVersion]);
+    }
     _proc = await Process.start(
       engineExe,
-      ['-serve', '-port', '0'],
+      args,
       mode: ProcessStartMode.normal,
       workingDirectory: File(engineExe).parent.absolute.path,
     );
     final completer = Completer<void>();
-    var port = '';
-    var token = '';
-    void completeHandshake() {
-      if (port.isNotEmpty && !completer.isCompleted) {
-        baseUrl = 'http://127.0.0.1:$port';
-        _token = token;
-        completer.complete();
-      }
-    }
-
-    // 逐行扫描 PORT=/TOKEN= 前缀(引擎自检日志可能先于其输出)
+    String? port;
+    String? token; // 本进程的握手令牌:先收局部变量,握手完成才提交 _token——
+    // 否则二次启动时 PORT= 先到,而 _token 仍是上一进程的废令牌,会提前完成握手,
+    // 之后全部请求带死令牌 → 401(审计发现)。
+    // 逐行扫描 PORT=/TOKEN= 前缀(引擎自检日志可能先于 PORT 输出);
+    // 两者都拿到才算握手完成
     _proc!.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
-      if (line.startsWith('PORT=')) port = line.substring(5).trim();
-      if (line.startsWith('TOKEN=')) token = line.substring(6).trim();
-      completeHandshake();
+      if (line.startsWith('PORT=')) {
+        port = line.substring(5);
+      } else if (line.startsWith('TOKEN=')) {
+        token = line.substring(6).trim();
+      }
+      if (port != null && token != null && token!.isNotEmpty && !completer.isCompleted) {
+        baseUrl = 'http://127.0.0.1:$port';
+        _token = token!;
+        completer.complete();
+      }
     });
     _proc!.stderr.drain<void>();
     unawaited(_proc!.exitCode.then((_) => _proc = null));
     // 首跑遇杀软扫描全新引擎 exe 可能耗数秒,留足余量
     await completer.future.timeout(
       const Duration(seconds: 15),
-      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT)'),
+      onTimeout: () => throw StateError('引擎启动超时(15s 未输出 PORT/TOKEN)'),
     );
   }
 
@@ -243,6 +252,7 @@ class EngineClient {
   /// 切片命名由引擎从项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID),前端不传模板。
   /// 返回创建出的任务。
   Future<TaskInfo> createTask({
+    String taskMode = 'standard',
     String name = '',
     required String srcDir,
     String episodeRegex = '',
@@ -251,19 +261,15 @@ class EngineClient {
     String outDir = '',
     int target = 0,
     bool runNow = false,
-    TaskMode taskMode = TaskMode.standard,
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
   }) async {
     validateHighlightCreateRoute(
-        taskMode == TaskMode.highlight ? 'highlight' : 'standard',
-        modelExecution,
-        exportDurationSec,
-        exportPolicyRef);
+        taskMode, modelExecution, exportDurationSec, exportPolicyRef);
     final body = <String, dynamic>{
       if (modelExecution == 'center') 'model_execution': 'center',
-      if (taskMode == TaskMode.highlight && modelExecution == 'center') ...{
+      if (taskMode == 'highlight' && modelExecution == 'center') ...{
         if (exportDurationSec != null) 'export_duration_sec': exportDurationSec,
         'export_policy_ref': exportPolicyRef!.toJson(),
       },

@@ -215,24 +215,24 @@ void main() {
     expect(TaskInfo.fromJson(const {}).manual, isFalse);
     expect(TaskInfo.fromJson(const {'episode_files': '不是JSON'}).modeLabel,
         '自动识别');
-    expect(TaskInfo.fromJson(const {}).taskMode, TaskMode.standard);
+    expect(TaskInfo.fromJson(const {}).taskMode, 'standard');
     expect(TaskInfo.fromJson(const {}).taskModeLabel, '前段切片');
 
     final zero = TaskInfo.fromJson(const {
       'task_mode': 'highlight',
       'target': 10,
       'done': 0,
-      'actual_plan_total': 0,
+      'planned_total': 0,
     });
     expect(zero.taskModeLabel, '高光切片');
-    expect(zero.actualPlanTotal, 0);
-    expect(zero.displayPlanTotal, 0);
+    expect(zero.plannedTotal, 0);
+    expect(zero.displayTotal, 0);
     expect(zero.progress, 0);
     final partial = TaskInfo.fromJson(const {
       'task_mode': 'highlight',
       'target': 10,
       'done': 1,
-      'actual_plan_total': 2,
+      'planned_total': 2,
     });
     expect(partial.progress, 0.5);
   });
@@ -251,7 +251,7 @@ void main() {
     await client.createTask(
       srcDir: r'W:\src',
       target: 3,
-      taskMode: TaskMode.highlight,
+      taskMode: 'highlight',
     );
     expect(bodies[0].containsKey('task_mode'), isFalse);
     expect(bodies[1]['task_mode'], 'highlight');
@@ -305,10 +305,10 @@ void main() {
               vision: identity.$4),
         }),
       });
-      expect(task.highlightSnapshot!.isLegacy, isTrue, reason: '$identity');
-      expect(task.highlightSnapshot!.isAmbiguous, isFalse, reason: '$identity');
-      expect(task.highlightSnapshot!.version, 12);
-      expect(task.hasAmbiguousHighlightSnapshot, isFalse, reason: '$identity');
+      expect(task.highlightExecution!.isLegacy, isTrue, reason: '$identity');
+      expect(task.highlightExecution!.isAmbiguous, isFalse, reason: '$identity');
+      expect(task.highlightExecution!.version, 12);
+      expect(task.highlightExecution?.isAmbiguous ?? false, isFalse, reason: '$identity');
     }
 
     final center = TaskInfo.fromJson({
@@ -327,17 +327,17 @@ void main() {
         },
       }),
     });
-    expect(center.highlightSnapshot!.isCenter, isTrue);
-    expect(center.highlightSnapshot!.frozenExport?.durationSec, 37);
-    expect(center.hasAmbiguousHighlightSnapshot, isFalse);
+    expect(center.highlightExecution!.isCenter, isTrue);
+    expect(center.highlightExecution!.frozenExport?.durationSec, 37);
+    expect(center.highlightExecution?.isAmbiguous ?? false, isFalse);
 
     // 缺快照与坏快照仍判 ambiguous:不能拿当前全局配置顶替。
     expect(TaskInfo.fromJson(const {'task_mode': 'highlight'})
-        .hasAmbiguousHighlightSnapshot, isTrue);
+        .highlightExecution?.isAmbiguous ?? false, isTrue);
     expect(TaskInfo.fromJson({
       'task_mode': 'highlight',
       'params_json': jsonEncode({'highlight': 'not-a-map'}),
-    }).hasAmbiguousHighlightSnapshot, isTrue);
+    }).highlightExecution?.isAmbiguous ?? false, isTrue);
   });
 
   test('fake 后端:中心创建续跑快照固定且普通任务请求不变', () async {
@@ -393,32 +393,32 @@ void main() {
       name: 'center-a',
       srcDir: r'W:\src',
       target: 2,
-      taskMode: TaskMode.highlight,
+      taskMode: 'highlight',
     );
-    expect(first.highlightSnapshot!.isCenter, isTrue);
+    expect(first.highlightExecution!.isCenter, isTrue);
     expect(await client.runTask(first.id), 'started');
     final resumedFirst = await client.taskDetail(first.id);
-    expect(resumedFirst.highlightSnapshot!.isCenter, isTrue);
-    expect(resumedFirst.highlightSnapshot!.frozenExport?.durationSec,
-        first.highlightSnapshot!.frozenExport?.durationSec);
-    expect(resumedFirst.highlightSnapshot!.analysisChain,
-        first.highlightSnapshot!.analysisChain);
+    expect(resumedFirst.highlightExecution!.isCenter, isTrue);
+    expect(resumedFirst.highlightExecution!.frozenExport?.durationSec,
+        first.highlightExecution!.frozenExport?.durationSec);
+    expect(resumedFirst.highlightExecution!.analysisChain,
+        first.highlightExecution!.analysisChain);
 
     final second = await client.createTask(
       name: 'center-b',
       srcDir: r'W:\src',
       target: 2,
-      taskMode: TaskMode.highlight,
+      taskMode: 'highlight',
     );
-    expect(second.highlightSnapshot!.isCenter, isTrue);
+    expect(second.highlightExecution!.isCenter, isTrue);
     expect(await client.runTask(second.id), 'started');
     final resumedSecond = await client.taskDetail(second.id);
-    expect(resumedSecond.highlightSnapshot!.frozenExport?.durationSec,
-        second.highlightSnapshot!.frozenExport?.durationSec);
+    expect(resumedSecond.highlightExecution!.frozenExport?.durationSec,
+        second.highlightExecution!.frozenExport?.durationSec);
 
     final ordinary = await client.createTask(srcDir: r'W:\src', target: 3);
-    expect(ordinary.isHighlight, isFalse);
-    expect(ordinary.highlightSnapshot, isNull);
+    expect(ordinary.highlight, isFalse);
+    expect(ordinary.highlightExecution, isNull);
     expect(await client.runTask(ordinary.id), 'started');
     expect(createBodies[0]['task_mode'], 'highlight');
     expect(createBodies[1]['task_mode'], 'highlight');

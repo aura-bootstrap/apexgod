@@ -84,7 +84,7 @@ class _Fixture {
     bool runNow = false,
   }) =>
       state.createTask(
-          taskMode: TaskMode.highlight,
+          taskMode: 'highlight',
           modelExecution: 'center',
           srcDir: r'W:\fixture',
           name: name,
@@ -135,11 +135,11 @@ void main() {
         'params_json': jsonEncode({if (snapshot != null) 'highlight': snapshot}),
       });
       f.state.taskList = [task];
-      final before = jsonEncode(task.highlightSnapshot?.version);
+      final before = jsonEncode(task.highlightExecution?.version);
       expect(await f.state.runTask(17), 'queued');
       expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
       expect(f.creates, isEmpty);
-      expect(jsonEncode(task.highlightSnapshot?.version), before);
+      expect(jsonEncode(task.highlightExecution?.version), before);
     });
   }
 
@@ -162,7 +162,7 @@ void main() {
     final diagnostic = diagnoseHighlightError(
       ApiException(422, highlightLegacySnapshotMessage,
           'highlight_legacy_snapshot_unsupported'),
-      ambiguousSnapshot: task.hasAmbiguousHighlightSnapshot,
+      ambiguousSnapshot: task.highlightExecution?.isAmbiguous ?? false,
     );
     expect(diagnostic.category, HighlightDiagnosticCategory.legacySnapshot);
     expect(diagnostic.message, contains('请用当前版本重新创建高光任务'));

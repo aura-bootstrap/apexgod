@@ -200,8 +200,8 @@ func TestMigrateV5OldDBAddsParamLocks(t *testing.T) {
 	}
 	defer db2.Close()
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-		t.Fatalf("v5 库应 bump 到 6: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 7 {
+		t.Fatalf("v5 库应 bump 到 7: %d err=%v", ver, err)
 	}
 	if payload, ok, _ := db2.GetConfigHistory(v); !ok || payload != `{"old":1}` {
 		t.Fatal("迁移不应改写既有历史")

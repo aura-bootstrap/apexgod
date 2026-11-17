@@ -135,14 +135,12 @@ func (s *server) runPreparedHighlight(
 		return ctx.Err()
 	}
 	progress.Select()
-	if err := s.taskDB.SetActualPlanTotal(tk.ID, len(result.Selected)); err != nil {
+	if err := s.taskDB.SetPlannedTotal(tk.ID, len(result.Selected)); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	if run := s.runs[tk.ID]; run != nil {
 		run.total = len(result.Selected)
-		total := len(result.Selected)
-		run.actualPlanTotal = &total
 	}
 	s.mu.Unlock()
 	manifest, err := finalize.NewStore(fmt.Sprint(tk.ID), tk.WorkDir, cfg.OutDir, result.Selected)
@@ -312,14 +310,12 @@ func (s *server) runHighlightStreaming(
 		return finishCenterHighlight(tk, cfg.OutDir, progress, events, err)
 	}
 	progress.Select()
-	if err := s.taskDB.SetActualPlanTotal(tk.ID, result.SelectedCount); err != nil {
+	if err := s.taskDB.SetPlannedTotal(tk.ID, result.SelectedCount); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	if run := s.runs[tk.ID]; run != nil {
 		run.total = result.SelectedCount
-		total := result.SelectedCount
-		run.actualPlanTotal = &total
 	}
 	s.mu.Unlock()
 	if result.SelectedCount == 0 && !result.Resumed {

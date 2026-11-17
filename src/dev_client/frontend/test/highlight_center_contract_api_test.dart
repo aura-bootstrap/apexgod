@@ -29,14 +29,14 @@ http.Response jsonResponse(Object value, [int status = 200]) => http.Response(
 void main() {
   final ref = HighlightExportPolicyRef.fromJson(policyJson()['policy_ref']);
 
-  for (final mode in [TaskMode.standard, TaskMode.highlight]) {
-    test('省略契约保持 ${mode.name} 请求字节逐字不变', () async {
+  for (final mode in ['standard', 'highlight']) {
+    test('省略契约保持 $mode 请求字节逐字不变', () async {
       final client = EngineClient(httpClient: MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.toString(), 'http://127.0.0.1:18100/api/tasks');
         expect(request.headers['X-Fengshen-Token'], 'local-token');
         expect(request.body,
-            '{"name":"","src_dir":"episodes","episode_regex":"","episode_files":[],"master_file":"","out_dir":"","target":0,"run_now":false${mode == TaskMode.highlight ? ',"task_mode":"highlight"' : ''}}');
+            '{"name":"","src_dir":"episodes","episode_regex":"","episode_files":[],"master_file":"","out_dir":"","target":0,"run_now":false${mode == 'highlight' ? ',"task_mode":"highlight"' : ''}}');
         return jsonResponse({'task': {'id': 42, 'status': 'created'}}, 201);
       }))..attach('http://127.0.0.1:18100', 'local-token');
       addTearDown(client.dispose);
@@ -68,7 +68,7 @@ void main() {
       }))..attach('http://127.0.0.1:18100', 'local-token');
       addTearDown(client.dispose);
       final task = await client.createTask(
-        srcDir: 'episodes', target: 1, taskMode: TaskMode.highlight,
+        srcDir: 'episodes', target: 1, taskMode: 'highlight',
         modelExecution: 'center', exportDurationSec: seconds, exportPolicyRef: ref,
       );
       expect(task.id, 42);
@@ -85,14 +85,14 @@ void main() {
     addTearDown(client.dispose);
     final bad = <Future<TaskInfo> Function()>[
       () => client.createTask(srcDir: 's', modelExecution: 'center', exportPolicyRef: ref),
-      () => client.createTask(srcDir: 's', taskMode: TaskMode.highlight, exportPolicyRef: ref),
-      () => client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+      () => client.createTask(srcDir: 's', taskMode: 'highlight', exportPolicyRef: ref),
+      () => client.createTask(srcDir: 's', taskMode: 'highlight',
           modelExecution: 'center', exportDurationSec: 37),
-      () => client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+      () => client.createTask(srcDir: 's', taskMode: 'highlight',
           modelExecution: 'local', exportPolicyRef: ref),
-      () => client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+      () => client.createTask(srcDir: 's', taskMode: 'highlight',
           modelExecution: 'center', exportDurationSec: 2, exportPolicyRef: ref),
-      () => client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+      () => client.createTask(srcDir: 's', taskMode: 'highlight',
           modelExecution: 'center', exportDurationSec: 61, exportPolicyRef: ref),
     ];
     for (final call in bad) {
@@ -133,7 +133,7 @@ void main() {
       }))..attach('http://127.0.0.1:18100', 'local-token');
       addTearDown(client.dispose);
       await expectLater(
-        client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+        client.createTask(srcDir: 's', taskMode: 'highlight',
             modelExecution: 'center', exportPolicyRef: ref),
         throwsA(isA<HighlightExportPolicyChangedException>()
             .having((e) => e.status, 'status', 409)
@@ -156,7 +156,7 @@ void main() {
       }))..attach('http://127.0.0.1:18100', 'local-token');
       addTearDown(client.dispose);
       await expectLater(
-        client.createTask(srcDir: 's', taskMode: TaskMode.highlight,
+        client.createTask(srcDir: 's', taskMode: 'highlight',
             modelExecution: 'center', exportPolicyRef: ref),
         throwsA(isA<ApiException>()
             .having((e) => e.code, 'code', code)

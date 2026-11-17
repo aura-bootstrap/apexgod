@@ -369,8 +369,8 @@ func TestMigrateV1ToV2(t *testing.T) {
 		t.Fatalf("重开后旧行应仍 band=true: %+v err=%v", tk3, err)
 	}
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-		t.Fatalf("user_version 应为 6: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 7 {
+		t.Fatalf("user_version 应为 7: %d err=%v", ver, err)
 	}
 }
 
@@ -446,7 +446,7 @@ func TestMigrateV3ToV4MasterFile(t *testing.T) {
 		t.Fatalf("重开后 master_file 应保留: %+v err=%v", tk3, err)
 	}
 	var ver int
-	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-		t.Fatalf("user_version 应为 6: %d err=%v", ver, err)
+	if err := db2.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 7 {
+		t.Fatalf("user_version 应为 7: %d err=%v", ver, err)
 	}
 }

@@ -18,8 +18,8 @@ TaskInfo demoTask({
   int target = 30,
   bool manual = false,
   String masterFile = '',
-  TaskMode taskMode = TaskMode.standard,
-  int? actualPlanTotal,
+  String taskMode = 'standard',
+  int? plannedTotal,
 }) =>
     TaskInfo(
       id,
@@ -40,7 +40,7 @@ TaskInfo demoTask({
       0,
       masterFile,
       taskMode,
-      actualPlanTotal,
+      plannedTotal,
     );
 
 void main() {
@@ -148,9 +148,9 @@ void main() {
   testWidgets('任务页:普通/高光文字徽章与实际计划数(含零)互不混淆', (t) async {
     final state = makeState();
     state.taskList = [
-      demoTask(id: 4, taskMode: TaskMode.highlight, actualPlanTotal: 0,
+      demoTask(id: 4, taskMode: 'highlight', plannedTotal: 0,
           status: 'done', done: 0, failed: 0, target: 10),
-      demoTask(id: 3, taskMode: TaskMode.highlight,
+      demoTask(id: 3, taskMode: 'highlight',
           status: 'running', done: 0, failed: 0, target: 8),
       demoTask(id: 2, status: 'done', done: 30, failed: 0),
     ];
@@ -158,8 +158,8 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('前段切片'), findsOneWidget);
     expect(find.text('高光切片'), findsNWidgets(2));
-    expect(find.text('出片 0/0 · 最多 10'), findsOneWidget);
-    expect(find.text('出片 0/分析中 · 最多 8'), findsOneWidget);
+    expect(find.text('出片 0/0'), findsOneWidget);
+    expect(find.text('出片 0/最多 8'), findsOneWidget);
     expect(find.text('出片 30/30'), findsOneWidget);
   });
 

@@ -460,7 +460,6 @@ func (s *server) handleV2RunState(w http.ResponseWriter, r *http.Request) {
 	done, total := 0, 0
 	stage := ""
 	versionWorkers := 0
-	var actualPlanTotal *int
 	var taskID int64
 	for id, run := range s.runs {
 		active = append(active, id)
@@ -469,7 +468,6 @@ func (s *server) handleV2RunState(w http.ResponseWriter, r *http.Request) {
 		if taskID == 0 || id < taskID {
 			taskID, stage = id, run.stage
 			versionWorkers = run.versionWorkers
-			actualPlanTotal = run.actualPlanTotal
 		}
 	}
 	running := len(s.runs) > 0
@@ -477,6 +475,6 @@ func (s *server) handleV2RunState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"running": running, "done": done, "total": total, "stage": stage,
 		"task_id": taskID, "active_task_ids": active, "queued": queued,
-		"version_workers": versionWorkers, "actual_plan_total": actualPlanTotal,
+		"version_workers": versionWorkers,
 	})
 }

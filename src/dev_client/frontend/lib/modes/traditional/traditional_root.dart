@@ -114,9 +114,7 @@ class _TraditionalRootState extends State<TraditionalRoot> {
     } catch (_) {
       return '无法确认任务状态，请恢复引擎连接后重试。';
     }
-    if (state.running ||
-        state.activeTaskIds.isNotEmpty ||
-        state.queuedCount > 0) {
+    if (state.running || state.queuedCount > 0) {
       return '当前有运行中或排队的任务，请先停止或等待完成后再切换。';
     }
     final handler = widget.onSwitchWorkMode;

@@ -250,7 +250,7 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 	}
 }
 
-func TestHighlightRunStateActualPlanZeroAndAnalysis(t *testing.T) {
+func TestHighlightRunStateTotalReflectsPlan(t *testing.T) {
 	s := &server{runs: map[int64]*taskRunState{}, hub: newEventHub()}
 	s.runs[7] = &taskRunState{stage: "highlight_score", total: 0}
 	recorder := httptest.NewRecorder()
@@ -259,18 +259,17 @@ func TestHighlightRunStateActualPlanZeroAndAnalysis(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &analysis); err != nil {
 		t.Fatal(err)
 	}
-	if analysis["actual_plan_total"] != nil || analysis["total"] != float64(0) {
+	if analysis["total"] != float64(0) {
 		t.Fatalf("analysis state: %v", analysis)
 	}
-	zero := 0
-	s.runs[7].actualPlanTotal = &zero
+	s.runs[7].total = 3
 	recorder = httptest.NewRecorder()
 	s.handleV2RunState(recorder, httptest.NewRequest(http.MethodGet, "/api/run/state", nil))
 	var completed map[string]any
 	if err := json.Unmarshal(recorder.Body.Bytes(), &completed); err != nil {
 		t.Fatal(err)
 	}
-	if completed["actual_plan_total"] != float64(0) || completed["total"] != float64(0) {
-		t.Fatalf("zero plan state: %v", completed)
+	if completed["total"] != float64(3) {
+		t.Fatalf("planned state: %v", completed)
 	}
 }

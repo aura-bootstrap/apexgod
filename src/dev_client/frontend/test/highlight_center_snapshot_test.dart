@@ -48,7 +48,7 @@ TaskInfo centerTask(Map<String, dynamic> params, {int? planTotal, int done = 0})
       'task_mode': 'highlight',
       'target': 4,
       'done': done,
-      if (planTotal != null) 'actual_plan_total': planTotal,
+      if (planTotal != null) 'planned_total': planTotal,
       'params_json': jsonEncode(params),
     });
 
@@ -58,7 +58,7 @@ void main() {
       for (final vision in [false, true]) {
         final snapshot = centerSnapshot(chain: chain, vision: vision);
         final result =
-            centerTask({'highlight_center_execution': snapshot}).highlightSnapshot!;
+            centerTask({'highlight_center_execution': snapshot}).highlightExecution!;
         expect(result.isAmbiguous, isFalse, reason: '$chain vision=$vision');
         expect(result.isCenter, isTrue);
         expect(result.kind, HighlightSnapshotKind.center);
@@ -93,14 +93,14 @@ void main() {
       final snapshot = centerSnapshot();
       entry.value(snapshot);
       final task = centerTask({'highlight_center_execution': snapshot});
-      expect(task.highlightSnapshot!.isAmbiguous, isTrue, reason: entry.key);
-      expect(task.hasAmbiguousHighlightSnapshot, isTrue, reason: entry.key);
-      expect(task.highlightSnapshot!.isCenter, isFalse, reason: entry.key);
-      expect(task.highlightSnapshot!.frozenExport, isNull, reason: entry.key);
+      expect(task.highlightExecution!.isAmbiguous, isTrue, reason: entry.key);
+      expect(task.highlightExecution?.isAmbiguous ?? false, isTrue, reason: entry.key);
+      expect(task.highlightExecution!.isCenter, isFalse, reason: entry.key);
+      expect(task.highlightExecution!.frozenExport, isNull, reason: entry.key);
     }
     expect(
         centerTask({'highlight_center_execution': 'not-a-map'})
-            .hasAmbiguousHighlightSnapshot,
+            .highlightExecution?.isAmbiguous ?? false,
         isTrue);
   });
 
@@ -109,8 +109,8 @@ void main() {
       'highlight_center_execution': centerSnapshot(),
       'highlight': {'version': 12},
     });
-    expect(mixed.hasAmbiguousHighlightSnapshot, isTrue);
-    expect(mixed.highlightSnapshot!.frozenExport, isNull);
+    expect(mixed.highlightExecution?.isAmbiguous ?? false, isTrue);
+    expect(mixed.highlightExecution!.frozenExport, isNull);
   });
 
   test('历史直连/云端执行档一律只读 legacy,不再判定身份矩阵', () {
@@ -133,7 +133,7 @@ void main() {
       final task = centerTask({
         'highlight': legacy(identity.$1, identity.$2, identity.$3),
       });
-      final snapshot = task.highlightSnapshot!;
+      final snapshot = task.highlightExecution!;
       expect(snapshot.isAmbiguous, isFalse, reason: identity.$1);
       expect(snapshot.isLegacy, isTrue, reason: identity.$1);
       expect(snapshot.kind, HighlightSnapshotKind.legacy);
@@ -142,7 +142,7 @@ void main() {
       expect(snapshot.isCenter, isFalse);
       expect(snapshot.frozenExport, isNull);
       // 只读证据不等于身份不明:续跑拒绝由引擎稳定码承担,不靠 ambiguous 兜底。
-      expect(task.hasAmbiguousHighlightSnapshot, isFalse, reason: identity.$1);
+      expect(task.highlightExecution?.isAmbiguous ?? false, isFalse, reason: identity.$1);
     }
 
     final contactSheet = centerTask({
@@ -151,31 +151,31 @@ void main() {
         'scoring': {'provider': 'deepseek'},
       },
     });
-    expect(contactSheet.highlightSnapshot!.isLegacy, isTrue);
-    expect(contactSheet.highlightSnapshot!.version, 3);
-    expect(contactSheet.highlightSnapshot!.analysisChain, isEmpty);
-    expect(contactSheet.highlightSnapshot!.isAmbiguous, isFalse);
+    expect(contactSheet.highlightExecution!.isLegacy, isTrue);
+    expect(contactSheet.highlightExecution!.version, 3);
+    expect(contactSheet.highlightExecution!.analysisChain, isEmpty);
+    expect(contactSheet.highlightExecution!.isAmbiguous, isFalse);
   });
 
   test('中心快照不误报 ambiguous,计划总数与进度沿用目录口径', () {
     final task = centerTask({'highlight_center_execution': centerSnapshot()},
         planTotal: 0, done: 0);
-    expect(task.hasAmbiguousHighlightSnapshot, isFalse);
-    expect(task.displayPlanTotal, 0);
+    expect(task.highlightExecution?.isAmbiguous ?? false, isFalse);
+    expect(task.displayTotal, 0);
     expect(task.progress, 0);
 
     final running = centerTask({'highlight_center_execution': centerSnapshot()},
         planTotal: 8, done: 3);
-    expect(running.displayPlanTotal, 8);
+    expect(running.displayTotal, 8);
     expect(running.progress, closeTo(3 / 8, 1e-9));
 
     final pending = centerTask({'highlight_center_execution': centerSnapshot()});
-    expect(pending.displayPlanTotal, 4);
-    expect(pending.hasAmbiguousHighlightSnapshot, isFalse);
+    expect(pending.displayTotal, 4);
+    expect(pending.highlightExecution?.isAmbiguous ?? false, isFalse);
 
     final ordinary = TaskInfo.fromJson(const {'id': 2, 'task_mode': 'standard'});
-    expect(ordinary.highlightSnapshot, isNull);
-    expect(ordinary.hasAmbiguousHighlightSnapshot, isFalse);
+    expect(ordinary.highlightExecution, isNull);
+    expect(ordinary.highlightExecution?.isAmbiguous ?? false, isFalse);
   });
 
   test('导出策略 DTO 拒绝非整数、非法引用与摘要不一致', () {

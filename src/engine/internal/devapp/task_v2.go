@@ -38,9 +38,6 @@ type taskRunState struct {
 	// versionWorkers 引擎出片阶段实际上报的生效版本并发(EvStage.Workers);
 	// 0=引擎尚未上报(扫描/母带阶段),运行页徽章显示占位而非配置值。
 	versionWorkers int
-	// actualPlanTotal is nil during highlight analysis; non-nil zero means the
-	// completed catalog contains no planned outputs.
-	actualPlanTotal *int
 }
 
 func taskWorkerLimit(c config.ConcurrencyCfg) int {
@@ -653,9 +650,13 @@ func (s *server) startTaskRun(tk *store.Task) error {
 		}
 		return errEngineBusy
 	}
+	plannedTotal := tk.Target
+	if tk.PlannedTotal != nil {
+		plannedTotal = *tk.PlannedTotal
+	}
 	s.runs[tk.ID] = &taskRunState{
-		cancel: cancel, total: tk.Target,
-		taskWorkers: taskWorkers, actualPlanTotal: tk.ActualPlanTotal,
+		cancel: cancel, total: plannedTotal,
+		taskWorkers: taskWorkers,
 	}
 	s.mu.Unlock()
 	if err := s.taskDB.SetStatus(tk.ID, store.TaskRunning); err != nil {
