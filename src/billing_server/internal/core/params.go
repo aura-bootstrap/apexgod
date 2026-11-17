@@ -7,8 +7,8 @@ import (
 	"log"
 )
 
-// params.go 双轨参数库。V2 保持 params:current/params:hist 与原补全/CAS 语义；
-// V3 使用 params:v3:* 独立 current/history，所有操作都显式携带 track。
+// params.go 统一参数库。V2/V3 共用 params:current/params:hist 与原补全/CAS 语义,
+// track 是视图选择器,所有操作都显式携带 track。
 
 // ParamsRow 参数库行。
 type ParamsRow struct {
@@ -42,14 +42,10 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		}
 		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
 	}
-	row, err = s.withHighlightDomain(ctx, row)
-	if err != nil {
-		return nil, err
-	}
 	return s.withGenerationDomain(ctx, row)
 }
 
-// GetV3SystemConfig 读取无版本系统配置；首次读取从旧用户 current 提取模型字段。
+// GetV3SystemConfig 读取无版本系统配置；尚未保存时返回补全后的空配置。
 func (s *Server) GetV3SystemConfig(ctx context.Context) (json.RawMessage, error) {
 	payload, found, err := s.store.getV3SystemConfig(ctx)
 	if err != nil {
@@ -58,36 +54,7 @@ func (s *Server) GetV3SystemConfig(ctx context.Context) (json.RawMessage, error)
 	if found {
 		return payload, nil
 	}
-	current, currentFound, err := s.store.getParamsV3Legacy(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var seed json.RawMessage
-	if currentFound {
-		root, err := decodeDynamicObject(current.Payload)
-		if err != nil {
-			return nil, err
-		}
-		systemServer := make(map[string]any, len(v3SystemConfigKeys))
-		if server, ok := root["server"].(map[string]any); ok {
-			for _, key := range v3SystemConfigKeys {
-				if value, exists := server[key]; exists {
-					systemServer[key] = value
-				}
-			}
-		}
-		seed, err = json.Marshal(map[string]any{
-			"contract_version": root["contract_version"],
-			"server":           systemServer,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	if len(seed) == 0 {
-		seed = json.RawMessage(`{}`)
-	}
-	return completeV3SystemPayload(seed, nil)
+	return completeV3SystemPayload(json.RawMessage(`{}`), nil)
 }
 
 // PutV3SystemConfig 全量覆盖系统配置，不消耗用户版本号，也不写用户历史。
@@ -167,14 +134,6 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	var prev json.RawMessage
 	if found {
 		prev = cur.Payload
-	}
-	prev, err = s.seedHighlightDomain(ctx, prev)
-	if err != nil {
-		return 0, err
-	}
-	prev, err = s.seedGenerationDomain(ctx, prev)
-	if err != nil {
-		return 0, err
 	}
 	payload, err = completeParamsPayload(payload, prev)
 	if err != nil {

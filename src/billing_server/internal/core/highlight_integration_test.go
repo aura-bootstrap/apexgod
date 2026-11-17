@@ -23,8 +23,6 @@ const (
 	highlightVolcanoARN  = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:traditional-highlight-volcano"
 	highlightDeepSeekARN = "arn:aws:secretsmanager:ap-east-1:123456789012:secret:traditional-highlight-deepseek"
 
-	legacyDefaultHighlightConfigJSON = `{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"max_highlights_per_episode":3,"candidate_workers":2,"provider":"volcano","base_url":"https://ark.cn-beijing.volces.com/api/v3","model":"doubao-vision-pro-32k","timeout_sec":120,"vision_enabled":true}`
-
 	// 模型直连五字段已从下发面删除,DefaultHighlightConfig 不再带它们。仍走云端直连的
 	// 旧客户端路径(resolve/score + 秘密)由锁定线冻结的历史快照承载,故这些用例必须显式
 	// 种入历史 wire 值,不能依赖默认值。
@@ -199,103 +197,13 @@ func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
 	}
 }
 
-func TestLegacyHighlightStoredVersionResolveAndReadOnlyMigrationBoundary(t *testing.T) {
-	s := testutil.NewServer(t)
-	configureHighlightSecrets(s)
-	ctx := context.Background()
-	digest := sha256.Sum256([]byte(legacyDefaultHighlightConfigJSON))
-	legacyHash := hex.EncodeToString(digest[:])
-	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	storedRecord := mustJSON(t, map[string]any{
-		"version": 1, "sha256": legacyHash, "config": json.RawMessage(legacyDefaultHighlightConfigJSON),
-		"saved_at": s.Now().Unix(), "actor": "legacy-admin",
-	})
-	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:hist:1", string(storedRecord)); err != nil {
-		t.Fatal(err)
-	}
-	currentRecord := mustJSON(t, struct {
-		Version int64  `json:"version"`
-		SHA256  string `json:"sha256"`
-	}{1, legacyHash})
-	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:current", string(currentRecord)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetHighlightSecret(ctx, core.HighlightProviderVolcano, "legacy-vision-secret", "root"); err != nil {
-		t.Fatal(err)
-	}
-
-	legacy, err := s.ResolveHighlightExecution(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if legacy.Config.AnalysisChain != core.HighlightAnalysisChainLegacyContactSheetV1 ||
-		legacy.Config.AudioFeatureSchema != "" || !legacy.Config.VisionEnabled ||
-		legacy.Config.Model != "doubao-vision-pro-32k" || legacy.ConfigRef.SHA256 != legacyHash {
-		t.Fatalf("旧视觉配置未按 legacy 固定身份解析: %+v", legacy)
-	}
-	canonical, hash, err := core.CanonicalHighlightConfig(legacy.Config)
-	if err != nil || string(canonical) != legacyDefaultHighlightConfigJSON || hash != legacyHash {
-		t.Fatalf("旧配置 canonical JSON/SHA 不稳定: json=%s hash=%s err=%v", canonical, hash, err)
-	}
-	version, err := s.GetHighlightConfig(ctx, 1)
-	if err != nil || version.SHA256 != legacyHash {
-		t.Fatalf("旧历史版本读取失败: version=%+v err=%v", version, err)
-	}
-	projected, _ := json.Marshal(version.Config)
-	if string(projected) != legacyDefaultHighlightConfigJSON {
-		t.Fatalf("旧管理历史 JSON 被迁移: %s", projected)
-	}
-
-	// 断代删除后新档位不再携带模型直连字段:首次统一保存只沿用历史档位的分析参数,
-	// 五个历史 wire 字段一律清零;旧快照本身仍逐字节只读。
-	newVersion := saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 0)
-	// 统一后首个传统参数版本就是 1，与旧独立高光版本号撞号；哈希才是权威。
-	if newVersion.Version != 1 || newVersion.SHA256 == legacyHash {
-		t.Fatalf("新版本写入错误: %+v", newVersion)
-	}
-	if _, err := s.ResolveHighlightExecution(ctx, &legacy.ConfigRef); err != nil {
-		t.Fatalf("新当前版本不得破坏旧视觉 ConfigRef: %v", err)
-	}
-	storedAfter, err := cli.GET("fengshen-slicer:params:traditional:highlight:hist:1")
-	if err != nil || storedAfter.String() != string(storedRecord) {
-		t.Fatalf("旧存储记录被原地迁移:\n got=%s\nwant=%s err=%v", storedAfter.String(), storedRecord, err)
-	}
-	current, err := s.GetHighlightConfig(ctx, 0)
-	if err != nil || current.Version != 1 || current.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextStreamV1 || current.Config.VisionEnabled {
-		t.Fatalf("当前新版本投影错误: current=%+v err=%v", current, err)
-	}
-	if current.Config.Provider != "" || current.Config.BaseURL != "" || current.Config.Model != "" ||
-		current.Config.TimeoutSec != 0 || current.Config.VisionEnabled {
-		t.Fatalf("首次统一保存仍下发模型直连字段: %+v", current.Config)
-	}
-}
-
 func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T) {
 	s := testutil.NewServer(t)
 	configureHighlightSecrets(s)
 	ctx := context.Background()
 	cfg := legacyCloudHighlightConfig()
 	cfg.BaseURL = "http://127.0.0.1:11434/historical/v1"
-	canonical, hash, err := core.CanonicalHighlightConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	record := mustJSON(t, map[string]any{
-		"version": 1, "sha256": hash, "config": canonical,
-		"saved_at": s.Now().Unix(), "actor": "historical-admin",
-	})
-	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:hist:1", string(record)); err != nil {
-		t.Fatal(err)
-	}
-	// SETCAS compares exact bytes; match highlightConfigCurrent's field order.
-	currentSeed := struct {
-		Version int64  `json:"version"`
-		SHA256  string `json:"sha256"`
-	}{Version: 1, SHA256: hash}
-	if _, err := cli.SET("fengshen-slicer:params:traditional:highlight:current", string(mustJSON(t, currentSeed))); err != nil {
-		t.Fatal(err)
-	}
+	seedHighlightParamsVersion(t, s, cfg, 1)
 	if _, err := s.SetHighlightSecret(ctx, cfg.Provider, "historical-secret", "root"); err != nil {
 		t.Fatal(err)
 	}
@@ -308,16 +216,16 @@ func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T
 		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","scoring":{"provider":"volcano","model":"updated-model","timeout_sec":42}}}`,
 		`{"highlight":{"analysis_chain":"audio_text_stream_v1","audio_feature_schema":"audio_features_v1","analysis":{"provider":"volcano"}}}`,
 	} {
-		if _, err := s.PutParams(ctx, json.RawMessage(payload), "root", 0, core.ConfigTrackV2); err == nil {
+		if _, err := s.PutParams(ctx, json.RawMessage(payload), "root", 1, core.ConfigTrackV2); err == nil {
 			t.Fatalf("模型直连字段被接受: %s", payload)
 		}
 	}
-	version, err := s.PutParams(ctx, highlightParamsPayload(t, core.DefaultHighlightConfig()), "root", 0, core.ConfigTrackV2)
+	version, err := s.PutParams(ctx, highlightParamsPayload(t, core.DefaultHighlightConfig()), "root", 1, core.ConfigTrackV2)
 	if err != nil {
-		t.Fatalf("首次统一保存失败: %v", err)
+		t.Fatalf("统一保存失败: %v", err)
 	}
 	saved, err := s.GetHighlightConfig(ctx, version)
-	if err != nil || saved.Version != 1 || saved.Config.Provider != "" || saved.Config.BaseURL != "" ||
+	if err != nil || saved.Version != 2 || saved.Config.Provider != "" || saved.Config.BaseURL != "" ||
 		saved.Config.Model != "" || saved.Config.TimeoutSec != 0 || saved.Config.VisionEnabled {
 		t.Fatalf("新档位仍带模型直连字段: %+v err=%v", saved, err)
 	}
@@ -329,12 +237,8 @@ func TestHighlightAdminSaveDropsModelDirectFieldsAndPreservesSecret(t *testing.T
 	if err != nil || !statuses.Volcano.IsSet {
 		t.Fatalf("config save cleared secret: %+v err=%v", statuses, err)
 	}
-	stored, err := cli.GET("fengshen-slicer:params:traditional:highlight:hist:1")
-	if err != nil || stored.String() != string(record) {
-		t.Fatal("historical record was rewritten")
-	}
 	current, err := s.GetHighlightConfig(ctx, 0)
-	if err != nil || current.Version != 1 || current.SHA256 != saved.SHA256 {
+	if err != nil || current.Version != 2 || current.SHA256 != saved.SHA256 {
 		t.Fatal("rejected save changed current configuration")
 	}
 }
@@ -665,7 +569,7 @@ func TestHighlightAdminHTTPPermissionCASValidationAndMasking(t *testing.T) {
 		mutate func(map[string]any)
 	}{
 		{"legacy chain", func(domain map[string]any) {
-			domain["analysis_chain"] = core.HighlightAnalysisChainLegacyContactSheetV1
+			domain["analysis_chain"] = "legacy_contact_sheet_v1"
 		}},
 		{"cloud vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["vision_enabled"] = true }},
 		{"scoring subdomain", func(domain map[string]any) { domain["scoring"] = map[string]any{"vision_enabled": true} }},

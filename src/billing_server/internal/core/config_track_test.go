@@ -316,8 +316,8 @@ func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if client["default_output_resolution"] != "original" || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"480p": 1, "768P": 1, "1080p": 1, "2K": 1}) {
-		t.Fatalf("旧快照应按原 quota_units 补全分辨率价格: %+v", client)
+	if client["default_output_resolution"] != "original" || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"480p": 1, "768P": 1, "1080p": 2, "2K": 2}) {
+		t.Fatalf("旧快照应按内置默认表补全分辨率价格: %+v", client)
 	}
 	runtimePayload, err := overlayV3SystemConfig(legacy, paramsDefaultsV3SystemJSON)
 	if err != nil {
@@ -325,38 +325,7 @@ func TestV3LegacySnapshotReceivesOnlyNewGenerationDefaults(t *testing.T) {
 	}
 	policy, err := V3ServerPolicyForGeneration(&ParamsRow{Version: 1, Payload: runtimePayload}, "2K", 8, "16:9")
 	if err != nil || policy.QuotaUnits != 1 {
-		t.Fatalf("旧快照执行授权未保留原分辨率价格: policy=%+v err=%v", policy, err)
-	}
-}
-
-func TestV3LegacySingleResolutionQuotaRemainsValid(t *testing.T) {
-	completed, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(completed, &payload); err != nil {
-		t.Fatal(err)
-	}
-	server := payload["server"].(map[string]any)
-	for _, key := range v3GenerationConfigKeys {
-		delete(server, key)
-	}
-	server["allowed_resolutions"] = []any{"2K"}
-	server["quota_units"] = float64(1)
-	server["max_active_quota_units"] = float64(1)
-	legacy, _ := json.Marshal(payload)
-	client, err := V3ClientParams(&ParamsRow{Version: 1, Payload: legacy})
-	if err != nil || !reflect.DeepEqual(client["resolution_credits"], map[string]int64{"2K": 1}) {
-		t.Fatalf("旧 2K 单分辨率快照迁移失败: client=%+v err=%v", client, err)
-	}
-	runtimePayload, err := overlayV3SystemConfig(legacy, paramsDefaultsV3SystemJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy, err := V3ServerPolicyForGeneration(&ParamsRow{Version: 1, Payload: runtimePayload}, "2K", 8, "16:9")
-	if err != nil || policy.QuotaUnits != 1 || policy.MaxActiveQuotaUnits != 1 {
-		t.Fatalf("旧合法配额边界在迁移后失效: policy=%+v err=%v", policy, err)
+		t.Fatalf("旧快照执行授权未保留原配额: policy=%+v err=%v", policy, err)
 	}
 }
 

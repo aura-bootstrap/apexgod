@@ -261,13 +261,9 @@ func TestV2ParamsStorageGoldenKeysAndBytes(t *testing.T) {
 			t.Errorf("%s %s key=%q err=%v want=%q", tc.track, tc.kind, got, err, tc.want)
 		}
 	}
-	// 旧 V3 版本化命名空间常量只读保留,作迁移基线与存量 ref/锁别名。
-	if keyParamsV3 != "fengshen-slicer:params:v3:current" ||
-		keyParamsHistV3 != "fengshen-slicer:params:v3:hist:" ||
-		keyParamsLockIdxV3 != "fengshen-slicer:params:v3:locks" ||
-		keyParamsLockV3 != "fengshen-slicer:params:v3:lock:" ||
-		auditParamsV3 != "__params__:v3" {
-		t.Fatal("旧 V3 命名空间常量漂移,存量别名将失效")
+	// V3 审计命名空间常量保持稳定。
+	if auditParamsV3 != "__params__:v3" {
+		t.Fatal("V3 审计命名空间常量漂移")
 	}
 
 	payload := json.RawMessage(" { \"b\": 2, \"a\": 1 } ")

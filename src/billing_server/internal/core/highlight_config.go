@@ -18,10 +18,9 @@ const (
 	HighlightConfigNotFound   = "HIGHLIGHT_CONFIG_NOT_FOUND"
 	HighlightConfigChanged    = "HIGHLIGHT_CONFIG_CHANGED"
 
-	HighlightAnalysisChainAudioTextV1          = "audio_text_v1"
-	HighlightAnalysisChainAudioTextStreamV1    = "audio_text_stream_v1"
-	HighlightAnalysisChainLegacyContactSheetV1 = "legacy_contact_sheet_v1"
-	HighlightAudioFeatureSchemaV1              = "audio_features_v1"
+	HighlightAnalysisChainAudioTextV1       = "audio_text_v1"
+	HighlightAnalysisChainAudioTextStreamV1 = "audio_text_stream_v1"
+	HighlightAudioFeatureSchemaV1           = "audio_features_v1"
 )
 
 type HighlightProvider string
@@ -167,9 +166,9 @@ func DefaultStreamHighlightConfig() HighlightConfig {
 	return cfg
 }
 
-// legacyHighlightConfigWire is byte-compatible with the pre-audio-text JSON.
-// Keep its field order stable: historical hashes cover the canonical bytes.
-type legacyHighlightConfigWire struct {
+// highlightBaseWire 是 audio_text_v1 wire 的公共字段段。
+// 字段顺序被历史哈希冻结,不得调整。
+type highlightBaseWire struct {
 	MinHighlightScore          float64           `json:"min_highlight_score"`
 	MinCompletenessScore       float64           `json:"min_completeness_score"`
 	CandidateMinSec            float64           `json:"candidate_min_sec"`
@@ -198,11 +197,11 @@ type audioTextHighlightConfigWire struct {
 	AnalysisChain           string `json:"analysis_chain"`
 	AudioFeatureSchema      string `json:"audio_feature_schema"`
 	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode"`
-	legacyHighlightConfigWire
+	highlightBaseWire
 }
 
-func (c HighlightConfig) legacyWire() legacyHighlightConfigWire {
-	return legacyHighlightConfigWire{
+func (c HighlightConfig) baseWire() highlightBaseWire {
+	return highlightBaseWire{
 		MinHighlightScore: c.MinHighlightScore, MinCompletenessScore: c.MinCompletenessScore,
 		CandidateMinSec: c.CandidateMinSec, CandidateTargetSec: c.CandidateTargetSec, CandidateMaxSec: c.CandidateMaxSec,
 		LongShotStepSec: c.LongShotStepSec, MinCandidateStartGapSec: c.MinCandidateStartGapSec,
@@ -216,46 +215,23 @@ func (c HighlightConfig) legacyWire() legacyHighlightConfigWire {
 }
 
 // MarshalJSON includes every public metric only for audio_text_stream_v1.
-// Legacy Contact Sheet and the original audio_text_v1 retain their exact wire
-// schemas, so reading or defaulting them cannot rewrite historical hashes.
+// The original audio_text_v1 retains its exact wire schema, so reading or
+// defaulting it cannot rewrite historical hashes.
 func (c HighlightConfig) MarshalJSON() ([]byte, error) {
-	legacy := c.legacyWire()
 	switch c.AnalysisChain {
-	case "", HighlightAnalysisChainLegacyContactSheetV1:
-		return json.Marshal(legacy)
 	case HighlightAnalysisChainAudioTextStreamV1:
 		type plainHighlightConfig HighlightConfig
 		return json.Marshal(plainHighlightConfig(c))
 	default:
 		return json.Marshal(audioTextHighlightConfigWire{
 			AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema,
-			MinHighlightsPerEpisode:   c.MinHighlightsPerEpisode,
-			legacyHighlightConfigWire: legacy,
+			MinHighlightsPerEpisode: c.MinHighlightsPerEpisode,
+			highlightBaseWire:       c.baseWire(),
 		})
 	}
 }
 
-var highlightStreamOnlyFieldNames = []string{
-	"max_candidates_per_episode",
-	"stream_window_sec", "stream_step_sec", "stream_stable_rounds",
-	"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
-	"vad_noise_floor_percentile", "vad_enter_offset_db", "vad_exit_offset_db",
-	"vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs", "vad_enter_frames", "vad_exit_frames",
-	"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
-	"pitch_min_hz", "pitch_max_hz", "pitch_min_rms", "pitch_min_confidence", "pitch_max_zero_crossing_rate",
-	"overlap_min_consecutive_frames", "overlap_min_confidence",
-}
-
-var highlightStreamRequiredFieldNames = append([]string{
-	"analysis_chain", "audio_feature_schema", "min_highlight_score", "min_completeness_score",
-	"candidate_min_sec", "candidate_target_sec", "candidate_max_sec", "long_shot_step_sec",
-	"min_candidate_start_gap_sec", "statement_pause_sec", "max_context_expansion_sec",
-	"max_event_duration_sec", "max_lead_sec", "max_trail_sec", "min_mean_word_probability",
-	"min_boundary_word_probability", "duplicate_overlap_ratio", "max_highlights_per_episode",
-	"candidate_workers", "provider", "base_url", "model", "timeout_sec", "vision_enabled",
-}, highlightStreamOnlyFieldNames...)
-
-// DecodeHighlightConfig 是新配置写入的唯一解码入口，不允许缺字段时退化为 legacy。
+// DecodeHighlightConfig 是配置写入与读取的唯一解码入口。
 // 默认值先完整构造，再由 JSON 字段存在性覆盖，因此合法的显式零值不会丢失。
 func DecodeHighlightConfig(payload json.RawMessage) (HighlightConfig, error) {
 	var fields map[string]json.RawMessage
@@ -279,36 +255,10 @@ func DecodeHighlightConfig(payload json.RawMessage) (HighlightConfig, error) {
 		cfg = DefaultStreamHighlightConfig()
 	}
 	cfg.AnalysisChain = identity.AnalysisChain
-	if identity.AnalysisChain == "" {
-		cfg = HighlightConfig{}
-	}
 	if err := decodeHighlightConfigObject(payload, &cfg); err != nil {
 		return HighlightConfig{}, err
 	}
 	if err := cfg.validateAudioText(); err != nil {
-		return HighlightConfig{}, err
-	}
-	return cfg, nil
-}
-
-// DecodeLegacyHighlightConfig 只读解码功能实施前的完整旧线协议，不补充或迁移存储内容。
-func DecodeLegacyHighlightConfig(payload json.RawMessage) (HighlightConfig, error) {
-	var cfg HighlightConfig
-	if err := decodeHighlightConfigObject(payload, &cfg); err != nil {
-		return cfg, err
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &fields); err != nil {
-		return HighlightConfig{}, fmt.Errorf("高光配置须为 JSON 对象")
-	}
-	for _, field := range append([]string{"analysis_chain", "audio_feature_schema", "min_highlights_per_episode"}, highlightStreamOnlyFieldNames...) {
-		if _, present := fields[field]; present {
-			return HighlightConfig{}, fmt.Errorf("legacy 高光配置不得包含 %s", field)
-		}
-	}
-	cfg.AnalysisChain = HighlightAnalysisChainLegacyContactSheetV1
-	cfg.AudioFeatureSchema = ""
-	if err := cfg.validateLegacy(); err != nil {
 		return HighlightConfig{}, err
 	}
 	return cfg, nil
@@ -332,82 +282,6 @@ func decodeHighlightConfigObject(payload json.RawMessage, target any) error {
 		return fmt.Errorf("高光配置只能包含一个 JSON 对象")
 	}
 	return nil
-}
-
-func decodeStoredHighlightConfig(payload json.RawMessage, expectedSHA256 string) (HighlightConfig, error) {
-	var fields map[string]json.RawMessage
-	if err := decodeHighlightConfigObject(payload, &fields); err != nil {
-		return HighlightConfig{}, err
-	}
-	var identity struct {
-		AnalysisChain string `json:"analysis_chain"`
-	}
-	if err := json.Unmarshal(payload, &identity); err != nil {
-		return HighlightConfig{}, fmt.Errorf("高光配置字段校验失败: %w", err)
-	}
-	var cfg HighlightConfig
-	_, minimumPresent := fields["min_highlights_per_episode"]
-	audioText := identity.AnalysisChain == HighlightAnalysisChainAudioTextV1 || identity.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1
-	if audioText && !minimumPresent {
-		// min_highlights_per_episode 加入前的音频文本快照使用其历史默认值。
-		cfg.MinHighlightsPerEpisode = 1
-	}
-	var err error
-	switch identity.AnalysisChain {
-	case HighlightAnalysisChainAudioTextStreamV1:
-		for _, field := range highlightStreamRequiredFieldNames {
-			if _, present := fields[field]; !present {
-				return HighlightConfig{}, fmt.Errorf("流式高光快照缺少必需字段 %s", field)
-			}
-		}
-		err = decodeHighlightConfigObject(payload, &cfg)
-	case HighlightAnalysisChainAudioTextV1:
-		// 旧音频文本快照不补写后续流式字段，也不重新解释其 canonical bytes。
-		err = decodeHighlightConfigObject(payload, &cfg)
-	default:
-		cfg, err = DecodeLegacyHighlightConfig(payload)
-	}
-	if err == nil {
-		err = cfg.Validate()
-	}
-	if err != nil {
-		return HighlightConfig{}, err
-	}
-	if audioText && !minimumPresent {
-		// 验证旧快照时按加入该字段前的 canonical bytes 计算哈希；返回值仍带默认值 1。
-		// 历史 bytes 必须显式省略 min,不能依赖当前 wire 的 omitempty:0 现在是
-		// 合法保底值,当前 wire 恒输出该字段。
-		historical := cfg
-		historical.MinHighlightsPerEpisode = 0
-		canonical, marshalErr := marshalHistoricalHighlightConfig(historical)
-		digest := sha256.Sum256(canonical)
-		if marshalErr != nil || hex.EncodeToString(digest[:]) != expectedSHA256 {
-			return HighlightConfig{}, fmt.Errorf("高光配置规范哈希不匹配")
-		}
-		return cfg, nil
-	}
-	_, hash, err := CanonicalHighlightConfig(cfg)
-	if err != nil || hash != expectedSHA256 {
-		return HighlightConfig{}, fmt.Errorf("高光配置规范哈希不匹配")
-	}
-	return cfg, nil
-}
-
-// marshalHistoricalHighlightConfig 复现 min_highlights_per_episode 加入前的
-// canonical bytes:两条音频文本链都整字段缺席,其余字段顺序逐字不变。
-func marshalHistoricalHighlightConfig(c HighlightConfig) ([]byte, error) {
-	if c.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1 {
-		type plainHighlightConfig HighlightConfig
-		return json.Marshal(struct {
-			plainHighlightConfig
-			MinHighlightsPerEpisode *int `json:"min_highlights_per_episode,omitempty"`
-		}{plainHighlightConfig: plainHighlightConfig(c)})
-	}
-	return json.Marshal(struct {
-		AnalysisChain      string `json:"analysis_chain"`
-		AudioFeatureSchema string `json:"audio_feature_schema"`
-		legacyHighlightConfigWire
-	}{AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema, legacyHighlightConfigWire: c.legacyWire()})
 }
 
 func rejectDuplicateHighlightFields(payload []byte) error {
@@ -442,9 +316,6 @@ func rejectDuplicateHighlightFields(payload []byte) error {
 }
 
 func (c HighlightConfig) Validate() error {
-	if c.AnalysisChain == HighlightAnalysisChainLegacyContactSheetV1 {
-		return c.validateLegacy()
-	}
 	return c.validateAudioText()
 }
 
@@ -556,19 +427,6 @@ func (c HighlightConfig) validateStream() error {
 	return nil
 }
 
-func (c HighlightConfig) validateLegacy() error {
-	if c.AnalysisChain != HighlightAnalysisChainLegacyContactSheetV1 || c.AudioFeatureSchema != "" {
-		return fmt.Errorf("legacy 高光配置链或音频 schema 非法")
-	}
-	if err := c.validateCommon(); err != nil {
-		return err
-	}
-	if c.Provider == HighlightProviderDeepSeek && c.VisionEnabled {
-		return fmt.Errorf("deepseek 纯文本模型不得开启 vision_enabled")
-	}
-	return nil
-}
-
 func (c HighlightConfig) validateCommon() error {
 	for path, value := range map[string]float64{
 		"min_highlight_score": c.MinHighlightScore, "min_completeness_score": c.MinCompletenessScore,
@@ -654,13 +512,8 @@ type HighlightConfigVersion struct {
 	Actor   string          `json:"actor,omitempty"`
 }
 
-type highlightConfigCurrent struct {
-	Version int64  `json:"version"`
-	SHA256  string `json:"sha256"`
-}
-
 // GetHighlightConfig 读传统轨道 params payload 的 highlight 域；version 即 params 版本号。
-// 尚未写入该域的历史快照只读回落旧独立键，保证迁移前签发的执行引用仍可解析。
+// 尚无该域的快照失败关闭,不回退其他来源。
 func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (HighlightConfigVersion, error) {
 	if version < 0 {
 		return HighlightConfigVersion{}, cerr(CodeBadRequest, "高光配置版本不得为负数")
@@ -680,33 +533,8 @@ func (s *Server) GetHighlightConfig(ctx context.Context, version int64) (Highlig
 		}
 		return HighlightConfigVersion{Version: snapshot.version, SHA256: hash, Config: cfg, SavedAt: snapshot.savedAt, Actor: snapshot.actor}, nil
 	}
-	return s.legacyHighlightConfigVersion(ctx, version)
-}
-
-// legacyHighlightConfigVersion 只读旧独立键；version=0 表示旧当前指针，尚未创建时返回内置默认(Version 0)。
-func (s *Server) legacyHighlightConfigVersion(ctx context.Context, version int64) (HighlightConfigVersion, error) {
 	if version == 0 {
-		current, found, err := s.store.getHighlightCurrent(ctx)
-		if err != nil {
-			return HighlightConfigVersion{}, err
-		}
-		if !found {
-			fallback := DefaultStreamHighlightConfig()
-			_, hash, _ := CanonicalHighlightConfig(fallback)
-			return HighlightConfigVersion{SHA256: hash, Config: fallback}, nil
-		}
-		version = current.Version
+		return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
 	}
-	stored, found, err := s.store.getHighlightVersion(ctx, version)
-	if err != nil {
-		return HighlightConfigVersion{}, err
-	}
-	if !found {
-		return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光配置版本不存在")
-	}
-	cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
-	if err != nil {
-		return HighlightConfigVersion{}, cerr(HighlightConfigChanged, "高光配置内容无效")
-	}
-	return HighlightConfigVersion{Version: stored.Version, SHA256: stored.SHA256, Config: cfg, SavedAt: stored.SavedAt, Actor: stored.Actor}, nil
+	return HighlightConfigVersion{}, cerr(HighlightConfigNotFound, "高光配置版本不存在")
 }

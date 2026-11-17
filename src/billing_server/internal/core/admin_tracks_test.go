@@ -7,7 +7,6 @@ import (
 
 	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
-	redimo "github.com/aura-studio/redimo/v2"
 )
 
 func requireAdminTrack(t *testing.T, resp core.Resp, track core.ConfigTrack) {
@@ -260,59 +259,5 @@ func TestV3SystemConfigHasNoUserVersionHistoryOrRollback(t *testing.T) {
 	resp = adminCall(t, s, "GET", "/admin/params/system?track=v2", admin, nil)
 	if resp.OK || resp.Code != core.CodeBadRequest {
 		t.Fatalf("V2 不得访问 V3 系统配置: %+v", resp)
-	}
-}
-
-func TestV3SystemConfigMigratesLegacyUserModelFields(t *testing.T) {
-	s := testutil.NewServer(t)
-	admin := seedAdmin(t, s)
-	legacy := json.RawMessage(`{"contract_version":2,"client":{"ui":{"prompt_placeholder":"legacy","auto_download":true}},"server":{"provider":"minimax-h3","deepseek":{"url":"https://legacy-deepseek.example/v1","model":"deepseek-v4.1-flash"},"minimax":{"url":"https://legacy-minimax.example/v2","model":"MiniMax-H3"}}}`)
-	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	if _, err := cli.SET("fengshen-slicer:params:v3:current", core.MarshalStoredParams(4, legacy)); err != nil {
-		t.Fatal(err)
-	}
-	// 线上合并态:统一 current 已存在(V2 时代 v57),旧 V3 current 只读作 generation 域种子。
-	if _, err := cli.SET("fengshen-slicer:params:current",
-		core.MarshalStoredParams(57, json.RawMessage(`{"master":{"assembly":{"target_duration_sec":1234}}}`))); err != nil {
-		t.Fatal(err)
-	}
-	system := adminCall(t, s, "GET", "/admin/params/system?track=v3", admin, nil)
-	if !system.OK || system.ParamVersion != 0 ||
-		!strings.Contains(system.Message, "https://legacy-deepseek.example/v1") ||
-		!strings.Contains(system.Message, "https://legacy-minimax.example/v2") {
-		t.Fatalf("首次系统读取应迁移旧用户模型字段: %+v", system)
-	}
-	user := adminCall(t, s, "GET", "/admin/params?track=v3", admin, nil)
-	if !user.OK || user.ParamVersion != 57 || strings.Contains(user.Message, "legacy-deepseek") ||
-		strings.Contains(user.Message, `"provider"`) ||
-		!strings.Contains(user.Message, `"prompt_placeholder":"legacy"`) ||
-		!strings.Contains(user.Message, `"auto_download":true`) {
-		t.Fatalf("V3 视图应从旧 current 投影 generation 域并剥离系统字段: %+v", user)
-	}
-	v2User := adminCall(t, s, "GET", "/admin/params", admin, nil)
-	if !v2User.OK || v2User.ParamVersion != 57 || !strings.Contains(v2User.Message, `"target_duration_sec":1234`) {
-		t.Fatalf("V2 视图不得被旧 V3 迁移改写: %+v", v2User)
-	}
-	resp := adminCall(t, s, "PUT", "/admin/params?track=v3", admin, map[string]any{
-		"payload": json.RawMessage(`{}`), "base_version": 57,
-	})
-	if !resp.OK || resp.ParamVersion != 58 {
-		t.Fatalf("合并后首次 V3 保存应从统一版本续号: %+v", resp)
-	}
-	user = adminCall(t, s, "GET", "/admin/params?track=v3", admin, nil)
-	if !user.OK || user.ParamVersion != 58 || !strings.Contains(user.Message, `"prompt_placeholder":"legacy"`) {
-		t.Fatalf("V3 保存应保留旧 current 的用户档位: %+v", user)
-	}
-	v2User = adminCall(t, s, "GET", "/admin/params", admin, nil)
-	if !v2User.OK || v2User.ParamVersion != 58 || !strings.Contains(v2User.Message, `"target_duration_sec":1234`) {
-		t.Fatalf("V3 保存不得丢 V2 域: %+v", v2User)
-	}
-	// 旧键只读:合并保存后不得被改写。
-	rv, err := cli.GET("fengshen-slicer:params:v3:current")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(rv.String(), `"version":4`) || !strings.Contains(rv.String(), "legacy-deepseek") {
-		t.Fatalf("旧 params:v3:current 必须原样保留: %s", rv.String())
 	}
 }

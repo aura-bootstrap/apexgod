@@ -138,11 +138,11 @@ func highlightExportFromDomain(domain map[string]any) (HighlightExportPolicy, bo
 }
 
 // normalizeHighlightIdentity 把分析链身份收敛到内置原生流式档：界面不再提供链选择，
-// 已存批处理档在保存时统一改写。legacy 与空串保持原样，仍由 DecodeHighlightConfig 拒绝，
-// 迫使旧 Contact Sheet 配置走显式修订而不是被静默迁移。
+// 已存批处理档在保存时统一改写。空串与未知链(含已下线的旧链名)保持原样，仍由
+// DecodeHighlightConfig 拒绝，迫使旧配置走显式修订而不是被静默迁移。
 func normalizeHighlightIdentity(payload, domain map[string]any) map[string]any {
 	chain, _ := domain["analysis_chain"].(string)
-	if chain == "" || chain == HighlightAnalysisChainLegacyContactSheetV1 {
+	if chain != HighlightAnalysisChainAudioTextV1 && chain != HighlightAnalysisChainAudioTextStreamV1 {
 		return domain
 	}
 	schema, _ := domain["audio_feature_schema"].(string)
@@ -234,7 +234,7 @@ type highlightParamsSnapshot struct {
 }
 
 // highlightParamsSnapshot 取 version 对应 payload 的 highlight 域；version=0 表示当前。
-// 返回 nil 表示该版本还没有 highlight 域(参数库未配置或尚未迁移)，调用方回落旧独立键。
+// 返回 nil 表示该版本还没有 highlight 域(参数库未配置)，调用方失败关闭。
 func (s *Server) highlightParamsSnapshot(ctx context.Context, version int64) (*highlightParamsSnapshot, error) {
 	var payload json.RawMessage
 	snapshot := highlightParamsSnapshot{}
@@ -269,84 +269,4 @@ func (s *Server) highlightParamsSnapshot(ctx context.Context, version int64) (*h
 	}
 	snapshot.domain = domain
 	return &snapshot, nil
-}
-
-// withHighlightDomain 给尚未迁移的当前 payload 只读投影旧独立键的高光配置与导出策略，
-// 使管理端与客户端在首次统一保存前就看到线上实际档位，而不是内置默认值。
-func (s *Server) withHighlightDomain(ctx context.Context, row *ParamsRow) (*ParamsRow, error) {
-	root, err := decodeParamsObject(row.Payload)
-	if err != nil {
-		return nil, cerr(CodeBadRequest, "参数 payload 无效")
-	}
-	if _, present, err := highlightDomainOf(root); err != nil || present {
-		if err != nil {
-			return nil, cerr(CodeBadRequest, err.Error())
-		}
-		return row, nil
-	}
-	domain, found, err := s.legacyHighlightDomain(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return row, nil
-	}
-	root[highlightDomainKey] = domain
-	payload, err := json.Marshal(root)
-	if err != nil {
-		return nil, err
-	}
-	return &ParamsRow{Version: row.Version, Payload: payload}, nil
-}
-
-// legacyHighlightDomain 读旧独立键的当前高光配置与导出策略，组成等价 highlight 域。
-func (s *Server) legacyHighlightDomain(ctx context.Context) (map[string]any, bool, error) {
-	current, found, err := s.store.getHighlightCurrent(ctx)
-	if err != nil || !found {
-		return nil, false, err
-	}
-	stored, found, err := s.store.getHighlightVersion(ctx, current.Version)
-	if err != nil || !found {
-		return nil, false, err
-	}
-	cfg, err := decodeStoredHighlightConfig(stored.Config, stored.SHA256)
-	if err != nil {
-		return nil, false, cerr(HighlightConfigChanged, "高光配置内容无效")
-	}
-	policy := DraftHighlightExportPolicy()
-	version, err := s.legacyHighlightExportPolicy(ctx, 0)
-	if err != nil {
-		var coded *codedError
-		if !errors.As(err, &coded) || coded.code != HighlightExportPolicyMissing {
-			return nil, false, err
-		}
-	} else {
-		policy = version.Policy
-	}
-	domain, err := HighlightParamsDomain(cfg, policy)
-	if err != nil {
-		return nil, false, err
-	}
-	return domain, true, nil
-}
-
-// seedHighlightDomain 一次性迁移：已存 payload 还没有 highlight 域时，把旧独立键的当前档位
-// 当作补全基线，使首次统一保存沿用线上高光配置而不是内置默认值。旧键此后只读不写。
-func (s *Server) seedHighlightDomain(ctx context.Context, previous json.RawMessage) (json.RawMessage, error) {
-	prev, err := decodeParamsObject(previous)
-	if err != nil {
-		return nil, err
-	}
-	if _, present, err := highlightDomainOf(prev); err != nil || present {
-		return previous, err
-	}
-	domain, found, err := s.legacyHighlightDomain(ctx)
-	if err != nil || !found {
-		return previous, err
-	}
-	if prev == nil {
-		prev = map[string]any{}
-	}
-	prev[highlightDomainKey] = domain
-	return json.Marshal(prev)
 }

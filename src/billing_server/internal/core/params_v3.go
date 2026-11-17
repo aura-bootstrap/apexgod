@@ -270,26 +270,9 @@ func applyV3GenerationDefaults(root map[string]any) error {
 	}
 	defaultServer := defaults["server"].(map[string]any)
 	for _, key := range v3GenerationConfigKeys {
-		if key != "resolution_credits" {
-			if _, present := server[key]; !present {
-				server[key] = defaultServer[key]
-			}
+		if _, present := server[key]; !present {
+			server[key] = defaultServer[key]
 		}
-	}
-	if _, present := server["resolution_credits"]; !present {
-		credits := defaultServer["resolution_credits"]
-		if quota, ok := positiveInt64(server["quota_units"]); ok {
-			if resolutions, ok := server["allowed_resolutions"].([]any); ok {
-				legacyCredits := map[string]any{}
-				for _, rawResolution := range resolutions {
-					if resolution, ok := rawResolution.(string); ok {
-						legacyCredits[resolution] = quota
-					}
-				}
-				credits = legacyCredits
-			}
-		}
-		server["resolution_credits"] = credits
 	}
 	return nil
 }

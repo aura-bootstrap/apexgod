@@ -106,13 +106,7 @@ func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightCo
 		return nil, cerr(HighlightConfigNotFound, "高光当前配置尚未设置")
 	}
 	if ref != nil && snapshot.SHA256 != ref.SHA256 {
-		// 迁移前签发的引用用旧独立高光版本号，可能与统一 params 版本号撞号；
-		// 只有旧记录哈希完全一致才接受，否则失败关闭，绝不回落到当前档位。
-		legacy, legacyErr := s.legacyHighlightConfigVersion(ctx, ref.Version)
-		if legacyErr != nil || legacy.Version != ref.Version || legacy.SHA256 != ref.SHA256 {
-			return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
-		}
-		snapshot = legacy
+		return nil, cerr(HighlightConfigChanged, "高光配置哈希不匹配")
 	}
 	var secret *highlightSecretRevision
 	if ref == nil {
@@ -393,10 +387,6 @@ func validateHighlightUsageExecution(usage HighlightUsage, config HighlightConfi
 	case HighlightAnalysisChainAudioTextV1:
 		if usage.AnalysisChain != HighlightAnalysisChainAudioTextV1 || usage.AudioFeatureSchema != config.AudioFeatureSchema || usage.ImageBytes != 0 {
 			return cerr(CodeBadRequest, "高光音频文本用量链/schema/image_bytes 与固定配置不一致")
-		}
-	case HighlightAnalysisChainLegacyContactSheetV1:
-		if usage.AnalysisChain != "" || usage.AudioFeatureSchema != "" {
-			return cerr(CodeBadRequest, "legacy 高光用量不得包含音频文本元数据")
 		}
 	default:
 		return cerr(CodeBadRequest, "高光用量固定配置分析链非法")
