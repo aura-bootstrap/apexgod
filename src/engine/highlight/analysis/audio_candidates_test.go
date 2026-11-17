@@ -539,3 +539,110 @@ func TestVisualOnlyWindowsRequireReliableEvidenceAndUsableLocalVision(t *testing
 		t.Fatal("sound event did not contribute to visual window recall signals")
 	}
 }
+
+func TestAudioCandidatesClampToShorterMediaTimeline(t *testing.T) {
+	const wavDuration = 65.1784375
+	const mediaDuration = 65.166667
+	item := func(start, end float64, text string) domain.TranscriptItem {
+		return domain.TranscriptItem{StartSec: start, EndSec: end, Text: text,
+			Words: []domain.TranscriptWord{{StartSec: start, EndSec: end, Text: text, Probability: audioProbability(0.9)}}}
+	}
+	tr := domain.Transcript{Source: "whisper-cli:stream-v1:test", Items: []domain.TranscriptItem{
+		item(0, 20, "第一句。"), item(20, 40, "第二句。"), item(40, 60, "第三句。"), item(60, wavDuration, "收尾句。"),
+	}}
+	options := audioCandidateTestOptions()
+	options.Analysis.CandidateMaxSec = 30
+	options.Analysis.MaxEventDurationSec = 30
+
+	input := audioCandidateInput(tr, wavDuration)
+	input.MediaDurationSec = mediaDuration
+	candidates, err := BuildAudioCandidates(input, options)
+	if err != nil || len(candidates) == 0 {
+		t.Fatalf("clamped recall failed: count=%d err=%v", len(candidates), err)
+	}
+	tailFound := false
+	for _, candidate := range candidates {
+		if candidate.Segment.EndSec > mediaDuration {
+			t.Fatalf("candidate [%g,%g] exceeds media timeline %g", candidate.Segment.StartSec, candidate.Segment.EndSec, mediaDuration)
+		}
+		if candidate.Segment.EndSec == mediaDuration {
+			tailFound = true
+		}
+		units := append(append([]domain.SpeechUnit{}, candidate.EligibleUnits...), candidate.ContextUnits...)
+		for _, unit := range units {
+			if unit.EndSec > mediaDuration {
+				t.Fatalf("unit %s ends at %g beyond media %g", unit.ID, unit.EndSec, mediaDuration)
+			}
+			if err := ValidateAudioTextSpeechUnit(unit, tr.Source, mediaDuration, options.Analysis); err != nil {
+				t.Fatalf("clamped unit %s lost valid alignment: %v", unit.ID, err)
+			}
+		}
+	}
+	if !tailFound {
+		t.Fatal("tail candidate was lost instead of clamped to the media timeline")
+	}
+	if tr.Items[3].EndSec != wavDuration || tr.Items[3].Words[0].EndSec != wavDuration {
+		t.Fatal("clamp mutated the caller's transcript evidence")
+	}
+
+	input.MediaDurationSec = 0
+	unclamped, err := BuildAudioCandidates(input, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wavTail := false
+	for _, candidate := range unclamped {
+		if candidate.Segment.EndSec == wavDuration {
+			wavTail = true
+		}
+	}
+	if !wavTail {
+		t.Fatal("without a media bound recall no longer reaches the audio timeline end")
+	}
+}
+
+func TestAudioCandidatesDropAudioOnlyTailStatementsAndWords(t *testing.T) {
+	options := audioCandidateTestOptions()
+	options.Analysis.CandidateMaxSec = 30
+	options.Analysis.MaxEventDurationSec = 30
+	tr := domain.Transcript{Source: "whisper-cli:stream-v1:test", Items: []domain.TranscriptItem{
+		{StartSec: 0, EndSec: 20, Text: "第一句。", Words: []domain.TranscriptWord{{StartSec: 0, EndSec: 20, Text: "第一句。", Probability: audioProbability(0.9)}}},
+		{StartSec: 20, EndSec: 40, Text: "第二句。", Words: []domain.TranscriptWord{{StartSec: 20, EndSec: 40, Text: "第二句。", Probability: audioProbability(0.9)}}},
+		{StartSec: 40, EndSec: 55, Text: "第三句。", Words: []domain.TranscriptWord{{StartSec: 40, EndSec: 55, Text: "第三句。", Probability: audioProbability(0.9)}}},
+		{StartSec: 55, EndSec: 60.2, Text: "前半。后半。", Words: []domain.TranscriptWord{
+			{StartSec: 55, EndSec: 60, Text: "前半。", Probability: audioProbability(0.9)},
+			{StartSec: 60.05, EndSec: 60.2, Text: "后半。", Probability: audioProbability(0.9)},
+		}},
+		{StartSec: 60.05, EndSec: 60.2, Text: "尾巴。", Words: []domain.TranscriptWord{{StartSec: 60.05, EndSec: 60.2, Text: "尾巴。", Probability: audioProbability(0.9)}}},
+	}}
+	input := audioCandidateInput(tr, 60.2)
+	input.MediaDurationSec = 60
+	candidates, err := BuildAudioCandidates(input, options)
+	if err != nil || len(candidates) == 0 {
+		t.Fatalf("clamped recall failed: count=%d err=%v", len(candidates), err)
+	}
+	trimmedFound := false
+	for _, candidate := range candidates {
+		if candidate.Segment.EndSec > 60 {
+			t.Fatalf("candidate [%g,%g] exceeds media timeline", candidate.Segment.StartSec, candidate.Segment.EndSec)
+		}
+		units := append(append([]domain.SpeechUnit{}, candidate.EligibleUnits...), candidate.ContextUnits...)
+		for _, unit := range units {
+			if unit.EndSec > 60 || strings.Contains(unit.Text, "后半") || strings.Contains(unit.Text, "尾巴") {
+				t.Fatalf("audio-only tail leaked into unit %s [%g,%g] %q", unit.ID, unit.StartSec, unit.EndSec, unit.Text)
+			}
+			if unit.StartSec == 55 {
+				trimmedFound = true
+				if unit.Text != "前半。" || unit.EndSec != 60 {
+					t.Fatalf("trimmed tail unit lost text or boundary: %+v", unit)
+				}
+				if err := ValidateAudioTextSpeechUnit(unit, tr.Source, 60, options.Analysis); err != nil {
+					t.Fatalf("trimmed tail unit lost valid alignment: %v", err)
+				}
+			}
+		}
+	}
+	if !trimmedFound {
+		t.Fatal("trimmed tail statement never reached recall")
+	}
+}

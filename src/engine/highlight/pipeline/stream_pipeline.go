@@ -363,7 +363,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	}
 	identitySHA256 := streamIdentitySHA256(identity)
 
-	builder, err := r.newCandidateBuilder(episodeNumber, episodeAudio, identity)
+	builder, err := r.newCandidateBuilder(episodeNumber, episodeAudio, identity, duration)
 	if err != nil {
 		return fail(err)
 	}
@@ -473,7 +473,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 			return fail(errors.Join(transcript.ErrStreamWindowUnstable, fallbackErr))
 		}
 		pendingReviews = nil
-		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source)
+		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source, duration)
 		if buildErr != nil {
 			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
 			return fail(errors.Join(transcript.ErrStreamWindowUnstable, buildErr))
@@ -515,12 +515,13 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	return fail(sanitizeStreamEpisodeError(streamErr))
 }
 
-func (r *streamEpisodeRunner) newCandidateBuilder(episodeNumber int, episodeAudio audio.AudioAnalysis, source string) (*analysis.IncrementalAudioCandidates, error) {
+func (r *streamEpisodeRunner) newCandidateBuilder(episodeNumber int, episodeAudio audio.AudioAnalysis, source string, mediaDuration float64) (*analysis.IncrementalAudioCandidates, error) {
 	return analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
-		EpisodeNumber: episodeNumber,
-		Transcript:    domain.Transcript{Source: source},
-		Audio:         episodeAudio,
-		Pauses:        episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
+		EpisodeNumber:    episodeNumber,
+		Transcript:       domain.Transcript{Source: source},
+		Audio:            episodeAudio,
+		MediaDurationSec: mediaDuration,
+		Pauses:           episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
 		Diagnostics: func(diagnostic domain.Diagnostic) {
 			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
 		},

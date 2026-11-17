@@ -110,7 +110,8 @@ func prepareAudioTextEpisode(ctx context.Context, currentEpisode domain.Episode,
 	progress.report(StageRecall, fmt.Sprintf("第 %d 集候选召回中", currentEpisode.EpisodeNumber), basePercent)
 	candidates, err := analysis.BuildAudioCandidates(analysis.AudioCandidateInput{
 		EpisodeNumber: currentEpisode.EpisodeNumber, Transcript: currentTranscript, Audio: episodeAudio,
-		Pauses: episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
+		MediaDurationSec: duration,
+		Pauses:           episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
 		Diagnostics: func(diagnostic domain.Diagnostic) {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 集：%s：%s", currentEpisode.EpisodeNumber, diagnostic.Code, diagnostic.Message))
 		},

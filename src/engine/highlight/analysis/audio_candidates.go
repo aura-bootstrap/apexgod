@@ -23,15 +23,26 @@ type SpeakerChange struct {
 // Audio is the canonical analyzer evidence source; the explicit collections can
 // supply additional adapter evidence, including speaker hints not represented
 // by AudioAnalysis. Local WAV/PCM identity is deliberately absent.
+// MediaDurationSec is the container timeline; when positive and shorter than
+// the audio duration, recall is bounded to the shorter timeline because the
+// audio-only tail beyond the video cannot be exported.
 type AudioCandidateInput struct {
-	EpisodeNumber  int
-	Transcript     domain.Transcript
-	Audio          highlightaudio.AudioAnalysis
-	Pauses         []domain.AudioInterval
-	Overlaps       []domain.OverlapInterval
-	SpeakerChanges []SpeakerChange
-	SoundEvents    []domain.SoundEvent
-	Diagnostics    func(domain.Diagnostic)
+	EpisodeNumber    int
+	Transcript       domain.Transcript
+	Audio            highlightaudio.AudioAnalysis
+	MediaDurationSec float64
+	Pauses           []domain.AudioInterval
+	Overlaps         []domain.OverlapInterval
+	SpeakerChanges   []SpeakerChange
+	SoundEvents      []domain.SoundEvent
+	Diagnostics      func(domain.Diagnostic)
+}
+
+func (in AudioCandidateInput) timelineEndSec() float64 {
+	if in.MediaDurationSec > 0 && in.MediaDurationSec < in.Audio.DurationSec {
+		return in.MediaDurationSec
+	}
+	return in.Audio.DurationSec
 }
 
 // AudioCandidate keeps selectable statements disjoint from read-only context.
@@ -81,6 +92,10 @@ func BuildAudioCandidates(input AudioCandidateInput, options AudioCandidateOptio
 	}
 	if err := input.Transcript.Validate(); err != nil {
 		return nil, fmt.Errorf("转写时间轴无效: %w", err)
+	}
+	timelineEnd := input.timelineEndSec()
+	if timelineEnd < input.Audio.DurationSec {
+		input.Transcript = clampTranscriptToTimeline(input.Transcript, timelineEnd)
 	}
 	evidence, err := normalizeAudioCandidateEvidence(input, input.Audio.DurationSec)
 	if err != nil {
@@ -154,6 +169,50 @@ func BuildAudioCandidates(input AudioCandidateInput, options AudioCandidateOptio
 	return stabilizeAudioCandidates(candidates, resolved), nil
 }
 
+// clampTranscriptToTimeline trims the audio-only tail so recall never selects
+// statements the video timeline cannot export. Word-level alignment and text
+// stay consistent: dropped words also leave the item text when aligned.
+func clampTranscriptToTimeline(tr domain.Transcript, end float64) domain.Transcript {
+	items := make([]domain.TranscriptItem, 0, len(tr.Items))
+	for _, item := range tr.Items {
+		if item.EndSec <= end {
+			items = append(items, item)
+			continue
+		}
+		if item.StartSec >= end {
+			continue
+		}
+		aligned := len(item.Words) > 0 && validWordAlignment(item)
+		item.EndSec = end
+		if len(item.Words) > 0 {
+			words := make([]domain.TranscriptWord, 0, len(item.Words))
+			for _, word := range item.Words {
+				if word.StartSec >= end {
+					continue
+				}
+				if word.EndSec > end {
+					word.EndSec = end
+				}
+				words = append(words, word)
+			}
+			if len(words) == 0 {
+				continue
+			}
+			if aligned && len(words) < len(item.Words) {
+				var text strings.Builder
+				for _, word := range words {
+					text.WriteString(word.Text)
+				}
+				item.Text = text.String()
+			}
+			item.Words = words
+		}
+		items = append(items, item)
+	}
+	tr.Items = items
+	return tr
+}
+
 func normalizeAudioCandidateEvidence(input AudioCandidateInput, duration float64) (audioCandidateEvidence, error) {
 	evidence := audioCandidateEvidence{
 		pauses:         append(append([]domain.AudioInterval(nil), input.Audio.Pauses...), input.Pauses...),
@@ -214,7 +273,7 @@ func safeAudioTextUnits(input AudioCandidateInput, units []domain.SpeechUnit, op
 		if _, duplicate := safe[unit.ID]; duplicate {
 			return nil, fmt.Errorf("语句 ID 不唯一: %s", unit.ID)
 		}
-		err := validateAudioTextSpeechUnit(unit, input.Transcript.Source, input.Audio.DurationSec, options)
+		err := validateAudioTextSpeechUnit(unit, input.Transcript.Source, input.timelineEndSec(), options)
 		safe[unit.ID] = err == nil
 		if err != nil {
 			reportAudioCandidateDiagnostic(input, "audio_unit_alignment_rejected",
@@ -328,7 +387,7 @@ func makeDialogueAudioCandidate(input AudioCandidateInput, units []domain.Speech
 			break
 		}
 	}
-	if !domain.ValidRange(start, end) || end > input.Audio.DurationSec ||
+	if !domain.ValidRange(start, end) || end > input.timelineEndSec() ||
 		end-start < options.CandidateMinSec || end-start > options.CandidateMaxSec || end-start > options.MaxEventDurationSec {
 		return AudioCandidate{}, false
 	}
@@ -371,7 +430,7 @@ func makeDialogueAudioCandidate(input AudioCandidateInput, units []domain.Speech
 	if err := segment.Validate(); err != nil {
 		return AudioCandidate{}, false
 	}
-	context := readOnlyAudioContextUnits(units, eligibleIDs, segment, input.Audio.DurationSec, options.MaxContextExpansionSec)
+	context := readOnlyAudioContextUnits(units, eligibleIDs, segment, input.timelineEndSec(), options.MaxContextExpansionSec)
 	return AudioCandidate{Segment: segment, EligibleUnits: eligible, ContextUnits: context}, true
 }
 
@@ -528,7 +587,7 @@ func buildVisualOnlyAudioCandidates(input AudioCandidateInput, options AudioCand
 		!transcript.NoSpeechEvidence.ConfirmsNoSpeech() || !input.Audio.NoSpeechEvidence.ConfirmsNoSpeech() {
 		return []AudioCandidate{}, nil
 	}
-	windows, err := fixedAudioWindows(0, input.Audio.DurationSec, options.Analysis)
+	windows, err := fixedAudioWindows(0, input.timelineEndSec(), options.Analysis)
 	if err != nil {
 		return nil, err
 	}

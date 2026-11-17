@@ -362,30 +362,29 @@ func TestAudioTextProjectionRespectsAudioDurationWithinTimelineDrift(t *testing.
 	analyzed := audioTextAnalysis(1, 100, currentTranscript)
 	options := audioTextOptions(t, 1)
 	options.Analysis = analysis.DefaultOptions()
-	builder, err := analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
-		EpisodeNumber: 1, Transcript: domain.Transcript{Source: currentTranscript.Source}, Audio: analyzed,
-	}, analysis.AudioCandidateOptions{Analysis: options.Analysis, CandidateWorkers: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidates, err := builder.Push(transcript.StreamCommit{
-		EpisodeNumber: 1, Revision: 1, CommittedThroughSec: 100, Items: items, Final: true,
-	})
-	if err != nil || len(candidates) < 2 {
-		t.Fatalf("normal final commit did not recall candidates: count=%d err=%v", len(candidates), err)
-	}
 	for _, mediaDuration := range []float64{99.9, 100, 100.1, 100.2} {
 		t.Run(fmt.Sprint(mediaDuration), func(t *testing.T) {
 			if math.Abs(mediaDuration-analyzed.DurationSec) > audio.DefaultMaxTimelineDriftSec {
 				t.Fatal("fixture is outside permitted timeline drift")
 			}
+			builder, err := analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
+				EpisodeNumber: 1, Transcript: domain.Transcript{Source: currentTranscript.Source}, Audio: analyzed,
+				MediaDurationSec: mediaDuration,
+			}, analysis.AudioCandidateOptions{Analysis: options.Analysis, CandidateWorkers: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidates, err := builder.Push(transcript.StreamCommit{
+				EpisodeNumber: 1, Revision: 1, CommittedThroughSec: 100, Items: items, Final: true,
+			})
+			if err != nil || len(candidates) < 2 {
+				t.Fatalf("normal final commit did not recall candidates: count=%d err=%v", len(candidates), err)
+			}
 			scorer := &audioTextScorer{eventsByID: make(map[int][]*scoring.RawEvent)}
-			expectedCalls := 0
 			for index, candidate := range candidates {
-				if candidate.Segment.EndSec > mediaDuration {
-					continue
+				if candidate.Segment.EndSec > math.Min(mediaDuration, analyzed.DurationSec) {
+					t.Fatalf("candidate [%g,%g] exceeds the shorter timeline %g", candidate.Segment.StartSec, candidate.Segment.EndSec, math.Min(mediaDuration, analyzed.DurationSec))
 				}
-				expectedCalls++
 				scorer.eventsByID[index] = []*scoring.RawEvent{}
 				result := evaluateAudioTextCandidate(context.Background(), domain.Episode{EpisodeNumber: 1}, t.TempDir(), currentTranscript, candidate, analyzed, mediaDuration, index, options, Dependencies{Scorer: scorer})
 				if result.evaluation.Failure != "" || result.evaluation.FailureDiagnostic != nil {
@@ -393,8 +392,8 @@ func TestAudioTextProjectionRespectsAudioDurationWithinTimelineDrift(t *testing.
 				}
 			}
 			requests := scorer.orderedRequests()
-			if expectedCalls == 0 || len(requests) != expectedCalls {
-				t.Fatalf("scoring calls=%d, want %d", len(requests), expectedCalls)
+			if len(requests) != len(candidates) {
+				t.Fatalf("scoring calls=%d, want %d", len(requests), len(candidates))
 			}
 			for _, request := range requests {
 				wantEnd := math.Min(math.Min(mediaDuration, analyzed.DurationSec), request.EndSec+options.Analysis.MaxContextExpansionSec)
