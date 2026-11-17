@@ -450,29 +450,23 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 		t.Fatalf("锁已锁过的版本应 BAD_REQUEST: %+v", r)
 	}
 
-	// 统一锁索引:V3 视图建锁同样受全局约束;索引命中但 detail 缺失必须 fail-closed,
-	// 不回退 current 也不跨轨取 V2。
-	if _, err := s.PutParams(ctx(), json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-current"}}}`),
-		"admin", 2, core.ConfigTrackV3); err != nil {
-		t.Fatal(err)
-	}
-	v3Lock, err := s.CreateParamLock(ctx(), 2, "3.13.0", "admin", core.ConfigTrackV3)
+	// 锁索引命中但 detail 缺失:V2 回退 current,且不影响其他锁定线。
+	lock2, err := s.CreateParamLock(ctx(), 2, "3.13.0", "admin", core.ConfigTrackV2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v3Lock.ID != 2 {
-		t.Fatalf("统一锁 ID 应续号: %+v", v3Lock)
+	if lock2.ID != 2 {
+		t.Fatalf("锁 ID 应续号: %+v", lock2)
 	}
 	if _, err := cli.DEL("fengshen-slicer:params:lock:2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetParamsForClient(ctx(), "3.13.0", core.ConfigTrackV3); err == nil {
-		t.Fatal("V3 锁 detail 缺失必须 fail-closed")
-	} else if !strings.Contains(err.Error(), core.CodeNoParams) {
-		t.Fatalf("V3 应返回 NO_PARAMS,实得 %v", err)
+	row, err := s.GetParamsForClient(ctx(), "3.13.0", core.ConfigTrackV2)
+	if err != nil || row.Version != 2 {
+		t.Fatalf("V2 锁 detail 缺失应回退 current: row=%+v err=%v", row, err)
 	}
 	if ver, got := route("2.14.4"); ver != 1 {
-		t.Fatalf("V3 锁缺失不得影响 V2 锁定路由: v%d", ver)
+		t.Fatalf("锁 2 缺失不得影响锁 1 路由: v%d", ver)
 	} else {
 		assertModelSchemaShape(t, got, true)
 	}

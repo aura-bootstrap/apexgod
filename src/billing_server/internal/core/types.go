@@ -44,9 +44,6 @@ type Auth struct {
 	HardwareFingerprints []HardwareFingerprint `json:"hardware_fingerprints,omitempty"`
 	DeviceSignature      string                `json:"device_signature,omitempty"`
 	MigrationProof       string                `json:"migration_proof,omitempty"`
-
-	DevelopmentID        string `json:"development_id,omitempty"`
-	DevelopmentSignature string `json:"development_signature,omitempty"`
 }
 
 // Resp 统一响应:成功 ok=true 带业务字段;失败 ok=false 带 code+中文 message。
@@ -68,11 +65,9 @@ type Resp struct {
 	ConfigTrack     ConfigTrack `json:"config_track,omitempty"`
 	ContractVersion int         `json:"contract_version,omitempty"`
 
-	Provider             Provider                `json:"provider,omitempty"`
-	IsSet                bool                    `json:"is_set,omitempty"`
-	MaskedKey            string                  `json:"masked_key,omitempty"`
-	UpdatedAt            int64                   `json:"updated_at,omitempty"`
-	ProviderSecretStatus *ProviderSecretStatuses `json:"provider_secret_status,omitempty"`
+	IsSet     bool   `json:"is_set,omitempty"`
+	MaskedKey string `json:"masked_key,omitempty"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
 }
 
 // ParamPack AES-256-GCM 参数包(字段全 base64)。

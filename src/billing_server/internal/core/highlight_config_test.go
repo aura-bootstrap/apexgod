@@ -248,15 +248,6 @@ func TestHighlightDomainEntersTraditionalPayloadOnly(t *testing.T) {
 	if _, ok := domain["export"]; !ok {
 		t.Errorf("highlight 域缺少导出时长策略: %v", domain)
 	}
-	v3, err := completeV3ParamsPayload(json.RawMessage(`{}`), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{`"highlight"`, `"analysis_chain"`, `"audio_feature_schema"`} {
-		if bytes.Contains(v3, []byte(field)) {
-			t.Errorf("高光字段 %s 污染 V3 参数 JSON: %s", field, v3)
-		}
-	}
 }
 
 func TestHighlightConfigRefIsNotV3ConfigRef(t *testing.T) {
@@ -274,26 +265,9 @@ func TestHighlightConfigRefIsNotV3ConfigRef(t *testing.T) {
 			t.Fatalf("非法 HighlightConfigRef 被接受: %+v", invalid)
 		}
 	}
-	v3Wire, err := json.Marshal(ConfigRef{Track: ConfigTrackV3, ParamVersion: 7, ContractVersion: V3ContractVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(v3Wire) != `{"track":"v3","param_version":7,"contract_version":2}` {
-		t.Fatalf("V3 ConfigRef wire 改变: %s", v3Wire)
-	}
 	highlightWire, _ := json.Marshal(ref)
 	if string(highlightWire) != `{"track":"traditional","version":7,"sha256":"`+ref.SHA256+`","secret_revision":"revision-1"}` {
 		t.Fatalf("高光 ref wire 错误: %s", highlightWire)
-	}
-	var v3 ConfigRef
-	if err := json.Unmarshal(highlightWire, &v3); err != nil {
-		t.Fatal(err)
-	}
-	if v3.Track == ConfigTrackV3 || v3.ParamVersion != 0 || v3.ContractVersion != 0 {
-		t.Fatalf("高光 ref 不应可解释为 V3 ref: %+v", v3)
-	}
-	if validProvider(Provider(HighlightProviderVolcano)) {
-		t.Fatal("Volcano 不得进入 V3 Provider 枚举")
 	}
 	if HighlightSecretMask != "********" || strings.Contains(HighlightSecretMask, "abcd") {
 		t.Fatal("高光状态掩码必须为纯星号")

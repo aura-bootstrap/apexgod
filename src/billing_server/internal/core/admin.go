@@ -24,7 +24,6 @@ type AdminReq struct {
 	Note              string            `json:"note"`
 	GenerationDev     bool              `json:"generation_dev"`
 	Payload           json.RawMessage   `json:"payload"`
-	Provider          Provider          `json:"provider"`
 	Key               string            `json:"key"`
 	HighlightProvider HighlightProvider `json:"highlight_provider,omitempty"`
 
@@ -182,115 +181,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		}
 		payload, _ := json.Marshal(status)
 		return Resp{OK: true, IsSet: status.IsSet, UpdatedAt: status.UpdatedAt, Message: string(payload)}
-	case seg == "params" && len(parts) == 2 && parts[1] == "templates" && req.Method == "GET":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "模板查询仅支持 V3"), track)
-		}
-		version := int64(0)
-		if raw := q["version"]; raw != "" {
-			parsed, parseErr := strconv.ParseInt(raw, 10, 64)
-			if parseErr != nil || parsed < 1 {
-				return toRespForTrack(cerr(CodeBadRequest, "配置版本 version 须为正整数"), track)
-			}
-			version = parsed
-		}
-		if q["page"] != "" || q["page_size"] != "" {
-			page, pageSize := 1, 50
-			var parseErr error
-			if raw := q["page"]; raw != "" {
-				page, parseErr = strconv.Atoi(raw)
-				if parseErr != nil {
-					return toRespForTrack(cerr(CodeBadRequest, "模板分页 page 须为正整数"), track)
-				}
-			}
-			if raw := q["page_size"]; raw != "" {
-				pageSize, parseErr = strconv.Atoi(raw)
-				if parseErr != nil {
-					return toRespForTrack(cerr(CodeBadRequest, "模板分页 page_size 须为 1~100"), track)
-				}
-			}
-			rowVersion, templatePage, err := s.V3TemplateSummariesPage(ctx, version, page, pageSize)
-			if err != nil {
-				return toRespForTrack(err, track)
-			}
-			b, _ := json.Marshal(templatePage)
-			return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
-		}
-		rowVersion, templates, err := s.V3TemplateSummaries(ctx, version)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		b, _ := json.Marshal(map[string]any{"templates": templates})
-		return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
-	case seg == "params" && len(parts) == 3 && parts[1] == "templates" && req.Method == "GET":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "模板查询仅支持 V3"), track)
-		}
-		version := int64(0)
-		if raw := q["version"]; raw != "" {
-			parsed, parseErr := strconv.ParseInt(raw, 10, 64)
-			if parseErr != nil || parsed < 1 {
-				return toRespForTrack(cerr(CodeBadRequest, "配置版本 version 须为正整数"), track)
-			}
-			version = parsed
-		}
-		rowVersion, template, err := s.V3TemplateDetail(ctx, version, parts[2])
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		b, _ := json.Marshal(map[string]any{"template": template})
-		return Resp{OK: true, ParamVersion: rowVersion, ConfigTrack: track, ContractVersion: V3ContractVersion, Message: string(b)}
-	case seg == "params" && len(parts) == 3 && parts[1] == "templates" && req.Method == "PUT":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "模板编辑仅支持 V3"), track)
-		}
-		version, err := s.PutV3Template(ctx, parts[2], body.Payload, actor, body.BaseVersion)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		return Resp{OK: true, ParamVersion: version, ConfigTrack: track, ContractVersion: V3ContractVersion}
-	case seg == "params" && len(parts) == 4 && parts[1] == "templates" && parts[3] == "delete" && req.Method == "POST":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "模板编辑仅支持 V3"), track)
-		}
-		version, err := s.DeleteV3Template(ctx, parts[2], actor, body.BaseVersion)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		return Resp{OK: true, ParamVersion: version, ConfigTrack: track, ContractVersion: V3ContractVersion}
-	case seg == "params" && len(parts) == 2 && parts[1] == "system" && req.Method == "GET":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "系统配置仅支持 V3"), track)
-		}
-		payload, err := s.GetV3SystemConfig(ctx)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		statuses, err := s.ProviderSecretStatuses(ctx, track)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		return Resp{
-			OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track),
-			Message: string(payload), ProviderSecretStatus: &statuses,
-		}
-	case seg == "params" && len(parts) == 2 && parts[1] == "system" && req.Method == "PUT":
-		if track != ConfigTrackV3 {
-			return toRespForTrack(cerr(CodeBadRequest, "系统配置仅支持 V3"), track)
-		}
-		if err := s.PutV3SystemConfig(ctx, body.Payload, actor); err != nil {
-			return toRespForTrack(err, track)
-		}
-		return Resp{OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track)}
-	case seg == "params" && len(parts) == 2 && parts[1] == "provider-key" && req.Method == "PUT":
-		status, err := s.SetProviderKey(ctx, track, body.Provider, body.Key, actor)
-		if err != nil {
-			return toRespForTrack(err, track)
-		}
-		return Resp{
-			OK: true, ConfigTrack: track, ContractVersion: contractVersionForTrack(track),
-			Provider: body.Provider, IsSet: status.IsSet, MaskedKey: status.MaskedKey, UpdatedAt: status.UpdatedAt,
-		}
 	case seg == "cards" && len(parts) == 2 && parts[1] == "next" && req.Method == "GET":
 		// 批次自动累加:生成对话框只读展示下一个批次号(提交时 batch 留空由服务端分配)
 		n, err := s.BatchNext(ctx)
@@ -361,21 +251,7 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		if err != nil {
 			return toRespForTrack(err, track)
 		}
-		if track == ConfigTrackV3 {
-			row.Payload, err = projectV3View(row.Payload)
-			if err != nil {
-				return toRespForTrack(err, track)
-			}
-		}
-		resp := Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
-		if track == ConfigTrackV3 {
-			statuses, statusErr := s.ProviderSecretStatuses(ctx, track)
-			if statusErr != nil {
-				return toRespForTrack(statusErr, track)
-			}
-			resp.ProviderSecretStatus = &statuses
-		}
-		return resp
+		return Resp{OK: true, ParamVersion: row.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(row.Payload)}
 	case seg == "params" && len(parts) == 2 && parts[1] == "history" && req.Method == "GET":
 		list, err := s.ParamsHistory(ctx, track)
 		if err != nil {
@@ -391,12 +267,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		d, err := s.GetParamsHistoryDetail(ctx, v, track)
 		if err != nil {
 			return toRespForTrack(err, track)
-		}
-		if track == ConfigTrackV3 {
-			d.Payload, err = projectV3View(d.Payload)
-			if err != nil {
-				return toRespForTrack(err, track)
-			}
 		}
 		b, _ := json.Marshal(d)
 		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
@@ -429,12 +299,6 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 		d, err := s.GetParamLock(ctx, id, track)
 		if err != nil {
 			return toRespForTrack(err, track)
-		}
-		if track == ConfigTrackV3 {
-			d.Payload, err = projectV3View(d.Payload)
-			if err != nil {
-				return toRespForTrack(err, track)
-			}
 		}
 		b, _ := json.Marshal(d)
 		return Resp{OK: true, ParamVersion: d.Version, ConfigTrack: track, ContractVersion: contractVersionForTrack(track), Message: string(b)}
@@ -588,7 +452,7 @@ func configTrackFromAdminRequest(req Request) (ConfigTrack, error) {
 	}
 	track, err := ParseConfigTrack(tracks[0])
 	if err != nil {
-		return "", cerr(CodeBadRequest, "track 须为 v2 或 v3")
+		return "", cerr(CodeBadRequest, "track 须为 v2")
 	}
 	return track, nil
 }

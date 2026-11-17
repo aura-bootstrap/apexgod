@@ -22,13 +22,9 @@ type Server struct {
 
 	store *store // 业务存储入口(强一致 redimo 客户端 + 跟随 Now 的时钟)
 
-	SessionKey     []byte // 32 字节,会话令牌 HMAC 签名密钥(与 MASTER_KEY 职责分离)
-	RootPassword   string // 部署期种入 root 的初始密码(仅 EnsureRoot 用,不留存于账户表明文)
-	MasterKey      []byte // 32 字节,param_key 信封加密主密钥(环境变量明文注入)
-	DevelopmentKey []byte // 32 字节,开发版独立 HMAC 凭证;为空时关闭 development-v3
-
-	providerSecrets    ProviderSecretWriter
-	providerSecretARNs map[Provider]string
+	SessionKey   []byte // 32 字节,会话令牌 HMAC 签名密钥(与 MASTER_KEY 职责分离)
+	RootPassword string // 部署期种入 root 的初始密码(仅 EnsureRoot 用,不留存于账户表明文)
+	MasterKey    []byte // 32 字节,param_key 信封加密主密钥(环境变量明文注入)
 
 	highlightSecrets    ProviderSecretWriter
 	highlightSecretARNs map[HighlightProvider]string
@@ -61,18 +57,7 @@ func NewServerFromEnv(ctx context.Context) (*Server, error) {
 		MasterKey:    mk,
 		Now:          time.Now,
 	}
-	if raw := os.Getenv("DEVELOPMENT_KEY"); raw != "" {
-		s.DevelopmentKey, err = DecodeKey("DEVELOPMENT_KEY", raw)
-		if err != nil {
-			return nil, err
-		}
-	}
 	s.AttachStore(dynamodb.NewFromConfig(cfg), envOr("TABLE_REDIMO", "redimo"))
-	s.ConfigureProviderSecrets(
-		secretsmanager.NewFromConfig(cfg),
-		os.Getenv("DEEPSEEK_SECRET_ARN"),
-		os.Getenv("MINIMAX_SECRET_ARN"),
-	)
 	s.ConfigureHighlightSecrets(
 		secretsmanager.NewFromConfig(cfg),
 		os.Getenv("VOLCANO_HIGHLIGHT_SECRET_ARN"),

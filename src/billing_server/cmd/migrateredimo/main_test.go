@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
@@ -318,7 +317,7 @@ func TestMigrateRedimoIntegration(t *testing.T) {
 	}
 	// 参数当前态/历史/详情
 	p, err := srv.GetParams(ctx, core.ConfigTrackV2)
-	if err != nil || p.Version != 7 || paramsWithoutGeneration(t, p.Payload) != `{"concat":1}` {
+	if err != nil || p.Version != 7 || string(p.Payload) != `{"concat":1}` {
 		t.Errorf("GetParams: %+v err=%v", p, err)
 	}
 	hist, err := srv.ParamsHistory(ctx, core.ConfigTrackV2)
@@ -421,19 +420,4 @@ func TestMigrateRedimoMissingSingletons(t *testing.T) {
 	if rv, _ := cli.GET(keyBatchSeq); !rv.Empty() {
 		t.Error("缺 __batch_seq__ 时不应写 batch:seq")
 	}
-}
-
-// GetParams 只读投影会补 generation 域;落库字节契约比较前先摘掉。
-func paramsWithoutGeneration(t *testing.T, payload json.RawMessage) string {
-	t.Helper()
-	var domains map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &domains); err != nil {
-		t.Fatalf("参数 payload 解析失败: %v", err)
-	}
-	delete(domains, "generation")
-	raw, err := json.Marshal(domains)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
 }

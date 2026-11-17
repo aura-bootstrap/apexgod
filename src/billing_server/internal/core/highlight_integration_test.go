@@ -109,7 +109,7 @@ func highlightSecretARN(provider core.HighlightProvider) string {
 }
 
 func TestHighlightImmutableConfigSecretsAndDirectAddressing(t *testing.T) {
-	recorder := &generationAuthOperationRecorder{}
+	recorder := &highlightOperationRecorder{}
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
 	configureHighlightSecrets(s)
 

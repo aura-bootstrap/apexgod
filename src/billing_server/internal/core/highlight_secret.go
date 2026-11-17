@@ -6,11 +6,28 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 )
+
+type ProviderSecretWriter interface {
+	PutSecretValue(context.Context, *secretsmanager.PutSecretValueInput, ...func(*secretsmanager.Options)) (*secretsmanager.PutSecretValueOutput, error)
+}
+
+func validateProviderKey(key string) error {
+	if key == "" || len(key) > 4096 || !utf8.ValidString(key) {
+		return cerr(CodeBadRequest, "Key 须为 1～4096 字节的有效 UTF-8 文本")
+	}
+	for _, r := range key {
+		if r == 0 || r == '\r' || r == '\n' {
+			return cerr(CodeBadRequest, "Key 不得包含 NUL 或换行")
+		}
+	}
+	return nil
+}
 
 const HighlightSecretMask = "********"
 

@@ -16,128 +16,97 @@ func newParamsTrackServer(t *testing.T) *Server {
 	return s
 }
 
-func v3Prompt(t *testing.T, row *ParamsRow) string {
+// generationPrompt 读取存量 payload 里惰性透传的 generation 域提示语(generation/V3 下线后不再补全)。
+func generationPrompt(t *testing.T, payload json.RawMessage) string {
 	t.Helper()
-	gen, present, err := generationDomainPayload(row.Payload)
-	if err != nil || !present {
-		t.Fatalf("统一 payload 缺 generation 域: present=%v err=%v", present, err)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(gen, &payload); err != nil {
+	var root map[string]any
+	if err := json.Unmarshal(payload, &root); err != nil {
 		t.Fatal(err)
 	}
-	return payload["client"].(map[string]any)["ui"].(map[string]any)["prompt_placeholder"].(string)
+	gen, ok := root["generation"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload 缺 generation 透传域: %s", payload)
+	}
+	return gen["client"].(map[string]any)["ui"].(map[string]any)["prompt_placeholder"].(string)
 }
 
-func TestParamsUnifiedStoreCASHistoryRollbackLocksAndAudit(t *testing.T) {
+func TestParamsStoreCASHistoryRollbackLocksAndAudit(t *testing.T) {
 	s := newParamsTrackServer(t)
 	ctx := context.Background()
-	for _, track := range []ConfigTrack{ConfigTrackV2, ConfigTrackV3} {
-		if _, err := s.GetParams(ctx, track); err == nil {
-			t.Fatalf("%s 未配置必须返回 NO_PARAMS", track)
-		} else if ce, ok := err.(*codedError); !ok || ce.code != CodeNoParams || ce.track != track {
-			t.Fatalf("%s 未配置错误轨道不正确: %v", track, err)
-		}
+	if _, err := s.GetParams(ctx, ConfigTrackV2); err == nil {
+		t.Fatal("未配置必须返回 NO_PARAMS")
+	} else if ce, ok := err.(*codedError); !ok || ce.code != CodeNoParams || ce.track != ConfigTrackV2 {
+		t.Fatalf("未配置错误轨道不正确: %v", err)
 	}
 
-	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "v2-admin", 0, ConfigTrackV2)
+	v1, err := s.PutParams(ctx, json.RawMessage(`{}`), "admin", 0, ConfigTrackV2)
 	if err != nil || v1 != 1 {
-		t.Fatalf("统一库首存: version=%d err=%v", v1, err)
+		t.Fatalf("首存: version=%d err=%v", v1, err)
 	}
-	v2First, _ := s.GetParams(ctx, ConfigTrackV2)
-	v3First, _ := s.GetParams(ctx, ConfigTrackV3)
-	if v2First.Version != 1 || v3First.Version != 1 || string(v2First.Payload) != string(v3First.Payload) {
-		t.Fatalf("统一后两轨必须读到同一 current: V2=%+v V3=%+v", v2First, v3First)
+	if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "stale", 0, ConfigTrackV2); err == nil ||
+		!strings.Contains(err.Error(), CodeConflict) {
+		t.Fatalf("base_version 应与 current 比较: %v", err)
 	}
-
-	// track 只是视图选择器:V3 形状保存映射到 generation 域,共用同一版本号。
+	// generation/V3 下线后,存量 generation 字节只作额外键惰性透传,不再参与补全。
 	v2, err := s.PutParams(ctx,
-		json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-one"}}}`), "v3-admin", 1, ConfigTrackV3)
+		json.RawMessage(`{"generation":{"client":{"ui":{"prompt_placeholder":"gen-one"}}}}`), "admin", 1, ConfigTrackV2)
 	if err != nil || v2 != 2 {
-		t.Fatalf("V3 视图二版: version=%d err=%v", v2, err)
-	}
-	for _, track := range []ConfigTrack{ConfigTrackV2, ConfigTrackV3} {
-		if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "stale", 0, track); err == nil ||
-			!strings.Contains(err.Error(), CodeConflict) {
-			t.Fatalf("%s base_version 应与统一 current 比较: %v", track, err)
-		}
+		t.Fatalf("二版: version=%d err=%v", v2, err)
 	}
 	v3, err := s.PutParams(ctx,
-		json.RawMessage(`{"client":{"ui":{"prompt_placeholder":"v3-two"}}}`), "v3-admin", 2, ConfigTrackV3)
+		json.RawMessage(`{"master":{"assembly":{"target_duration_sec":1234}}}`), "admin", 2, ConfigTrackV2)
 	if err != nil || v3 != 3 {
-		t.Fatalf("V3 视图三版: version=%d err=%v", v3, err)
-	}
-	v4, err := s.PutParams(ctx,
-		json.RawMessage(`{"master":{"assembly":{"target_duration_sec":1234}}}`), "v2-admin", 3, ConfigTrackV2)
-	if err != nil || v4 != 4 {
-		t.Fatalf("V2 视图四版: version=%d err=%v", v4, err)
-	}
-	curV2, _ := s.GetParams(ctx, ConfigTrackV2)
-	curV3, _ := s.GetParams(ctx, ConfigTrackV3)
-	if curV2.Version != 4 || curV3.Version != 4 || string(curV2.Payload) != string(curV3.Payload) {
-		t.Fatalf("V2 保存后两轨仍须同一 current: V2=%+v V3=%+v", curV2, curV3)
-	}
-	if !strings.Contains(string(curV2.Payload), `"target_duration_sec":1234`) {
-		t.Fatalf("V2 域保存未生效: %+v", curV2)
-	}
-	if got := v3Prompt(t, curV3); got != "v3-two" {
-		t.Fatalf("V2 保存不得改写 generation 域内容: prompt=%q", got)
-	}
-
-	hist2V2, err := s.GetParamsHistoryDetail(ctx, 2, ConfigTrackV2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hist2V3, err := s.GetParamsHistoryDetail(ctx, 2, ConfigTrackV3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(hist2V2.Payload) != string(hist2V3.Payload) {
-		t.Fatal("同号历史详情两轨必须同一快照")
-	}
-	if got := v3Prompt(t, &ParamsRow{Payload: hist2V2.Payload}); got != "v3-one" {
-		t.Fatalf("历史快照 generation 域内容错误: prompt=%q", got)
-	}
-	v5, err := s.RollbackParams(ctx, 2, "rollback", ConfigTrackV3)
-	if err != nil || v5 != 5 {
-		t.Fatalf("回滚应在统一线产生 v5: version=%d err=%v", v5, err)
+		t.Fatalf("三版: version=%d err=%v", v3, err)
 	}
 	cur, _ := s.GetParams(ctx, ConfigTrackV2)
-	if cur.Version != 5 {
+	if cur.Version != 3 {
+		t.Fatalf("当前版本: %+v", cur)
+	}
+	if !strings.Contains(string(cur.Payload), `"target_duration_sec":1234`) {
+		t.Fatalf("V2 域保存未生效: %+v", cur)
+	}
+	if got := generationPrompt(t, cur.Payload); got != "gen-one" {
+		t.Fatalf("后续保存不得改写 generation 透传内容: prompt=%q", got)
+	}
+
+	hist2, err := s.GetParamsHistoryDetail(ctx, 2, ConfigTrackV2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := generationPrompt(t, hist2.Payload); got != "gen-one" {
+		t.Fatalf("历史快照 generation 透传内容错误: prompt=%q", got)
+	}
+	v4, err := s.RollbackParams(ctx, 2, "rollback", ConfigTrackV2)
+	if err != nil || v4 != 4 {
+		t.Fatalf("回滚应产生 v4: version=%d err=%v", v4, err)
+	}
+	cur, _ = s.GetParams(ctx, ConfigTrackV2)
+	if cur.Version != 4 {
 		t.Fatalf("回滚后版本: %+v", cur)
 	}
-	if got := v3Prompt(t, cur); got != "v3-one" {
+	if got := generationPrompt(t, cur.Payload); got != "gen-one" {
 		t.Fatalf("回滚读取了错误历史: prompt=%q", got)
 	}
 	if !strings.Contains(string(cur.Payload), `"target_duration_sec":900`) {
-		t.Fatalf("回滚必须整包恢复统一快照(V2 域随快照回到默认 900): %+v", cur)
+		t.Fatalf("回滚必须整包恢复快照(V2 域随快照回到默认 900): %+v", cur)
 	}
-	histV2, _ := s.ParamsHistory(ctx, ConfigTrackV2)
-	histV3, _ := s.ParamsHistory(ctx, ConfigTrackV3)
-	if len(histV2) != 5 || len(histV3) != 5 {
-		t.Fatalf("历史应单线: V2=%+v V3=%+v", histV2, histV3)
-	}
-	for i := range histV2 {
-		if histV2[i].Version != histV3[i].Version {
-			t.Fatalf("两轨历史视图版本序不一致: V2=%+v V3=%+v", histV2, histV3)
-		}
+	hist, _ := s.ParamsHistory(ctx, ConfigTrackV2)
+	if len(hist) != 4 {
+		t.Fatalf("历史应单线 4 版: %+v", hist)
 	}
 
-	lock1, err := s.CreateParamLock(ctx, 1, "2.0.0", "v2-lock", ConfigTrackV2)
+	lock1, err := s.CreateParamLock(ctx, 1, "2.0.0", "lock", ConfigTrackV2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lock1.ID != 1 {
-		t.Fatalf("统一锁 ID 应从 1 开始: %+v", lock1)
+		t.Fatalf("锁 ID 应从 1 开始: %+v", lock1)
 	}
-	if _, err := s.CreateParamLock(ctx, 2, "2.0.0", "dup", ConfigTrackV3); err == nil ||
+	if _, err := s.CreateParamLock(ctx, 2, "2.0.0", "dup", ConfigTrackV2); err == nil ||
 		!strings.Contains(err.Error(), CodeConflict) {
-		t.Fatalf("阈值唯一约束应跨视图全局生效: %v", err)
+		t.Fatalf("阈值唯一约束应生效: %v", err)
 	}
-	if _, err := s.CreateParamLock(ctx, 1, "3.0.0", "low", ConfigTrackV3); err == nil {
-		t.Fatal("来源版本必须大于所有已锁版本(全局约束)")
-	}
-	lock2, err := s.CreateParamLock(ctx, 2, "3.0.0", "v3-lock", ConfigTrackV3)
+	lock2, err := s.CreateParamLock(ctx, 2, "3.0.0", "lock", ConfigTrackV2)
 	if err != nil || lock2.ID != 2 {
 		t.Fatalf("第二把锁: %+v err=%v", lock2, err)
 	}
@@ -145,39 +114,36 @@ func TestParamsUnifiedStoreCASHistoryRollbackLocksAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d1V2, _ := s.GetParamLock(ctx, 1, ConfigTrackV2)
-	d1V3, _ := s.GetParamLock(ctx, 1, ConfigTrackV3)
-	if string(d1V2.Payload) != string(hist1.Payload) || string(d1V3.Payload) != string(hist1.Payload) {
-		t.Fatal("锁快照必须来源统一历史且两轨同读")
+	d1, _ := s.GetParamLock(ctx, 1, ConfigTrackV2)
+	if string(d1.Payload) != string(hist1.Payload) {
+		t.Fatal("锁快照必须来源历史")
 	}
-	d2, _ := s.GetParamLock(ctx, 2, ConfigTrackV3)
-	if string(d2.Payload) != string(hist2V2.Payload) {
+	d2, _ := s.GetParamLock(ctx, 2, ConfigTrackV2)
+	if string(d2.Payload) != string(hist2.Payload) {
 		t.Fatal("第二把锁快照必须来源 v2 历史")
 	}
-	if err := s.DeleteParamLock(ctx, 2, "unlock", ConfigTrackV3); err != nil {
+	if err := s.DeleteParamLock(ctx, 2, "unlock", ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
-	for _, track := range []ConfigTrack{ConfigTrackV2, ConfigTrackV3} {
-		if _, err := s.GetParamLock(ctx, 2, track); err == nil {
-			t.Fatalf("%s 视图锁删除后不得存在", track)
-		}
-		locks, _ := s.ParamLocks(ctx, track)
-		if len(locks) != 1 || locks[0].ID != 1 {
-			t.Fatalf("%s 锁索引应只剩 ID1: %+v", track, locks)
-		}
+	if _, err := s.GetParamLock(ctx, 2, ConfigTrackV2); err == nil {
+		t.Fatal("锁删除后不得存在")
+	}
+	locks, _ := s.ParamLocks(ctx, ConfigTrackV2)
+	if len(locks) != 1 || locks[0].ID != 1 {
+		t.Fatalf("锁索引应只剩 ID1: %+v", locks)
 	}
 
 	audit, err := s.AuditList(ctx, "__params__")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 4 次保存 + 1 次回滚 + 2 次建锁 + 1 次解锁 = 8,全部落统一审计链。
-	if len(audit) != 8 {
-		t.Fatalf("参数审计应单链 8 条: %d %+v", len(audit), audit)
+	// 3 次保存 + 1 次回滚 + 2 次建锁 + 1 次解锁 = 7,全部落统一审计链。
+	if len(audit) != 7 {
+		t.Fatalf("参数审计应单链 7 条: %d %+v", len(audit), audit)
 	}
 	for _, entry := range audit {
 		if detail, _ := entry["detail"].(string); strings.Contains(detail, "track=v3") {
-			t.Fatalf("统一审计详情不得带 track 前缀: %+v", entry)
+			t.Fatalf("审计详情不得带 track 前缀: %+v", entry)
 		}
 	}
 	legacyAudit, err := s.AuditList(ctx, "__params__:v3")
@@ -189,13 +155,13 @@ func TestParamsUnifiedStoreCASHistoryRollbackLocksAndAudit(t *testing.T) {
 	}
 }
 
-func TestParamsHistoryUnifiedDirectAddressingAndTTLGap(t *testing.T) {
+func TestParamsHistoryDirectAddressingAndTTLGap(t *testing.T) {
 	s, recorder := newRecordedListServer(t)
 	ctx := context.Background()
 	if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "one", 0, ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "two", 1, ConfigTrackV3); err != nil {
+	if _, err := s.PutParams(ctx, json.RawMessage(`{}`), "two", 1, ConfigTrackV2); err != nil {
 		t.Fatal(err)
 	}
 	expired := mustMarshal(paramsHistStored{
@@ -206,18 +172,14 @@ func TestParamsHistoryUnifiedDirectAddressingAndTTLGap(t *testing.T) {
 	}
 
 	recorder.reset()
-	v3History, err := s.ParamsHistory(ctx, ConfigTrackV3)
-	if err != nil || len(v3History) != 1 || v3History[0].Version != 2 {
-		t.Fatalf("应跳过统一线 TTL 缺口: history=%+v err=%v", v3History, err)
-	}
-	v2History, err := s.ParamsHistory(ctx, ConfigTrackV2)
-	if err != nil || len(v2History) != 1 || v2History[0].Version != 2 {
-		t.Fatalf("两轨共享同一条历史线(含同一缺口): history=%+v err=%v", v2History, err)
+	history, err := s.ParamsHistory(ctx, ConfigTrackV2)
+	if err != nil || len(history) != 1 || history[0].Version != 2 {
+		t.Fatalf("应跳过 TTL 缺口: history=%+v err=%v", history, err)
 	}
 	if recorder.count("Scan") != 0 || recorder.count("Query") != 0 {
 		t.Fatalf("历史禁止 Scan/Query 回退: %v", recorder.snapshot())
 	}
-	if recorder.count("BatchGetItem") < 2 || recorder.count("GetItem") < 2 {
+	if recorder.count("BatchGetItem") < 1 || recorder.count("GetItem") < 1 {
 		t.Fatalf("历史应 direct BatchGET: %v", recorder.snapshot())
 	}
 }
@@ -225,45 +187,34 @@ func TestParamsHistoryUnifiedDirectAddressingAndTTLGap(t *testing.T) {
 func TestV2ParamsStorageGoldenKeysAndBytes(t *testing.T) {
 	st, _ := newTestStoreClocked(t, time.Unix(1700000000, 0))
 	ctx := context.Background()
-	// 配置域统一后 track 只是视图选择器,两轨选择器收敛到同一组存储键。
 	keyCases := []struct {
-		track ConfigTrack
-		kind  string
-		want  string
+		kind string
+		want string
 	}{
-		{ConfigTrackV2, "current", "fengshen-slicer:params:current"},
-		{ConfigTrackV3, "current", "fengshen-slicer:params:current"},
-		{ConfigTrackV2, "history", "fengshen-slicer:params:hist:7"},
-		{ConfigTrackV3, "history", "fengshen-slicer:params:hist:7"},
-		{ConfigTrackV2, "locks", "fengshen-slicer:params:locks"},
-		{ConfigTrackV3, "locks", "fengshen-slicer:params:locks"},
-		{ConfigTrackV2, "lock", "fengshen-slicer:params:lock:1"},
-		{ConfigTrackV3, "lock", "fengshen-slicer:params:lock:1"},
-		{ConfigTrackV2, "audit", "__params__"},
-		{ConfigTrackV3, "audit", "__params__"},
+		{"current", "fengshen-slicer:params:current"},
+		{"history", "fengshen-slicer:params:hist:7"},
+		{"locks", "fengshen-slicer:params:locks"},
+		{"lock", "fengshen-slicer:params:lock:1"},
+		{"audit", "__params__"},
 	}
 	for _, tc := range keyCases {
 		var got string
 		var err error
 		switch tc.kind {
 		case "current":
-			got, err = paramsCurrentKey(tc.track)
+			got, err = paramsCurrentKey(ConfigTrackV2)
 		case "history":
-			got, err = paramsHistKey(tc.track, 7)
+			got, err = paramsHistKey(ConfigTrackV2, 7)
 		case "locks":
-			got, err = paramsLockIdxKey(tc.track)
+			got, err = paramsLockIdxKey(ConfigTrackV2)
 		case "lock":
-			got, err = paramsLockKey(tc.track, 1)
+			got, err = paramsLockKey(ConfigTrackV2, 1)
 		case "audit":
-			got, err = paramsAuditKey(tc.track)
+			got, err = paramsAuditKey(ConfigTrackV2)
 		}
 		if err != nil || got != tc.want {
-			t.Errorf("%s %s key=%q err=%v want=%q", tc.track, tc.kind, got, err, tc.want)
+			t.Errorf("%s key=%q err=%v want=%q", tc.kind, got, err, tc.want)
 		}
-	}
-	// V3 审计命名空间常量保持稳定。
-	if auditParamsV3 != "__params__:v3" {
-		t.Fatal("V3 审计命名空间常量漂移")
 	}
 
 	payload := json.RawMessage(" { \"b\": 2, \"a\": 1 } ")
@@ -295,11 +246,6 @@ func TestV2ParamsStorageGoldenKeysAndBytes(t *testing.T) {
 	ok, err = st.casParams(ctx, old, 9, json.RawMessage(`{"stale":true}`), false, ConfigTrackV2)
 	if err != nil || ok {
 		t.Fatalf("旧 CAS 基线必须失败: ok=%v err=%v", ok, err)
-	}
-	// V3 视图选择器写同一键:CAS 基线跨视图生效。
-	ok, err = st.casParams(ctx, old, 9, json.RawMessage(`{"stale":true}`), false, ConfigTrackV3)
-	if err != nil || ok {
-		t.Fatalf("V3 视图旧基线必须同样失败: ok=%v err=%v", ok, err)
 	}
 
 	if err := st.putParamsHist(ctx, 7, payload, "admin", 1700000001, ConfigTrackV2); err != nil {

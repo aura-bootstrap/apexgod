@@ -59,13 +59,13 @@ func TestHighlightAuthLambdaIsTypedIAMOnlyAndIndependent(t *testing.T) {
 			t.Errorf("highlightauth must not expose public access or secret-manager access: %q", forbidden)
 		}
 	}
-	permission := highlightTemplateSection(t, template, "  HighlightAuthInvokePermission:\n", "  # generation API")
+	permission := highlightTemplateSection(t, template, "  HighlightAuthInvokePermission:\n", "Outputs:")
 	for _, required := range []string{
 		"Type: AWS::Lambda::Permission",
-		"Condition: HasGenerationApiRole",
+		"Condition: HasHighlightApiRole",
 		"Action: lambda:InvokeFunction",
 		"FunctionName: !GetAtt HighlightAuthFunction.Arn",
-		"Principal: !Ref GenerationApiRoleArn",
+		"Principal: !Ref HighlightApiRoleArn",
 	} {
 		if !strings.Contains(permission, required) {
 			t.Errorf("highlightauth invoke permission is missing %q", required)
@@ -78,7 +78,7 @@ func TestHighlightAuthLambdaIsTypedIAMOnlyAndIndependent(t *testing.T) {
 
 func TestHighlightSecretIAMAndPackagingAreWriteOnly(t *testing.T) {
 	template := readHighlightDeployFile(t, "../../deploy/template.yaml")
-	admin := highlightTemplateSection(t, template, "  CardServerFunction:\n", "  # 内部模型授权")
+	admin := highlightTemplateSection(t, template, "  CardServerFunction:\n", "  # 内部高光授权")
 	for _, required := range []string{
 		"VOLCANO_HIGHLIGHT_SECRET_ARN: !Ref VolcanoHighlightSecretArn",
 		"DEEPSEEK_HIGHLIGHT_SECRET_ARN: !Ref DeepSeekHighlightSecretArn",

@@ -131,7 +131,7 @@ func pickLock(locks []ParamLockEntry, clientVer string) (int64, bool) {
 }
 
 // GetParamsForClient 按客户端版本锁取配置。命中统一锁索引则返回其快照,否则返回当前线。
-// V2 缺 detail 回退 current;V3 缺 detail fail-closed,绝不回退 current 或 V2。
+// 缺 detail 回退 current。
 func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track ConfigTrack) (*ParamsRow, error) {
 	err := validateConfigTrack(track)
 	if err != nil {
@@ -149,10 +149,7 @@ func (s *Server) GetParamsForClient(ctx context.Context, clientVer string, track
 		if found {
 			return &ParamsRow{Version: d.Version, Payload: d.Payload}, nil
 		}
-		if track == ConfigTrackV3 {
-			return nil, &codedError{code: CodeNoParams, msg: "V3 锁定配置快照不可用,请重建锁定线", track: track}
-		}
-		log.Printf("cardkey: V2 锁定配置 %d 索引存在但 payload 缺失,回退本轨 current client=%s", id, clientVer)
+		log.Printf("cardkey: 锁定配置 %d 索引存在但 payload 缺失,回退本轨 current client=%s", id, clientVer)
 		return s.GetParams(ctx, track)
 	}
 	return s.GetParams(ctx, track)

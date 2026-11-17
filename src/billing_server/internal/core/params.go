@@ -7,8 +7,7 @@ import (
 	"log"
 )
 
-// params.go 统一参数库。V2/V3 共用 params:current/params:hist 与原补全/CAS 语义,
-// track 是视图选择器,所有操作都显式携带 track。
+// params.go 统一参数库。track 是视图选择器(generation/V3 下线后仅 v2),所有操作都显式携带 track。
 
 // ParamsRow 参数库行。
 type ParamsRow struct {
@@ -36,76 +35,16 @@ func (s *Server) GetParams(ctx context.Context, track ConfigTrack) (*ParamsRow, 
 		return nil, err
 	}
 	if !found {
-		msg := "系统尚未配置核心参数,请联系管理员"
-		if track == ConfigTrackV3 {
-			msg = "本配置轨道尚未配置参数,请先保存"
-		}
-		return nil, &codedError{code: CodeNoParams, msg: msg, track: track}
+		return nil, &codedError{code: CodeNoParams, msg: "系统尚未配置核心参数,请联系管理员", track: track}
 	}
-	return s.withGenerationDomain(ctx, row)
-}
-
-// GetV3SystemConfig 读取无版本系统配置；尚未保存时返回补全后的空配置。
-func (s *Server) GetV3SystemConfig(ctx context.Context) (json.RawMessage, error) {
-	payload, found, err := s.store.getV3SystemConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		return payload, nil
-	}
-	return completeV3SystemPayload(json.RawMessage(`{}`), nil)
-}
-
-// PutV3SystemConfig 全量覆盖系统配置，不消耗用户版本号，也不写用户历史。
-func (s *Server) PutV3SystemConfig(ctx context.Context, payload json.RawMessage, actor string) error {
-	trimmed := bytes.TrimSpace(payload)
-	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
-		return cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
-	}
-	current, err := s.GetV3SystemConfig(ctx)
-	if err != nil {
-		return err
-	}
-	completed, err := completeV3SystemPayload(trimmed, current)
-	if err != nil {
-		return cerr(CodeBadRequest, "系统配置补全/校验失败: "+err.Error())
-	}
-	if err := s.store.putV3SystemConfig(ctx, completed); err != nil {
-		return err
-	}
-	auditPK, err := paramsAuditKey(ConfigTrackV3)
-	if err != nil {
-		return err
-	}
-	s.appendAuditLog(ctx, auditPK, auditEntry{
-		Actor: actor, Action: "system_params_update", CardKey: auditPK,
-		Detail: "scope=system",
-	})
-	return nil
-}
-
-func (s *Server) v3RowWithSystem(ctx context.Context, row *ParamsRow) (*ParamsRow, error) {
-	systemPayload, err := s.GetV3SystemConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
-	payload, err := overlayV3SystemConfig(row.Payload, systemPayload)
-	if err != nil {
-		return nil, err
-	}
-	return &ParamsRow{Version: row.Version, Payload: payload}, nil
+	return row, nil
 }
 
 // PutParams 补全、全量替换、版本自增、历史跟写与审计；baseVersion 比较统一 current。
-// track 是视图选择器：V2 收统一形状,V3 收原 V3 形状并映射到 generation 域,共用一条历史。
 func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, track ConfigTrack) (int64, error) {
 	err := validateConfigTrack(track)
 	if err != nil {
 		return 0, err
-	}
-	if track == ConfigTrackV3 {
-		return s.putParamsV3View(ctx, payload, actor, baseVersion)
 	}
 	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "", track)
 }
@@ -137,11 +76,7 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 	}
 	payload, err = completeParamsPayload(payload, prev)
 	if err != nil {
-		msg := "参数补全失败: "
-		if track == ConfigTrackV3 {
-			msg = "参数补全/校验失败: "
-		}
-		return 0, cerr(CodeBadRequest, msg+err.Error())
+		return 0, cerr(CodeBadRequest, "参数补全失败: "+err.Error())
 	}
 	now := s.Now().Unix()
 	ok, err := s.store.casParams(ctx, cur, version, payload, !found, track)

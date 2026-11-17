@@ -6,7 +6,7 @@ import (
 	"log"
 )
 
-// handler.go Function URL 统一入口。verify-task 与 generation_auth 共用
+// handler.go Function URL 统一入口。verify-task 与 highlightauth 共用
 // 原始 task_info 验签、TS/nonce、卡/设备授权、track 选择与配置解析管线。
 
 // Request 本地入口与 Lambda 入口共用的请求抽象。
@@ -26,9 +26,6 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 	var env Envelope
 	if err := json.Unmarshal(req.Body, &env); err != nil {
 		return errResp(CodeBadRequest, "请求体不是合法 JSON 信封")
-	}
-	if env.Action == "development-v3" {
-		return s.handleDevelopmentV3(ctx, env, req.SourceIP)
 	}
 	if env.Auth.CardKey == "" {
 		return errResp(CodeBadRequest, "缺少授权码 card_key")
@@ -55,8 +52,8 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		if resolved.Unchanged {
 			return Resp{
 				OK: true, ParamVersion: resolved.ParamVersion,
-				ConfigTrack: resolved.Track, ContractVersion: resolved.ContractVersion,
-				ExpiresAt: resolved.ExpiresAt,
+				ConfigTrack: resolved.Track,
+				ExpiresAt:   resolved.ExpiresAt,
 			}
 		}
 		paramKey, err := OpenWithMaster(s.MasterKey, resolved.ParamKeyEnc)
@@ -75,8 +72,8 @@ func (s *Server) HandleRequest(ctx context.Context, req Request) Resp {
 		}
 		return Resp{
 			OK: true, ParamPack: pack, ParamVersion: resolved.ParamVersion,
-			ConfigTrack: resolved.Track, ContractVersion: resolved.ContractVersion,
-			ExpiresAt: resolved.ExpiresAt,
+			ConfigTrack: resolved.Track,
+			ExpiresAt:   resolved.ExpiresAt,
 		}
 	}
 
@@ -150,18 +147,6 @@ func (s *Server) envelopeRateLimit(ctx context.Context, action, key, ip string) 
 		} else if n > 30 {
 			return rateLimitedResp(60), true
 		}
-	case "development-v3-preauth":
-		if n, err := s.Hit(ctx, "development-v3-preauth", ip, 60); err != nil {
-			return busy(err)
-		} else if n > 60 {
-			return rateLimitedResp(60), true
-		}
-	case "development-v3":
-		if n, err := s.Hit(ctx, "development-v3", key+":"+ip, 60); err != nil {
-			return busy(err)
-		} else if n > 30 {
-			return rateLimitedResp(60), true
-		}
 	}
 	return Resp{}, false
 }
@@ -216,9 +201,6 @@ func toRespForTrack(err error, track ConfigTrack) Resp {
 }
 
 func contractVersionForTrack(track ConfigTrack) int {
-	if track == ConfigTrackV3 {
-		return V3ContractVersion
-	}
 	return 0
 }
 

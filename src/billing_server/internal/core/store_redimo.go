@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log"
 	"sort"
 	"strconv"
@@ -38,14 +37,9 @@ const (
 	// verify-task 热路径只多一次 GET,不用 scanKeys 全表扫描。
 	keyParamsLockIdx = keyNS + "params:locks" // 锁定线索引 []ParamLockEntry(小 JSON,按阈值升序)
 	keyParamsLock    = keyNS + "params:lock:" // params:lock:<id> 锁定线快照 {…,payload}
-
-	// 系统配置与 provider-secret 元数据非版本化、与轨道无关,仍用原键。
-	keyParamsSystemV3   = keyNS + "params:v3:system:current"
-	keyProviderSecretV3 = keyNS + "params:v3:provider-secret:"
-	auditParamsV3       = "__params__:v3"
 )
 
-// 配置域统一：V2/V3 共用 params:current/hist/locks/lock 与 __params__ 审计链。
+// 配置域统一：params:current/hist/locks/lock 与 __params__ 审计链。
 // track 仅作视图选择器,存储键不再分轨;下列选择器保留 track 校验以拒绝非法值。
 func paramsCurrentKey(track ConfigTrack) (string, error) {
 	if err := validateConfigTrack(track); err != nil {
@@ -319,63 +313,6 @@ func (st *store) casParams(ctx context.Context, old *ParamsRow, newVersion int64
 	}
 	oldJSON := mustMarshal(paramsStored{Version: old.Version, Payload: compactRaw(old.Payload)})
 	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: oldJSON}, true)
-}
-
-func (st *store) getV3SystemConfig(ctx context.Context) (json.RawMessage, bool, error) {
-	rv, err := st.cli.WithContext(ctx).GET(keyParamsSystemV3)
-	if err != nil {
-		return nil, false, err
-	}
-	if rv.Empty() {
-		return nil, false, nil
-	}
-	return json.RawMessage(rv.String()), true, nil
-}
-
-func (st *store) putV3SystemConfig(ctx context.Context, payload json.RawMessage) error {
-	_, err := st.cli.WithContext(ctx).SET(keyParamsSystemV3, string(compactRaw(payload)))
-	return err
-}
-
-func providerSecretKey(track ConfigTrack, provider Provider) (string, error) {
-	if track != ConfigTrackV3 || !validProvider(provider) {
-		return "", cerr(CodeBadRequest, "Provider 秘密状态键非法")
-	}
-	return keyProviderSecretV3 + string(provider), nil
-}
-
-func (st *store) getProviderSecret(ctx context.Context, track ConfigTrack, provider Provider) (*providerSecretMetadata, bool, error) {
-	key, err := providerSecretKey(track, provider)
-	if err != nil {
-		return nil, false, err
-	}
-	rv, err := st.cli.WithContext(ctx).GET(key)
-	if err != nil {
-		return nil, false, err
-	}
-	if rv.Empty() {
-		return nil, false, nil
-	}
-	var metadata providerSecretMetadata
-	if err := json.Unmarshal([]byte(rv.String()), &metadata); err != nil {
-		return nil, false, err
-	}
-	return &metadata, true, nil
-}
-
-func (st *store) casProviderSecret(ctx context.Context, old *providerSecretMetadata, next providerSecretMetadata, firstWrite bool) (bool, error) {
-	key, err := providerSecretKey(next.Track, next.Provider)
-	if err != nil {
-		return false, err
-	}
-	newJSON := mustMarshal(next)
-	if firstWrite {
-		return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, nil, false)
-	}
-	if old == nil {
-		return false, errors.New("provider secret CAS baseline is required")
-	}
-	return st.cli.WithContext(ctx).SETCAS(key, redimo.StringValue{S: newJSON}, redimo.StringValue{S: mustMarshal(*old)}, true)
 }
 
 // ---- 参数历史 ----

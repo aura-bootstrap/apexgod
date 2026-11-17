@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -128,7 +129,7 @@ func (s *Server) ResolveHighlightExecution(ctx context.Context, ref *HighlightCo
 }
 
 func (s *Server) AuthorizeHighlight(ctx context.Context, req HighlightAuthRequest) HighlightAuthResponse {
-	env, err := decodeGenerationEnvelope(req.SignedEnvelope)
+	env, err := decodeHighlightEnvelope(req.SignedEnvelope)
 	if err != nil {
 		return highlightAuthError(err)
 	}
@@ -427,6 +428,29 @@ func validateHighlightUsage(usage HighlightUsage) error {
 		return cerr(CodeBadRequest, "高光用量 analysis_chain 非法")
 	}
 	return nil
+}
+
+// decodeHighlightEnvelope 只接受 signed_envelope 一个信封来源，且支持 JSON 对象/字符串两种直连载荷。
+func decodeHighlightEnvelope(raw json.RawMessage) (Envelope, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 必填")
+	}
+	if raw[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(raw, &encoded); err != nil {
+			return Envelope{}, cerr(CodeBadRequest, "signed_envelope JSON 字符串非法")
+		}
+		raw = bytes.TrimSpace([]byte(encoded))
+	}
+	if len(raw) == 0 || raw[0] != '{' {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 须为 JSON 对象")
+	}
+	var env Envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return Envelope{}, cerr(CodeBadRequest, "signed_envelope 不是合法 JSON 信封")
+	}
+	return env, nil
 }
 
 func highlightAuthError(err error) HighlightAuthResponse {

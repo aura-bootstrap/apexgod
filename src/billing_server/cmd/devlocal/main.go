@@ -21,8 +21,7 @@ import (
 )
 
 const (
-	generationAuthPath = "/internal/generation-auth"
-	highlightAuthPath  = "/highlightauth"
+	highlightAuthPath = "/highlightauth"
 )
 
 type memoryProviderSecrets struct {
@@ -53,10 +52,6 @@ func main() {
 		log.Fatalf("init: %v", err)
 	}
 	secrets := &memoryProviderSecrets{}
-	srv.ConfigureProviderSecrets(secrets,
-		envOr("DEEPSEEK_SECRET_ARN", "sandbox:deepseek"),
-		envOr("MINIMAX_SECRET_ARN", "sandbox:minimax"),
-	)
 	srv.ConfigureHighlightSecrets(secrets,
 		envOr("VOLCANO_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-volcano"),
 		envOr("DEEPSEEK_HIGHLIGHT_SECRET_ARN", "sandbox:highlight-deepseek"),
@@ -105,21 +100,6 @@ func localHandler(srv *core.Server) http.Handler {
 				w.WriteHeader(statusOfLocal(response.Code))
 			}
 			_ = json.NewEncoder(w).Encode(response)
-			return
-		}
-		if r.URL.Path == generationAuthPath {
-			if r.Method != http.MethodPost || !net.ParseIP(ip).IsLoopback() {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			var request core.GenerationAuthRequest
-			decoder := json.NewDecoder(strings.NewReader(string(body)))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&request); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			_ = json.NewEncoder(w).Encode(srv.AuthorizeGeneration(r.Context(), request))
 			return
 		}
 		resp := srv.HandleRequest(r.Context(), core.Request{

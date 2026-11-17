@@ -65,7 +65,7 @@ func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 }
 
 func TestHighlightExportStore(t *testing.T) {
-	recorder := &generationAuthOperationRecorder{}
+	recorder := &highlightOperationRecorder{}
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
 	ctx := context.Background()
 	if _, err := s.GetHighlightExportPolicy(ctx, 0); err == nil || !strings.Contains(err.Error(), core.HighlightExportPolicyMissing) {
