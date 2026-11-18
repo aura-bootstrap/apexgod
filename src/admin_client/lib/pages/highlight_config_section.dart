@@ -246,9 +246,10 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   /// 评分选择开关：不在 41 项分析指标默认表内，服务端关闭态直接省略该键，
   /// 因此这里只认显式 true，缺项即关闭。
   Widget _scoringSelectionToggle() {
-    const path = 'highlight.analysis.scoring_selection_disabled';
+    final path = highlightAnalysisPath('scoring_selection_disabled');
     final enabled = !highlightIsLegacy(store.data);
-    final value = getPath(store.data, path) == true;
+    final value =
+        highlightAnalysisValue(store.data, 'scoring_selection_disabled') == true;
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',

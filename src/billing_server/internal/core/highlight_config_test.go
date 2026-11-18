@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -510,7 +511,7 @@ func TestNormalizeHighlightIdentityDoesNotMutateSourceDomain(t *testing.T) {
 }
 
 // 跳过评分开关只在显式开启时下发：关闭态不得出现在任何 wire 上，历史哈希与旧快照
-// 解码保持不变；开启后归 analysis 子域并可往返。
+// 解码保持不变；开启后归 quality 分组（存储域与 UI 卡片同构）并可往返。
 func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 	off := DefaultStreamHighlightConfig()
 	offPayload, offHash, err := CanonicalHighlightConfig(off)
@@ -540,18 +541,18 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	analysis, _ := domain["analysis"].(map[string]any)
-	if analysis["scoring_selection_disabled"] != true {
-		t.Fatalf("开关未落 analysis 子域: %v", domain)
+	quality, _ := domain["quality"].(map[string]any)
+	if quality["scoring_selection_disabled"] != true {
+		t.Fatalf("开关未落 quality 分组: %v", domain)
 	}
 	if _, present := domain["scoring"]; present {
 		t.Fatalf("scoring 子域已下线,不得再构造: %v", domain)
 	}
 	for _, value := range []string{"true", "false"} {
 		payload := `{"highlight":{"analysis":{"scoring_selection_disabled":` + value + `}}}`
-		analysis, _ := completedHighlightDomain(t, payload, "")["analysis"].(map[string]any)
-		if got, ok := analysis["scoring_selection_disabled"].(bool); !ok || got != (value == "true") {
-			t.Fatalf("统一 params 写入未保留开关 %s: %v", value, analysis)
+		quality, _ := completedHighlightDomain(t, payload, "")["quality"].(map[string]any)
+		if got, ok := quality["scoring_selection_disabled"].(bool); !ok || got != (value == "true") {
+			t.Fatalf("统一 params 写入未保留开关 %s: %v", value, quality)
 		}
 	}
 	// 批处理 wire 已冻结，开关只随内置流式档下发。
@@ -563,5 +564,121 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 	}
 	if bytes.Contains(wire, []byte("scoring_selection_disabled")) {
 		t.Fatalf("历史 wire 被新字段污染: %s", wire)
+	}
+}
+
+// 存储域与管理版 UI 嵌套分组同构；下发参数包与 canonical 哈希仍走扁平投影；
+// 旧扁平当前线/提交（回滚、旧 UI）保存时升级嵌套，显式提交恒胜已存值。
+func TestHighlightNestedStorageAndFlatDelivery(t *testing.T) {
+	cfg := DefaultStreamHighlightConfig()
+	cfg.ScoringSelectionDisabled = true
+	domain, err := HighlightParamsDomain(cfg, DraftHighlightExportPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := domain["analysis"]; present {
+		t.Fatalf("存储域不得保留扁平 analysis: %v", domain)
+	}
+	for _, group := range highlightGroups {
+		if _, ok := domain[group].(map[string]any); !ok {
+			t.Fatalf("存储域缺分组 %s: %v", group, domain)
+		}
+	}
+	back, err := highlightConfigFromDomain(domain)
+	if err != nil || back != cfg {
+		t.Fatalf("嵌套域往返丢值: %+v %v", back, err)
+	}
+	_, nestedHash, err := CanonicalHighlightConfig(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, flatHash, err := CanonicalHighlightConfig(cfg)
+	if err != nil || nestedHash != flatHash {
+		t.Fatalf("嵌套存储不得改变 canonical 哈希: %s vs %s (%v)", nestedHash, flatHash, err)
+	}
+
+	// 下发反投影:参数包 CoreProfile 仍按扁平 analysis 整取。
+	out := map[string]any{highlightDomainKey: domain}
+	flattenHighlightForClient(out)
+	got := out[highlightDomainKey].(map[string]any)
+	analysis, ok := got["analysis"].(map[string]any)
+	if !ok || analysis["scoring_selection_disabled"] != true {
+		t.Fatalf("下发未反投影出扁平 analysis: %v", got)
+	}
+	for _, group := range highlightGroups {
+		if _, present := got[group]; present {
+			t.Fatalf("下发域不得残留分组 %s: %v", group, got)
+		}
+	}
+	// 扁平形态(锁定线冻结快照)原样透传。
+	flatOut := map[string]any{highlightDomainKey: map[string]any{
+		"analysis": map[string]any{"min_highlight_score": 0.6},
+	}}
+	flattenHighlightForClient(flatOut)
+	if _, present := flatOut[highlightDomainKey].(map[string]any)["quality"]; present {
+		t.Fatalf("扁平快照被错误升级: %v", flatOut)
+	}
+
+	// 旧扁平当前线 + 嵌套显式提交:fillMissing 键级合并,显式恒胜。
+	prevCfg := cfg
+	prevCfg.MinHighlightScore = 0.9
+	prevRaw, err := json.Marshal(prevCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prevFlat map[string]any
+	if err := json.Unmarshal(prevRaw, &prevFlat); err != nil {
+		t.Fatal(err)
+	}
+	prevAnalysis := map[string]any{}
+	for name, value := range prevFlat {
+		if !highlightRootFields[name] && !highlightLegacyWireFields[name] {
+			prevAnalysis[name] = value
+		}
+	}
+	prevPayload, err := json.Marshal(map[string]any{highlightDomainKey: map[string]any{
+		"analysis_chain": cfg.AnalysisChain, "audio_feature_schema": cfg.AudioFeatureSchema,
+		"analysis": prevAnalysis,
+		"export":   map[string]any{"schema": 1, "export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	curPayload, err := json.Marshal(map[string]any{highlightDomainKey: map[string]any{
+		"quality": map[string]any{"min_highlight_score": 0.6},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed, err := completeParamsPayload(curPayload, prevPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := decodeParamsObject(completed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quality := root[highlightDomainKey].(map[string]any)["quality"].(map[string]any)
+	if quality["min_highlight_score"] != json.Number("0.6") {
+		t.Fatalf("显式提交未胜已存值: %v", quality)
+	}
+	if quality["candidate_workers"] != json.Number(strconv.Itoa(cfg.CandidateWorkers)) {
+		t.Fatalf("已存当前线未补进嵌套分组: %v", quality)
+	}
+	if _, present := root[highlightDomainKey].(map[string]any)["analysis"]; present {
+		t.Fatalf("补全结果残留扁平 analysis: %v", root)
+	}
+
+	// 同键双形态=重复,拒绝;历史 wire 字段夹带拒绝。
+	dup := map[string]any{
+		"quality":  map[string]any{"min_highlight_score": 0.6},
+		"analysis": map[string]any{"min_highlight_score": 0.7},
+	}
+	if err := normalizeHighlightStructure(dup); err == nil {
+		t.Fatal("同键双形态未拒绝")
+	}
+	retired := map[string]any{"analysis": map[string]any{"provider": "volcano"}}
+	if err := normalizeHighlightStructure(retired); err == nil {
+		t.Fatal("历史模型直连字段未拒绝")
 	}
 }

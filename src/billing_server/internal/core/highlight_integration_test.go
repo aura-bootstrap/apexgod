@@ -280,9 +280,9 @@ func TestHighlightAdminHTTPPermissionCASAndValidation(t *testing.T) {
 		{"legacy chain", func(domain map[string]any) {
 			domain["analysis_chain"] = "legacy_contact_sheet_v1"
 		}},
-		{"cloud vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["vision_enabled"] = true }},
+		{"cloud vision", func(domain map[string]any) { domain["quality"].(map[string]any)["vision_enabled"] = true }},
 		{"scoring subdomain", func(domain map[string]any) { domain["scoring"] = map[string]any{"vision_enabled": true} }},
-		{"local vision", func(domain map[string]any) { domain["analysis"].(map[string]any)["local_vision_enabled"] = true }},
+		{"local vision", func(domain map[string]any) { domain["quality"].(map[string]any)["local_vision_enabled"] = true }},
 		{"local subdomain", func(domain map[string]any) { domain["local"] = map[string]any{"vision_enabled": true} }},
 	} {
 		domain := newDomain()

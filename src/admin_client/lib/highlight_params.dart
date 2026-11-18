@@ -1,7 +1,8 @@
 import 'config_def.dart';
 
-/// 高光配置已并入传统轨道 params 的 highlight 域：链标识挂域根，公开指标在 analysis，
-/// 成片时长在 export。模型推理一律经客户端模型中心，下发面不再有任何模型字段。
+/// 高光配置已并入传统轨道 params 的 highlight 域：链标识挂域根，公开指标按 UI
+/// 卡片分组嵌套存储（quality/window/stream/local_audio），成片时长在 export。
+/// 模型推理一律经客户端模型中心，下发面不再有任何模型字段。
 /// 版本、乐观锁与历史全部由 ConfigStore 统一承担，这里只放投影落点与显示默认值。
 const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
 const highlightAnalysisChainLegacyContactSheetV1 = 'legacy_contact_sheet_v1';
@@ -11,7 +12,54 @@ const highlightChainPath = 'highlight.analysis_chain';
 const highlightSchemaPath = 'highlight.audio_feature_schema';
 const highlightExportDurationPath = 'highlight.export.export_duration_seconds';
 
-String highlightAnalysisPath(String key) => 'highlight.analysis.$key';
+/// 与服务端 highlightGroupOf 逐字对等：公开指标 → 存储分组（UI 卡片）。
+const highlightGroupOf = <String, String>{
+  'min_highlight_score': 'quality',
+  'min_completeness_score': 'quality',
+  'min_highlights_per_episode': 'quality',
+  'max_highlights_per_episode': 'quality',
+  'max_candidates_per_episode': 'quality',
+  'candidate_workers': 'quality',
+  'scoring_selection_disabled': 'quality',
+  'candidate_min_sec': 'window',
+  'candidate_target_sec': 'window',
+  'candidate_max_sec': 'window',
+  'long_shot_step_sec': 'window',
+  'min_candidate_start_gap_sec': 'window',
+  'statement_pause_sec': 'window',
+  'max_context_expansion_sec': 'window',
+  'max_event_duration_sec': 'window',
+  'max_lead_sec': 'window',
+  'max_trail_sec': 'window',
+  'min_mean_word_probability': 'window',
+  'min_boundary_word_probability': 'window',
+  'duplicate_overlap_ratio': 'window',
+  'stream_window_sec': 'stream',
+  'stream_step_sec': 'stream',
+  'stream_stable_rounds': 'stream',
+  'stream_timestamp_tolerance_sec': 'stream',
+  'stream_finalize_delay_sec': 'stream',
+  'vad_noise_floor_percentile': 'local_audio',
+  'vad_enter_offset_db': 'local_audio',
+  'vad_exit_offset_db': 'local_audio',
+  'vad_absolute_enter_dbfs': 'local_audio',
+  'vad_absolute_exit_dbfs': 'local_audio',
+  'vad_enter_frames': 'local_audio',
+  'vad_exit_frames': 'local_audio',
+  'vad_min_speech_duration_sec': 'local_audio',
+  'vad_merge_speech_gap_sec': 'local_audio',
+  'vad_pause_threshold_sec': 'local_audio',
+  'pitch_min_hz': 'local_audio',
+  'pitch_max_hz': 'local_audio',
+  'pitch_min_rms': 'local_audio',
+  'pitch_min_confidence': 'local_audio',
+  'pitch_max_zero_crossing_rate': 'local_audio',
+  'overlap_min_consecutive_frames': 'local_audio',
+  'overlap_min_confidence': 'local_audio',
+};
+
+String highlightAnalysisPath(String key) =>
+    'highlight.${highlightGroupOf[key] ?? 'quality'}.$key';
 String highlightExportPath(String field) => '$highlightExportDurationPath.$field';
 
 /// 仅属于完整音频文本配置的公开指标；legacy 与旧批处理线协议不补写这些字段。
@@ -41,7 +89,7 @@ const highlightExtendedConfigKeys = <String>[
   'overlap_min_confidence',
 ];
 
-/// 与服务端 params_defaults.json 的 highlight.analysis 默认表一致，仅用于缺项回显。
+/// 与服务端 params_defaults.json 的 highlight 分组默认表一致，仅用于缺项回显。
 const highlightAnalysisDefaults = <String, Object>{
   'min_highlight_score': 0.60,
   'min_completeness_score': 0.70,
@@ -85,8 +133,11 @@ const highlightAnalysisDefaults = <String, Object>{
 
 const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
 
+/// 读取公开指标:嵌套分组(当前存储)→ 扁平 analysis(历史版本/旧线)→ 显示默认值。
 Object? highlightAnalysisValue(Map<String, dynamic> data, String key) =>
-    getPath(data, highlightAnalysisPath(key)) ?? highlightAnalysisDefaults[key];
+    getPath(data, highlightAnalysisPath(key)) ??
+    getPath(data, 'highlight.analysis.$key') ??
+    highlightAnalysisDefaults[key];
 
 String highlightChainOf(Map<String, dynamic> data) {
   final value = getPath(data, highlightChainPath);

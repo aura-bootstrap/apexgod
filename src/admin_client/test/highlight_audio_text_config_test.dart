@@ -383,7 +383,14 @@ void main() {
     expect(billing.puts, hasLength(1));
     expect(billing.puts.single.baseVersion, 3);
     final firstPayload = billing.puts.single.payload;
-    final analysis = firstPayload['highlight']['analysis'] as Map<String, dynamic>;
+    final highlight = firstPayload['highlight'] as Map<String, dynamic>;
+    expect(highlight.containsKey('analysis'), isFalse);
+    final analysis = <String, dynamic>{};
+    for (final group in const ['quality', 'window', 'stream', 'local_audio']) {
+      final fields = highlight[group];
+      expect(fields, isA<Map<String, dynamic>>(), reason: group);
+      analysis.addAll(fields as Map<String, dynamic>);
+    }
     expect(analysis, hasLength(highlightAnalysisDefaults.length));
     for (final key in highlightAnalysisDefaults.keys) {
       expect(analysis, contains(key), reason: key);
@@ -729,36 +736,62 @@ class _FakeBilling {
   }
 
   /// 服务端同等约束的抽验：域根白名单、字段归属、范围与端点冻结。
+  /// 与服务端一致,扁平 analysis 提交先升级为嵌套分组再校验(回滚/旧线兼容)。
   String? _validateHighlight(Object? raw) {
     if (raw is! Map<String, dynamic>) return 'highlight 须为 JSON 对象';
-    for (final key in raw.keys) {
+    final domain = _copy(raw);
+    const retired = {
+      'provider',
+      'base_url',
+      'model',
+      'timeout_sec',
+      'vision_enabled',
+    };
+    final legacy = domain.remove('analysis');
+    if (legacy != null) {
+      if (legacy is! Map<String, dynamic>) return 'highlight.analysis 须为对象';
+      for (final entry in legacy.entries) {
+        if (retired.contains(entry.key)) {
+          return 'highlight.analysis 含已下线的模型直连字段 ${entry.key}';
+        }
+        final group = highlightGroupOf[entry.key];
+        if (group == null) return 'highlight.analysis 含未知字段 ${entry.key}';
+        final fields = (domain[group] ??= <String, dynamic>{})
+            as Map<String, dynamic>;
+        if (fields.containsKey(entry.key)) {
+          return 'highlight 域字段重复 ${entry.key}';
+        }
+        fields[entry.key] = entry.value;
+      }
+    }
+    for (final key in domain.keys) {
       if (!const {
         'analysis_chain',
         'audio_feature_schema',
-        'analysis',
         'export',
+        'quality',
+        'window',
+        'stream',
+        'local_audio',
       }.contains(key)) {
         return 'highlight 域含未知字段 $key';
       }
     }
-    final analysis = raw['analysis'];
-    if (analysis is! Map<String, dynamic>) return 'highlight.analysis 须为对象';
-    for (final key in analysis.keys) {
-      if (key == 'scoring_selection_disabled') {
-        if (analysis[key] is! bool) return 'scoring_selection_disabled 须为布尔';
-        continue;
-      }
-      if (const {
-        'provider',
-        'base_url',
-        'model',
-        'timeout_sec',
-        'vision_enabled',
-      }.contains(key)) {
-        return 'highlight.analysis 含已下线的模型直连字段 $key';
-      }
-      if (!highlightAnalysisDefaults.containsKey(key)) {
-        return 'highlight.analysis 含未知字段 $key';
+    final analysis = <String, Object?>{};
+    for (final group in const ['quality', 'window', 'stream', 'local_audio']) {
+      final fields = domain[group];
+      if (fields == null) continue;
+      if (fields is! Map<String, dynamic>) return 'highlight.$group 须为对象';
+      for (final entry in fields.entries) {
+        if (retired.contains(entry.key)) {
+          return 'highlight.$group 含已下线的模型直连字段 ${entry.key}';
+        }
+        if (entry.key == 'scoring_selection_disabled') {
+          if (entry.value is! bool) return 'scoring_selection_disabled 须为布尔';
+        } else if (!highlightAnalysisDefaults.containsKey(entry.key)) {
+          return 'highlight.$group 含未知字段 ${entry.key}';
+        }
+        analysis[entry.key] = entry.value;
       }
     }
     final workers = analysis['candidate_workers'];
@@ -769,7 +802,7 @@ class _FakeBilling {
     if (window is! num || window < 5 || window > 120) {
       return 'stream_window_sec 须在 5..120 之间';
     }
-    final export = raw['export'];
+    final export = domain['export'];
     if (export is! Map<String, dynamic>) return 'highlight.export 须为对象';
     final duration = export['export_duration_seconds'];
     if (duration is! Map<String, dynamic>) return 'export_duration_seconds 须为对象';

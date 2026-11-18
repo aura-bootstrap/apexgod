@@ -1,42 +1,53 @@
 import 'package:fengshen_admin_client/highlight_params.dart';
 
 /// 与服务端 params_defaults.json 的 highlight 域等价的测试夹具：
-/// 分析指标取投影默认表，成片时长取线上默认档。模型推理一律经客户端模型中心，
-/// 下发面不再有任何模型字段。
+/// 分析指标取投影默认表并按 UI 卡片分组嵌套，成片时长取线上默认档。
+/// 模型推理一律经客户端模型中心，下发面不再有任何模型字段。
 Map<String, dynamic> highlightDomainFixture({
   String chain = highlightAnalysisChainAudioTextStreamV1,
   String schema = highlightAudioFeatureSchemaV1,
   Map<String, Object?> analysis = const {},
   Map<String, Object?> export = const {},
-}) => {
-      'analysis_chain': chain,
-      'audio_feature_schema': schema,
-      'analysis': {...highlightAnalysisDefaults, ...analysis},
-      'export': {
-        'schema': 1,
-        'export_duration_seconds': {
-          'min': highlightExportDefaults['min'],
-          'max': highlightExportDefaults['max'],
-          'default': highlightExportDefaults['max'],
-          ...export,
-        },
+}) {
+  final domain = <String, dynamic>{
+    'analysis_chain': chain,
+    'audio_feature_schema': schema,
+  };
+  for (final entry in {...highlightAnalysisDefaults, ...analysis}.entries) {
+    final group = highlightGroupOf[entry.key] ?? 'quality';
+    final fields =
+        domain.putIfAbsent(group, () => <String, dynamic>{}) as Map<String, dynamic>;
+    fields[entry.key] = entry.value;
+  }
+  domain['export'] = _exportFixture(export);
+  return domain;
+}
+
+Map<String, dynamic> _exportFixture(Map<String, Object?> export) => {
+      'schema': 1,
+      'export_duration_seconds': {
+        'min': highlightExportDefaults['min'],
+        'max': highlightExportDefaults['max'],
+        'default': highlightExportDefaults['max'],
+        ...export,
       },
     };
 
 /// 旧独立键迁移前的等价域：Contact Sheet 链、无 schema、无流式指标与每集保底数。
+/// 刻意保留历史扁平 analysis 形态，验证读取回退与旧线兼容。
 Map<String, dynamic> legacyHighlightDomainFixture({
   Map<String, Object?> analysis = const {},
 }) {
-  final domain = highlightDomainFixture(
-    chain: highlightAnalysisChainLegacyContactSheetV1,
-    schema: '',
-    analysis: analysis,
-  );
-  final fields = domain['analysis'] as Map<String, dynamic>;
+  final fields = <String, Object?>{...highlightAnalysisDefaults, ...analysis};
   for (final key in [...highlightExtendedConfigKeys, 'min_highlights_per_episode']) {
     fields.remove(key);
   }
-  return domain;
+  return {
+    'analysis_chain': highlightAnalysisChainLegacyContactSheetV1,
+    'audio_feature_schema': '',
+    'analysis': fields,
+    'export': _exportFixture(const {}),
+  };
 }
 
 /// 断代删除前的历史当前线整包：仍带 highlight.scoring 与分离设备。

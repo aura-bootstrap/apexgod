@@ -101,6 +101,8 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 	if err != nil {
 		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
+	// 存储域已嵌套分组,客户端 CoreProfile 仍按扁平 highlight.analysis 整取。
+	flattenHighlightForClient(out)
 
 	band, _ := ti["band"].(bool)
 	if !band {

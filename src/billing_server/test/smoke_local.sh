@@ -317,7 +317,8 @@ SNAP=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK_ID" \
 NEWHL=$(python -c "
 import json,sys
 d=json.loads(sys.argv[1])
-d['highlight']['analysis']['min_highlight_score']=0.42
+hl=d['highlight']
+(hl['quality'] if 'quality' in hl else hl['analysis'])['min_highlight_score']=0.42
 print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
 " "$NEWP")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
@@ -349,7 +350,8 @@ SNAP2=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params/locks/$LOCK2_ID" \
 NEWHL2=$(python -c "
 import json,sys
 d=json.loads(sys.argv[1])
-d['highlight']['analysis']['min_highlight_score']=0.55
+hl=d['highlight']
+(hl['quality'] if 'quality' in hl else hl['analysis'])['min_highlight_score']=0.55
 print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
 " "$NEWHL")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
