@@ -1,9 +1,11 @@
 # Resource center component build (static resources).
 #
 # The repository assets/ tree is the single source of truth. Each group below
-# maps one top-level assets directory to its release destination. The heavy
-# fusion PNGs are referenced, not staged: assembly copies them straight from
-# assets/ and checks the recorded file count.
+# maps one top-level assets directory to its release destination under assets/,
+# matching the category layout assetclient.Load derives from the manifest root.
+# The heavy fusion PNGs are referenced, not staged: assembly copies them
+# straight from assets/ and checks the recorded file count. The install-time
+# manifest writer is staged alongside so the installer can run it post-copy.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
@@ -27,23 +29,23 @@ try {
 
   $groups = @(
     [pscustomobject]@{
-      id = 'voices'; source = 'voices'; dest = 'voices'; verification = 'sha256'
+      id = 'voices'; source = 'voices'; dest = 'assets/voices'; verification = 'sha256'
       include = @('manifest.json', '*.wav')
     },
     [pscustomobject]@{
-      id = 'fonts'; source = 'fonts'; dest = 'fonts'; verification = 'sha256'
-      include = @('*.ttf', '*.otf', '*.ttc')
+      id = 'fonts'; source = 'fonts'; dest = 'assets/fonts'; verification = 'sha256'
+      include = @('manifest.json', '*.ttf', '*.otf', '*.ttc')
     },
     [pscustomobject]@{
-      id = 'template_fusion_metadata'; source = 'template_fusion_metadata'; dest = 'data/template_fusion'
+      id = 'template_fusion_metadata'; source = 'template_fusion_metadata'; dest = 'assets/template_fusion_metadata'
       verification = 'sha256'; include = @('README.md', 'manifest.json')
     },
     [pscustomobject]@{
-      id = 'template_fusion_assets'; source = 'template_fusion_assets'; dest = 'data/template_fusion'
+      id = 'template_fusion_assets'; source = 'template_fusion_assets'; dest = 'assets/template_fusion_assets'
       verification = 'filecount'; fusion = $true
     },
     [pscustomobject]@{
-      id = 'runtime_bins'; source = 'runtime_bins'; dest = 'bin'; verification = 'sha256'
+      id = 'runtime_bins'; source = 'runtime_bins'; dest = 'assets/runtime_bins'; verification = 'sha256'
       include = @('ffmpeg.exe', 'ffprobe.exe')
     }
   )
@@ -128,10 +130,26 @@ try {
     throw "Resource group '$groupId' has unknown verification '$verification'."
   }
 
+  # Stage the install-time manifest writer beside the asset categories so the
+  # installer can run it from {app}\assets at ssPostInstall.
+  $writerSource = Join-Path $repo 'installer\write_install_manifests.ps1'
+  if (-not (Test-Path -LiteralPath $writerSource -PathType Leaf)) {
+    throw "Install manifest writer is missing: $writerSource"
+  }
+  $writerTarget = Join-Path $partRoot 'assets\write_install_manifests.ps1'
+  New-Item -ItemType Directory -Path (Split-Path -Parent $writerTarget) -Force | Out-Null
+  Copy-Item -LiteralPath $writerSource -Destination $writerTarget -Force
+  $writerSha = Get-ComponentSha256 -Path $writerTarget
+  $artifactPaths += Get-RelativeComponentPath -Base $outputRoot -Target $writerTarget
+  $stagedCount++
+  $stagedBytes += (Get-Item -LiteralPath $writerTarget).Length
+  Write-Output "  [install_writer] staged write_install_manifests.ps1 -> assets/"
+
   $extra = [pscustomobject]@{
     assets_root = $assetsRoot
     staged_file_count = $stagedCount
     staged_bytes = $stagedBytes
+    install_writer_sha256 = $writerSha
     groups = @($bomGroups)
   }
 

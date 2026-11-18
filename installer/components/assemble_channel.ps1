@@ -21,6 +21,8 @@ param(
   [Parameter(Mandatory = $true)][string]$EnginePart,
   [string]$ResourceCenterPart = '',
   [string]$DevServerPart = '',
+  [string]$ModelCenterPart = '',
+  [string]$ModelWeightsPart = '',
   [string]$Version = '',
   [int]$Build = 0,
   [string]$AssemblyManifest = ''
@@ -111,6 +113,31 @@ function Get-DeclaredFusionFileCount {
   return $total
 }
 
+# Artifact-driven placement for parts whose payload already mirrors the installed
+# layout (model_center, model_weights). Every manifest artifact is copied to the
+# release tree with its part_dir prefix stripped, digest-checked on the way.
+function Copy-PartArtifacts {
+  param(
+    [Parameter(Mandatory = $true)]$Part,
+    [Parameter(Mandatory = $true)][string]$ReleaseDir,
+    [Parameter(Mandatory = $true)][ref]$Copied,
+    [Parameter(Mandatory = $true)][ref]$Skipped
+  )
+
+  $prefix = ([string]$Part.Manifest.part_dir).TrimEnd('/\') + '/'
+  foreach ($artifact in @($Part.Manifest.artifacts)) {
+    $relative = ([string]$artifact.path) -replace '\\', '/'
+    if (-not $relative.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+      throw "Artifact '$relative' does not start with part_dir prefix '$prefix'."
+    }
+    $targetRel = $relative.Substring($prefix.Length)
+    if ([string]::IsNullOrEmpty($targetRel)) { throw "Artifact '$relative' has no payload-relative remainder." }
+    Copy-VerifiedFile -Source (Join-Path $Part.Output ([string]$artifact.path)) `
+      -Target (Join-Path $ReleaseDir ($targetRel -replace '/', '\')) `
+      -ExpectedSha256 ([string]$artifact.sha256) -Copied $Copied -Skipped $Skipped
+  }
+}
+
 $outputRoot = $null
 try {
   $definition = Get-ChannelDefinition -Root $repo -Channel $Channel
@@ -123,6 +150,7 @@ try {
   $supplied = [ordered]@{
     ui = $UiPart; engine = $EnginePart
     resource_center = $ResourceCenterPart; dev_server = $DevServerPart
+    model_center = $ModelCenterPart; model_weights = $ModelWeightsPart
   }
 
   $missing = @()
@@ -178,6 +206,15 @@ try {
     if ([bool]$devServer.Manifest.extra.in_package) {
       throw "Dev server part claims in_package=true; it must never be packaged."
     }
+  }
+
+  $modelCenter = $null
+  if ($packaged -ccontains 'model_center') {
+    $modelCenter = Read-VerifiedPart -Part $ModelCenterPart -ExpectedComponent 'model_center' -ExpectedChannels @($Channel) -HeadCommit $headCommit
+  }
+  $modelWeights = $null
+  if ($packaged -ccontains 'model_weights') {
+    $modelWeights = Read-VerifiedPart -Part $ModelWeightsPart -ExpectedComponent 'model_weights' -ExpectedChannels @($Channel) -HeadCommit $headCommit
   }
 
   # Exactly one side must ship the fusion PNGs. Both means 213MB duplicated into
@@ -338,11 +375,66 @@ try {
     if ($resourceFusionPlaced -ne $resourceFusionDeclared) {
       throw "Template fusion placed $resourceFusionPlaced PNG(s) but the resource center declared $resourceFusionDeclared."
     }
+    # The install-time manifest writer is a part artifact outside the five
+    # groups, so place it explicitly; setup.iss runs it from {app}\assets.
+    $writerRel = 'assets\write_install_manifests.ps1'
+    Copy-VerifiedFile -Source (Join-Path $resource.Root $writerRel) -Target (Join-Path $ReleaseDir $writerRel) `
+      -ExpectedSha256 ([string]$resource.Manifest.extra.install_writer_sha256) -Copied ([ref]$copied) -Skipped ([ref]$skipped)
+    Write-Output '  [resource_center:install_writer] placed write_install_manifests.ps1 -> assets/'
     $resourceResult = [pscustomobject]@{
       component = 'resource_center'; part = $ResourceCenterPart
       source_commit = $headCommit
       groups = @($groupResults)
     }
+  }
+
+  # --- Model center (exe/shim/delivery + component library) --------------------
+  $modelCenterResult = $null
+  if ($null -ne $modelCenter) {
+    $placed = 0
+    $reused = 0
+    Copy-PartArtifacts -Part $modelCenter -ReleaseDir $ReleaseDir -Copied ([ref]$placed) -Skipped ([ref]$reused)
+    $declared = @($modelCenter.Manifest.artifacts).Count
+    if (($placed + $reused) -ne $declared) {
+      throw "Model center accounted for $($placed + $reused) artifact(s) but declares $declared."
+    }
+    $centerExe = Join-Path $ReleaseDir 'assets\runtime_bins\model-center\fengshen-model-center.exe'
+    if (-not (Test-Path -LiteralPath $centerExe -PathType Leaf)) {
+      throw "Assembled release is missing the packaged center binary: $centerExe"
+    }
+    $modelCenterResult = [pscustomobject]@{
+      component = 'model_center'; part = $ModelCenterPart; source_commit = $headCommit
+      artifact_count = $declared
+      center_commit = [string]$modelCenter.Manifest.extra.center_commit
+      center_version = [string]$modelCenter.Manifest.extra.center_version
+      center_exe_sha256 = [string]$modelCenter.Manifest.extra.center_exe_sha256
+      delivery_sha256 = [string]$modelCenter.Manifest.extra.delivery_sha256
+      native_lock_sha256 = [string]$modelCenter.Manifest.extra.native_lock_sha256
+    }
+    Write-Output "  [model_center] placed $placed artifact(s), reused $reused -> assets/runtime_bins/model-center/"
+  }
+
+  # --- Model weights -----------------------------------------------------------
+  $modelWeightsResult = $null
+  if ($null -ne $modelWeights) {
+    $placed = 0
+    $reused = 0
+    Copy-PartArtifacts -Part $modelWeights -ReleaseDir $ReleaseDir -Copied ([ref]$placed) -Skipped ([ref]$reused)
+    $declared = @($modelWeights.Manifest.artifacts).Count
+    if (($placed + $reused) -ne $declared) {
+      throw "Model weights accounted for $($placed + $reused) artifact(s) but declares $declared."
+    }
+    if ($placed + $reused -ne [int]$modelWeights.Manifest.extra.total_file_count) {
+      throw "Model weights placed $($placed + $reused) file(s) but extra.total_file_count declares $($modelWeights.Manifest.extra.total_file_count)."
+    }
+    $modelWeightsResult = [pscustomobject]@{
+      component = 'model_weights'; part = $ModelWeightsPart; source_commit = $headCommit
+      artifact_count = $declared
+      weights_root = [string]$modelWeights.Manifest.extra.weights_root
+      total_file_count = [int]$modelWeights.Manifest.extra.total_file_count
+      total_bytes = [long]$modelWeights.Manifest.extra.total_bytes
+    }
+    Write-Output "  [model_weights] placed $placed file(s), reused $reused -> models/ ($($modelWeightsResult.total_bytes) bytes)"
   }
 
   # --- Dev server (receipted, never packaged) --------------------------------
@@ -361,6 +453,8 @@ try {
 
   $components = @($uiResult, $engineResult)
   if ($null -ne $resourceResult) { $components += $resourceResult }
+  if ($null -ne $modelCenterResult) { $components += $modelCenterResult }
+  if ($null -ne $modelWeightsResult) { $components += $modelWeightsResult }
   if ($null -ne $devServerResult) { $components += $devServerResult }
 
   $receipt = [ordered]@{

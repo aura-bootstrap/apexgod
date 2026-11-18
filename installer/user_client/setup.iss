@@ -54,9 +54,15 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,models,models\*"
 
-; 升级安装不删除旧版本遗留的文件:模型中心已外置,旧包里的中心与交付清单必须清掉,
+; 模型权重走独立条目:主条目的裸名 config.json 会匹配任意深度,误杀 HF snapshot 内
+; 实存的 config.json。权重树已核实仅根级 manifest.json/manifest.json.bak 是死清单
+; (new_path 指向已删除的仓外 hub),故本条目只排除这两个名字。
+Source: "{#MyReleaseDir}\models\*"; DestDir: "{app}\models"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+  Excludes: "manifest.json,manifest.json.bak"
+
+; 升级安装不删除旧版本遗留的文件:旧包里的中心与交付清单必须清掉,
 ; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
 [InstallDelete]
 ; 引擎可执行文件已更名为 engine.exe，升级时删除旧名，避免同时存在两个引擎。
@@ -69,6 +75,12 @@ Type: files; Name: "{app}\build-results.json"
 Type: files; Name: "{app}\source-inputs.lock.json"
 Type: files; Name: "{app}\compiler-inputs.lock.json"
 Type: filesandordirs; Name: "{app}\sidecar"
+; 2026-11-18 资源布局迁往 assets\<类别>(voices/fonts/template_fusion/runtime_bins),
+; 升级时清掉旧布局根目录残留,避免双份负载与引擎按旧清单找到过期资源。
+Type: filesandordirs; Name: "{app}\voices"
+Type: filesandordirs; Name: "{app}\fonts"
+Type: filesandordirs; Name: "{app}\data\template_fusion"
+Type: filesandordirs; Name: "{app}\bin"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -77,6 +89,32 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+; ssPostInstall 先于 postinstall [Run] 执行,保证首次启动前两份清单已写入用户目录。
+; 写入器失败不静默放行:弹窗给出退出码与日志路径,由用户决定是否继续。
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+  ConfigRoot, LogPath, Params, AppRoot: String;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  AppRoot := ExpandConstant('{app}');
+  ConfigRoot := GetEnv('FENGSHEN_DATA_DIR');
+  if ConfigRoot = '' then
+    ConfigRoot := GetEnv('USERPROFILE') + '\.fengshen\slicer\user';
+  LogPath := ConfigRoot + '\logs\write_install_manifests-user.log';
+  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AppRoot +
+    '\assets\write_install_manifests.ps1" -AppRoot "' + AppRoot + '" -Channel user';
+  if not Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    MsgBox('无法启动安装清单写入器(powershell)。请检查日志: ' + LogPath, mbError, MB_OK);
+    Exit;
+  end;
+  if ResultCode <> 0 then
+    MsgBox('安装清单写入失败(退出码 ' + IntToStr(ResultCode) + ')。模型/资源路径可能不可用,请检查日志: ' + LogPath, mbError, MB_OK);
+end;
 
 ; 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.fengshen/slicer/user,
 ; 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。

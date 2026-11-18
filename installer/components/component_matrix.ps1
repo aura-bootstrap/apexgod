@@ -7,10 +7,9 @@
 # assembly scripts must ask this file instead of hardcoding channel branches.
 
 $script:ComponentMatrixChannels = @('user', 'dev', 'admin')
-$script:ComponentMatrixComponents = @('ui', 'engine', 'resource_center', 'dev_server')
+$script:ComponentMatrixComponents = @('ui', 'engine', 'resource_center', 'dev_server', 'model_center', 'model_weights')
 
-# Components shared by every channel. The model center is an external service
-# started by its own repository, so it is not a component any more.
+# Components shared by every channel.
 $script:ComponentMatrixSharedComponents = @()
 
 function Get-ComponentMatrixChannels {
@@ -25,8 +24,8 @@ function Get-ChannelComponents {
   param([Parameter(Mandatory = $true)][string]$Channel)
 
   switch ($Channel) {
-    'user' { return @('ui', 'engine', 'resource_center') }
-    'dev' { return @('ui', 'engine', 'resource_center', 'dev_server') }
+    'user' { return @('ui', 'engine', 'resource_center', 'model_center', 'model_weights') }
+    'dev' { return @('ui', 'engine', 'resource_center', 'model_center', 'model_weights', 'dev_server') }
     'admin' { return @('ui', 'engine') }
     default { throw "Unknown channel: $Channel" }
   }

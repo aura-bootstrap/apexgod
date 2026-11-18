@@ -189,18 +189,22 @@ function Get-AssemblyExtraReads {
 $script:AssemblyPartVariables = [ordered]@{
   ui = 'ui'; engine = 'engine'
   resource_center = 'resource'; dev_server = 'devServer'
+  model_center = 'modelCenter'; model_weights = 'modelWeights'
 }
 $script:ComponentBuildScripts = [ordered]@{
   ui = 'build_ui.ps1'; engine = 'build_engine.ps1'
   resource_center = 'build_resource_center.ps1'; dev_server = 'build_dev_server.ps1'
+  model_center = 'build_model_center.ps1'; model_weights = 'build_model_weights.ps1'
 }
 $script:ComponentPartDirs = [ordered]@{
   ui = 'ui'; engine = 'engine'
   resource_center = 'resource-center'; dev_server = 'dev-server'
+  model_center = 'model-center'; model_weights = 'model-weights'
 }
 $script:ComponentManifestChannelArguments = [ordered]@{
   ui = '$Channel'; engine = '$Channel'
   resource_center = '$Channel'; dev_server = 'dev'
+  model_center = '$Channel'; model_weights = '$Channel'
 }
 
 # Keys of every hashtable literal in a script. The extra sections are built as
@@ -365,7 +369,7 @@ function New-AssemblyFixture {
     $resourcePart = Join-Path $root 'resource-center-part'
     $resourceRoot = Join-Path $resourcePart 'resource-center'
 
-    $voicesRoot = Join-Path $resourceRoot 'voices'
+    $voicesRoot = Join-Path $resourceRoot 'assets/voices'
     $voiceRecords = @()
     foreach ($name in @('manifest.json', 'a.wav')) {
       $path = Join-Path $voicesRoot $name
@@ -374,6 +378,12 @@ function New-AssemblyFixture {
         path = $name; sha256 = (Get-ComponentSha256 -Path $path); bytes = (Get-Item -LiteralPath $path).Length
       }
     }
+
+    # The install-time manifest writer is a part artifact outside the groups;
+    # assembly places it explicitly from extra.install_writer_sha256.
+    $writerPath = Join-Path $resourceRoot 'assets/write_install_manifests.ps1'
+    Write-TestFile -Path $writerPath -Text '# synthetic install manifest writer'
+    $writerSha = Get-ComponentSha256 -Path $writerPath
 
     $fusionRoot = Join-Path $root 'fusion-assets/mode1'
     for ($index = 1; $index -le 2; $index++) {
@@ -387,15 +397,15 @@ function New-AssemblyFixture {
 
     $groups = @(
       [pscustomobject]@{
-        id = 'voices'; dest = 'voices'; verification = 'sha256'; status = 'staged'
+        id = 'voices'; dest = 'assets/voices'; verification = 'sha256'; status = 'staged'
         source_root = $voicesRoot; file_count = 2; bytes = 0
         files = @($voiceRecords); entries = @(); sampled = @()
       },
       [pscustomobject]@{
-        id = 'template_fusion_assets'; dest = 'data/template_fusion'; verification = 'filecount'; status = 'referenced'; fusion = $true
+        id = 'template_fusion_assets'; dest = 'assets/template_fusion_assets'; verification = 'filecount'; status = 'referenced'; fusion = $true
         source_root = (Split-Path -Parent $fusionRoot); file_count = 2; bytes = 0
         files = @(); entries = @([pscustomobject]@{
-          rel = 'mode1'; source_root = $fusionRoot; dest_rel = 'data/template_fusion/mode1'; file_count = 2; missing = $false
+          rel = 'mode1'; source_root = $fusionRoot; dest_rel = 'assets/template_fusion_assets/mode1'; file_count = 2; missing = $false
         }); sampled = @()
       },
       [pscustomobject]@{
@@ -410,11 +420,61 @@ function New-AssemblyFixture {
     )
     Write-ComponentManifest -Output $resourcePart -Manifest (New-ComponentManifest -Component 'resource_center' -Channel $Channel `
       -SourceCommit $SourceCommit -PartRoot $resourcePart -PartDir 'resource-center' `
-      -ArtifactPaths @('resource-center/voices/manifest.json', 'resource-center/voices/a.wav') `
+      -ArtifactPaths @('resource-center/assets/voices/manifest.json', 'resource-center/assets/voices/a.wav', 'resource-center/assets/write_install_manifests.ps1') `
       -Extra ([pscustomobject]@{
         assets_root = (Join-Path $script:RepoRoot 'assets')
-        staged_file_count = 2
+        staged_file_count = 3
+        install_writer_sha256 = $writerSha
         groups = @($groups)
+      })) | Out-Null
+  }
+
+  # --- model center (exe/shim/delivery + component library) ------------------
+  $modelCenterPart = ''
+  if ($owned -ccontains 'model_center') {
+    $modelCenterPart = Join-Path $root 'model-center-part'
+    $centerRoot = Join-Path $modelCenterPart 'model-center/assets/runtime_bins/model-center'
+    $centerExe = Join-Path $centerRoot 'fengshen-model-center.exe'
+    $delivery = Join-Path $centerRoot 'delivery.json'
+    Write-TestFile -Path $centerExe -Text "synthetic-center-$Channel"
+    Write-TestFile -Path $delivery -Text '{"synthetic":true}'
+    Write-ComponentManifest -Output $modelCenterPart -Manifest (New-ComponentManifest -Component 'model_center' -Channel $Channel `
+      -Version $Version -SourceCommit $SourceCommit -PartRoot $modelCenterPart -PartDir 'model-center' `
+      -ArtifactPaths @('model-center/assets/runtime_bins/model-center/fengshen-model-center.exe', 'model-center/assets/runtime_bins/model-center/delivery.json') `
+      -Extra ([pscustomobject]@{
+        center_repo = 'synthetic-center-repo'
+        center_commit = $SourceCommit
+        center_version = $Version
+        center_exe_sha256 = (Get-ComponentSha256 -Path $centerExe)
+        shim_sha256 = (Get-ComponentSha256 -Path $centerExe)
+        delivery_sha256 = (Get-ComponentSha256 -Path $delivery)
+        native_lock_sha256 = (Get-ComponentSha256 -Path $delivery)
+        native_components = @()
+        official_results = @()
+      })) | Out-Null
+  }
+
+  # --- model weights ----------------------------------------------------------
+  $modelWeightsPart = ''
+  if ($owned -ccontains 'model_weights') {
+    $modelWeightsPart = Join-Path $root 'model-weights-part'
+    $weightsRoot = Join-Path $modelWeightsPart 'model-weights/models'
+    $weightPaths = @('local-text/model.gguf', 'whisper-asr/model.bin')
+    $weightBytes = [long]0
+    foreach ($relative in $weightPaths) {
+      $path = Join-Path $weightsRoot $relative
+      Write-TestFile -Path $path -Text "synthetic-weight-$relative"
+      $weightBytes += (Get-Item -LiteralPath $path).Length
+    }
+    Write-ComponentManifest -Output $modelWeightsPart -Manifest (New-ComponentManifest -Component 'model_weights' -Channel $Channel `
+      -SourceCommit $SourceCommit -PartRoot $modelWeightsPart -PartDir 'model-weights' `
+      -ArtifactPaths @($weightPaths | ForEach-Object { 'model-weights/models/' + $_ }) `
+      -Extra ([pscustomobject]@{
+        weights_root = 'synthetic-weights-root'
+        excluded_root_files = @('manifest.json', 'manifest.json.bak')
+        models = @()
+        total_file_count = $weightPaths.Count
+        total_bytes = $weightBytes
       })) | Out-Null
   }
 
@@ -450,6 +510,8 @@ function New-AssemblyFixture {
     EnginePart = $enginePart
     ResourceCenterPart = $resourcePart
     DevServerPart = $devServerPart
+    ModelCenterPart = $modelCenterPart
+    ModelWeightsPart = $modelWeightsPart
     AppSoSha256 = $appSoSha256
     EngineSha256 = $engineSha256
     SourceCommit = $SourceCommit
@@ -467,7 +529,7 @@ function Invoke-AssemblyFixture {
     Build = $Fixture.Build
     AssemblyManifest = $Fixture.AssemblyManifest
   }
-  foreach ($name in @('ResourceCenterPart', 'DevServerPart')) {
+  foreach ($name in @('ResourceCenterPart', 'DevServerPart', 'ModelCenterPart', 'ModelWeightsPart')) {
     if (-not [string]::IsNullOrEmpty([string]$Fixture.$name)) { $arguments[$name] = $Fixture.$name }
   }
   foreach ($key in @($Override.Keys)) { $arguments[$key] = $Override[$key] }
@@ -1028,7 +1090,7 @@ Invoke-Test 'development build credentials are validated and normalized to base6
 
 Invoke-Test 'every installer PowerShell script parses and carries a BOM when non-ASCII' {
   $components = @(Get-ChildItem -LiteralPath $script:ComponentsRoot -Filter '*.ps1' -File -Force)
-  Assert-Equal 10 $components.Count 'Component script count.'
+  Assert-Equal 12 $components.Count 'Component script count.'
   foreach ($name in (@($script:ComponentBuildScripts.Values) + @('assemble_channel.ps1', 'build_installer.ps1', 'component_matrix.ps1', 'component_manifest.ps1', 'component_flavor.ps1', 'installer_packaging.ps1'))) {
     Assert-True (Test-Path -LiteralPath (Join-Path $script:ComponentsRoot $name) -PathType Leaf) "Missing component script: $name"
   }
@@ -1056,12 +1118,12 @@ Invoke-Test 'every installer PowerShell script parses and carries a BOM when non
 
 Invoke-Test 'component matrix matches the design table for all three channels' {
   $design = [ordered]@{
-    user = 'ui,engine,resource_center'
-    dev = 'ui,engine,resource_center,dev_server'
+    user = 'ui,engine,resource_center,model_center,model_weights'
+    dev = 'ui,engine,resource_center,model_center,model_weights,dev_server'
     admin = 'ui,engine'
   }
   Assert-Equal 'user,dev,admin' ((Get-ComponentMatrixChannels) -join ',') 'Channel list.'
-  Assert-Equal 'ui,engine,resource_center,dev_server' ((Get-ComponentMatrixComponents) -join ',') 'Component list.'
+  Assert-Equal 'ui,engine,resource_center,dev_server,model_center,model_weights' ((Get-ComponentMatrixComponents) -join ',') 'Component list.'
 
   foreach ($channel in @($design.Keys)) {
     Assert-Equal $design[$channel] ((Get-ChannelComponents -Channel $channel) -join ',') "Components owned by $channel."
@@ -1069,9 +1131,13 @@ Invoke-Test 'component matrix matches the design table for all three channels' {
   }
   Assert-True ((Get-ChannelComponents -Channel 'admin') -cnotcontains 'resource_center') 'admin must not own resource_center.'
   Assert-True ((Get-ChannelComponents -Channel 'admin') -cnotcontains 'dev_server') 'admin must not own dev_server.'
+  Assert-True ((Get-ChannelComponents -Channel 'admin') -cnotcontains 'model_center') 'admin must not own model_center.'
+  Assert-True ((Get-ChannelComponents -Channel 'admin') -cnotcontains 'model_weights') 'admin must not own model_weights.'
   Assert-True ((Get-ChannelComponents -Channel 'user') -cnotcontains 'dev_server') 'user must not own dev_server.'
   Assert-Throws { Get-ChannelComponents -Channel 'staging' } 'Unknown channel'
   Assert-Throws { Assert-ChannelSupportsComponents -Channel 'admin' -Components @('resource_center') } 'does not support component(s)'
+  Assert-Throws { Assert-ChannelSupportsComponents -Channel 'admin' -Components @('model_center') } 'does not support component(s)'
+  Assert-Throws { Assert-ChannelSupportsComponents -Channel 'admin' -Components @('model_weights') } 'does not support component(s)'
   Assert-Throws { Assert-ChannelSupportsComponents -Channel 'user' -Components @('dev_server') } 'does not support component(s)'
 
   $matrix = @(Get-ComponentMatrix -Root $script:RepoRoot)
@@ -1109,7 +1175,7 @@ Invoke-Test 'every component build script declares a schema-valid manifest ident
     if ($script:ComponentManifestChannelArguments[$component] -ceq '$Channel') {
       $allowed = @(Get-ScriptValidateSet -Path $path -ParameterName 'Channel')
       $expectedChannels = @('user', 'dev', 'admin')
-      if ($component -ceq 'resource_center') { $expectedChannels = @('user', 'dev') }
+      if (@('resource_center', 'model_center', 'model_weights') -ccontains $component) { $expectedChannels = @('user', 'dev') }
       Assert-Equal ($expectedChannels -join ',') ($allowed -join ',') "-Channel ValidateSet of $component."
     }
 
@@ -1199,12 +1265,20 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
       Names = 'Channel,Output'
       Mandatory = 'Channel,Output'
     }
+    'build_model_center.ps1' = @{
+      Names = 'Channel,Output,Version,CenterRepo,CenterCommit,NativeComponentsRoot'
+      Mandatory = 'Channel,Output'
+    }
+    'build_model_weights.ps1' = @{
+      Names = 'Channel,Output,WeightsRoot,Version'
+      Mandatory = 'Channel,Output'
+    }
     'build_dev_server.ps1' = @{
       Names = 'Output,IncludeTools,RequireFresh'
       Mandatory = 'Output'
     }
     'assemble_channel.ps1' = @{
-      Names = 'Channel,ReleaseDir,UiPart,EnginePart,ResourceCenterPart,DevServerPart,Version,Build,AssemblyManifest'
+      Names = 'Channel,ReleaseDir,UiPart,EnginePart,ResourceCenterPart,DevServerPart,ModelCenterPart,ModelWeightsPart,Version,Build,AssemblyManifest'
       Mandatory = 'Channel,ReleaseDir,UiPart,EnginePart'
     }
     'build_installer.ps1' = @{
@@ -1232,8 +1306,8 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
   }
 
   # A reused part still has to come from this HEAD, so the skip switch cannot be
-  # widened past the five known components.
-  Assert-Equal 'ui,engine,resource_center,dev_server' ((Get-ScriptValidateSet -Path $script:MakeAllScript -ParameterName 'SkipComponents') -join ',') 'SkipComponents ValidateSet.'
+  # widened past the six known components.
+  Assert-Equal 'ui,engine,resource_center,dev_server,model_center,model_weights' ((Get-ScriptValidateSet -Path $script:MakeAllScript -ParameterName 'SkipComponents') -join ',') 'SkipComponents ValidateSet.'
 }
 
 Invoke-Test 'component output is kept outside the repository before any build work' {
@@ -1270,8 +1344,10 @@ Invoke-Test 'assembly reads only the extra keys the matching build script writes
   }
   Assert-Equal 'app_so_sha256,deployed_ui_name,file_version,fusion_png_count' ((Get-AssemblyExtraReads -Variable 'ui') -join ',') 'UI extra contract.'
   Assert-Equal 'engine_sha256,internal_flavor' ((Get-AssemblyExtraReads -Variable 'engine') -join ',') 'Engine extra contract.'
-    Assert-Equal 'groups' ((Get-AssemblyExtraReads -Variable 'resource') -join ',') 'Resource-center extra contract.'
+  Assert-Equal 'groups,install_writer_sha256' ((Get-AssemblyExtraReads -Variable 'resource') -join ',') 'Resource-center extra contract.'
   Assert-Equal 'binaries,in_package' ((Get-AssemblyExtraReads -Variable 'devServer') -join ',') 'Dev-server extra contract.'
+  Assert-Equal 'center_commit,center_exe_sha256,center_version,delivery_sha256,native_lock_sha256' ((Get-AssemblyExtraReads -Variable 'modelCenter') -join ',') 'Model-center extra contract.'
+  Assert-Equal 'total_bytes,total_file_count,weights_root' ((Get-AssemblyExtraReads -Variable 'modelWeights') -join ',') 'Model-weights extra contract.'
 }
 
 Invoke-Test 'a component a channel does not own is rejected before assembly copies anything' {
@@ -1284,6 +1360,12 @@ Invoke-Test 'a component a channel does not own is rejected before assembly copi
   } 'does not own component(s)'
   Assert-Throws {
     Invoke-AssemblyFixture -Fixture $admin -Override @{ DevServerPart = $dev.DevServerPart }
+  } 'does not own component(s)'
+  Assert-Throws {
+    Invoke-AssemblyFixture -Fixture $admin -Override @{ ModelCenterPart = $dev.ModelCenterPart }
+  } 'does not own component(s)'
+  Assert-Throws {
+    Invoke-AssemblyFixture -Fixture $admin -Override @{ ModelWeightsPart = $dev.ModelWeightsPart }
   } 'does not own component(s)'
   foreach ($rejected in @($admin, $dev)) {
     Assert-True (-not (Test-Path -LiteralPath $rejected.ReleaseDir)) 'A rejected assembly must not create the release directory.'
@@ -1368,15 +1450,15 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
   $head = Get-ComponentSourceCommit -Root $script:RepoRoot
   $expected = [ordered]@{
     user = @{
-      Files = 11; Components = 3
-      Owned = 'ui,engine,resource_center'
-      Packaged = 'ui,engine,resource_center'
+      Files = 16; Components = 5
+      Owned = 'ui,engine,resource_center,model_center,model_weights'
+      Packaged = 'ui,engine,resource_center,model_center,model_weights'
       Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'False'
     }
     dev = @{
-      Files = 11; Components = 4
-      Owned = 'ui,engine,resource_center,dev_server'
-      Packaged = 'ui,engine,resource_center'
+      Files = 16; Components = 6
+      Owned = 'ui,engine,resource_center,model_center,model_weights,dev_server'
+      Packaged = 'ui,engine,resource_center,model_center,model_weights'
       Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'True'
     }
     admin = @{
@@ -1400,8 +1482,11 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
 
     $always = @($want.Ui, 'flutter_windows.dll', 'data/app.so', 'engine.exe')
     if ($channel -cne 'admin') {
-      $always += @('voices/manifest.json', 'voices/a.wav', 'data/template_fusion/mode1/t1.png',
-        'data/template_fusion/mode1/t2.png', 'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin')
+      $always += @('assets/voices/manifest.json', 'assets/voices/a.wav', 'assets/template_fusion_assets/mode1/t1.png',
+        'assets/template_fusion_assets/mode1/t2.png', 'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin',
+        'assets/write_install_manifests.ps1',
+        'assets/runtime_bins/model-center/fengshen-model-center.exe', 'assets/runtime_bins/model-center/delivery.json',
+        'models/local-text/model.gguf', 'models/whisper-asr/model.bin')
     }
     Assert-Equal (@($always | Sort-Object) -join ',') ($files -join ',') "Release layout for $channel."
     Assert-Equal $fixture.AppSoSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'data/app.so')) "Deployed app.so digest for $channel."
@@ -1436,6 +1521,18 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
       Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture.ReleaseDir 'dev-server'))) 'The dev server must not enter the release layout.'
     } else {
       Assert-Equal 0 (@($receipt.components | Where-Object { $_.component -ceq 'dev_server' }).Count) "$channel must not receipt a dev server."
+    }
+
+    if ($channel -cne 'admin') {
+      $centerRecord = @($receipt.components | Where-Object { $_.component -ceq 'model_center' })[0]
+      Assert-Equal '2' ([string]$centerRecord.artifact_count) "Model-center receipt artifact count for $channel."
+      Assert-Equal $head ([string]$centerRecord.center_commit) "Model-center receipt commit for $channel."
+      $weightsRecord = @($receipt.components | Where-Object { $_.component -ceq 'model_weights' })[0]
+      Assert-Equal '2' ([string]$weightsRecord.total_file_count) "Model-weights receipt file count for $channel."
+      Assert-True ([long]$weightsRecord.total_bytes -gt 0) "Model-weights receipt bytes for $channel."
+    } else {
+      Assert-Equal 0 (@($receipt.components | Where-Object { $_.component -ceq 'model_center' }).Count) 'admin must not receipt a model center.'
+      Assert-Equal 0 (@($receipt.components | Where-Object { $_.component -ceq 'model_weights' }).Count) 'admin must not receipt model weights.'
     }
   }
 }
@@ -1483,6 +1580,82 @@ Invoke-Test 'assets installer writes the shared root and user-profile manifest' 
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
   Assert-True ($text.Contains('W:\assets_root')) 'setup_assets_root.ps1 no longer installs under W:\assets_root.'
+}
+
+Invoke-Test 'model center native lock pins the three carried components per file' {
+  $lockPath = Join-Path $script:ComponentsRoot 'model_center_native_lock.json'
+  Assert-True (Test-Path -LiteralPath $lockPath -PathType Leaf) 'Missing model_center_native_lock.json.'
+  $lock = [IO.File]::ReadAllText($lockPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+  Assert-Equal '1' ([string]$lock.schema) 'Native lock schema.'
+  $components = @($lock.components)
+  Assert-Equal 'llama-runtime,whisper-batch,whisper-stream' ((@($components | ForEach-Object { [string]$_.id }) | Sort-Object) -join ',') 'Locked native component ids.'
+  foreach ($component in $components) {
+    Assert-True (-not [string]::IsNullOrEmpty([string]$component.version)) "Native lock version for $($component.id)."
+    $files = @($component.files)
+    Assert-True ($files.Count -gt 0) "Native lock pins no file for $($component.id)."
+    foreach ($record in $files) {
+      $relative = [string]$record.path
+      Assert-True (-not [string]::IsNullOrEmpty($relative)) "Empty locked path in $($component.id)."
+      Assert-True (-not $relative.StartsWith('/') -and -not $relative.Contains(':')) "Locked path must be relative: $relative"
+      Assert-True ([string]$record.sha256 -cmatch '^[0-9a-f]{64}$') "Locked sha256 for $($component.id):$relative."
+      Assert-True ([long]$record.bytes -gt 0) "Locked bytes for $($component.id):$relative."
+    }
+  }
+  # The build script must verify against this lock instead of carrying whatever
+  # the machine-wide component store happens to hold.
+  $buildText = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_center.ps1'))
+  Assert-True ($buildText.Contains('model_center_native_lock.json')) 'build_model_center.ps1 no longer reads the committed native lock.'
+  Assert-True ($buildText.Contains('Unpinned file')) 'build_model_center.ps1 no longer rejects unpinned native files.'
+}
+
+Invoke-Test 'install manifest writer ships with the resource part and writes both manifests' {
+  $writerPath = Join-Path $PSScriptRoot 'write_install_manifests.ps1'
+  Assert-True (Test-Path -LiteralPath $writerPath -PathType Leaf) 'Missing installer/write_install_manifests.ps1.'
+  $bytes = [IO.File]::ReadAllBytes($writerPath)
+  Assert-True ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) 'write_install_manifests.ps1 must carry a UTF-8 BOM.'
+  $text = [IO.File]::ReadAllText($writerPath)
+  foreach ($needle in @('--write-model-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'model_manifest.json', 'assets_manifest.json', 'WRITE_INSTALL_MANIFESTS_OK')) {
+    Assert-True ($text.Contains($needle)) "write_install_manifests.ps1 lost '$needle'."
+  }
+  foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
+    Assert-True ($text.Contains("'$category'")) "write_install_manifests.ps1 no longer enumerates the '$category' category."
+  }
+  # The resource part must stage the writer and pin its digest for assembly.
+  $resourceText = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_resource_center.ps1'))
+  Assert-True ($resourceText.Contains('write_install_manifests.ps1')) 'build_resource_center.ps1 no longer stages the install manifest writer.'
+  Assert-True ($resourceText.Contains('install_writer_sha256')) 'build_resource_center.ps1 no longer pins the writer digest.'
+  foreach ($dest in @('assets/voices', 'assets/fonts', 'assets/template_fusion_metadata', 'assets/template_fusion_assets', 'assets/runtime_bins')) {
+    Assert-True ($resourceText.Contains("'$dest'")) "build_resource_center.ps1 no longer stages into '$dest'."
+  }
+}
+
+Invoke-Test 'user and dev installers bundle weights and run the manifest writer at install time' {
+  foreach ($channel in @('user', 'dev')) {
+    $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
+    # The main payload excludes the weights tree; a bare config.json exclude
+    # would otherwise kill the real HF snapshot config.json inside it.
+    Assert-True ($text.Contains('models,models\*')) "$channel setup.iss must exclude models from the main payload."
+    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\models\*"; DestDir: "{app}\models"')) "$channel setup.iss must source the weights tree separately."
+    Assert-True ($text.Contains('Excludes: "manifest.json,manifest.json.bak"')) "$channel weights entry must only drop the dead root manifests."
+    foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
+      Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
+    }
+    Assert-True ($text.Contains('[Code]')) "$channel setup.iss lost the install-time writer hook."
+    Assert-True ($text.Contains('ssPostInstall')) "$channel writer must run at ssPostInstall, before the postinstall launch."
+    Assert-True ($text.Contains('write_install_manifests.ps1')) "$channel setup.iss no longer executes the manifest writer."
+    Assert-True ($text.Contains("-Channel $channel")) "$channel writer invocation lost its channel argument."
+    Assert-True ($text.Contains('ewWaitUntilTerminated')) "$channel writer must be waited on, not fired and forgotten."
+    Assert-True ($text.Contains('MsgBox')) "$channel writer failure must surface, not pass silently."
+  }
+  # admin stays out of the full-bundle scope: no weights, no writer hook.
+  $admin = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/admin_client/setup.iss'))
+  Assert-True (-not $admin.Contains('{#MyReleaseDir}\models')) 'admin must not source a weights tree.'
+  Assert-True (-not $admin.Contains('write_install_manifests.ps1')) 'admin must not run the install manifest writer.'
+}
+
+Invoke-Test 'font pre-seeding targets the assets category layout' {
+  $packaging = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'installer_packaging.ps1'))
+  Assert-True ($packaging.Contains("Join-Path `$ReleaseDir 'assets\fonts'")) 'Sync-InstallerFonts no longer targets assets\fonts.'
 }
 
 foreach ($fixture in $script:FixtureRoots) {

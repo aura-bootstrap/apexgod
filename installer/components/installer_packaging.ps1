@@ -150,9 +150,10 @@ function Assert-InstallerArtifactNames {
   }
 }
 
-# Fonts the engine resolves from exeDir/fonts. Assembly normally places them from
-# the resource-center part already; when a part is handed in directly the digests
-# recorded in its manifest decide, so a stale or hand-edited font cannot slip in.
+# Fonts the engine resolves from the assets manifest (assets/fonts under the
+# installed app root). Assembly normally places them from the resource-center
+# part already; when a part is handed in directly the digests recorded in its
+# manifest decide, so a stale or hand-edited font cannot slip in.
 # Logs its progress and returns nothing, like Clear-InstallerReleaseResidue.
 function Sync-InstallerFonts {
   param(
@@ -161,7 +162,7 @@ function Sync-InstallerFonts {
     [string]$FallbackSourceDir = ''
   )
 
-  $target = Join-Path $ReleaseDir 'fonts'
+  $target = Join-Path $ReleaseDir 'assets\fonts'
   $extensions = @(Get-InstallerFontExtensions)
 
   if (-not [string]::IsNullOrEmpty($ResourceCenterPart)) {

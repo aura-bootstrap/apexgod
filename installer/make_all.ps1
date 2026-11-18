@@ -4,7 +4,7 @@ param(
   # commit-keyed parts root. Assembly still re-hashes every declared artifact and
   # rejects any part whose source_commit is not this HEAD, so reuse cannot smuggle
   # in a stale or foreign part.
-  [ValidateSet('ui', 'engine', 'resource_center', 'dev_server')]
+  [ValidateSet('ui', 'engine', 'resource_center', 'dev_server', 'model_center', 'model_weights')]
   [string[]]$SkipComponents = @()
 )
 
@@ -422,7 +422,7 @@ function Get-ChannelDefinitions {
 }
 
 # One channel, expressed entirely as component parts. Nothing here compiles: the
-# five build scripts own compilation, assemble_channel.ps1 owns the release layout
+# seven build scripts own compilation, assemble_channel.ps1 owns the release layout
 # and build_installer.ps1 owns ISCC. Order follows the design's sequence so the
 # engine is always linked after the center part it has to trust exists.
 function Build-WindowsChannel {
@@ -447,6 +447,8 @@ function Build-WindowsChannel {
   $enginePart = Join-Path $Definition.PartsDir 'engine'
   $resourcePart = Join-Path $Definition.PartsDir 'resource_center'
   $devServerPart = Join-Path $Definition.PartsDir 'dev_server'
+  $modelCenterPart = Join-Path $Definition.PartsDir 'model_center'
+  $modelWeightsPart = Join-Path $Definition.PartsDir 'model_weights'
   $partRecords = @()
 
   Write-Host "== ${channel}: $($components -join ', ')"
@@ -493,6 +495,37 @@ function Build-WindowsChannel {
     $partRecords += New-ComponentPartRecord -Component 'resource_center' -PartOutput $resourcePart -Manifest $resourceManifest
   }
 
+  # model_center ---------------------------------------------------------------
+  # The packaged center exe/shim/delivery plus the lock-pinned native component
+  # library. Built from the center repository at its pinned commit, not here.
+  if ($components -ccontains 'model_center') {
+    if ($skip -ccontains 'model_center') {
+      $modelCenterManifest = Read-ComponentPartManifest -Component 'model_center' -PartOutput $modelCenterPart `
+        -MissingHint "Drop 'model_center' from -SkipComponents to build it."
+    } else {
+      Clear-ComponentPart -Component 'model_center' -PartOutput $modelCenterPart
+      $modelCenterManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_model_center.ps1') -Sentinel 'BUILD_MODEL_CENTER_OK' -Output $modelCenterPart -Arguments @{
+        Channel = $channel; Output = $modelCenterPart; Version = $Version
+      }
+    }
+    $partRecords += New-ComponentPartRecord -Component 'model_center' -PartOutput $modelCenterPart -Manifest $modelCenterManifest
+  }
+
+  # model_weights --------------------------------------------------------------
+  # The full delivered weight tree (~11GB), staged and sha256-pinned per file.
+  if ($components -ccontains 'model_weights') {
+    if ($skip -ccontains 'model_weights') {
+      $modelWeightsManifest = Read-ComponentPartManifest -Component 'model_weights' -PartOutput $modelWeightsPart `
+        -MissingHint "Drop 'model_weights' from -SkipComponents to build it."
+    } else {
+      Clear-ComponentPart -Component 'model_weights' -PartOutput $modelWeightsPart
+      $modelWeightsManifest = Invoke-ComponentBuild -Script (Join-Path $scripts 'build_model_weights.ps1') -Sentinel 'BUILD_MODEL_WEIGHTS_OK' -Output $modelWeightsPart -Arguments @{
+        Channel = $channel; Output = $modelWeightsPart
+      }
+    }
+    $partRecords += New-ComponentPartRecord -Component 'model_weights' -PartOutput $modelWeightsPart -Manifest $modelWeightsManifest
+  }
+
   # dev_server ---------------------------------------------------------------
   # Built and receipted, never packaged: assembly refuses a part that claims
   # in_package=true and the installer never sees this directory.
@@ -521,6 +554,8 @@ function Build-WindowsChannel {
   }
   if ($components -ccontains 'resource_center') { $assembleArguments['ResourceCenterPart'] = $resourcePart }
   if ($components -ccontains 'dev_server') { $assembleArguments['DevServerPart'] = $devServerPart }
+  if ($components -ccontains 'model_center') { $assembleArguments['ModelCenterPart'] = $modelCenterPart }
+  if ($components -ccontains 'model_weights') { $assembleArguments['ModelWeightsPart'] = $modelWeightsPart }
   Invoke-ComponentStage -Script (Join-Path $scripts 'assemble_channel.ps1') -Sentinel 'ASSEMBLE_CHANNEL_OK' -Arguments $assembleArguments
 
   # installer ----------------------------------------------------------------
