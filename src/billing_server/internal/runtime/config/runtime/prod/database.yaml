@@ -1,0 +1,11 @@
+# 正式环境:只由 FENGSHEN_SLICER_RUNTIME=prod 选中。
+# endpoint 与凭据一律留空 = 走 Lambda 执行角色的 IAM 凭证与 AWS_REGION,
+# 表名沿用 generic 的 redimo(与 deploy/template.yaml 的 TableName 一致)。
+# 密钥 MASTER_KEY/SESSION_KEY/ADMIN_ROOT_PASSWORD 不在配置资产里,只由部署期环境变量注入。
+ddb:
+  endpoint:
+    url: ""
+    signingRegion: ""
+  credentials:
+    accessKeyID: ""
+    secretAccessKey: ""

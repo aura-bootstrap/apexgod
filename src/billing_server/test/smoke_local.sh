@@ -12,7 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export DDB_ENDPOINT=${DDB_ENDPOINT:-http://127.0.0.1:8000}
+# 选库只认这一个开关;test profile 默认 http://127.0.0.1:8000,
+# 换端口用 FENGSHEN_SLICER_DDB_ENDPOINT_URL 覆盖。
+export FENGSHEN_SLICER_RUNTIME=test
 export PYTHONUTF8=1
 # 会话签名密钥与主密钥:32 字节原文或 base64(见 DecodeKey)。本地固定值即可。
 export SESSION_KEY=${SESSION_KEY:-smoke-session-key-0123456789abcd}

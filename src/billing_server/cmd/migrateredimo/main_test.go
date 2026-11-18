@@ -6,17 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/testutil"
 )
 
 const (
@@ -62,26 +61,12 @@ func TestAttrs(t *testing.T) {
 	}
 }
 
-// ---------- 集成测试(gated by DDB_ENDPOINT)----------
+// ---------- 集成测试(未选本地运行环境则 skip)----------
 
 func testDB(t *testing.T) *dynamodb.Client {
 	t.Helper()
-	ep := os.Getenv("DDB_ENDPOINT")
-	if ep == "" {
-		t.Skip("DDB_ENDPOINT 未设置(需要 DynamoDB Local 容器)")
-	}
-	cfg, err := config.LoadDefaultConfig(context.Background(),
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(ep),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dynamodb.NewFromConfig(cfg)
+	db, _ := testutil.LocalDB(t)
+	return db
 }
 
 // createOldTables 建与生产同构的旧四表 + 新 redimo 单表(pk(B)+sk(B),TTL on exp);

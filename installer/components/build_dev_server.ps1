@@ -4,9 +4,9 @@
 # development client. This part is built and receipted but never packaged into
 # an installer.
 #
-# Environment wiring (FENGSHEN_SLICER_RUNTIME, CARDKEY_ADDR, MASTER_KEY,
-# SESSION_KEY, ADMIN_ROOT_PASSWORD, TABLE_REDIMO, DDB_ENDPOINT) belongs to the
-# launch script, not here.
+# Environment wiring (FENGSHEN_SLICER_RUNTIME selects the database profile;
+# CARDKEY_ADDR, MASTER_KEY, SESSION_KEY, ADMIN_ROOT_PASSWORD plus the optional
+# FENGSHEN_SLICER_DDB_* sandbox overrides) belongs to the launch script, not here.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Output,

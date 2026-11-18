@@ -44,7 +44,9 @@ $templatePath = Join-Path $billingServerDir 'deploy\template.yaml'
 $samconfig    = Join-Path $PSScriptRoot 'samconfig.toml'
 
 if ($runtimeEnvironment -eq 'test') {
-  if ([string]::IsNullOrWhiteSpace($env:DDB_ENDPOINT)) { $env:DDB_ENDPOINT = 'http://127.0.0.1:8000' }
+  # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名默认取内嵌 test profile,
+  # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖。
+  $env:FENGSHEN_SLICER_RUNTIME = 'test'
   if ([string]::IsNullOrWhiteSpace($env:CARDKEY_ADDR)) { $env:CARDKEY_ADDR = '127.0.0.1:18090' }
   if ([string]::IsNullOrWhiteSpace($env:ADMIN_ROOT_PASSWORD)) { $env:ADMIN_ROOT_PASSWORD = 'qweasdzx' }
   if ([string]::IsNullOrWhiteSpace($env:SESSION_KEY)) { $env:SESSION_KEY = 'fedcba9876543210fedcba9876543210' }

@@ -10,8 +10,8 @@
 //	go run ./cmd/migrateprefix            // dry-run(默认):只打印改名计划,不写
 //	go run ./cmd/migrateprefix --apply    // 实际执行改名
 //
-// 环境:DDB_ENDPOINT(可选;本地容器如 http://127.0.0.1:8000,留空走真实 AWS)、
-// AWS_REGION(默认 us-east-1)、TABLE_REDIMO(默认 redimo)。
+// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
+// 本地沙盒可用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 逐键覆盖。
 // 执行后须立刻部署使用带前缀键的新二进制,中间旧代码读不到数据(空窗数十秒)。
 package main
 
@@ -27,9 +27,10 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 const (
@@ -56,8 +57,11 @@ func main() {
 	}
 
 	ctx := context.Background()
-	db := newDB(ctx)
-	table := envOr("TABLE_REDIMO", "redimo")
+	db, profile, err := runtime.Connect(ctx)
+	if err != nil {
+		log.Fatalf("加载运行环境 %s: %v", runtime.EnvironmentVariable, err)
+	}
+	table := profile.Table
 	mode := "DRY-RUN(只打印计划,不写)"
 	if *apply {
 		mode = "APPLY(实际写入)"
@@ -76,22 +80,6 @@ func main() {
 			log.Fatalf("校验失败: 仍有 %d 个裸键未改名", rep.Residual)
 		}
 	}
-}
-
-func newDB(ctx context.Context) *dynamodb.Client {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(envOr("AWS_REGION", "us-east-1"))}
-	if ep := os.Getenv("DDB_ENDPOINT"); ep != "" {
-		opts = append(opts, config.WithBaseEndpoint(ep),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
-	if err != nil {
-		log.Fatalf("加载 AWS 配置: %v", err)
-	}
-	return dynamodb.NewFromConfig(cfg)
 }
 
 // migrate 扫全表按 pk 分组,裸键(非临时/非已前缀)逐 item 复制到前缀键后删旧。
@@ -222,11 +210,4 @@ func pkString(it map[string]types.AttributeValue) string {
 		return string(b.Value)
 	}
 	return ""
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }

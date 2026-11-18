@@ -1,41 +1,38 @@
-// mktables 本地开发辅助:在 DDB_ENDPOINT(默认 http://127.0.0.1:8000)建单表 redimo
-// (pk(B)+sk(B),无 GSI/LSI,TTL on exp),已存在则跳过,幂等。
-// 用法:go run ./cmd/mktables
+// mktables 本地开发辅助:在 FENGSHEN_SLICER_RUNTIME=test 选中的本地 DDB 建单表
+// (pk(B)+sk(B),无 GSI/LSI,TTL on exp),已存在则跳过,幂等。表名与 endpoint 取自 profile。
+// 用法:FENGSHEN_SLICER_RUNTIME=test go run ./cmd/mktables
 package main
 
 import (
 	"context"
 	"errors"
 	"log"
-	"os"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 func main() {
 	ctx := context.Background()
-	ep := os.Getenv("DDB_ENDPOINT")
-	if ep == "" {
-		ep = "http://127.0.0.1:8000"
+	profile, err := runtime.Load()
+	if err != nil {
+		log.Fatal(err)
 	}
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(ep),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-	)
+	if !profile.Local() {
+		log.Fatalf("mktables 只用于本地 DDB,请设 %s=test", runtime.EnvironmentVariable)
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, profile.DynamoOptions()...)
 	if err != nil {
 		log.Fatal(err)
 	}
 	db := dynamodb.NewFromConfig(cfg)
 
-	table := envOr("TABLE_REDIMO", "redimo")
+	table := profile.Table
 	_, err = db.CreateTable(ctx, &dynamodb.CreateTableInput{
 		TableName: aws.String(table),
 		AttributeDefinitions: []types.AttributeDefinition{
@@ -62,17 +59,10 @@ func main() {
 	}); err != nil && !strings.Contains(err.Error(), "already enabled") {
 		log.Fatalf("开 TTL: %v", err)
 	}
-	log.Printf("就绪: %s @ %s", table, ep)
+	log.Printf("就绪: %s @ %s", table, profile.EndpointURL)
 }
 
 func inUse(err error) bool {
 	var r *types.ResourceInUseException
 	return errors.As(err, &r)
-}
-
-func envOr(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
 }

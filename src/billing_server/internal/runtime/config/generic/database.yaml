@@ -1,0 +1,11 @@
+# 所有运行环境共用的数据库默认值。runtime/<环境>/database.yaml 只覆盖差异键,
+# 选取环境的唯一入口是 FENGSHEN_SLICER_RUNTIME(参照 rocket-nano 的 generic+runtime 两层)。
+ddb:
+  table: redimo
+  endpoint:
+    # 留空 = 走真实 AWS(默认凭证链 + SDK 区域),非空 = 本地 DynamoDB。
+    url: ""
+    signingRegion: ""
+  credentials:
+    accessKeyID: ""
+    secretAccessKey: ""

@@ -5,9 +5,9 @@
 //
 // 默认 dry-run 只报告不写库;-apply 实际订正(可配 -key 只追缴单卡)。
 //
-//	TABLE_REDIMO=redimo AWS_REGION=ap-east-1 go run ./cmd/restoreexpiry            # 只读核查
-//	TABLE_REDIMO=redimo AWS_REGION=ap-east-1 go run ./cmd/restoreexpiry -apply     # 全部订正
-//	TABLE_REDIMO=redimo go run ./cmd/restoreexpiry -apply -key XXXX-...            # 单卡追缴
+//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry            # 只读核查
+//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply     # 全部订正
+//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply -key XXXX-...  # 单卡追缴
 package main
 
 import (
@@ -21,11 +21,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 type report struct {
@@ -40,8 +40,11 @@ func main() {
 	onlyKey := flag.String("key", "", "只处理该授权码(配合 -apply 做单卡追缴)")
 	flag.Parse()
 	ctx := context.Background()
-	db := newDB(ctx)
-	table := envOr("TABLE_REDIMO", "redimo")
+	db, profile, err := runtime.Connect(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	table := profile.Table
 	rep, err := run(ctx, db, table, *apply, *onlyKey, os.Stdout)
 	if err != nil {
 		log.Fatalf("restoreexpiry 失败: %v", err)
@@ -153,27 +156,4 @@ func remain(expiresAt int64) string {
 		return "已过期"
 	}
 	return fmt.Sprintf("%.1f 天", d.Hours()/24)
-}
-
-func newDB(ctx context.Context) *dynamodb.Client {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(envOr("AWS_REGION", "us-east-1"))}
-	if endpoint := os.Getenv("DDB_ENDPOINT"); endpoint != "" {
-		opts = append(opts, config.WithBaseEndpoint(endpoint),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
-	if err != nil {
-		log.Fatalf("加载 AWS 配置: %v", err)
-	}
-	return dynamodb.NewFromConfig(cfg)
-}
-
-func envOr(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
 }

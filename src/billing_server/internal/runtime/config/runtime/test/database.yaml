@@ -1,0 +1,13 @@
+# 本地/沙盒环境:只由 FENGSHEN_SLICER_RUNTIME=test 选中,endpoint 必须是回环 HTTP。
+# 沙盒换端口或换表用前缀化覆盖键,不必新增 profile:
+#   FENGSHEN_SLICER_DDB_ENDPOINT_URL=http://127.0.0.1:64022
+#   FENGSHEN_SLICER_DDB_TABLE=fengshen-r15
+ddb:
+  endpoint:
+    url: http://127.0.0.1:8000
+    signingRegion: us-east-1
+  credentials:
+    # DDB Local 未开 -sharedDb 时按 AccessKeyID 分库,必须与 mktables/testutil 用同一对,
+    # 否则互相看不见表。
+    accessKeyID: x
+    secretAccessKey: x

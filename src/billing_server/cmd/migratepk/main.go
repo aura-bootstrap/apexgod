@@ -9,8 +9,8 @@
 //	go run ./cmd/migratepk            // dry-run(默认):只打印迁移计划与 param_key_enc 基线,不写
 //	go run ./cmd/migratepk --apply    // 实际执行迁移
 //
-// 环境:DDB_ENDPOINT(可选;本地容器如 http://127.0.0.1:8000,留空走真实 AWS)、
-// AWS_REGION(默认 us-east-1)、TABLE_CARDS/TABLE_AUDIT(默认 dynamo_fengshen_cardkey/_audit)。
+// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
+// 迁移源表名是工具入参:TABLE_CARDS/TABLE_AUDIT(默认 dynamo_fengshen_cardkey/_audit)。
 // 幂等:Put 带 attribute_not_exists(pk),重跑时已迁移行触发条件失败即跳过(记为 already)。
 package main
 
@@ -27,9 +27,10 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 const (
@@ -92,21 +93,13 @@ func main() {
 	}
 }
 
-// newDB 构建 DynamoDB 客户端与表名。DDB_ENDPOINT 非空走本地容器(静态假凭据),否则走真实 AWS。
+// newDB 按运行环境建客户端;旧四表名仍是迁移工具入参,不参与选环境。
 func newDB(ctx context.Context) (*dynamodb.Client, string, string) {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(envOr("AWS_REGION", "us-east-1"))}
-	if ep := os.Getenv("DDB_ENDPOINT"); ep != "" {
-		opts = append(opts, config.WithBaseEndpoint(ep),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	db, _, err := runtime.Connect(ctx)
 	if err != nil {
-		log.Fatalf("加载 AWS 配置: %v", err)
+		log.Fatalf("加载运行环境 %s: %v", runtime.EnvironmentVariable, err)
 	}
-	return dynamodb.NewFromConfig(cfg),
+	return db,
 		envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
 		envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit")
 }

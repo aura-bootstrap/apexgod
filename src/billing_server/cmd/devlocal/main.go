@@ -1,5 +1,6 @@
-// devlocal 本地 HTTP 入口:复用 HandleRequest,环境变量 DDB_ENDPOINT 指向
-// DynamoDB Local,监听 CARDKEY_ADDR(默认 127.0.0.1:18090)。
+// devlocal 本地 HTTP 入口:复用 HandleRequest,数据库由 FENGSHEN_SLICER_RUNTIME=test
+// 选中的内嵌 profile 决定(沙盒换端口/表名用 FENGSHEN_SLICER_DDB_* 覆盖键),
+// 监听 CARDKEY_ADDR(默认 127.0.0.1:18090)。
 package main
 
 import (
@@ -14,12 +15,13 @@ import (
 	"time"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/runtime"
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
 
 func main() {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("FENGSHEN_SLICER_RUNTIME")), "test") {
-		log.Fatal("devlocal 仅允许 FENGSHEN_SLICER_RUNTIME=test")
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv(runtime.EnvironmentVariable)), "test") {
+		log.Fatalf("devlocal 仅允许 %s=test", runtime.EnvironmentVariable)
 	}
 	srv, err := core.NewServerFromEnv(context.Background())
 	if err != nil {
@@ -32,7 +34,8 @@ func main() {
 	server := &http.Server{
 		Addr: addr, Handler: localHandler(srv), ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("devlocal 监听 %s (DDB_ENDPOINT=%s)", addr, aws.ToString(srv.DB.Options().BaseEndpoint))
+	log.Printf("devlocal 监听 %s (runtime=%s endpoint=%s table=%s)", addr,
+		runtime.EnvironmentVariable, aws.ToString(srv.DB.Options().BaseEndpoint), srv.TableRedimo)
 	log.Fatal(server.ListenAndServe())
 }
 

@@ -5,37 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/testutil"
 )
 
 func testDB(t *testing.T) *dynamodb.Client {
 	t.Helper()
-	endpoint := os.Getenv("DDB_ENDPOINT")
-	if endpoint == "" {
-		t.Skip("DDB_ENDPOINT 未设置(需要 DynamoDB Local 容器)")
-	}
-	cfg, err := config.LoadDefaultConfig(context.Background(),
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(endpoint),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dynamodb.NewFromConfig(cfg)
+	db, _ := testutil.LocalDB(t)
+	return db
 }
 
 func createTestTable(t *testing.T, db *dynamodb.Client) string {

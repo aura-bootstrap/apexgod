@@ -10,9 +10,9 @@
 //	go run ./cmd/migrateredimo            // dry-run(默认):只打印迁移计划与哈希基线,不写
 //	go run ./cmd/migrateredimo --apply    // 实际执行迁移 + 自校验
 //
-// 环境:DDB_ENDPOINT(可选;本地容器如 http://127.0.0.1:8000,留空走真实 AWS)、
-// AWS_REGION(默认 us-east-1)、TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST
-// (旧四表名,默认 dynamo_fengshen_*)、TABLE_REDIMO(默认 redimo)。
+// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod),
+// 目标单表名取自该环境的 profile。旧四表名是迁移工具入参:
+// TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST(默认 dynamo_fengshen_*)。
 // 幂等:卡/账户以存在性闸跳过(计 already),审计/历史同字节覆盖,重跑安全。
 // nonce/rl 行不迁(有 TTL,任其自然过期)。
 package main
@@ -34,12 +34,12 @@ import (
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 // 旧表辅助行 pk(授权码表内的单例行与临时行)。
@@ -91,13 +91,16 @@ func main() {
 	}
 
 	ctx := context.Background()
-	db := newDB(ctx)
+	db, profile, err := runtime.Connect(ctx)
+	if err != nil {
+		log.Fatalf("加载运行环境 %s: %v", runtime.EnvironmentVariable, err)
+	}
 	names := tableNames{
 		cards:  envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
 		audit:  envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit"),
 		users:  envOr("TABLE_USERS", "dynamo_fengshen_admin_user"),
 		hist:   envOr("TABLE_PARAMS_HIST", "dynamo_fengshen_params_hist"),
-		redimo: envOr("TABLE_REDIMO", "redimo"),
+		redimo: profile.Table,
 	}
 	mode := "DRY-RUN(只打印计划,不写)"
 	if *apply {
@@ -125,23 +128,6 @@ func main() {
 
 type tableNames struct {
 	cards, audit, users, hist, redimo string
-}
-
-// newDB 构建 DynamoDB 客户端。DDB_ENDPOINT 非空走本地容器(静态假凭据),否则走真实 AWS。
-func newDB(ctx context.Context) *dynamodb.Client {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(envOr("AWS_REGION", "us-east-1"))}
-	if ep := os.Getenv("DDB_ENDPOINT"); ep != "" {
-		opts = append(opts, config.WithBaseEndpoint(ep),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
-	if err != nil {
-		log.Fatalf("加载 AWS 配置: %v", err)
-	}
-	return dynamodb.NewFromConfig(cfg)
 }
 
 // migrate 全量扫旧四表 → 写 redimo(apply 时),随后自校验。apply=false 只打印计划。

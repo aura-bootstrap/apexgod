@@ -10,11 +10,11 @@ import (
 
 	redimo "github.com/aura-studio/redimo/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/testutil"
 )
 
 const (
@@ -25,25 +25,11 @@ const (
 	pkeB = "ZW5jLXBhcmFtLWtleS1CQkJCQkJCQkJCQkJCQkJC"
 )
 
-// testDB 与 migrateredimo 同约定:DDB_ENDPOINT 未设则 skip。
+// testDB 与服务入口同源:未选本地运行环境则 skip。
 func testDB(t *testing.T) *dynamodb.Client {
 	t.Helper()
-	ep := getenv("DDB_ENDPOINT")
-	if ep == "" {
-		t.Skip("DDB_ENDPOINT 未设置(需要 DynamoDB Local 容器)")
-	}
-	cfg, err := config.LoadDefaultConfig(context.Background(),
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(ep),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dynamodb.NewFromConfig(cfg)
+	db, _ := testutil.LocalDB(t)
+	return db
 }
 
 // createRedimoTable 建与生产同构的 redimo 单表(pk(B)+sk(B),TTL on exp),纳秒后缀隔离。
@@ -212,5 +198,3 @@ func mustSet(t *testing.T, cli redimo.Client, key string, val any) {
 		t.Fatalf("seed %s: %v", key, err)
 	}
 }
-
-func getenv(k string) string { return envOr(k, "") }

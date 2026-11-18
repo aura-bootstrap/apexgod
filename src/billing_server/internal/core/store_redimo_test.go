@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
@@ -11,32 +10,38 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go/middleware"
+
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 // store_redimo_test.go redimo 单表存储层的独立集成测试基座。
-// 与现有 testutil 解耦(那套仍服务旧四表形态,切换阶段再统一);这里自建
-// pk(B)+sk(B)、无 GSI/无 LSI、TTL on exp 的 redimo 测试表,跑 store 方法。
+// 自建 pk(B)+sk(B)、无 GSI/无 LSI、TTL on exp 的 redimo 测试表,跑 store 方法。
+
+// localTestDB 按 FENGSHEN_SLICER_RUNTIME 选库(与服务入口同源);非本地环境则 skip。
+// core 的包内测试不能引 testutil(它反向依赖 core),故在此自建基座。
+func localTestDB(t *testing.T, options ...func(*middleware.Stack) error) *dynamodb.Client {
+	t.Helper()
+	profile, err := runtime.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !profile.Local() {
+		t.Skipf("%s 未选本地运行环境(需要 DynamoDB Local 容器)", runtime.EnvironmentVariable)
+	}
+	cfg, err := config.LoadDefaultConfig(context.Background(),
+		append(profile.DynamoOptions(), config.WithAPIOptions(options))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dynamodb.NewFromConfig(cfg)
+}
 
 // newRedimoTable 在 DDB Local 建一张隔离的 redimo 测试表,返回客户端与表名。
 func newRedimoTable(t *testing.T) (*dynamodb.Client, string) {
 	t.Helper()
-	ep := os.Getenv("DDB_ENDPOINT")
-	if ep == "" {
-		t.Skip("DDB_ENDPOINT 未设置(需要 DynamoDB Local 容器)")
-	}
 	ctx := context.Background()
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(ep),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ddb := dynamodb.NewFromConfig(cfg)
+	ddb := localTestDB(t)
 	table := "test_redimo_" + itoa(time.Now().UnixNano())
 
 	if _, err := ddb.CreateTable(ctx, &dynamodb.CreateTableInput{

@@ -10,11 +10,11 @@ import (
 	"sort"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 type Report struct {
@@ -39,30 +39,17 @@ func main() {
 		log.Fatal("--dry-run 与 --apply 互斥")
 	}
 	ctx := context.Background()
-	db := newDB(ctx)
-	table := envOr("TABLE_REDIMO", "redimo")
+	db, profile, err := runtime.Connect(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	table := profile.Table
 	report, err := backfill(ctx, db, table, *apply, os.Stdout)
 	if err != nil {
 		log.Fatalf("授权码索引回填失败: %v", err)
 	}
 	fmt.Printf("\n卡片 %d，完整 %d，修复 %d，冲突重试 %d，验证=%v，ready=%v\n",
 		report.Cards, report.Complete, report.Repaired, report.Conflicts, report.Verified, report.Ready)
-}
-
-func newDB(ctx context.Context) *dynamodb.Client {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(envOr("AWS_REGION", "us-east-1"))}
-	if endpoint := os.Getenv("DDB_ENDPOINT"); endpoint != "" {
-		opts = append(opts, config.WithBaseEndpoint(endpoint),
-			config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-				func(context.Context) (aws.Credentials, error) {
-					return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-				})))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
-	if err != nil {
-		log.Fatalf("加载 AWS 配置: %v", err)
-	}
-	return dynamodb.NewFromConfig(cfg)
 }
 
 func backfill(ctx context.Context, db *dynamodb.Client, table string, apply bool, out io.Writer) (*Report, error) {
@@ -199,11 +186,4 @@ func maskKey(key string) string {
 		return "****"
 	}
 	return key[:4] + "..." + key[len(key)-4:]
-}
-
-func envOr(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
 }

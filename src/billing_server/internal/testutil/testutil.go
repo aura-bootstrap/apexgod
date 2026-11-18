@@ -1,12 +1,11 @@
 // Package testutil DynamoDB Local 容器测试基建:单表 redimo 建表/teardown/固定时钟。
-// 环境:DDB_ENDPOINT 指向容器(默认 http://127.0.0.1:8000),
-// 容器由测试脚本负责拉起(docker run -p 8000 amazon/dynamodb-local)。
+// 运行环境由 FENGSHEN_SLICER_RUNTIME=test 选中,容器地址/表名走 profile 与
+// FENGSHEN_SLICER_DDB_* 覆盖键;容器由测试脚本负责拉起(docker run amazon/dynamodb-local)。
 package testutil
 
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"regexp"
 	"testing"
 	"time"
@@ -19,9 +18,29 @@ import (
 	"github.com/aws/smithy-go/middleware"
 
 	"fengshen-slicer/billingserver/internal/core"
+	"fengshen-slicer/billingserver/internal/runtime"
 )
 
 const TableRedimo = "test_redimo"
+
+// LocalDB 建本地测试客户端;未选 test 运行环境时跳过(需要 DynamoDB Local 容器)。
+// 全部集成测试共用这一条路径,避免各自读环境变量造成门禁不一致。
+func LocalDB(t *testing.T, options ...func(*middleware.Stack) error) (*dynamodb.Client, runtime.Profile) {
+	t.Helper()
+	profile, err := runtime.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !profile.Local() {
+		t.Skipf("%s 未选本地运行环境(需要 DynamoDB Local 容器)", runtime.EnvironmentVariable)
+	}
+	cfg, err := config.LoadDefaultConfig(context.Background(),
+		append(profile.DynamoOptions(), config.WithAPIOptions(options))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dynamodb.NewFromConfig(cfg), profile
+}
 
 // NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
 func NewServer(t *testing.T) *core.Server {
@@ -31,30 +50,15 @@ func NewServer(t *testing.T) *core.Server {
 
 func NewServerWithAPIOptions(t *testing.T, options ...func(*middleware.Stack) error) *core.Server {
 	t.Helper()
-	ep := os.Getenv("DDB_ENDPOINT")
-	if ep == "" {
-		t.Skip("DDB_ENDPOINT 未设置(需要 DynamoDB Local 容器)")
-	}
+	db, _ := LocalDB(t, options...)
 	ctx := context.Background()
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRegion("us-east-1"),
-		config.WithBaseEndpoint(ep),
-		config.WithCredentialsProvider(aws.CredentialsProviderFunc(
-			func(context.Context) (aws.Credentials, error) {
-				return aws.Credentials{AccessKeyID: "x", SecretAccessKey: "x"}, nil
-			})),
-		config.WithAPIOptions(options),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	suffix := time.Now().UnixNano()
 	s := &core.Server{
 		SessionKey: []byte("fedcba9876543210fedcba9876543210"),
 		MasterKey:  []byte("0123456789abcdef0123456789abcdef"),
 		Now:        time.Now,
 	}
-	s.AttachStore(dynamodb.NewFromConfig(cfg), TableRedimo+"_"+itoa(suffix))
+	s.AttachStore(db, TableRedimo+"_"+itoa(suffix))
 	createTable(t, s)
 	if err := s.SetCardIndexReady(ctx); err != nil {
 		t.Fatalf("设置授权码索引 ready: %v", err)

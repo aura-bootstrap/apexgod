@@ -69,7 +69,9 @@ Resources:
       Timeout: 10
       Environment:
         Variables:
-          TABLE_REDIMO: !Ref RedimoTable
+          # 选运行环境的唯一开关:prod profile 内嵌表名 redimo(与 RedimoTable.TableName 一致),
+          # 端点/凭据留空走 Lambda 执行角色 IAM 链。密钥仍只由部署期注入,不进配置资产。
+          FENGSHEN_SLICER_RUNTIME: prod
           ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
           SESSION_KEY: !Ref SessionKey
           MASTER_KEY: !Ref MasterKey

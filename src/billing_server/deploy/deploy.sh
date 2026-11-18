@@ -15,12 +15,14 @@ runtime=${FENGSHEN_SLICER_RUNTIME:-prod}
 runtime=${runtime,,}
 case "$runtime" in
   test)
-    : "${DDB_ENDPOINT:=http://127.0.0.1:8000}"
+    # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名默认取内嵌 test profile,
+    # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖。
+    export FENGSHEN_SLICER_RUNTIME=test
     : "${CARDKEY_ADDR:=127.0.0.1:18090}"
     : "${ADMIN_ROOT_PASSWORD:=qweasdzx}"
     : "${SESSION_KEY:=fedcba9876543210fedcba9876543210}"
     : "${MASTER_KEY:=0123456789abcdef0123456789abcdef}"
-    export DDB_ENDPOINT CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY
+    export CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY
     go run ./cmd/mktables
     go run ./cmd/backfillcardindex --apply
     exec go run ./cmd/devlocal
