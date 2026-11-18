@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -28,6 +30,7 @@ class _TopToast extends StatefulWidget {
 class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixin {
   late final AnimationController _c;
   late final Animation<Offset> _slide;
+  Timer? _dismiss;
 
   @override
   void initState() {
@@ -37,7 +40,7 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
     _slide = Tween(begin: const Offset(0, -1.4), end: Offset.zero)
         .animate(CurvedAnimation(parent: _c, curve: Curves.easeOutCubic));
     _c.forward();
-    Future.delayed(const Duration(milliseconds: 2400), () async {
+    _dismiss = Timer(const Duration(milliseconds: 2400), () async {
       if (!mounted) return;
       await _c.reverse();
       if (mounted) widget.onDone();
@@ -46,6 +49,7 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
 
   @override
   void dispose() {
+    _dismiss?.cancel();
     _c.dispose();
     super.dispose();
   }

@@ -1576,11 +1576,17 @@ void main() {
     await t.enterText(_field('数量'), '2');
     await t.pumpAndSettle();
 
-    // 失败 → 展示具体 code
+    // 失败 → 对话框内展示具体 code(顶部 TopToast 会再推一条同文案,限定对话框内计数)
     api.generateError = const ApiException(400, 'BAD_REQUEST', '数量须 1..1000');
     await t.tap(generateButton);
     await t.pumpAndSettle();
-    expect(find.textContaining('[BAD_REQUEST]'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('[BAD_REQUEST]'),
+      ),
+      findsOneWidget,
+    );
 
     // 成功 → 明文清单弹窗
     api.generateError = null;
