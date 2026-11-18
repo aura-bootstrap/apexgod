@@ -52,6 +52,7 @@ class FieldDef {
   final Map<String, String> optionLabels; // dropdown 选项显示名(空=显示原值)
   final double sliderMin, sliderMax; // slider 用
   final String? unit;
+  final String? caption; // 标题行旁灰字简释
   final bool rangeInteger; // 双向滑条取整回写
   final bool expandableRange; // 上限可随输入扩展超出 sliderMax
   final double? hardMin, hardMax; // 编辑框极限保护(空=用滑杆行程)
@@ -62,6 +63,7 @@ class FieldDef {
       this.sliderMin = 0,
       this.sliderMax = 1,
       this.unit,
+      this.caption,
       this.rangeInteger = false,
       this.expandableRange = false,
       this.hardMin,

@@ -255,6 +255,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         'scoring_selection_disabled',
         '快速模式',
         FieldKind.bool,
+        caption: '开启快速模式，产出更快；关闭快速模式，质量更高。',
         hint: '开启后每个候选窗口直裁当高光，跳过质量门槛；总目标、每集上限与去重仍生效。'
             '用户版本地开关只能再强制开启，不能撤销此处开启。',
       ),

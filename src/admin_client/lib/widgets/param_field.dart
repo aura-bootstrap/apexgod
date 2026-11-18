@@ -46,6 +46,13 @@ class FieldShell extends StatelessWidget {
                         fontSize: 12,
                         color: t.faint,
                         fontFamily: AppConst.fontFamily)),
+              if (def.caption != null)
+                TextSpan(
+                    text: '  ${def.caption}',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: t.faint,
+                        fontFamily: AppConst.fontFamily)),
             ]),
           ),
         ),

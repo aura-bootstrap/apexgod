@@ -90,6 +90,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         'scoring_selection_disabled',
         '快速模式',
         FieldKind.bool,
+        caption: '开启快速模式，产出更快；关闭快速模式，质量更高。',
       ),
       child: Row(children: [
         Switch(
