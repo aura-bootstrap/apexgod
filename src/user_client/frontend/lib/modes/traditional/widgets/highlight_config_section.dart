@@ -10,7 +10,7 @@ import 'param_field.dart';
 /// 本地覆盖的 quality 组,字段控件/排版与管理版逐字同构(滑杆+数值框);
 /// 候选窗口上下限由成片时长区间推算,用户版不呈现;流式 ASR 与本地音频检测属
 /// 服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
-/// 稀疏覆盖语义保留:缺项=沿用服务器,界面以默认表回显(与管理版同形态,不淡化不留空);
+/// 稀疏覆盖语义保留:缺项=沿用服务器,界面以服务端最新下发回显(本地不存初始值);
 /// 一旦拖动/输入即产生本地覆盖并恒胜服务器下发,不提供清回缺项的入口。
 
 /// 高光数值指标的滑杆定义:管理版 highlight_config_section.highlightFieldDefs 的
@@ -79,12 +79,13 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     );
   }
 
-  /// 评分选择开关：不在分析指标默认表内，服务端关闭态直接省略该键，
-  /// 因此这里只认显式 true，缺项即关闭。用户版本地开启恒胜、关闭不撤销管理版。
+  /// 评分选择开关：本地显式覆盖恒胜；缺项回落服务端最新下发视图。
   Widget _scoringSelectionToggle() {
     const path = 'highlight.analysis.scoring_selection_disabled';
     final enabled = !highlightIsLegacy(state.config);
-    final value = getPath(state.config, path) == true;
+    final value = (getPath(state.config, path) ??
+            state.highlightServer?.analysis['scoring_selection_disabled']) ==
+        true;
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',
@@ -120,8 +121,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget _numberField(String key) {
     final def = highlightFieldDefs[key]!;
     final disabled = highlightIsLegacy(state.config);
-    final value =
-        asDouble(highlightAnalysisValue(state.config, key)) ?? def.sliderMin;
+    final value = asDouble(highlightAnalysisOverride(state.config, key) ??
+            state.highlightServer?.analysis[key]) ??
+        def.sliderMin;
     final control = FieldShell(
       def: def,
       child: SliderNumberField(

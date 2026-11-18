@@ -43,6 +43,9 @@ class AppState extends ChangeNotifier {
   AppState(this.client);
 
   Map<String, dynamic> config = {};
+
+  /// 高光页初始值来源:服务端最新下发视图;本地不存初始值,仅显式覆盖恒胜。
+  HighlightConfig? highlightServer;
   // 配置存储状态机:表单页/版本管理页唯一数据源,
   // 编辑 → 防抖 1s → PUT /api/config 自动落盘(并产生一条本地版本);
   // 校验失败(422)→ failed 不落盘。
@@ -106,12 +109,25 @@ class AppState extends ChangeNotifier {
     _connectEvents();
     config = await client.getConfig();
     lastOrigin = EditOrigin.remote;
-    await Future.wait(
-        [refreshCardkey(reconcile: true), refreshFFmpeg(), refreshRunState()]);
+    await Future.wait([
+      refreshCardkey(reconcile: true),
+      refreshFFmpeg(),
+      refreshRunState(),
+      refreshHighlightServer(),
+    ]);
     engineConnected = true;
     refreshTasks();
     notifyListeners();
     _startFFmpegStartupReconcile();
+  }
+
+  Future<void> refreshHighlightServer() async {
+    try {
+      highlightServer = (await client.highlightConfig()).config;
+      notifyListeners();
+    } catch (_) {
+      // 服务端不可达:保留旧视图,缺项由控件边界兜底。
+    }
   }
 
   void _startFFmpegStartupReconcile() {

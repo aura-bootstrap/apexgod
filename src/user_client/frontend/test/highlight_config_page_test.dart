@@ -71,7 +71,7 @@ void main() {
     ]) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
-    // 与管理版同形态:缺项以默认表回显(全彩滑杆+数值),不淡化/不留空/不挂"沿用服务器"。
+    // 与管理版同形态:服务端视图缺失时以协议边界兜底回显(全彩滑杆+数值),不淡化/不留空/不挂"沿用服务器"。
     expect(find.text('沿用服务器'), findsNothing);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('60'), findsOneWidget);
@@ -158,6 +158,45 @@ void main() {
     expect(
         getPath(client.lastConfig!, 'highlight.export.export_duration_seconds'),
         {'min': 3, 'max': 60, 'default': 60});
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('初始值回显服务端最新下发,本地显式覆盖恒胜', (t) async {
+    t.view.physicalSize = const Size(1400, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final client = _HighlightPageClient();
+    final state = AppState(client);
+    addTearDown(state.dispose);
+    state.highlightServer = HighlightConfig(
+      analysis: {
+        'min_highlights_per_episode': 1,
+        'max_highlights_per_episode': 20,
+        'scoring_selection_disabled': true,
+      },
+      export: {
+        'export_duration_seconds': {'min': 3, 'max': 20, 'default': 20},
+      },
+    );
+    state.config = jsonDecode(jsonEncode({
+      'highlight': {
+        'analysis': {'max_highlights_per_episode': 5},
+      },
+    }));
+    final page = configPages.firstWhere((p) => p.navId == 'highlight');
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: ConfigPageView(state: state, page: page)),
+    ));
+    await t.pumpAndSettle();
+
+    // 缺项回显服务端最新:最少 1、导出上限 20、快速模式开启。
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('20'), findsOneWidget);
+    expect(find.text('已开启'), findsOneWidget);
+    // 本地显式覆盖恒胜:最多高光数仍 5。
+    expect(find.text('5'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

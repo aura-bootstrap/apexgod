@@ -8,8 +8,8 @@ import 'param_field.dart';
 
 /// 成片时长上下限(管理版 HighlightExportSection 的用户版副本):highlight.export
 /// 子域投影,双滑头区间控件与管理版逐字同构,与其余高光配置共用一次自动保存。
-/// 稀疏覆盖:缺项=沿用服务器,界面以默认表回显(不淡化不留空);编辑即写本地覆盖
-/// 并恒胜服务器下发,不提供清回缺项的入口。
+/// 稀疏覆盖:缺项=沿用服务器,界面以服务端最新下发回显(本地不存初始值);编辑即写
+/// 本地覆盖并恒胜服务器下发,不提供清回缺项的入口。
 class HighlightExportSection extends StatefulWidget {
   final AppState state;
   const HighlightExportSection({super.key, required this.state});
@@ -78,9 +78,15 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
         asDouble(getPath(state.config, highlightExportPath('min')));
     final overrideMax =
         asDouble(getPath(state.config, highlightExportPath('max')));
+    final serverExport = state.highlightServer?.export ?? const {};
     final value = {
-      'min': overrideMin ?? asDouble(highlightExportDefaults['min'])!,
-      'max': overrideMax ?? asDouble(highlightExportDefaults['max'])!,
+      // 3/60 是协议边界,仅服务端视图缺失时兜底,非本地初始值。
+      'min': overrideMin ??
+          asDouble(getPath(serverExport, 'export_duration_seconds.min')) ??
+          3,
+      'max': overrideMax ??
+          asDouble(getPath(serverExport, 'export_duration_seconds.max')) ??
+          60,
     };
     final control = FieldShell(
       def: _exportDef,
