@@ -87,7 +87,10 @@ class HighlightConfigStore extends ChangeNotifier {
       analysisChain: highlightAudioTextStreamChain,
       audioFeatureSchema: highlightAudioFeatureSchema,
       promptVersion: highlightAudioTextPrompt,
-      analysis: {...highlightAnalysisDefaults, ...config.analysis},
+      quality: {...highlightQualityDefaults, ...config.quality},
+      window: {...highlightWindowDefaults, ...config.window},
+      stream: {...highlightStreamDefaults, ...config.stream},
+      localAudio: {...highlightLocalAudioDefaults, ...config.localAudio},
     ));
   }
 

@@ -1,6 +1,7 @@
 package userapp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,8 +9,11 @@ import (
 	"path/filepath"
 
 	"fengshen-slicer/engine/highlight/secret"
+	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/config"
 )
+
+type highlightServerReader func(context.Context, json.RawMessage) (*config.CoreProfile, error)
 
 type highlightConfigEnvelope struct {
 	Config    config.HighlightConfig     `json:"config"`
@@ -44,6 +48,35 @@ func (s *server) handleGetHighlightConfig(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, maskHighlightConfig(public, set))
+}
+
+// handleGetHighlightServerConfig 只回显授权服务器本次 verify-task 下发的原始
+// highlight 域；不读取或改写本机高光模型配置，也不把服务器初始值落入 config.json。
+func (s *server) handleGetHighlightServerConfig(w http.ResponseWriter, r *http.Request) {
+	if s.highlightServerReader == nil && s.guard == nil {
+		modelCenterError(w, http.StatusForbidden, "highlight_authorization_required", "设备授权缺失")
+		return
+	}
+	info := withClientVer(map[string]any{"band": true, "target": 1, "task_mode": "highlight", "task_id": "highlight-server-config"})
+	read := s.highlightServerReader
+	if read == nil {
+		read = func(ctx context.Context, info json.RawMessage) (*config.CoreProfile, error) {
+			core, _, err := s.guard.FetchCore(ctx, info)
+			return core, err
+		}
+	}
+	core, err := read(r.Context(), info)
+	if err != nil || core == nil {
+		var coded *cardkey.CodedError
+		if errors.As(err, &coded) {
+			modelCenterError(w, http.StatusForbidden, coded.Code, "服务器高光配置授权失败")
+			return
+		}
+		modelCenterError(w, http.StatusServiceUnavailable, "highlight_server_config_unavailable", "服务器高光配置暂不可用")
+		return
+	}
+	defer cardkey.Zeroize(core)
+	writeJSON(w, http.StatusOK, core.Highlight)
 }
 
 // handlePutHighlightConfig saves a new public version of the editable local

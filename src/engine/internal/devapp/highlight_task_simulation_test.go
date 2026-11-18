@@ -232,7 +232,7 @@ func seedHighlightSimModel(t *testing.T, s *server, mutate func(*localhighlight.
 	cfg.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 	cfg.AudioFeatureSchema = domain.AudioFeatureSchemaV1
 	cfg.PromptVersion = domain.AudioTextPromptV1
-	cfg.Analysis = localhighlight.LegacyAnalysisDefaults()
+	cfg.HighlightAnalysisCfg = localhighlight.LegacyAnalysisDefaults()
 	cfg.Export = &localhighlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
 	if mutate != nil {
 		mutate(&cfg)
@@ -1045,8 +1045,8 @@ func TestHighlightSimResumeKeepsFrozenIdentity(t *testing.T) {
 		// 轮换本机高光执行档不得影响已冻结任务:续跑只读目录,不重新冻结、不重新评分。
 		rotated := localhighlight.DefaultConfig()
 		rotated.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-		rotated.Analysis = localhighlight.LegacyAnalysisDefaults()
-		rotated.Analysis.MinHighlightScore = 0.99
+		rotated.HighlightAnalysisCfg = localhighlight.LegacyAnalysisDefaults()
+		rotated.HighlightAnalysisCfg.Quality.MinHighlightScore = 0.99
 		rotated.Export = &localhighlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 30, Default: 30}}
 		if _, _, err := fixture.server.highlightManager().Save(context.Background(), rotated, ""); err != nil {
 			t.Fatal(err)
@@ -1406,40 +1406,6 @@ func TestHighlightSimFailedComposeCleansRawAndResumeReexports(t *testing.T) {
 	assertHighlightSimSourcesRemoved(t, stored)
 }
 
-// 历史本机快照(旧 highlight 执行域)必须 fail-closed:稳定错误码 + 可读中文,
-// 不迁移、不改写已落盘快照字节,也不触发任何中心推理。
-func TestHighlightSimLegacySnapshotRejected(t *testing.T) {
-	fixture := newHighlightSimFixture(t, highlightSimOptions{})
-	fixture.writeEpisode(t, 1)
-	params := legacyDevHighlightParams(t, "audio_text_v1", "local", "loopback")
-	workDir := filepath.Join(fixture.server.exeDir, "tasks", "legacy")
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	id, err := fixture.server.taskDB.CreateTask(&store.Task{
-		Name: "legacy", Mode: store.TaskModeHighlight, Target: 1,
-		ParamsJSON: params, WorkDir: workDir,
-		OutDir: filepath.Join(fixture.server.exeDir, "outputs", "legacy"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	task := fixture.storedTask(t, id)
-	err = fixture.startTask(task, config.DefaultLocal(), context.Background()).wait(t)
-	if !errors.Is(err, ErrHighlightLegacySnapshotUnsupported) || !strings.Contains(err.Error(), highlightLegacySnapshotMessage) {
-		t.Fatalf("历史快照未按稳定码拒绝: %v", err)
-	}
-	after := fixture.storedTask(t, id)
-	if after.ParamsJSON != params {
-		t.Fatal("拒绝路径改写了已落盘快照字节")
-	}
-	if len(fixture.center.Requests()) != 0 || len(fixture.traditional.snapshotCalls()) != 0 {
-		t.Fatalf("历史快照触发了推理: %+v", fixture.center.Requests())
-	}
-	if _, err := os.Stat(filepath.Join(workDir, "highlight_catalog.json")); !os.IsNotExist(err) {
-		t.Fatal("历史快照仍写入目录")
-	}
-}
 
 // 同名字幕命中时完全跳过中心转写(字幕不是模型推理),但评分仍必须经中心。
 // 这条用例守护 subtitle_enabled 真的有效:它曾被冻结进快照却无任何读取方。

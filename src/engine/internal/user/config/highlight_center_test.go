@@ -1,16 +1,14 @@
 package config
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/domain"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerExecutionFixture(t *testing.T) FrozenCenterExecution {
@@ -24,7 +22,7 @@ func centerExecutionFixture(t *testing.T) FrozenCenterExecution {
 		Schema: 2, AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1),
 		AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1,
 		ModelExecution: "center", ScoreRoute: "center",
-		Analysis: DefaultHighlightStreamAnalysis(DefaultHighlightCore().Analysis),
+		Analysis: DefaultHighlightStreamAnalysis(DefaultHighlightCore().HighlightAnalysisCfg),
 		Media:    CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
 		Bindings: []CenterExecutionBinding{
 			{Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: integration.ExecutionComponentRef{ID: "whisper-stream", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "fengshen.whispercpp.stream/v1"}},
@@ -80,7 +78,7 @@ func TestCenterExecutionRoundTripAndOldRecoveryGate(t *testing.T) {
 	if _, err := WithCenterHighlightExecution(`null`, frozen); err == nil {
 		t.Fatal("null task accepted")
 	}
-	legacy := HighlightExecutionSnapshot{Local: DefaultHighlightLocal(), Analysis: DefaultHighlightCore().Analysis, ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "server-1"}}
+	legacy := HighlightExecutionSnapshot{Local: DefaultHighlightLocal(), Analysis: DefaultHighlightCore().HighlightAnalysisCfg, ConfigRef: HighlightConfigRef{Track: "traditional", Version: 1, SHA256: strings.Repeat("ab", 32), SecretRevision: "server-1"}}
 	if _, err := withHighlightExecution(params, legacy); err == nil {
 		t.Fatal("legacy visual snapshot accepted by old writer")
 	}
@@ -105,20 +103,32 @@ func TestCenterExecutionDefaultsMissingEpisodeMinimum(t *testing.T) {
 	if err := json.Unmarshal(object["analysis"], &analysis); err != nil {
 		t.Fatal(err)
 	}
-	delete(analysis, "min_highlights_per_episode")
+	var quality map[string]json.RawMessage
+	if err := json.Unmarshal(analysis["quality"], &quality); err != nil {
+		t.Fatal(err)
+	}
+	delete(quality, "min_highlights_per_episode")
+	analysis["quality"], err = json.Marshal(quality)
+	if err != nil {
+		t.Fatal(err)
+	}
 	object["analysis"], err = json.Marshal(analysis)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := json.Marshal(object)
+	missing, err := json.Marshal(object)
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := DecodeFrozenCenterExecution(legacy)
-	if err != nil || decoded.Analysis.MinHighlightsPerEpisode != 1 {
-		t.Fatalf("missing episode minimum did not default to one: %+v %v", decoded.Analysis, err)
+	decoded, err := DecodeFrozenCenterExecution(missing)
+	if err != nil || decoded.Analysis.Quality.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("missing episode minimum must stay zero: %+v %v", decoded.Analysis, err)
 	}
-	analysis["min_highlights_per_episode"] = json.RawMessage(`0`)
+	quality["min_highlights_per_episode"] = json.RawMessage(`0`)
+	analysis["quality"], err = json.Marshal(quality)
+	if err != nil {
+		t.Fatal(err)
+	}
 	object["analysis"], err = json.Marshal(analysis)
 	if err != nil {
 		t.Fatal(err)
@@ -128,17 +138,15 @@ func TestCenterExecutionDefaultsMissingEpisodeMinimum(t *testing.T) {
 		t.Fatal(err)
 	}
 	zeroDecoded, err := DecodeFrozenCenterExecution(explicitZero)
-	if err != nil || zeroDecoded.Analysis.MinHighlightsPerEpisode != 0 {
+	if err != nil || zeroDecoded.Analysis.Quality.MinHighlightsPerEpisode != 0 {
 		t.Fatalf("explicit zero episode minimum was not preserved: %+v %v", zeroDecoded.Analysis, err)
 	}
-	// 显式 0 必须扛住 marshal→decode 往返:omitempty 会丢字段,解码侧再按
-	// "缺项=旧配置"补 1,保底 0 就被静默改写成 1。
 	roundTrip, err := MarshalFrozenCenterExecution(zeroDecoded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	again, err := DecodeFrozenCenterExecution(roundTrip)
-	if err != nil || again.Analysis.MinHighlightsPerEpisode != 0 {
+	if err != nil || again.Analysis.Quality.MinHighlightsPerEpisode != 0 {
 		t.Fatalf("explicit zero episode minimum lost on round trip: %+v %v", again.Analysis, err)
 	}
 }
@@ -200,7 +208,8 @@ func TestCenterTaskLocalPersistsHighlightOverrides(t *testing.T) {
 	cfg := DefaultLocal()
 	cfg.Highlight.Local = HighlightLocalCfg{SubtitleEnabled: true, SceneThreshold: 0.3}
 	episodeMin := 0
-	cfg.HighlightOverride = HighlightLocalOverrideCfg{CandidateTargetSec: 20, MinHighlightsPerEpisode: &episodeMin, ScoringSelectionDisabled: true}
+	fastMode := true
+	cfg.HighlightOverride = HighlightLocalOverrideCfg{Quality: HighlightQualityOverrideCfg{MinHighlightsPerEpisode: &episodeMin, ScoringSelectionDisabled: &fastMode}, Window: HighlightWindowOverrideCfg{CandidateTargetSec: 20}}
 	export := HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 30}}
 	cfg.HighlightExportOverride = &export
 	local, err := MarshalTaskSnapshot(cfg, "highlight", 3)
@@ -228,10 +237,10 @@ func TestCenterTaskLocalPersistsHighlightOverrides(t *testing.T) {
 		t.Fatalf("本地成片时长覆盖丢失: %+v", restored.HighlightExportOverride)
 	}
 	for name, block := range map[string]string{
-		"model":        `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"model":{}}`,
-		"unknown":      `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"scoring":{}}`,
-		"local drift":  `{"local":{"subtitle_enabled":false,"scene_threshold":0.3}}`,
-		"missing local": `{"analysis":{"candidate_target_sec":20}}`,
+		"model":         `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"model":{}}`,
+		"unknown":       `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"scoring":{}}`,
+		"local drift":   `{"local":{"subtitle_enabled":false,"scene_threshold":0.3}}`,
+		"missing local": `{"window":{"candidate_target_sec":20}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			var object map[string]json.RawMessage
@@ -267,8 +276,8 @@ func TestCenterExecutionRejectsIncompleteOrMixedIdentity(t *testing.T) {
 		"stream protocol":  func(s *FrozenCenterExecution) { s.Bindings[0].Component.Protocol = "batch/v1" },
 		"component path":   func(s *FrozenCenterExecution) { s.Bindings[0].Component.Version = `W:\private\runner.exe` },
 		"vision binding":   func(s *FrozenCenterExecution) { s.VisionEnabled = true },
-		"analysis":         func(s *FrozenCenterExecution) { s.Analysis.CandidateTargetSec = 0 },
-		"stream analysis":  func(s *FrozenCenterExecution) { s.Analysis.StreamWindowSec = 0 },
+		"analysis":         func(s *FrozenCenterExecution) { s.Analysis.Window.CandidateTargetSec = 0 },
+		"stream analysis":  func(s *FrozenCenterExecution) { s.Analysis.Stream.StreamWindowSec = 0 },
 		"media":            func(s *FrozenCenterExecution) { s.Media.SceneThreshold = 0 },
 	}
 	for name, mutate := range mutations {
@@ -344,64 +353,5 @@ func TestCenterDecoderRejectsUnknownPrivateFieldsAndTrailingJSON(t *testing.T) {
 		if _, err := DecodeFrozenCenterExecution([]byte(bad)); err == nil {
 			t.Fatalf("invalid JSON accepted: %s", bad)
 		}
-	}
-}
-
-// This exact pre-schema2 wire is the existing audio_text_v1 config/snapshot
-// projection. Keep field order, omitted fields and public hash byte-for-byte.
-const oldUserHighlightGolden = `{"version":3,"local":{"subtitle_enabled":true,"transcript_cache_dir":"highlight-cache","whisper_cli_path":"","whisper_model_path":"","vad_model_path":"","whisper_threads":4,"scene_threshold":0.3},"analysis":{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"min_highlights_per_episode":1,"max_highlights_per_episode":3,"candidate_workers":2},"scoring":{"provider":"local","base_url":"http://127.0.0.1:11434/v1","model":"qwen2.5:7b","timeout_sec":120,"vision_enabled":false},"analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1","model_execution":"local","score_route":"loopback","local_vision":{"enabled":false,"base_url":"http://127.0.0.1:11434/v1","model":"","timeout_sec":120,"secret_revision":""}}`
-
-// legacyUserAudioTextV1Archive 复刻删除字段前落盘的 audio_text_v1 档案。只读线型
-// 逐字镜像旧字段序与 JSON 标签,历史 canonical 字节与 Ref 哈希不得漂移。
-func legacyUserAudioTextV1Archive() legacyHighlightConfigWire {
-	wire := legacyHighlightConfigDefaults()
-	wire.Version = 3
-	wire.Analysis = DefaultHighlightCore().Analysis
-	wire.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	wire.AudioFeatureSchema = domain.AudioFeatureSchemaV1
-	wire.PromptVersion = domain.AudioTextPromptV1
-	wire.ModelExecution = "local"
-	wire.ScoreRoute = "loopback"
-	wire.Scoring = legacyHighlightScoringWire{
-		Provider: "local", BaseURL: "http://127.0.0.1:11434/v1",
-		Model: "qwen2.5:7b", TimeoutSec: 120,
-	}
-	return wire
-}
-
-func TestOldUserHighlightBytesHashAndRecoveryGolden(t *testing.T) {
-	archived := legacyUserAudioTextV1Archive()
-	old := archived.live()
-	raw, err := json.Marshal(archived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != oldUserHighlightGolden {
-		t.Fatalf("old bytes changed: %s", raw)
-	}
-	canonical := strings.Replace(oldUserHighlightGolden, `"transcript_cache_dir":"highlight-cache"`, `"transcript_cache_dir":""`, 1)
-	digest := sha256.Sum256([]byte(canonical))
-	if archived.Ref().SHA256 != hex.EncodeToString(digest[:]) {
-		t.Fatal("old public hash changed")
-	}
-	snapshot := HighlightExecutionSnapshot{Local: old.Local, Analysis: old.Analysis, ConfigRef: archived.Ref(), AnalysisChain: old.AnalysisChain, AudioFeatureSchema: old.AudioFeatureSchema, PromptVersion: old.PromptVersion, ModelExecution: old.ModelExecution, ScoreRoute: old.ScoreRoute, LocalConfigVersion: old.Version, LocalConfigSHA256: archived.Ref().SHA256}
-	ref, _ := json.Marshal(archived.Ref())
-	want := strings.Replace(oldUserHighlightGolden, `{"version":3,`, `{`, 1)
-	want = strings.Replace(want, `,"analysis_chain":`, `,"config_ref":`+string(ref)+`,"analysis_chain":`, 1)
-	want = strings.Replace(want, `,"local_vision":`, `,"local_config_version":3,"local_config_sha256":"`+archived.Ref().SHA256+`","local_vision":`, 1)
-	encoded, err := MarshalHighlightExecution(snapshot)
-	if err == nil {
-		t.Fatalf("历史 local 执行档仍可被写入口重新序列化: %s", encoded)
-	}
-	if !errors.Is(err, ErrHighlightAmbiguousExecution) {
-		t.Fatalf("写入口拒绝原因不是身份含混: %v", err)
-	}
-	// 历史字节原样保留:已删子域让严格解码先行失败,可读的身份提示由续跑入口
-	// validateHighlightTaskStart 的解码前探测给出。不迁移、不补写字段。
-	if _, err := DecodeHighlightExecution([]byte(want)); err == nil {
-		t.Fatal("历史执行档字节被放行")
-	}
-	if _, err := HighlightExecutionFromTask(`{"highlight_execution":` + want + `}`); err == nil {
-		t.Fatal("历史执行档续跑未被拒绝")
 	}
 }

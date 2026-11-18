@@ -14,34 +14,12 @@ import (
 	"fengshen-slicer/billingserver/internal/testutil"
 )
 
-const (
-	// 模型直连五字段已从下发面删除,DefaultHighlightConfig 不再带它们。历史快照仍带
-	// 只读历史 wire,故这些用例必须显式种入历史值,不能依赖默认值。
-	legacyHighlightProvider = core.HighlightProviderVolcano
-	legacyHighlightBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
-	legacyHighlightModel    = "doubao-vision-pro-32k"
-)
 
-// legacyCloudHighlightConfig 是断代删除前签发的云端直连档位,只用于历史快照用例。
-func legacyCloudHighlightConfig() core.HighlightConfig {
-	cfg := core.DefaultHighlightConfig()
-	cfg.Provider = legacyHighlightProvider
-	cfg.BaseURL = legacyHighlightBaseURL
-	cfg.Model = legacyHighlightModel
-	cfg.TimeoutSec = 120
-	return cfg
-}
 
-// seedHighlightParamsVersion 把带 scoring 的历史档位以原始字节种进 params 库。
-// 新写入面已拒绝这五个字段,历史档位只能像线上那样绕过 completeParamsPayload 种入,
-// 由 highlightConfigFromDomain 的 scoring 只读分支解析。
+// seedHighlightParamsVersion 把档位以原始字节种进 params 库(含历史版本直键)。
 func seedHighlightParamsVersion(t *testing.T, s *core.Server, cfg core.HighlightConfig, version int64) core.HighlightConfigVersion {
 	t.Helper()
 	domain := mustHighlightDomain(t, cfg)
-	domain["scoring"] = map[string]any{
-		"provider": cfg.Provider, "base_url": cfg.BaseURL, "model": cfg.Model,
-		"timeout_sec": cfg.TimeoutSec, "vision_enabled": cfg.VisionEnabled,
-	}
 	payload := mustJSON(t, map[string]any{"highlight": domain})
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
 	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(version, payload)); err != nil {
@@ -90,13 +68,13 @@ func TestHighlightImmutableConfigAndDirectAddressing(t *testing.T) {
 	recorder := &highlightOperationRecorder{}
 	s := testutil.NewServerWithAPIOptions(t, recorder.record)
 
-	v1 := seedHighlightParamsVersion(t, s, legacyCloudHighlightConfig(), 1)
+	v1 := seedHighlightParamsVersion(t, s, core.DefaultHighlightConfig(), 1)
 	if v1.Version != 1 || len(v1.SHA256) != 64 {
 		t.Fatalf("unexpected first version: %+v", v1)
 	}
 
-	updated := legacyCloudHighlightConfig()
-	updated.MinHighlightScore = 0.75
+	updated := core.DefaultHighlightConfig()
+	updated.Quality.MinHighlightScore = 0.75
 	v2 := seedHighlightParamsVersion(t, s, updated, 2)
 	if v2.Version != 2 || v2.SHA256 == v1.SHA256 {
 		t.Fatalf("second immutable version is invalid: %+v", v2)
@@ -107,7 +85,7 @@ func TestHighlightImmutableConfigAndDirectAddressing(t *testing.T) {
 
 	recorder.reset()
 	old, err := s.GetHighlightConfig(context.Background(), 1)
-	if err != nil || old.Version != 1 || old.SHA256 != v1.SHA256 || old.Config.MinHighlightScore != 0.70 {
+	if err != nil || old.Version != 1 || old.SHA256 != v1.SHA256 || old.Config.Quality.MinHighlightScore != 0.70 {
 		t.Fatalf("current edit changed an old version: old=%+v err=%v", old, err)
 	}
 	history, err := s.ParamsHistory(context.Background())
@@ -129,8 +107,7 @@ func TestHighlightImmutableConfigAndDirectAddressing(t *testing.T) {
 func TestHighlightAdminSaveDropsModelDirectFields(t *testing.T) {
 	s := testutil.NewServer(t)
 	ctx := context.Background()
-	cfg := legacyCloudHighlightConfig()
-	cfg.BaseURL = "http://127.0.0.1:11434/historical/v1"
+	cfg := core.DefaultHighlightConfig()
 	seedHighlightParamsVersion(t, s, cfg, 1)
 	before, err := s.GetHighlightConfig(ctx, 1)
 	if err != nil {
@@ -150,9 +127,8 @@ func TestHighlightAdminSaveDropsModelDirectFields(t *testing.T) {
 		t.Fatalf("统一保存失败: %v", err)
 	}
 	saved, err := s.GetHighlightConfig(ctx, version)
-	if err != nil || saved.Version != 2 || saved.Config.Provider != "" || saved.Config.BaseURL != "" ||
-		saved.Config.Model != "" || saved.Config.TimeoutSec != 0 || saved.Config.VisionEnabled {
-		t.Fatalf("新档位仍带模型直连字段: %+v err=%v", saved, err)
+	if err != nil || saved.Version != 2 {
+		t.Fatalf("统一保存读取失败: %+v err=%v", saved, err)
 	}
 	after, err := s.GetHighlightConfig(ctx, 1)
 	if err != nil || after.SHA256 != before.SHA256 || after.Config != before.Config {
@@ -168,9 +144,9 @@ func TestHighlightConfigConcurrentCAS(t *testing.T) {
 	s := testutil.NewServer(t)
 	saveHighlightConfig(t, s, core.DefaultHighlightConfig(), 0)
 	first := core.DefaultHighlightConfig()
-	first.MinHighlightScore = 0.71
+	first.Quality.MinHighlightScore = 0.71
 	second := core.DefaultHighlightConfig()
-	second.MinHighlightScore = 0.72
+	second.Quality.MinHighlightScore = 0.72
 	type result struct {
 		version int64
 		err     error
@@ -252,9 +228,7 @@ func TestHighlightAdminHTTPPermissionCASAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if createdProjection.Config.AnalysisChain != core.HighlightAnalysisChainAudioTextStreamV1 ||
-		createdProjection.Config.AudioFeatureSchema != core.HighlightAudioFeatureSchemaV1 ||
-		createdProjection.Config.Provider != "" || createdProjection.Config.BaseURL != "" ||
-		createdProjection.Config.Model != "" || createdProjection.Config.TimeoutSec != 0 || createdProjection.Config.VisionEnabled {
+		createdProjection.Config.AudioFeatureSchema != core.HighlightAudioFeatureSchemaV1 {
 		t.Fatalf("管理接口新音频文本投影错误: %+v", createdProjection.Config)
 	}
 	conflict := putHighlight(newDomain(), 0)

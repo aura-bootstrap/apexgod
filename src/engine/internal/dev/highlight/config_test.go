@@ -20,8 +20,8 @@ func TestDefaultConfigAndValidation(t *testing.T) {
 	if config.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || config.AudioFeatureSchema != domain.AudioFeatureSchemaV1 || config.PromptVersion != domain.AudioTextPromptV1 || config.ModelExecution != string(domain.ModelExecutionCenter) || config.ScoreRoute != string(domain.ScoreRouteCenter) {
 		t.Fatalf("execution defaults: %+v", config)
 	}
-	if config.Analysis != StreamAnalysisDefaults() {
-		t.Fatalf("全新安装默认分析配置须携带完整流式默认值: %+v", config.Analysis)
+	if config.HighlightAnalysisCfg != StreamAnalysisDefaults() {
+		t.Fatalf("全新安装默认分析配置须携带完整流式默认值: %+v", config.HighlightAnalysisCfg)
 	}
 	// 模型名与推理地址不再是本机配置项:默认档无需任何显式模型即可运行。
 	if err := config.Validate(); err != nil {
@@ -136,7 +136,7 @@ func TestConfigManagerVersionsAndImmutableSecretRevisions(t *testing.T) {
 		t.Fatalf("first version/revision: %+v", first)
 	}
 	updated := localTestConfig()
-	updated.Analysis.CandidateTargetSec = 14
+	updated.HighlightAnalysisCfg.Window.CandidateTargetSec = 14
 	second, set, err := manager.Save(ctx, updated, "")
 	if err != nil || !set || second.Version != 2 || second.SecretRevision != firstRevision {
 		t.Fatalf("blank key must retain revision: %+v set=%v err=%v", second, set, err)

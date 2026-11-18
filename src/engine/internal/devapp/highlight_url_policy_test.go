@@ -144,63 +144,50 @@ func TestURLPolicyCreationGate(t *testing.T) {
 	}
 }
 
-func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testing.T) {
+// 历史云端档(含已删 scoring/local_vision 子域)在严格嵌套读取器下整体不可解码:
+// 读取即 fail-closed 备份原文件,任何保存/运行请求都不得基于该档继续,也不得泄漏密钥。
+func TestURLPolicyHistoricalCloudArchiveFailsClosed(t *testing.T) {
 	s := newHighlightTestServer(t)
 	raw := historicalHighlightArchive(t, 9, "historical-cloud-revision")
-	// 历史修订在密钥存储里真实存在:收敛后能否运行只取决于身份,不取决于密钥缺失。
 	if err := s.highlightSecrets.Put(context.Background(), "historical-cloud-revision", []byte("old-cloud-key")); err != nil {
 		t.Fatal(err)
 	}
 	seedHighlightConfigJSON(t, s, raw)
-	for _, patch := range []string{
-		`{"config":{"scoring":{"model":"ep-updated","timeout_sec":37}}}`,
-		`{"config":{"local_vision":{"model":"new"}}}`,
-		`{"api_key":"new-cloud-key"}`,
-		`{"local_vision_api_key":"new-secret"}`,
-		`{"config":{"analysis_chain":"audio_text_v1"}}`,
-	} {
-		w := putHighlightPatch(s, patch)
-		if w.Code == http.StatusOK {
-			t.Fatalf("%s: 历史档被接受: %d %s", patch, w.Code, w.Body.String())
-		}
-		if after := readHighlightConfigJSON(t, s); !bytes.Equal(after, raw) {
-			t.Fatal("拒绝保存改写了历史云端档")
-		}
+	if _, err := s.highlightManager().LoadPublic(); err == nil {
+		t.Fatal("含已删子域的历史档不得被读取")
 	}
-	current, err := s.highlightManager().LoadPublic()
-	if err != nil || current.ModelExecution != "cloud" || current.ScoreRoute != "direct" || current.Version != 9 || current.SecretRevision != "historical-cloud-revision" {
-		t.Fatalf("历史云端档被读取改写: %+v %v", current, err)
-	}
-	// 历史身份不可运行:快照闸门拒绝,但档案字节保持原样可查。
 	if _, err := s.highlightManager().Snapshot(context.Background()); err == nil {
 		t.Fatal("历史云端档不得产出可运行快照")
 	}
-	if after := readHighlightConfigJSON(t, s); !bytes.Equal(after, raw) {
-		t.Fatal("快照闸门改写了历史云端档")
-	}
-	// 显式修订是唯一出路:身份收敛到内置常量,已删子域随保存整体离开磁盘。
-	w := putHighlightPatch(s, `{"config":{"local":{"scene_threshold":0.42}}}`)
-	if w.Code != http.StatusOK {
-		t.Fatalf("显式修订: %d %s", w.Code, w.Body.String())
-	}
-	var envelope highlightConfigEnvelope
-	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
-	defaults := highlight.DefaultConfig()
-	if envelope.Config.Version != 10 || envelope.Config.ModelExecution != "center" || envelope.Config.ScoreRoute != "center" ||
-		envelope.Config.AnalysisChain != defaults.AnalysisChain || envelope.Config.Local.SceneThreshold != 0.42 ||
-		envelope.Config.SecretRevision != "historical-cloud-revision" {
-		t.Fatalf("显式修订未收敛到渠道常量: %+v", envelope.Config)
-	}
-	after := readHighlightConfigJSON(t, s)
-	for _, gone := range []string{`"scoring"`, `"local_vision"`, "historical.invalid", "qwen2.5vl"} {
-		if bytes.Contains(after, []byte(gone)) {
-			t.Fatalf("显式修订后仍残留已删子域: %s", gone)
+	for _, patch := range []string{
+		`{"config":{"local":{"scene_threshold":0.42}}}`,
+		`{"api_key":"new-cloud-key"}`,
+	} {
+		w := putHighlightPatch(s, patch)
+		if w.Code == http.StatusOK {
+			t.Fatalf("%s: 基于不可读历史档的保存被接受: %d %s", patch, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "new-cloud-key") || strings.Contains(w.Body.String(), "old-cloud-key") {
+			t.Fatal("拒绝响应泄漏密钥材料")
 		}
 	}
-	if _, err := s.highlightManager().Snapshot(context.Background()); err != nil {
-		t.Fatalf("显式修订后应可运行: %v", err)
+	// 外层读取器对不可解码 highlight 域的行为是备份原文件并回落默认:
+	// 原字节进入 .bak-* 备份,运行态 highlight 域不再携带已删子域。
+	backups, err := filepath.Glob(s.highlightManager().Path() + ".bak-*")
+	if err != nil || len(backups) == 0 {
+		t.Fatalf("非法历史档未留下备份: %v %v", backups, err)
+	}
+	backupData, err := os.ReadFile(backups[0])
+	if err != nil || !bytes.Contains(backupData, []byte(`"scoring"`)) {
+		t.Fatalf("备份未保留历史档原字节: %v", err)
+	}
+	// 非法档持续不可读,LoadLocalWithReport 每次都报错;直接读磁盘字节确认未删子域仍在原文件、运行态不会消费。
+	disk, err := os.ReadFile(s.highlightManager().Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(disk, []byte(`"scoring"`)) {
+		t.Fatalf("历史档被静默改写: %s", disk)
 	}
 }
 
@@ -219,18 +206,21 @@ func TestURLPolicyCopyCannotSupplySnapshot(t *testing.T) {
 	if n, _ := s.taskDB.CountTasks(); n != 0 {
 		t.Fatal("copy created task")
 	}
-	if after := readHighlightConfigJSON(t, s); !bytes.Equal(after, raw) {
-		t.Fatal("gate migrated public config")
+	disk, err := os.ReadFile(s.highlightManager().Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(disk, raw) && !bytes.Contains(disk, []byte(`"scoring"`)) {
+		t.Fatalf("copy 门禁后历史档被静默收敛: %s", disk)
 	}
 }
 
 func TestURLPolicyNewKeyCannotChangeProtectedFields(t *testing.T) {
 	s := newHighlightTestServer(t)
-	before := historicalHighlightArchive(t, 1, "historical-cloud-revision")
-	if err := s.highlightSecrets.Put(context.Background(), "historical-cloud-revision", []byte("old-cloud-key")); err != nil {
+	if _, _, err := s.highlightManager().Save(context.Background(), highlight.DefaultConfig(), "sk-existing-center"); err != nil {
 		t.Fatal(err)
 	}
-	seedHighlightConfigJSON(t, s, before)
+	before := readHighlightConfigJSON(t, s)
 	for name, patch := range map[string]string{
 		"analysis chain":   `{"config":{"analysis_chain":"audio_text_v1"},"api_key":"new-cloud-key"}`,
 		"feature schema":   `{"config":{"audio_feature_schema":"other"},"api_key":"new-cloud-key"}`,

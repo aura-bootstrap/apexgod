@@ -13,25 +13,25 @@ import (
 func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	local := DefaultLocal()
 	two := 2
+	fastMode := true
 	local.HighlightOverride = HighlightLocalOverrideCfg{
-		MinHighlightsPerEpisode:  &two,
-		CandidateMaxSec:          15,
-		ScoringSelectionDisabled: true,
+		Quality: HighlightQualityOverrideCfg{MinHighlightsPerEpisode: &two, ScoringSelectionDisabled: &fastMode},
+		Window:  HighlightWindowOverrideCfg{CandidateMaxSec: 15},
 	}
 	local.HighlightExportOverride = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}}
 	core := DefaultCoreProfile()
-	core.Highlight.Analysis.MinHighlightsPerEpisode = 1
-	core.Highlight.Analysis.CandidateMaxSec = 120
-	core.Highlight.Analysis.CandidateWorkers = 4
+	core.Highlight.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode = 1
+	core.Highlight.HighlightAnalysisCfg.Window.CandidateMaxSec = 120
+	core.Highlight.HighlightAnalysisCfg.Quality.CandidateWorkers = 4
 	merged := MergeCore(local, core)
 	// 本地非零字段恒胜;未覆盖字段沿用服务器底值。
-	if merged.Highlight.Analysis.MinHighlightsPerEpisode != 2 || merged.Highlight.Analysis.CandidateMaxSec != 15 {
-		t.Fatalf("本地高光覆盖未恒胜: %+v", merged.Highlight.Analysis)
+	if merged.Highlight.Quality.MinHighlightsPerEpisode != 2 || merged.Highlight.Window.CandidateMaxSec != 15 {
+		t.Fatalf("本地高光覆盖未恒胜: %+v", merged.Highlight.HighlightAnalysisCfg)
 	}
-	if merged.Highlight.Analysis.CandidateWorkers != 4 || merged.Highlight.Analysis.CandidateMinSec != core.Highlight.Analysis.CandidateMinSec {
-		t.Fatalf("未覆盖字段应沿用服务器底值: %+v", merged.Highlight.Analysis)
+	if merged.Highlight.Quality.CandidateWorkers != 4 || merged.Highlight.Window.CandidateMinSec != core.Highlight.HighlightAnalysisCfg.Window.CandidateMinSec {
+		t.Fatalf("未覆盖字段应沿用服务器底值: %+v", merged.Highlight.HighlightAnalysisCfg)
 	}
-	if !merged.Highlight.Analysis.ScoringSelectionDisabled {
+	if !merged.Highlight.Quality.ScoringSelectionDisabled {
 		t.Fatal("本地评分开关覆盖丢失")
 	}
 	if merged.HighlightExportOverride == nil || merged.HighlightExportOverride.ExportDurationSeconds.Max != 15 {
@@ -49,7 +49,7 @@ func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("本地覆盖投影解码失败: %v", err)
 	}
-	if decoded.HighlightOverride.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.MinHighlightsPerEpisode != 2 || decoded.HighlightOverride.CandidateMaxSec != 15 || !decoded.HighlightOverride.ScoringSelectionDisabled {
+	if decoded.HighlightOverride.Quality.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.Quality.MinHighlightsPerEpisode != 2 || decoded.HighlightOverride.Window.CandidateMaxSec != 15 || decoded.HighlightOverride.Quality.ScoringSelectionDisabled == nil || !*decoded.HighlightOverride.Quality.ScoringSelectionDisabled {
 		t.Fatalf("覆盖子集往返丢失: %+v", decoded.HighlightOverride)
 	}
 	if decoded.HighlightExportOverride == nil || decoded.HighlightExportOverride.ExportDurationSeconds.Max != 15 {
@@ -75,9 +75,9 @@ func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
 		t.Fatal(err)
 	}
 	hl := obj["highlight"].(map[string]any)
-	hl["analysis"] = map[string]any{
-		"min_highlight_score":       0.1,
-		"min_completeness_score":    0.2,
+	hl["quality"] = map[string]any{
+		"min_highlight_score":        0.1,
+		"min_completeness_score":     0.2,
 		"min_highlights_per_episode": 2,
 	}
 	raw, err := json.Marshal(obj)
@@ -88,15 +88,15 @@ func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("含残留门槛覆盖的旧配置应可解码: %v", err)
 	}
-	if decoded.HighlightOverride.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.MinHighlightsPerEpisode != 2 {
+	if decoded.HighlightOverride.Quality.MinHighlightsPerEpisode == nil || *decoded.HighlightOverride.Quality.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("合法覆盖项丢失: %+v", decoded.HighlightOverride)
 	}
 	core := DefaultCoreProfile()
-	core.Highlight.Analysis.MinHighlightScore = 0.7
-	core.Highlight.Analysis.MinCompletenessScore = 0.8
+	core.Highlight.HighlightAnalysisCfg.Quality.MinHighlightScore = 0.7
+	core.Highlight.HighlightAnalysisCfg.Quality.MinCompletenessScore = 0.8
 	merged := MergeCore(decoded, core)
-	if merged.Highlight.Analysis.MinHighlightScore != 0.7 || merged.Highlight.Analysis.MinCompletenessScore != 0.8 {
-		t.Fatalf("门槛须恒用服务器值: %+v", merged.Highlight.Analysis)
+	if merged.Highlight.Quality.MinHighlightScore != 0.7 || merged.Highlight.Quality.MinCompletenessScore != 0.8 {
+		t.Fatalf("门槛须恒用服务器值: %+v", merged.Highlight.HighlightAnalysisCfg)
 	}
 	out, err := MarshalLocal(merged)
 	if err != nil {
@@ -107,30 +107,29 @@ func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
 	}
 }
 
-// 跳过评分开关由管理版下发，本地覆盖取或：服务器开启后本地关闭不撤销直裁，
-// 服务器关闭时本地开启仍恒胜；本地未覆盖不得把服务器值写进本地投影。
+// 快速模式本地覆盖与服务器值同路径:未设置时沿用服务器,显式 true/false 均恒胜;
+// 服务器值与未覆盖字段不得落进本地投影。
 func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {
-	for _, c := range []struct{ server, local, want bool }{
-		{false, false, false},
-		{true, false, true},
-		{false, true, true},
-		{true, true, true},
-	} {
+	for _, server := range []bool{false, true} {
 		core := DefaultCoreProfile()
-		core.Highlight.Analysis.ScoringSelectionDisabled = c.server
+		core.Highlight.Quality.ScoringSelectionDisabled = server
 		local := DefaultLocal()
-		local.HighlightOverride.ScoringSelectionDisabled = c.local
-		merged := MergeCore(local, core)
-		if merged.Highlight.Analysis.ScoringSelectionDisabled != c.want {
-			t.Fatalf("server=%v local=%v 应得 %v: %+v", c.server, c.local, c.want, merged.Highlight.Analysis)
+		if got := MergeCore(local, core).Highlight.Quality.ScoringSelectionDisabled; got != server {
+			t.Fatalf("未覆盖时应沿用服务器 %v,得到 %v", server, got)
 		}
-		if !c.local {
-			raw, err := MarshalLocal(merged)
-			if err != nil {
-				t.Fatal(err)
+		raw, err := MarshalLocal(MergeCore(local, core))
+		if err != nil || strings.Contains(string(raw), "scoring_selection_disabled") {
+			t.Fatalf("服务器值不得落盘: %s err=%v", raw, err)
+		}
+		for _, override := range []bool{false, true} {
+			local.HighlightOverride.Quality.ScoringSelectionDisabled = &override
+			merged := MergeCore(local, core)
+			if got := merged.Highlight.Quality.ScoringSelectionDisabled; got != override {
+				t.Fatalf("server=%v override=%v 得到 %v", server, override, got)
 			}
-			if strings.Contains(string(raw), "scoring_selection_disabled") {
-				t.Fatalf("服务器下发值泄漏到本地投影: %s", raw)
+			raw, err = MarshalLocal(merged)
+			if err != nil || !strings.Contains(string(raw), `"scoring_selection_disabled":`+map[bool]string{false: "false", true: "true"}[override]) {
+				t.Fatalf("显式覆盖 %v 未稀疏落盘: %s err=%v", override, raw, err)
 			}
 		}
 	}
@@ -183,29 +182,37 @@ func TestHighlightCoreMergeZeroizeAndStrictSchema(t *testing.T) {
 	local := DefaultLocal()
 	local.Highlight.Local.SceneThreshold = 0.42
 	core := DefaultCoreProfile()
-	core.Highlight.Analysis.CandidateWorkers = 4
-	core.Highlight.Analysis.CandidateTargetSec = 45
+	core.Highlight.HighlightAnalysisCfg.Quality.CandidateWorkers = 4
+	core.Highlight.HighlightAnalysisCfg.Window.CandidateTargetSec = 45
 	core.Highlight.Local.SceneThreshold = 0.9
+	core.Highlight.Export = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 20, Default: 20}}
 	merged := MergeCore(local, core)
-	if merged.Highlight.Local.SceneThreshold != local.Highlight.Local.SceneThreshold || merged.Highlight.Analysis.CandidateWorkers != 4 || merged.Highlight.Analysis.CandidateTargetSec != 45 {
+	if merged.Highlight.Local.SceneThreshold != local.Highlight.Local.SceneThreshold || merged.Highlight.Quality.CandidateWorkers != 4 || merged.Highlight.Window.CandidateTargetSec != 45 || merged.Highlight.Export == nil || merged.Highlight.Export.ExportDurationSeconds.Max != 20 {
 		t.Fatalf("高光合并域错误: %+v", merged.Highlight)
 	}
 	if merged.CoreEmpty() {
 		t.Fatal("服务器高光域应计入 CoreEmpty")
 	}
 	merged.ZeroizeCore()
-	if merged.Highlight.Local.SceneThreshold != local.Highlight.Local.SceneThreshold || !merged.Highlight.Analysis.IsZero() || !merged.CoreEmpty() {
+	if merged.Highlight.Local.SceneThreshold != local.Highlight.Local.SceneThreshold || !merged.Highlight.HighlightAnalysisCfg.IsZero() || merged.Highlight.Export != nil || !merged.CoreEmpty() {
 		t.Fatalf("ZeroizeCore 未正确分域: %+v", merged.Highlight)
 	}
 	raw, _ := MarshalLocal(merged)
-	if strings.Contains(string(raw), "candidate_workers") || strings.Contains(string(raw), "candidate_target_sec") {
+	if strings.Contains(string(raw), "candidate_workers") || strings.Contains(string(raw), "candidate_target_sec") || strings.Contains(string(raw), "export_duration_seconds") {
 		t.Fatalf("服务器公开执行参数写回本地: %s", raw)
 	}
 
 	serverJSON, _ := json.Marshal(core)
+	if err := RequireFullSchema(serverJSON); err != nil {
+		t.Fatalf("服务器嵌套 export 未通过完整 schema: %v", err)
+	}
+	var roundtrip CoreProfile
+	if err := json.Unmarshal(serverJSON, &roundtrip); err != nil || roundtrip.Highlight.Export == nil || roundtrip.Highlight.Export.ExportDurationSeconds != core.Highlight.Export.ExportDurationSeconds {
+		t.Fatalf("服务器 export 原路径往返丢失: %+v err=%v", roundtrip.Highlight.Export, err)
+	}
 	var object map[string]any
 	_ = json.Unmarshal(serverJSON, &object)
-	object["highlight"].(map[string]any)["analysis"].(map[string]any)["api_key"] = "must-not-survive"
+	object["highlight"].(map[string]any)["quality"].(map[string]any)["api_key"] = "must-not-survive"
 	serverJSON, _ = json.Marshal(object)
 	var decoded CoreProfile
 	if err := DecodeStrict(serverJSON, &decoded); err == nil || !strings.Contains(err.Error(), "api_key") || strings.Contains(err.Error(), "must-not-survive") {
@@ -224,22 +231,22 @@ func TestOldCoreProfileHighlightDefaults(t *testing.T) {
 	if err := DecodeStrict(raw, &decoded); err != nil {
 		t.Fatalf("旧 CoreProfile 缺省高光应升级: %v", err)
 	}
-	if decoded.Highlight.Analysis.CandidateWorkers != 2 || decoded.Highlight.Analysis.MinHighlightsPerEpisode != 1 {
+	if decoded.Highlight.Quality.CandidateWorkers != 2 || decoded.Highlight.Quality.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("高光默认未补齐: %+v", decoded.Highlight)
 	}
 
 	raw, _ = json.Marshal(core)
 	var withHighlight map[string]any
 	_ = json.Unmarshal(raw, &withHighlight)
-	analysis := withHighlight["highlight"].(map[string]any)["analysis"].(map[string]any)
-	delete(analysis, "min_highlights_per_episode")
+	quality := withHighlight["highlight"].(map[string]any)["quality"].(map[string]any)
+	delete(quality, "min_highlights_per_episode")
 	raw, _ = json.Marshal(withHighlight)
 	decoded = CoreProfile{}
 	if err := DecodeStrict(raw, &decoded); err != nil {
-		t.Fatalf("旧 CoreProfile 缺少每集保底字段时应升级: %v", err)
+		t.Fatalf("缺少每集保底字段的 CoreProfile 应可解码: %v", err)
 	}
-	if decoded.Highlight.Analysis.MinHighlightsPerEpisode != 1 {
-		t.Fatalf("每集最少高光数默认未补齐: %+v", decoded.Highlight.Analysis)
+	if decoded.Highlight.Quality.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("缺省每集保底不得被静默改写: %+v", decoded.Highlight.HighlightAnalysisCfg)
 	}
 }
 
@@ -249,14 +256,14 @@ func TestHighlightValidationFieldPaths(t *testing.T) {
 		mutate func(*Config)
 		field  string
 	}{
-		{"score", func(c *Config) { c.Highlight.Analysis.MinHighlightScore = 1.1 }, "highlight.analysis.min_highlight_score"},
-		{"candidate order", func(c *Config) { c.Highlight.Analysis.CandidateTargetSec = 10 }, "highlight.analysis.candidate_target_sec"},
-		{"workers", func(c *Config) { c.Highlight.Analysis.CandidateWorkers = 5 }, "highlight.analysis.candidate_workers"},
-		{"minimum negative", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = -1 }, "highlight.analysis.min_highlights_per_episode"},
-		{"minimum above range", func(c *Config) { c.Highlight.Analysis.MinHighlightsPerEpisode = 10000 }, "highlight.analysis.min_highlights_per_episode"},
+		{"score", func(c *Config) { c.Highlight.Quality.MinHighlightScore = 1.1 }, "highlight.quality.min_highlight_score"},
+		{"candidate order", func(c *Config) { c.Highlight.Window.CandidateTargetSec = 10 }, "highlight.window.candidate_target_sec"},
+		{"workers", func(c *Config) { c.Highlight.Quality.CandidateWorkers = 5 }, "highlight.quality.candidate_workers"},
+		{"minimum negative", func(c *Config) { c.Highlight.Quality.MinHighlightsPerEpisode = -1 }, "highlight.quality.min_highlights_per_episode"},
+		{"minimum above range", func(c *Config) { c.Highlight.Quality.MinHighlightsPerEpisode = 10000 }, "highlight.quality.min_highlights_per_episode"},
 		{"minimum exceeds maximum", func(c *Config) {
-			c.Highlight.Analysis.MinHighlightsPerEpisode = c.Highlight.Analysis.MaxHighlightsPerEpisode + 1
-		}, "highlight.analysis.min_highlights_per_episode"},
+			c.Highlight.Quality.MinHighlightsPerEpisode = c.Highlight.Quality.MaxHighlightsPerEpisode + 1
+		}, "highlight.quality.min_highlights_per_episode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := Default()
@@ -281,20 +288,20 @@ func TestHighlightOverrideEpisodeMinimumBounds(t *testing.T) {
 	}{
 		{name: "unset"},
 		{name: "explicit zero", set: true, minimum: 0},
-		{name: "negative", set: true, minimum: -1, wantField: "highlight.analysis.min_highlights_per_episode"},
-		{name: "above range", set: true, minimum: 10000, wantField: "highlight.analysis.min_highlights_per_episode"},
-		{name: "exceeds maximum", set: true, minimum: 4, maximum: 3, wantField: "highlight.analysis.min_highlights_per_episode"},
+		{name: "negative", set: true, minimum: -1, wantField: "highlight.quality.min_highlights_per_episode"},
+		{name: "above range", set: true, minimum: 10000, wantField: "highlight.quality.min_highlights_per_episode"},
+		{name: "exceeds maximum", set: true, minimum: 4, maximum: 3, wantField: "highlight.quality.min_highlights_per_episode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := Default()
 			if test.set {
 				minimum := test.minimum
-				cfg.HighlightOverride.MinHighlightsPerEpisode = &minimum
+				cfg.HighlightOverride.Quality.MinHighlightsPerEpisode = &minimum
 			}
-			cfg.HighlightOverride.MaxHighlightsPerEpisode = test.maximum
+			cfg.HighlightOverride.Quality.MaxHighlightsPerEpisode = test.maximum
 			errs := cfg.Validate()
 			if test.wantField == "" {
-				if hasField(errs, "highlight.analysis.min_highlights_per_episode") {
+				if hasField(errs, "highlight.quality.min_highlights_per_episode") {
 					t.Fatalf("合法保底覆盖被拒绝: %v", errs)
 				}
 				return
@@ -396,7 +403,7 @@ func TestHighlightExecutionSnapshotAndSecretLeakScan(t *testing.T) {
 		t.Fatalf("音频文本执行快照缺少每集保底字段: %s", updated)
 	}
 	execution, err := HighlightExecutionFromTask(updated)
-	if err != nil || execution == nil || execution.ConfigRef != saved.Ref() || execution.Analysis.CandidateWorkers != saved.Analysis.CandidateWorkers {
+	if err != nil || execution == nil || execution.ConfigRef != saved.Ref() || execution.Analysis.Quality.CandidateWorkers != saved.Quality.CandidateWorkers {
 		t.Fatalf("执行快照往返: %+v err=%v", execution, err)
 	}
 	if _, err := WithCenterHighlightExecution(updated, centerExecutionFixture(t)); err == nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/secret"
 	"fengshen-slicer/engine/internal/user/config"
 )
@@ -86,7 +87,7 @@ func TestURLPolicySaveProtection(t *testing.T) {
 		}
 	}
 	// 本机媒体设置的唯一真值源是 config.json highlight.local,高光配置入口只放调参项。
-	w := putHighlightPatch(s, `{"config":{"analysis":{"min_highlight_score":0.75}}}`)
+	w := putHighlightPatch(s, `{"config":{"quality":{"min_highlight_score":0.75}}}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("unrelated partial save: %d %s", w.Code, w.Body.String())
 	}
@@ -94,7 +95,7 @@ func TestURLPolicySaveProtection(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Config.Analysis.MinHighlightScore != 0.75 || envelope.Config.SecretRevision != saved.SecretRevision ||
+	if envelope.Config.Quality.MinHighlightScore != 0.75 || envelope.Config.SecretRevision != saved.SecretRevision ||
 		!envelope.APIKeySet || envelope.APIKey != "" || envelope.Config.Version != saved.Version+1 ||
 		envelope.ConfigRef == nil || envelope.ConfigRef.SHA256 != envelope.Config.Ref().SHA256 {
 		t.Fatalf("partial save: %+v", envelope)
@@ -176,7 +177,7 @@ func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testi
 		t.Fatal("快照闸门改写了历史云端档")
 	}
 	// 显式修订是唯一出路:身份收敛到内置常量,秘密修订原样保留。
-	w := putHighlightPatch(s, `{"config":{"analysis":{"min_highlight_score":0.75}}}`)
+	w := putHighlightPatch(s, `{"config":{"quality":{"min_highlight_score":0.75}}}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("显式修订: %d %s", w.Code, w.Body.String())
 	}
@@ -186,7 +187,7 @@ func TestURLPolicyHistoricalCloudArchiveIsReadOnlyUntilExplicitRevision(t *testi
 	}
 	if envelope.Config.Version != 10 || envelope.Config.ModelExecution != "center" || envelope.Config.ScoreRoute != "center" ||
 		envelope.Config.AnalysisChain != config.DefaultHighlightConfig().AnalysisChain ||
-		envelope.Config.Analysis.MinHighlightScore != 0.75 || envelope.Config.SecretRevision != "historical-cloud-revision" {
+		envelope.Config.Quality.MinHighlightScore != 0.75 || envelope.Config.SecretRevision != "historical-cloud-revision" {
 		t.Fatalf("显式修订未收敛到渠道常量: %+v", envelope.Config)
 	}
 	after := readHighlightConfigJSON(t, s)
@@ -319,7 +320,7 @@ func TestURLPolicyHistoricalSecretBytesAreImmutable(t *testing.T) {
 		{"cannot submit plaintext key", `{"api_key":"new-cloud-key"}`, http.StatusUnprocessableEntity},
 		{"cannot inject revision", `{"config":{"secret_revision":"injected-revision"}}`, http.StatusUnprocessableEntity},
 		{"cannot clear revision", `{"config":{"secret_revision":""}}`, http.StatusUnprocessableEntity},
-		{"unrelated partial save keeps secret", `{"config":{"analysis":{"min_highlight_score":0.75}}}`, http.StatusOK},
+		{"unrelated partial save keeps secret", `{"config":{"quality":{"min_highlight_score":0.75}}}`, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newHighlightTaskTestServer(t)
@@ -359,8 +360,8 @@ func TestURLPolicyHistoricalSecretBytesAreImmutable(t *testing.T) {
 				if saved.ModelExecution != "center" || saved.ScoreRoute != "center" {
 					t.Fatalf("历史身份未收敛为中心: %+v", saved)
 				}
-				if saved.Analysis.MinHighlightScore != 0.75 {
-					t.Fatalf("部分保存未生效: %+v", saved.Analysis)
+				if saved.Quality.MinHighlightScore != 0.75 {
+					t.Fatalf("部分保存未生效: %+v", saved.HighlightAnalysisCfg)
 				}
 				var envelope highlightConfigEnvelope
 				if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
@@ -381,5 +382,44 @@ func TestURLPolicyHistoricalSecretBytesAreImmutable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHighlightServerConfigReadsAuthorizationCoreNotLocalModel(t *testing.T) {
+	s := newHighlightTaskTestServer(t)
+	local := config.DefaultHighlightConfig()
+	local.Quality.MaxHighlightsPerEpisode = 3
+	local.Export = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 60, Default: 60}}
+	seedHighlightModel(t, s.highlightManager(), local)
+	before := readHighlightConfigJSON(t, s)
+
+	core := config.DefaultCoreProfile()
+	core.Highlight.Quality.MinHighlightsPerEpisode = 1
+	core.Highlight.Quality.MaxHighlightsPerEpisode = 20
+	core.Highlight.Quality.ScoringSelectionDisabled = true
+	core.Highlight.Export = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 20, Default: 20}}
+	reads := 0
+	s.highlightServerReader = func(_ context.Context, info json.RawMessage) (*config.CoreProfile, error) {
+		reads++
+		var taskInfo map[string]any
+		if err := json.Unmarshal(info, &taskInfo); err != nil || taskInfo["band"] != true || taskInfo["target"] != float64(1) || taskInfo["task_mode"] != "highlight" {
+			t.Fatalf("授权参数预览 task_info 错误: %s err=%v", info, err)
+		}
+		return core, nil
+	}
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/highlight-server-config", nil))
+	if w.Code != http.StatusOK || reads != 1 {
+		t.Fatalf("GET: %d reads=%d %s", w.Code, reads, w.Body.String())
+	}
+	var got config.HighlightCfg
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Quality.MaxHighlightsPerEpisode != 20 || !got.Quality.ScoringSelectionDisabled || got.Export == nil || got.Export.ExportDurationSeconds.Max != 20 {
+		t.Fatalf("未原路径返回服务器高光域: %+v", got)
+	}
+	if bytes.Contains(w.Body.Bytes(), []byte(`"version"`)) || bytes.Contains(w.Body.Bytes(), []byte(`"secret_revision"`)) || !bytes.Equal(before, readHighlightConfigJSON(t, s)) {
+		t.Fatalf("服务器视图混入或改写本机模型配置: %s", w.Body.String())
 	}
 }

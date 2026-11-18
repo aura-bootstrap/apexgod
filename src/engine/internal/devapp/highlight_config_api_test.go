@@ -210,7 +210,7 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 		t.Fatalf("unsafe snapshot: %s", task.ParamsJSON)
 	}
 	frozen := decodeCenterSnapshot(t, task.ParamsJSON)
-	if frozen.Export.PolicyRef != policy.PolicyRef || frozen.Analysis != saved.Analysis {
+	if frozen.Export.PolicyRef != policy.PolicyRef || frozen.Analysis != saved.HighlightAnalysisCfg {
 		t.Fatalf("frozen contract: %+v", frozen)
 	}
 	fromSnapshot, err := cfgFromTask(task)
@@ -220,7 +220,7 @@ func TestHighlightTaskCreateGatesAndFixedSnapshot(t *testing.T) {
 
 	// 全局调参推进版本后,已冻结任务快照逐字节不变。
 	edited := saved
-	edited.Analysis.MinHighlightScore = 0.42
+	edited.HighlightAnalysisCfg.Quality.MinHighlightScore = 0.42
 	editBody, _ := json.Marshal(highlightConfigEnvelope{Config: edited})
 	if w := putHighlightPatch(s, string(editBody)); w.Code != http.StatusOK {
 		t.Fatalf("global edit: %d %s", w.Code, w.Body.String())

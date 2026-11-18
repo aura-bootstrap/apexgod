@@ -47,28 +47,15 @@ func validUserHighlightConfig() HighlightConfig {
 
 func centerHighlightSnapshot(config HighlightConfig) HighlightExecutionSnapshot {
 	return HighlightExecutionSnapshot{
-		Local: config.Local, Analysis: config.Analysis,
+		Local: config.Local, Analysis: config.HighlightAnalysisCfg,
 		ConfigRef: config.Ref(), AnalysisChain: config.AnalysisChain,
 		AudioFeatureSchema: config.AudioFeatureSchema, PromptVersion: config.PromptVersion,
 		ModelExecution: config.ModelExecution, ScoreRoute: config.ScoreRoute,
 	}
 }
 
-// legacyUserCloudHighlightConfig 构造历史云端档案。cloud/highlight_api 与
-// scoring 子域已是只读 wire 字面量:枚举收敛为 center 单值后,这种身份只能来自
-// 升级前的落盘文件,不可运行,只供解码兼容与 fail-closed 回归。
-func legacyUserCloudHighlightConfig() legacyHighlightConfigWire {
-	config := legacyHighlightConfigDefaults()
-	config.ModelExecution = "cloud"
-	config.ScoreRoute = "highlight_api"
-	config.Scoring.Provider = "deepseek"
-	config.Scoring.BaseURL = "https://api.deepseek.com/v1"
-	config.Scoring.Model = "deepseek-chat"
-	config.SecretRevision = ""
-	return config
-}
 
-func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *testing.T) {
+func TestHighlightConfigDefaultOnlyForMissingFile(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	secrets := newCountingHighlightSecretStore()
@@ -81,23 +68,6 @@ func TestHighlightConfigDefaultOnlyForMissingFileAndLegacyCloudPreserved(t *test
 		t.Fatal("未保存的默认配置不得启动任务")
 	}
 
-	legacy := legacyHighlightConfigDefaults()
-	legacy.Version = 7
-	legacy.Scoring.Model = "legacy-cloud-model"
-	writeHighlightArchive(t, root, legacy)
-	loaded, set, err := manager.Load(ctx)
-	if err != nil || set || loaded.Version != 7 || loaded.ModelExecution != "cloud" || loaded.ScoreRoute != "highlight_api" {
-		t.Fatalf("已有 cloud 被迁移或丢失: %+v set=%t err=%v", loaded, set, err)
-	}
-	if err := loaded.Validate(); err == nil {
-		t.Fatal("历史云端身份仍可运行")
-	}
-	if _, err := manager.Snapshot(ctx); err == nil || !strings.Contains(err.Error(), "旧视觉配置") {
-		t.Fatalf("legacy 当前配置不得用于新任务: %v", err)
-	}
-	if secrets.puts != 0 || secrets.gets != 0 || secrets.status != 0 {
-		t.Fatalf("读取云端配置触碰了本机秘密: %+v", secrets)
-	}
 }
 
 func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.T) {
@@ -130,7 +100,7 @@ func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.
 		t.Fatal("本地导出覆盖进入 canonical SHA-256")
 	}
 	analysisChanged := second
-	analysisChanged.Analysis.CandidateTargetSec = 14
+	analysisChanged.Window.CandidateTargetSec = 14
 	if second.Ref().SHA256 == analysisChanged.Ref().SHA256 {
 		t.Fatal("公开执行参数变化未改变 canonical SHA-256")
 	}
@@ -167,13 +137,13 @@ func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.
 	}
 
 	global := second
-	global.Analysis.CandidateTargetSec = 14
+	global.Window.CandidateTargetSec = 14
 	third, set, err := manager.Save(ctx, global, "sk-new-global")
 	if err != nil || !set || third.Version != 3 || third.SecretRevision == second.SecretRevision {
 		t.Fatalf("全局轮换保存失败: %+v set=%t err=%v", third, set, err)
 	}
 	// 续跑身份固定在快照里:全局轮换既不改快照的公开参数,也不改其秘密修订。
-	if snapshot.Analysis != second.Analysis || snapshot.ConfigRef.SecretRevision != second.SecretRevision {
+	if snapshot.Analysis != second.HighlightAnalysisCfg || snapshot.ConfigRef.SecretRevision != second.SecretRevision {
 		t.Fatalf("续跑参数/revision 被全局轮换污染: %+v", snapshot)
 	}
 	if snapshot.ModelConfig().SecretRevision != second.SecretRevision {
@@ -194,38 +164,6 @@ func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.
 	}
 }
 
-func TestLegacyCloudArchiveLoadsWithoutDeviceSecretAndSaveRejects(t *testing.T) {
-	ctx := context.Background()
-	secrets := newCountingHighlightSecretStore()
-	root := t.TempDir()
-	manager := NewHighlightConfigManager(root, secrets)
-	cloud := legacyUserCloudHighlightConfig()
-	// 云端档只以历史档案形式存在:落盘构造,保存入口已收敛中心身份。
-	cloud.Version = 1
-	writeHighlightArchive(t, root, cloud)
-	saved, err := manager.LoadPublic()
-	if err != nil || saved.Version != 1 || saved.SecretRevision != "" {
-		t.Fatalf("云端历史档读取失败: %+v err=%v", saved, err)
-	}
-	if secrets.puts != 0 || secrets.gets != 0 || secrets.status != 0 {
-		t.Fatalf("云端历史档读取触碰本机秘密: puts=%d gets=%d status=%d", secrets.puts, secrets.gets, secrets.status)
-	}
-	if err := saved.Validate(); err == nil {
-		t.Fatal("历史云端身份仍可表达")
-	}
-	// 历史档原样回存必须被拒:链不是音频文本,身份不是中心。
-	if _, _, err := manager.Save(ctx, saved, "sk-must-not-write"); err == nil {
-		t.Fatal("历史云端档被静默保存")
-	}
-	if secrets.puts != 0 {
-		t.Fatalf("拒绝前写入了秘密: puts=%d", secrets.puts)
-	}
-	// 显式保存音频文本档才收敛到中心身份。
-	converged, set, err := manager.Save(ctx, validUserHighlightConfig(), "sk-center-after-revision")
-	if err != nil || !set || converged.ModelExecution != string(domain.ModelExecutionCenter) || converged.ScoreRoute != string(domain.ScoreRouteCenter) {
-		t.Fatalf("显式保存未收敛中心身份: %+v set=%t err=%v", converged, set, err)
-	}
-}
 
 func TestHighlightExecutionRejectsAmbiguousAndNonCenterRoutes(t *testing.T) {
 	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)
@@ -317,7 +255,7 @@ func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
 
 func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
 	base := validUserHighlightConfig()
-	if base.Analysis.ScoringSelectionDisabled {
+	if base.Quality.ScoringSelectionDisabled {
 		t.Fatal("默认配置应开启评分选择(反向开关零值)")
 	}
 	baseHash := base.Ref().SHA256
@@ -330,7 +268,7 @@ func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
 	}
 
 	explicit := base
-	explicit.Analysis.ScoringSelectionDisabled = false
+	explicit.Quality.ScoringSelectionDisabled = false
 	explicitBytes, err := json.Marshal(explicit)
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +281,7 @@ func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
 	}
 
 	disabled := base
-	disabled.Analysis.ScoringSelectionDisabled = true
+	disabled.Quality.ScoringSelectionDisabled = true
 	if disabled.Ref().SHA256 == baseHash {
 		t.Fatal("关闭评分选择未改变公开执行身份哈希")
 	}
@@ -355,7 +293,7 @@ func TestHighlightScoringSelectionDisabledRefStability(t *testing.T) {
 		t.Fatalf("true 开关未进入线协议: %s", disabledBytes)
 	}
 	var decoded HighlightConfig
-	if err := json.Unmarshal(disabledBytes, &decoded); err != nil || !decoded.Analysis.ScoringSelectionDisabled {
-		t.Fatalf("评分选择开关 JSON 往返丢失: %+v err=%v", decoded.Analysis, err)
+	if err := json.Unmarshal(disabledBytes, &decoded); err != nil || !decoded.Quality.ScoringSelectionDisabled {
+		t.Fatalf("评分选择开关 JSON 往返丢失: %+v err=%v", decoded.HighlightAnalysisCfg, err)
 	}
 }

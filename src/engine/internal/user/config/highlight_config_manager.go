@@ -35,17 +35,6 @@ func NewHighlightConfigManager(dataRoot string, secrets secret.Store) *Highlight
 	}
 }
 
-func highlightConfigDefaultsForStoredJSON(data []byte) legacyHighlightConfigWire {
-	config := legacyHighlightConfigDefaults()
-	var identity struct {
-		AnalysisChain string `json:"analysis_chain"`
-	}
-	if json.Unmarshal(data, &identity) == nil && domain.IsAudioTextAnalysis(domain.AnalysisChain(identity.AnalysisChain)) {
-		config.Analysis.MinHighlightsPerEpisode = 1
-	}
-	return config
-}
-
 func (m *HighlightConfigManager) Path() string { return m.path }
 
 // localEnv 读取 config.json 的本机高光环境与成片时长覆盖。读取失败回落代码默认，
@@ -90,7 +79,7 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	if err != nil {
 		return HighlightConfig{}, err
 	}
-	archived := highlightConfigDefaultsForStoredJSON(data)
+	archived := HighlightConfig{Local: DefaultHighlightLocal()}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&archived); err != nil {
@@ -100,11 +89,8 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	if err := d.Decode(&extra); err != io.EOF {
 		return HighlightConfig{}, fmt.Errorf("高光配置包含多个 JSON 值")
 	}
-	// 历史档逐字解码后投影到当前 schema:已删的 scoring/local_vision/whisper
-	// 子域整体丢弃,存储键与档案字节都不被改写。
-	migrated := archived.live()
-	foldArchiveLocalEnv(cfg, migrated)
-	stored := migrated
+	foldArchiveLocalEnv(cfg, archived)
+	stored := archived
 	stored.Local = HighlightLocalCfg{}
 	stored.Export = nil
 	cfg.HighlightModel = &stored
@@ -161,8 +147,8 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 	}
 	probe := DefaultHighlightConfig()
 	probe.Local, probe.Export = old.Local, old.Export
-	if old.Analysis != incoming.Analysis {
-		probe.Analysis = incoming.Analysis
+	if old.HighlightAnalysisCfg != incoming.HighlightAnalysisCfg {
+		probe.HighlightAnalysisCfg = incoming.HighlightAnalysisCfg
 		probe.AnalysisChain = incoming.AnalysisChain
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
@@ -170,7 +156,7 @@ func (m *HighlightConfigManager) SaveIndependentSettings(incoming HighlightConfi
 	if err := probe.Validate(); err != nil {
 		return HighlightConfig{}, err
 	}
-	old.Analysis = incoming.Analysis
+	old.HighlightAnalysisCfg = incoming.HighlightAnalysisCfg
 	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
 	// 执行身份是代码常量,不接受请求改写,也不再存在翻档重置。
 	old.ModelExecution, old.ScoreRoute = string(domain.ModelExecutionCenter), string(domain.ScoreRouteCenter)

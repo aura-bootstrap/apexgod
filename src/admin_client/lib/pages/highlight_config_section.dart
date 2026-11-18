@@ -257,7 +257,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         FieldKind.bool,
         caption: '开启快速模式，产出更快；关闭快速模式，质量更高。',
         hint: '开启后每个候选窗口直裁当高光，跳过质量门槛；总目标、每集上限与去重仍生效。'
-            '用户版本地开关只能再强制开启，不能撤销此处开启。',
+            '用户版可显式覆盖此开关；未覆盖时沿用此处设置。',
       ),
       child: Row(children: [
         Switch(

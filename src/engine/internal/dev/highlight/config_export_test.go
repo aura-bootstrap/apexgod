@@ -108,34 +108,34 @@ func TestExportHashStabilityAndSnapshotNormalization(t *testing.T) {
 func TestAnalysisDefaultsAlignAdminTable(t *testing.T) {
 	// 权威表：admin highlight_params.dart / billing params_defaults.json。
 	legacy := LegacyAnalysisDefaults()
-	if legacy.MinHighlightScore != 0.60 || legacy.MinCompletenessScore != 0.70 ||
-		legacy.CandidateMinSec != 10 || legacy.CandidateTargetSec != 12 || legacy.CandidateMaxSec != 15 ||
-		legacy.LongShotStepSec != 10 || legacy.MinCandidateStartGapSec != 5 ||
-		legacy.MaxHighlightsPerEpisode != 5 || legacy.MinHighlightsPerEpisode != 1 || legacy.CandidateWorkers != 2 {
+	if legacy.Quality.MinHighlightScore != 0.60 || legacy.Quality.MinCompletenessScore != 0.70 ||
+		legacy.Window.CandidateMinSec != 10 || legacy.Window.CandidateTargetSec != 12 || legacy.Window.CandidateMaxSec != 15 ||
+		legacy.Window.LongShotStepSec != 10 || legacy.Window.MinCandidateStartGapSec != 5 ||
+		legacy.Quality.MaxHighlightsPerEpisode != 5 || legacy.Quality.MinHighlightsPerEpisode != 1 || legacy.Quality.CandidateWorkers != 2 {
 		t.Fatalf("legacy 候选默认值未对齐管理版: %+v", legacy)
 	}
-	if legacy.StatementPauseSec != 0.6 || legacy.MaxContextExpansionSec != 8 || legacy.MaxEventDurationSec != 136 ||
-		legacy.MaxLeadSec != 0.12 || legacy.MaxTrailSec != 0.20 ||
-		legacy.MinMeanWordProbability != 0.5 || legacy.MinBoundaryWordProbability != 0.35 || legacy.DuplicateOverlapRatio != 0.5 {
+	if legacy.Window.StatementPauseSec != 0.6 || legacy.Window.MaxContextExpansionSec != 8 || legacy.Window.MaxEventDurationSec != 136 ||
+		legacy.Window.MaxLeadSec != 0.12 || legacy.Window.MaxTrailSec != 0.20 ||
+		legacy.Window.MinMeanWordProbability != 0.5 || legacy.Window.MinBoundaryWordProbability != 0.35 || legacy.Window.DuplicateOverlapRatio != 0.5 {
 		t.Fatalf("legacy 安全边界默认值漂移: %+v", legacy)
 	}
 	// legacy 链不携带流式字段（零值 + omitempty 保旧哈希）。
-	if legacy.StreamWindowSec != 0 || legacy.StreamStableRounds != 0 || legacy.VADNoiseFloorPercentile != 0 || legacy.MaxCandidatesPerEpisode != 0 {
+	if legacy.Stream.StreamWindowSec != 0 || legacy.Stream.StreamStableRounds != 0 || legacy.LocalAudio.VADNoiseFloorPercentile != 0 || legacy.Quality.MaxCandidatesPerEpisode != 0 {
 		t.Fatalf("legacy 默认值携带流式字段: %+v", legacy)
 	}
 	stream := StreamAnalysisDefaults()
-	if stream.MinHighlightScore != 0.60 || stream.MinCompletenessScore != 0.70 || stream.MaxHighlightsPerEpisode != 5 ||
-		stream.CandidateMinSec != 10 || stream.CandidateTargetSec != 12 || stream.CandidateMaxSec != 15 {
+	if stream.Quality.MinHighlightScore != 0.60 || stream.Quality.MinCompletenessScore != 0.70 || stream.Quality.MaxHighlightsPerEpisode != 5 ||
+		stream.Window.CandidateMinSec != 10 || stream.Window.CandidateTargetSec != 12 || stream.Window.CandidateMaxSec != 15 {
 		t.Fatalf("流式默认值未继承管理版候选表: %+v", stream)
 	}
-	if stream.StreamWindowSec != 30 || stream.StreamStepSec != 2 || stream.StreamStableRounds != 2 ||
-		stream.StreamTimestampToleranceSec != 0.20 || stream.StreamFinalizeDelaySec != 2 || stream.MaxCandidatesPerEpisode != 0 {
+	if stream.Stream.StreamWindowSec != 30 || stream.Stream.StreamStepSec != 2 || stream.Stream.StreamStableRounds != 2 ||
+		stream.Stream.StreamTimestampToleranceSec != 0.20 || stream.Stream.StreamFinalizeDelaySec != 2 || stream.Quality.MaxCandidatesPerEpisode != 0 {
 		t.Fatalf("流式窗口默认值漂移: %+v", stream)
 	}
 	// 新默认值必须通过各自链的完整校验。
 	batch := DefaultConfig()
 	batch.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	batch.Analysis = legacy
+	batch.HighlightAnalysisCfg = legacy
 	if err := batch.Validate(); err != nil {
 		t.Fatalf("管理版 legacy 默认值未通过批处理链校验: %v", err)
 	}

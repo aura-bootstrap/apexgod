@@ -29,7 +29,7 @@ void main() {
     expect(legacy.toJson().containsKey('scoring'), isFalse);
     expect(legacy.toJson().containsKey('local_vision'), isFalse);
 
-    // 整集批处理链同样须显式修订,读取不静默迁移(保旧 Ref 哈希)。
+    // 整集批处理链同样须显式修订,读取不静默迁移。
     final batch =
         HighlightConfig.fromJson(const {'version': 5, 'analysis_chain': 'audio_text_v1'});
     expect(batch.isLegacy, isFalse);
@@ -40,7 +40,7 @@ void main() {
     const wire = {
       'version': 7,
       'local': {'subtitle_enabled': false, 'scene_threshold': 0.4},
-      'analysis': {'candidate_workers': 3, 'min_highlights_per_episode': 0},
+      'quality': {'candidate_workers': 3, 'min_highlights_per_episode': 0},
       'export': {
         'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
       },
@@ -53,13 +53,9 @@ void main() {
     };
     expect(HighlightConfig.fromJson(wire).toJson(),
         trad.HighlightConfig.fromJson(wire).toJson());
-    expect(HighlightConfig.fromJson(wire).publicReferenceJson(),
-        trad.HighlightConfig.fromJson(wire).publicReferenceJson());
-    expect(HighlightConfig.fromJson(wire).publicSHA256,
-        trad.HighlightConfig.fromJson(wire).publicSHA256);
   });
 
-  test('公开版本哈希只投影链路身份与两个本机开关,秘密与模型字段不参与', () {
+  test('原始配置无损往返,秘密字段不复活,响应只消费配置与密钥存在标记', () {
     final base = HighlightConfig.fromJson({
       'version': 7,
       'local': {
@@ -71,7 +67,7 @@ void main() {
         'vad_model_path': r'W:\private\vad.bin',
         'whisper_threads': 4,
       },
-      'analysis': {'candidate_workers': 2},
+      'quality': {'candidate_workers': 2},
       'scoring': {
         'provider': 'local',
         'base_url': 'http://127.0.0.1:11434/v1',
@@ -87,37 +83,19 @@ void main() {
       'model_execution': 'local',
       'score_route': 'loopback',
     });
-    final projected = base.publicReferenceJson();
-    expect(projected['local'], {'subtitle_enabled': true, 'scene_threshold': 0.3});
-    expect(projected.containsKey('scoring'), isFalse);
-    expect(projected.containsKey('local_vision'), isFalse);
-    expect(projected['model_execution'], 'center');
-    expect(projected['score_route'], 'center');
-    expect(projected['secret_revision'], isEmpty);
-    expect(projected.toString(), isNot(contains('private')));
-    expect(projected.toString(), isNot(contains('secret-revision')));
-    expect(projected.toString(), isNot(contains('11434')));
-    expect(base.publicSHA256, matches(RegExp(r'^[0-9a-f]{64}$')));
-
-    // 历史本机路径与秘密修订变化不改公开哈希:它们已不在投影面内。
-    final changed = HighlightConfig.fromJson({
-      ...base.toJson(),
-      'local': {
-        ...base.local,
-        'transcript_cache_dir': r'D:\other-cache',
-        'whisper_cli_path': r'D:\other\whisper.exe',
-      },
-      'secret_revision': 'secret-revision-b',
-    });
-    expect(base.publicSHA256, changed.publicSHA256);
+    expect(base.toJson()['local'], base.local);
+    expect(base.toJson()['quality'], base.quality);
+    expect(base.toJson().containsKey('scoring'), isFalse);
+    expect(base.toJson().containsKey('local_vision'), isFalse);
+    expect(base.toJson()['model_execution'], 'center');
+    expect(base.toJson()['score_route'], 'center');
 
     final response = HighlightConfigResponse.fromJson({
       'config': base.toJson(),
       'api_key_set': true,
-      'config_ref': {'sha256': 'b' * 64},
     });
     expect(response.apiKeySet, isTrue);
-    expect(response.publicSHA256, 'b' * 64);
+    expect(response.config.toJson(), base.toJson());
   });
 
   test('分类中文诊断不泄露 Key、台词、提示词或模型原始响应', () {
@@ -196,52 +174,25 @@ void main() {
     }
   });
 
-  test('公开投影覆盖 38 个分析键,omitempty 零值省略且导出域随快照投影', () {
-    const fresh = HighlightConfig();
-    final projected = fresh.publicReferenceJson();
-    final analysis = projected['analysis'] as Map<String, dynamic>;
-    // 候选 min/target/max 三键已随导出区间接管移除;余 38 键中
-    // max_candidates_per_episode 默认 0 按 omitempty 省略,min_highlights_per_episode 默认 1 保留。
-    expect(analysis.length, 37);
-    expect(analysis.containsKey('max_candidates_per_episode'), isFalse);
-    expect(analysis['min_highlights_per_episode'], 1);
-    expect(analysis['min_highlight_score'], 0.60);
-    expect(analysis['max_highlights_per_episode'], 5);
-    expect(analysis['stream_window_sec'], 30);
-    expect(analysis['overlap_min_confidence'], 0.60);
-    expect(projected.containsKey('export'), isFalse);
-
-    final withExport = fresh.copyWith(export: const {
-      'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
-    });
-    final exportRef =
-        withExport.publicReferenceJson()['export'] as Map<String, dynamic>;
-    expect(exportRef['export_duration_seconds'],
-        {'min': 5, 'max': 30, 'default': 30});
-    expect(withExport.toJson()['export'], withExport.export);
-    expect(
-      HighlightConfig.fromJson(withExport.toJson()).export,
-      withExport.export,
+  test('四分组原始 JSON 直读直写,显式零值与导出域完整保留', () {
+    const fresh = HighlightConfig(
+      quality: {
+        'min_highlights_per_episode': 0,
+        'max_candidates_per_episode': 0,
+      },
+      window: {'candidate_target_sec': 60},
+      stream: {'stream_window_sec': 0},
+      localAudio: {'vad_enter_frames': 0},
+      export: {
+        'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
+      },
     );
-
-    // 扩展键显式零值仍省略;每集保底 0 是合法值(不保底),音频文本链必须保留,
-    // 与后端 MarshalJSON 的 canonical 投影一致。
-    final zeroed = fresh.copyWith(analysis: const {
-      'min_highlights_per_episode': 0,
-      'stream_window_sec': 0,
-      'max_candidates_per_episode': 4,
-    });
-    final zeroedAnalysis =
-        zeroed.publicReferenceJson()['analysis'] as Map<String, dynamic>;
-    expect(zeroedAnalysis['min_highlights_per_episode'], 0);
-    expect(zeroedAnalysis.containsKey('stream_window_sec'), isFalse);
-    expect(zeroedAnalysis['max_candidates_per_episode'], 4);
-    expect(zeroedAnalysis.length, 37);
-
-    // 旧视觉链沿用零值省略:保底 0 不进投影,历史档身份不漂移。
-    final legacyZeroed = zeroed.copyWith(analysisChain: '');
-    final legacyAnalysis =
-        legacyZeroed.publicReferenceJson()['analysis'] as Map<String, dynamic>;
-    expect(legacyAnalysis.containsKey('min_highlights_per_episode'), isFalse);
+    final json = fresh.toJson();
+    expect(json['quality'], fresh.quality);
+    expect(json['window'], fresh.window);
+    expect(json['stream'], fresh.stream);
+    expect(json['local_audio'], fresh.localAudio);
+    expect(json['export'], fresh.export);
+    expect(HighlightConfig.fromJson(json).toJson(), json);
   });
 }

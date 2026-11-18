@@ -30,14 +30,14 @@ func readManagerConfig(t *testing.T, m *ConfigManager) []byte {
 	return cfg.Highlight
 }
 
-// 每集保底 0(不保底)必须穿过落盘与回读:decodeStored 按"缺项=旧档"补 1,
-// 序列化一旦省略显式 0,用户设的不保底就被静默改回保底 1。
+// 每集保底 0(不保底)必须穿过落盘与回读:quality.min_highlights_per_episode
+// 不带 omitempty,序列化一旦省略显式 0,用户设的不保底就被静默改回保底 1。
 func TestZeroEpisodeMinimumSurvivesStoredRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	for _, base := range []Config{validStreamTestConfig(), savedAudioTextV1TestConfig()} {
 		t.Run(base.AnalysisChain, func(t *testing.T) {
 			manager := NewConfigManager(t.TempDir(), NewMemorySecretStore())
-			base.Analysis.MinHighlightsPerEpisode = 0
+			base.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode = 0
 			if err := base.Validate(); err != nil {
 				t.Fatalf("保底 0 被校验拒绝: %v", err)
 			}
@@ -53,8 +53,8 @@ func TestZeroEpisodeMinimumSurvivesStoredRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if loaded.Analysis.MinHighlightsPerEpisode != 0 {
-				t.Fatalf("回读把保底 0 补成 %d", loaded.Analysis.MinHighlightsPerEpisode)
+			if loaded.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode != 0 {
+				t.Fatalf("回读把保底 0 补成 %d", loaded.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode)
 			}
 			if loaded.Ref() != base.Ref() {
 				t.Fatalf("保底 0 的公开身份漂移:\n got=%+v\nwant=%+v", loaded.Ref(), base.Ref())

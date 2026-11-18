@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"fengshen-slicer/engine/highlight/analysis"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
@@ -86,7 +87,7 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	summary := domain.NewAnalysisSummary(0, snapshot.Analysis.MinHighlightScore, snapshot.Analysis.MinCompletenessScore)
+	summary := domain.NewAnalysisSummary(0, snapshot.HighlightAnalysisCfg.Quality.MinHighlightScore, snapshot.HighlightAnalysisCfg.Quality.MinCompletenessScore)
 	if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +137,13 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 }
 
 // TestDevelopmentStreamProjectionHelpers 验证冻结任务快照中的流式参数经
-// developmentStreamOptions / developmentAudioAnalysisOptions 投影为任务
+// testDevelopmentStreamOptions / testDevelopmentAudioAnalysisOptions 投影为任务
 // 10/11 可直接消费的入参：默认投影通过各自 Validate，显式数值（含合法零值）
 // 逐字段原样保留，legacy 链投影保持零值。
 func TestDevelopmentStreamProjectionHelpers(t *testing.T) {
 	analysis := localhighlight.StreamAnalysisDefaults()
 
-	options := developmentStreamOptions(analysis)
+	options := testDevelopmentStreamOptions(analysis)
 	want := transcript.StreamOptions{
 		WindowSec: 30, StepSec: 2, StableRounds: 2,
 		TimestampToleranceSec: 0.20, FinalizeDelaySec: 2,
@@ -155,12 +156,12 @@ func TestDevelopmentStreamProjectionHelpers(t *testing.T) {
 	}
 
 	custom := analysis
-	custom.StreamWindowSec = 45
-	custom.StreamStepSec = 3
-	custom.StreamStableRounds = 4
-	custom.StreamTimestampToleranceSec = 0
-	custom.StreamFinalizeDelaySec = 0
-	options = developmentStreamOptions(custom)
+	custom.Stream.StreamWindowSec = 45
+	custom.Stream.StreamStepSec = 3
+	custom.Stream.StreamStableRounds = 4
+	custom.Stream.StreamTimestampToleranceSec = 0
+	custom.Stream.StreamFinalizeDelaySec = 0
+	options = testDevelopmentStreamOptions(custom)
 	if options.WindowSec != 45 || options.StepSec != 3 || options.StableRounds != 4 ||
 		options.TimestampToleranceSec != 0 || options.FinalizeDelaySec != 0 {
 		t.Fatalf("显式流式参数（含零值）未被原样投影: %+v", options)
@@ -169,7 +170,7 @@ func TestDevelopmentStreamProjectionHelpers(t *testing.T) {
 		t.Fatalf("含零容差/零延迟的流式参数应通过校验: %v", err)
 	}
 
-	projected := developmentAudioAnalysisOptions(analysis)
+	projected := testDevelopmentAudioAnalysisOptions(analysis)
 	if err := projected.Validate(); err != nil {
 		t.Fatalf("投影的 AnalysisOptions 应通过音频校验: %v", err)
 	}
@@ -193,14 +194,64 @@ func TestDevelopmentStreamProjectionHelpers(t *testing.T) {
 	// legacy 链的流式字段全为零：投影必须保持零值，audio 的零值语义会选择
 	// 默认分析行为，任务 10/11 不会在批处理链上读到伪造的流式参数。
 	legacyAnalysis := localhighlight.LegacyAnalysisDefaults()
-	if got := developmentStreamOptions(legacyAnalysis); got != (transcript.StreamOptions{}) {
+	if got := testDevelopmentStreamOptions(legacyAnalysis); got != (transcript.StreamOptions{}) {
 		t.Fatalf("legacy 配置的流式窗口投影必须为零值: %+v", got)
 	}
-	legacy := developmentAudioAnalysisOptions(legacyAnalysis)
+	legacy := testDevelopmentAudioAnalysisOptions(legacyAnalysis)
 	if legacy != (audio.AnalysisOptions{}) {
 		t.Fatalf("legacy 配置的音频分析投影必须为零值: %+v", legacy)
 	}
 	if legacy.WithDefaults() != audio.DefaultAnalysisOptions() {
 		t.Fatalf("零值投影应回退到默认分析选项")
+	}
+}
+
+func testDevelopmentAnalysisOptions(c localhighlight.HighlightAnalysisCfg) analysis.Options {
+	w := c.Window
+	return analysis.Options{
+		CandidateMinSec: w.CandidateMinSec, CandidateTargetSec: w.CandidateTargetSec,
+		CandidateMaxSec: w.CandidateMaxSec, LongShotStepSec: w.LongShotStepSec,
+		MinCandidateStartGapSec: w.MinCandidateStartGapSec, StatementPauseSec: w.StatementPauseSec,
+		MaxContextExpansionSec: w.MaxContextExpansionSec, MaxEventDurationSec: w.MaxEventDurationSec,
+		MaxLeadSec: w.MaxLeadSec, MaxTrailSec: w.MaxTrailSec,
+		MinMeanWordProbability:     w.MinMeanWordProbability,
+		MinBoundaryWordProbability: w.MinBoundaryWordProbability,
+		DuplicateOverlapRatio:      w.DuplicateOverlapRatio,
+	}
+}
+
+func testDevelopmentStreamOptions(c localhighlight.HighlightAnalysisCfg) transcript.StreamOptions {
+	s := c.Stream
+	return transcript.StreamOptions{
+		WindowSec: s.StreamWindowSec, StepSec: s.StreamStepSec,
+		StableRounds: s.StreamStableRounds, TimestampToleranceSec: s.StreamTimestampToleranceSec,
+		FinalizeDelaySec: s.StreamFinalizeDelaySec,
+	}
+}
+
+func testDevelopmentAudioAnalysisOptions(c localhighlight.HighlightAnalysisCfg) audio.AnalysisOptions {
+	la := c.LocalAudio
+	return audio.AnalysisOptions{
+		VAD: audio.VADOptions{
+			NoiseFloorPercentile: la.VADNoiseFloorPercentile,
+			EnterOffsetDB:        la.VADEnterOffsetDB,
+			ExitOffsetDB:         la.VADExitOffsetDB,
+			AbsoluteEnterDBFS:    la.VADAbsoluteEnterDBFS,
+			AbsoluteExitDBFS:     la.VADAbsoluteExitDBFS,
+			EnterFrames:          la.VADEnterFrames,
+			ExitFrames:           la.VADExitFrames,
+			MinSpeechDurationSec: la.VADMinSpeechDurationSec,
+			MergeSpeechGapSec:    la.VADMergeSpeechGapSec,
+			PauseThresholdSec:    la.VADPauseThresholdSec,
+		},
+		Pitch: audio.PitchOptions{
+			MinHz: la.PitchMinHz, MaxHz: la.PitchMaxHz,
+			MinRMS: la.PitchMinRMS, MinConfidence: la.PitchMinConfidence,
+			MaxZeroCrossingRate: la.PitchMaxZeroCrossingRate,
+		},
+		Overlap: audio.ConservativeOverlapDetector{
+			MinConsecutiveFrames: la.OverlapMinConsecutiveFrames,
+			MinConfidence:        la.OverlapMinConfidence,
+		},
 	}
 }

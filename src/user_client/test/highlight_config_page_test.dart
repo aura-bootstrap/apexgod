@@ -15,7 +15,20 @@ import 'package:fengshen_user_client/theme.dart';
 /// 配置 UI,已从本页移除;编辑只写 config.json 本地覆盖域,不再触碰 highlight-config 档案。
 class _HighlightPageClient extends EngineClient {
   int configWrites = 0;
+  int serverReads = 0;
   Map<String, dynamic>? lastConfig;
+  HighlightConfig serverConfig = const HighlightConfig();
+
+  @override
+  Future<HighlightConfig> highlightServerConfig() async {
+    serverReads++;
+    return serverConfig;
+  }
+
+  @override
+  Future<HighlightConfigResponse> highlightConfig() async {
+    throw StateError('服务器初始值不得读取本机高光模型配置');
+  }
 
   @override
   Future<void> putConfig(Map<String, dynamic> config) async {
@@ -112,7 +125,7 @@ void main() {
           'whisper_threads': 4,
           'scene_threshold': 0.3,
         },
-        'analysis': {'max_highlights_per_episode': 5},
+        'quality': {'max_highlights_per_episode': 5},
       },
     }));
     final page = configPages.firstWhere((p) => p.navId == 'highlight');
@@ -142,11 +155,11 @@ void main() {
 
     expect(client.configWrites, greaterThan(0));
     final cfg = client.lastConfig!;
-    expect(getPath(cfg, 'highlight.analysis.min_highlights_per_episode'), 2);
+    expect(getPath(cfg, 'highlight.quality.min_highlights_per_episode'), 2);
     expect(getPath(cfg, 'highlight.export.export_duration_seconds'),
         {'min': 5, 'max': 20, 'default': 20});
     // 同域未编辑项与本机 local 字段字节不动(稀疏覆盖只改显式编辑项)。
-    expect(getPath(cfg, 'highlight.analysis.max_highlights_per_episode'), 5);
+    expect(getPath(cfg, 'highlight.quality.max_highlights_per_episode'), 5);
     expect(getPath(cfg, 'highlight.local.whisper_threads'), 4);
     expect(getPath(cfg, 'highlight.local.scene_threshold'), 0.3);
     expect(getPath(cfg, 'highlight.local.subtitle_enabled'), true);
@@ -169,8 +182,8 @@ void main() {
     final client = _HighlightPageClient();
     final state = AppState(client);
     addTearDown(state.dispose);
-    state.highlightServer = HighlightConfig(
-      analysis: {
+    client.serverConfig = const HighlightConfig(
+      quality: {
         'min_highlights_per_episode': 1,
         'max_highlights_per_episode': 20,
         'scoring_selection_disabled': true,
@@ -179,9 +192,10 @@ void main() {
         'export_duration_seconds': {'min': 3, 'max': 20, 'default': 20},
       },
     );
+    await state.refreshHighlightServer();
     state.config = jsonDecode(jsonEncode({
       'highlight': {
-        'analysis': {'max_highlights_per_episode': 5},
+        'quality': {'max_highlights_per_episode': 5},
       },
     }));
     final page = configPages.firstWhere((p) => p.navId == 'highlight');
@@ -197,6 +211,17 @@ void main() {
     expect(find.text('已开启'), findsOneWidget);
     // 本地显式覆盖恒胜:最多高光数仍 5。
     expect(find.text('5'), findsOneWidget);
+    expect(client.serverReads, 1);
+    expect(client.configWrites, 0);
+    expect(getPath(state.config, 'highlight.quality.min_highlights_per_episode'), isNull);
+    expect(getPath(state.config, 'highlight.export'), isNull);
+
+    await t.tap(find.byKey(const Key('highlight-field-scoring_selection_disabled')));
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(getPath(client.lastConfig!, 'highlight.quality.scoring_selection_disabled'), isFalse);
+    expect(getPath(client.lastConfig!, 'highlight.quality.min_highlights_per_episode'), isNull);
+    expect(getPath(client.lastConfig!, 'highlight.quality.max_highlights_per_episode'), 5);
     expect(t.takeException(), isNull);
   });
 

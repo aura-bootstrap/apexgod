@@ -21,7 +21,7 @@ class HighlightConfigPage extends StatelessWidget {
         icon: Icons.auto_awesome,
         title: '高光',
         sectionLabel: '用户配置',
-        subtitle: '传统轨道不可变配置、音频分析与候选选取策略；修改后自动保存为新版本',
+        subtitle: '音频分析与候选选取策略；修改后自动保存为新版本',
         trailing: SaveStateText(store: store, onBanner: true),
         errorMessage: store.bannerError,
         loading: store.loading && store.data.isEmpty,

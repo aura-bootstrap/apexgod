@@ -321,25 +321,19 @@ func TestTaskRunErrorMessagePreservesUnknownAndStandardErrors(t *testing.T) {
 // 管理版经 resolve 下发的跳过评分开关必须落进执行分析配置，且本地覆盖层不得把它丢掉。
 func TestPublicHighlightAnalysisCarriesScoringSelectionDisabled(t *testing.T) {
 	public := highlightapi.DefaultStreamPublicConfig()
-	public.ScoringSelectionDisabled = true
-	analysis, err := publicHighlightAnalysis(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !analysis.ScoringSelectionDisabled {
+	public.Quality.ScoringSelectionDisabled = true
+	analysis := publicHighlightAnalysis(public)
+	if !analysis.Quality.ScoringSelectionDisabled {
 		t.Fatalf("resolve 开关未进入执行分析配置: %+v", analysis)
 	}
 	s := newHighlightTaskTestServer(t)
 	resolved := engineHighlightConfig()
-	resolved.Analysis = analysis
-	if overlaid := s.applyLocalHighlightOverlay(resolved); !overlaid.Analysis.ScoringSelectionDisabled {
-		t.Fatalf("本地覆盖层丢掉了服务器下发的开关: %+v", overlaid.Analysis)
+	resolved.HighlightAnalysisCfg = analysis
+	if overlaid := s.applyLocalHighlightOverlay(resolved); !overlaid.Quality.ScoringSelectionDisabled {
+		t.Fatalf("本地覆盖层丢掉了服务器下发的开关: %+v", overlaid.HighlightAnalysisCfg)
 	}
-	off, err := publicHighlightAnalysis(highlightapi.DefaultStreamPublicConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if off.ScoringSelectionDisabled {
+	off := publicHighlightAnalysis(highlightapi.DefaultStreamPublicConfig())
+	if off.Quality.ScoringSelectionDisabled {
 		t.Fatal("关闭态被误读为开启")
 	}
 }
@@ -350,7 +344,7 @@ func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
 	put := httptest.NewRecorder()
 	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config",
-		strings.NewReader(`{"highlight":{"analysis":{"min_highlights_per_episode":0}}}`)))
+		strings.NewReader(`{"highlight":{"quality":{"min_highlights_per_episode":0}}}`)))
 	if put.Code != 200 {
 		t.Fatalf("PUT 保底 0 失败: %d %s", put.Code, put.Body.String())
 	}
@@ -362,28 +356,28 @@ func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
 	s.routes().ServeHTTP(get, httptest.NewRequest("GET", "/api/config", nil))
 	var projection struct {
 		Highlight struct {
-			Analysis map[string]json.RawMessage `json:"analysis"`
+			Quality map[string]json.RawMessage `json:"quality"`
 		} `json:"highlight"`
 	}
 	if err := json.Unmarshal(get.Body.Bytes(), &projection); err != nil {
 		t.Fatal(err)
 	}
-	if raw, present := projection.Highlight.Analysis["min_highlights_per_episode"]; !present || string(raw) != "0" {
+	if raw, present := projection.Highlight.Quality["min_highlights_per_episode"]; !present || string(raw) != "0" {
 		t.Fatalf("GET 投影未回显显式 0: %s", get.Body.String())
 	}
 	loaded, err := s.loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.HighlightOverride.MinHighlightsPerEpisode == nil || *loaded.HighlightOverride.MinHighlightsPerEpisode != 0 {
+	if loaded.HighlightOverride.Quality.MinHighlightsPerEpisode == nil || *loaded.HighlightOverride.Quality.MinHighlightsPerEpisode != 0 {
 		t.Fatalf("覆盖层把 0 当成未设置: %+v", loaded.HighlightOverride)
 	}
 	public := engineHighlightConfig()
 	public.Version = 1
-	public.Analysis.MinHighlightsPerEpisode = 3
+	public.Quality.MinHighlightsPerEpisode = 3
 	overlaid := s.applyLocalHighlightOverlay(public)
-	if overlaid.Analysis.MinHighlightsPerEpisode != 0 {
-		t.Fatalf("本地覆盖 0 未胜过服务器底值: %+v", overlaid.Analysis)
+	if overlaid.Quality.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("本地覆盖 0 未胜过服务器底值: %+v", overlaid.HighlightAnalysisCfg)
 	}
 	params, err := config.MarshalTaskSnapshot(loaded, store.TaskModeHighlight, 1)
 	if err != nil {
@@ -397,7 +391,7 @@ func TestHighlightZeroEpisodeMinimumSurvivesEveryProjection(t *testing.T) {
 	if err != nil || frozen == nil {
 		t.Fatalf("执行域固化失败: %v", err)
 	}
-	if frozen.Analysis.MinHighlightsPerEpisode != 0 {
-		t.Fatalf("执行快照把保底 0 恢复成 %d", frozen.Analysis.MinHighlightsPerEpisode)
+	if frozen.Analysis.Quality.MinHighlightsPerEpisode != 0 {
+		t.Fatalf("执行快照把保底 0 恢复成 %d", frozen.Analysis.Quality.MinHighlightsPerEpisode)
 	}
 }

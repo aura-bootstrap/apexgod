@@ -53,106 +53,31 @@ func (r ConfigRef) Validate() error {
 
 // PublicConfig mirrors the billing traditional-highlight wire contract. Secret
 // material and Secret Manager identifiers deliberately have no representation.
+// 嵌套分组与服务端存储、客户端本地 JSON 同构:quality/window/stream/local_audio
+// 顶级内联,不做任何扁平化投影。流式与本地音频分组字段带 omitempty,批处理链
+// 的零值分组不产生多余字节。
 type PublicConfig struct {
-	AnalysisChain               string  `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema          string  `json:"audio_feature_schema,omitempty"`
-	MinHighlightScore           float64 `json:"min_highlight_score"`
-	MinCompletenessScore        float64 `json:"min_completeness_score"`
-	CandidateMinSec             float64 `json:"candidate_min_sec"`
-	CandidateTargetSec          float64 `json:"candidate_target_sec"`
-	CandidateMaxSec             float64 `json:"candidate_max_sec"`
-	LongShotStepSec             float64 `json:"long_shot_step_sec"`
-	MinCandidateStartGapSec     float64 `json:"min_candidate_start_gap_sec"`
-	StatementPauseSec           float64 `json:"statement_pause_sec"`
-	MaxContextExpansionSec      float64 `json:"max_context_expansion_sec"`
-	MaxEventDurationSec         float64 `json:"max_event_duration_sec"`
-	MaxLeadSec                  float64 `json:"max_lead_sec"`
-	MaxTrailSec                 float64 `json:"max_trail_sec"`
-	MinMeanWordProbability      float64 `json:"min_mean_word_probability"`
-	MinBoundaryWordProbability  float64 `json:"min_boundary_word_probability"`
-	DuplicateOverlapRatio       float64 `json:"duplicate_overlap_ratio"`
-	MinHighlightsPerEpisode     int     `json:"min_highlights_per_episode"`
-	MaxHighlightsPerEpisode     int     `json:"max_highlights_per_episode"`
-	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode"`
-	CandidateWorkers            int     `json:"candidate_workers"`
-	StreamWindowSec             float64 `json:"stream_window_sec"`
-	StreamStepSec               float64 `json:"stream_step_sec"`
-	StreamStableRounds          int     `json:"stream_stable_rounds"`
-	StreamTimestampToleranceSec float64 `json:"stream_timestamp_tolerance_sec"`
-	StreamFinalizeDelaySec      float64 `json:"stream_finalize_delay_sec"`
-	VADNoiseFloorPercentile     float64 `json:"vad_noise_floor_percentile"`
-	VADEnterOffsetDB            float64 `json:"vad_enter_offset_db"`
-	VADExitOffsetDB             float64 `json:"vad_exit_offset_db"`
-	VADAbsoluteEnterDBFS        float64 `json:"vad_absolute_enter_dbfs"`
-	VADAbsoluteExitDBFS         float64 `json:"vad_absolute_exit_dbfs"`
-	VADEnterFrames              int     `json:"vad_enter_frames"`
-	VADExitFrames               int     `json:"vad_exit_frames"`
-	VADMinSpeechDurationSec     float64 `json:"vad_min_speech_duration_sec"`
-	VADMergeSpeechGapSec        float64 `json:"vad_merge_speech_gap_sec"`
-	VADPauseThresholdSec        float64 `json:"vad_pause_threshold_sec"`
-	PitchMinHz                  float64 `json:"pitch_min_hz"`
-	PitchMaxHz                  float64 `json:"pitch_max_hz"`
-	PitchMinRMS                 float64 `json:"pitch_min_rms"`
-	PitchMinConfidence          float64 `json:"pitch_min_confidence"`
-	PitchMaxZeroCrossingRate    float64 `json:"pitch_max_zero_crossing_rate"`
-	OverlapMinConsecutiveFrames int     `json:"overlap_min_consecutive_frames"`
-	OverlapMinConfidence        float64 `json:"overlap_min_confidence"`
+	AnalysisChain      string `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
+	Quality            QualityConfig    `json:"quality"`
+	Window             WindowConfig     `json:"window"`
+	Stream             StreamConfig     `json:"stream"`
+	LocalAudio         LocalAudioConfig `json:"local_audio"`
+}
+
+type QualityConfig struct {
+	MinHighlightScore     float64 `json:"min_highlight_score"`
+	MinCompletenessScore  float64 `json:"min_completeness_score"`
+	MinHighlightsPerEpisode int   `json:"min_highlights_per_episode"`
+	MaxHighlightsPerEpisode int   `json:"max_highlights_per_episode"`
+	MaxCandidatesPerEpisode int   `json:"max_candidates_per_episode"`
+	CandidateWorkers        int   `json:"candidate_workers"`
 	// ScoringSelectionDisabled 由管理版下发：开启后跳过评分，把每个候选窗口直裁当
 	// 高光。候选窗口上下限统一由导出时长区间推算，与是否直裁无关。
-	// omitempty 保证关闭态不出现在 resolve wire 上，旧客户端的严格解码与历史
-	// 快照哈希不受影响。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
 }
 
-func DefaultPublicConfig() PublicConfig {
-	return PublicConfig{
-		AnalysisChain: AnalysisChainAudioTextV1, AudioFeatureSchema: AudioFeatureSchemaV1,
-		MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
-		CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
-		LongShotStepSec: 30, MinCandidateStartGapSec: 20, StatementPauseSec: 0.6,
-		MaxContextExpansionSec: 8, MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
-		MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35, DuplicateOverlapRatio: 0.5,
-		MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, MaxCandidatesPerEpisode: 0, CandidateWorkers: 2,
-		StreamWindowSec: 30, StreamStepSec: 2, StreamStableRounds: 2,
-		StreamTimestampToleranceSec: 0.20, StreamFinalizeDelaySec: 2,
-		VADNoiseFloorPercentile: 20, VADEnterOffsetDB: 10, VADExitOffsetDB: 6,
-		VADAbsoluteEnterDBFS: -50, VADAbsoluteExitDBFS: -55,
-		VADEnterFrames: 2, VADExitFrames: 3,
-		VADMinSpeechDurationSec: 0.06, VADMergeSpeechGapSec: 0.20, VADPauseThresholdSec: 0.35,
-		PitchMinHz: 70, PitchMaxHz: 350, PitchMinRMS: 0.003,
-		PitchMinConfidence: 0.55, PitchMaxZeroCrossingRate: 0.30,
-		OverlapMinConsecutiveFrames: 3, OverlapMinConfidence: 0.60,
-	}
-}
-
-func DefaultStreamPublicConfig() PublicConfig {
-	config := DefaultPublicConfig()
-	config.AnalysisChain = AnalysisChainAudioTextStreamV1
-	config.MinHighlightScore = 0.60
-	config.MinCompletenessScore = 0.70
-	config.MaxHighlightsPerEpisode = 5
-	config.CandidateMinSec = 10
-	config.CandidateTargetSec = 12
-	config.CandidateMaxSec = 15
-	config.LongShotStepSec = 10
-	config.MinCandidateStartGapSec = 5
-	return config
-}
-
-var publicStreamOnlyFieldNames = []string{
-	"max_candidates_per_episode",
-	"stream_window_sec", "stream_step_sec", "stream_stable_rounds",
-	"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
-	"vad_noise_floor_percentile", "vad_enter_offset_db", "vad_exit_offset_db",
-	"vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs", "vad_enter_frames", "vad_exit_frames",
-	"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
-	"pitch_min_hz", "pitch_max_hz", "pitch_min_rms", "pitch_min_confidence", "pitch_max_zero_crossing_rate",
-	"overlap_min_consecutive_frames", "overlap_min_confidence",
-}
-
-type legacyPublicConfigWire struct {
-	MinHighlightScore          float64 `json:"min_highlight_score"`
-	MinCompletenessScore       float64 `json:"min_completeness_score"`
+type WindowConfig struct {
 	CandidateMinSec            float64 `json:"candidate_min_sec"`
 	CandidateTargetSec         float64 `json:"candidate_target_sec"`
 	CandidateMaxSec            float64 `json:"candidate_max_sec"`
@@ -166,47 +91,77 @@ type legacyPublicConfigWire struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
-	MaxHighlightsPerEpisode    int     `json:"max_highlights_per_episode"`
-	CandidateWorkers           int     `json:"candidate_workers"`
 }
 
-type audioTextPublicConfigWire struct {
-	AnalysisChain           string `json:"analysis_chain"`
-	AudioFeatureSchema      string `json:"audio_feature_schema"`
-	MinHighlightsPerEpisode int    `json:"min_highlights_per_episode"`
-	legacyPublicConfigWire
+type StreamConfig struct {
+	StreamWindowSec             float64 `json:"stream_window_sec,omitempty"`
+	StreamStepSec               float64 `json:"stream_step_sec,omitempty"`
+	StreamStableRounds          int     `json:"stream_stable_rounds,omitempty"`
+	StreamTimestampToleranceSec float64 `json:"stream_timestamp_tolerance_sec,omitempty"`
+	StreamFinalizeDelaySec      float64 `json:"stream_finalize_delay_sec,omitempty"`
 }
 
-func (c PublicConfig) legacyWire() legacyPublicConfigWire {
-	return legacyPublicConfigWire{
-		MinHighlightScore: c.MinHighlightScore, MinCompletenessScore: c.MinCompletenessScore,
-		CandidateMinSec: c.CandidateMinSec, CandidateTargetSec: c.CandidateTargetSec, CandidateMaxSec: c.CandidateMaxSec,
-		LongShotStepSec: c.LongShotStepSec, MinCandidateStartGapSec: c.MinCandidateStartGapSec,
-		StatementPauseSec: c.StatementPauseSec, MaxContextExpansionSec: c.MaxContextExpansionSec,
-		MaxEventDurationSec: c.MaxEventDurationSec, MaxLeadSec: c.MaxLeadSec, MaxTrailSec: c.MaxTrailSec,
-		MinMeanWordProbability: c.MinMeanWordProbability, MinBoundaryWordProbability: c.MinBoundaryWordProbability,
-		DuplicateOverlapRatio: c.DuplicateOverlapRatio, MaxHighlightsPerEpisode: c.MaxHighlightsPerEpisode,
-		CandidateWorkers: c.CandidateWorkers,
+type LocalAudioConfig struct {
+	VADNoiseFloorPercentile     float64 `json:"vad_noise_floor_percentile,omitempty"`
+	VADEnterOffsetDB            float64 `json:"vad_enter_offset_db,omitempty"`
+	VADExitOffsetDB             float64 `json:"vad_exit_offset_db,omitempty"`
+	VADAbsoluteEnterDBFS        float64 `json:"vad_absolute_enter_dbfs,omitempty"`
+	VADAbsoluteExitDBFS         float64 `json:"vad_absolute_exit_dbfs,omitempty"`
+	VADEnterFrames              int     `json:"vad_enter_frames,omitempty"`
+	VADExitFrames               int     `json:"vad_exit_frames,omitempty"`
+	VADMinSpeechDurationSec     float64 `json:"vad_min_speech_duration_sec,omitempty"`
+	VADMergeSpeechGapSec        float64 `json:"vad_merge_speech_gap_sec,omitempty"`
+	VADPauseThresholdSec        float64 `json:"vad_pause_threshold_sec,omitempty"`
+	PitchMinHz                  float64 `json:"pitch_min_hz,omitempty"`
+	PitchMaxHz                  float64 `json:"pitch_max_hz,omitempty"`
+	PitchMinRMS                 float64 `json:"pitch_min_rms,omitempty"`
+	PitchMinConfidence          float64 `json:"pitch_min_confidence,omitempty"`
+	PitchMaxZeroCrossingRate    float64 `json:"pitch_max_zero_crossing_rate,omitempty"`
+	OverlapMinConsecutiveFrames int     `json:"overlap_min_consecutive_frames,omitempty"`
+	OverlapMinConfidence        float64 `json:"overlap_min_confidence,omitempty"`
+}
+
+func DefaultPublicConfig() PublicConfig {
+	return PublicConfig{
+		AnalysisChain: AnalysisChainAudioTextV1, AudioFeatureSchema: AudioFeatureSchemaV1,
+		Quality: QualityConfig{
+			MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
+			MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
+		},
+		Window: WindowConfig{
+			CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
+			LongShotStepSec: 30, MinCandidateStartGapSec: 20, StatementPauseSec: 0.6,
+			MaxContextExpansionSec: 8, MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
+			MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35, DuplicateOverlapRatio: 0.5,
+		},
+		Stream: StreamConfig{
+			StreamWindowSec: 30, StreamStepSec: 2, StreamStableRounds: 2,
+			StreamTimestampToleranceSec: 0.20, StreamFinalizeDelaySec: 2,
+		},
+		LocalAudio: LocalAudioConfig{
+			VADNoiseFloorPercentile: 20, VADEnterOffsetDB: 10, VADExitOffsetDB: 6,
+			VADAbsoluteEnterDBFS: -50, VADAbsoluteExitDBFS: -55,
+			VADEnterFrames: 2, VADExitFrames: 3,
+			VADMinSpeechDurationSec: 0.06, VADMergeSpeechGapSec: 0.20, VADPauseThresholdSec: 0.35,
+			PitchMinHz: 70, PitchMaxHz: 350, PitchMinRMS: 0.003,
+			PitchMinConfidence: 0.55, PitchMaxZeroCrossingRate: 0.30,
+			OverlapMinConsecutiveFrames: 3, OverlapMinConfidence: 0.60,
+		},
 	}
 }
 
-// MarshalJSON keeps both historical wire contracts byte-compatible. Complete
-// stream and audio-analysis parameters affect identity only on the stream chain.
-func (c PublicConfig) MarshalJSON() ([]byte, error) {
-	legacy := c.legacyWire()
-	switch c.AnalysisChain {
-	case "", AnalysisChainLegacyContactSheetV1:
-		return json.Marshal(legacy)
-	case AnalysisChainAudioTextStreamV1:
-		type plainPublicConfig PublicConfig
-		return json.Marshal(plainPublicConfig(c))
-	default:
-		return json.Marshal(audioTextPublicConfigWire{
-			AnalysisChain: c.AnalysisChain, AudioFeatureSchema: c.AudioFeatureSchema,
-			MinHighlightsPerEpisode: c.MinHighlightsPerEpisode,
-			legacyPublicConfigWire:  legacy,
-		})
-	}
+func DefaultStreamPublicConfig() PublicConfig {
+	config := DefaultPublicConfig()
+	config.AnalysisChain = AnalysisChainAudioTextStreamV1
+	config.Quality.MinHighlightScore = 0.60
+	config.Quality.MinCompletenessScore = 0.70
+	config.Quality.MaxHighlightsPerEpisode = 5
+	config.Window.CandidateMinSec = 10
+	config.Window.CandidateTargetSec = 12
+	config.Window.CandidateMaxSec = 15
+	config.Window.LongShotStepSec = 10
+	config.Window.MinCandidateStartGapSec = 5
+	return config
 }
 
 // UnmarshalJSON mirrors Billing's field-presence merge. A complete default value
@@ -222,35 +177,20 @@ func (c *PublicConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &identity); err != nil {
 		return err
 	}
-	if identity.AnalysisChain != "" && identity.AnalysisChain != AnalysisChainLegacyContactSheetV1 {
+	if identity.AnalysisChain != "" {
 		if _, present := fields["audio_feature_schema"]; !present {
 			return errors.New("highlight audio feature schema is required")
-		}
-	}
-	if identity.AnalysisChain == "" || identity.AnalysisChain == AnalysisChainLegacyContactSheetV1 {
-		if _, present := fields["min_highlights_per_episode"]; present {
-			return errors.New("legacy highlight config cannot include min_highlights_per_episode")
-		}
-		for _, field := range publicStreamOnlyFieldNames {
-			if _, present := fields[field]; present {
-				return errors.New("legacy highlight config cannot include streaming fields")
-			}
 		}
 	}
 	merged := DefaultPublicConfig()
 	if identity.AnalysisChain == AnalysisChainAudioTextStreamV1 {
 		merged = DefaultStreamPublicConfig()
 	}
-	merged.AnalysisChain = identity.AnalysisChain
-	if identity.AnalysisChain == "" || identity.AnalysisChain == AnalysisChainLegacyContactSheetV1 {
-		merged.AudioFeatureSchema = ""
-	}
 	*c = merged
 	type plainPublicConfig PublicConfig
 	if err := decodeOne(bytes.NewReader(data), (*plainPublicConfig)(c)); err != nil {
 		return err
 	}
-	// An absent chain remains legacy rather than inheriting the new-write default.
 	c.AnalysisChain = identity.AnalysisChain
 	return nil
 }
@@ -276,42 +216,42 @@ func (c PublicConfig) Validate() error {
 		return errors.New("highlight analysis chain is invalid")
 	}
 	for name, value := range map[string]float64{
-		"min_highlight_score": c.MinHighlightScore, "min_completeness_score": c.MinCompletenessScore,
-		"min_mean_word_probability": c.MinMeanWordProbability, "min_boundary_word_probability": c.MinBoundaryWordProbability,
-		"duplicate_overlap_ratio": c.DuplicateOverlapRatio,
+		"min_highlight_score": c.Quality.MinHighlightScore, "min_completeness_score": c.Quality.MinCompletenessScore,
+		"min_mean_word_probability": c.Window.MinMeanWordProbability, "min_boundary_word_probability": c.Window.MinBoundaryWordProbability,
+		"duplicate_overlap_ratio": c.Window.DuplicateOverlapRatio,
 	} {
 		if !inRange(value, 0, 1) {
 			return fmt.Errorf("highlight %s is invalid", name)
 		}
 	}
-	if !finite(c.CandidateMinSec) || !finite(c.CandidateTargetSec) || !finite(c.CandidateMaxSec) ||
-		c.CandidateMinSec <= 0 || c.CandidateMinSec > c.CandidateTargetSec || c.CandidateTargetSec > c.CandidateMaxSec || c.CandidateMaxSec > 600 {
+	if !finite(c.Window.CandidateMinSec) || !finite(c.Window.CandidateTargetSec) || !finite(c.Window.CandidateMaxSec) ||
+		c.Window.CandidateMinSec <= 0 || c.Window.CandidateMinSec > c.Window.CandidateTargetSec || c.Window.CandidateTargetSec > c.Window.CandidateMaxSec || c.Window.CandidateMaxSec > 600 {
 		return errors.New("highlight candidate duration limits are invalid")
 	}
 	for name, limits := range map[string][3]float64{
-		"long_shot_step_sec":          {c.LongShotStepSec, 1, c.CandidateMaxSec},
-		"min_candidate_start_gap_sec": {c.MinCandidateStartGapSec, 0, c.CandidateMaxSec},
-		"statement_pause_sec":         {c.StatementPauseSec, 0, 10},
-		"max_context_expansion_sec":   {c.MaxContextExpansionSec, 0, 60},
-		"max_event_duration_sec":      {c.MaxEventDurationSec, c.CandidateMaxSec, 600},
-		"max_lead_sec":                {c.MaxLeadSec, 0, 5}, "max_trail_sec": {c.MaxTrailSec, 0, 5},
+		"long_shot_step_sec":          {c.Window.LongShotStepSec, 1, c.Window.CandidateMaxSec},
+		"min_candidate_start_gap_sec": {c.Window.MinCandidateStartGapSec, 0, c.Window.CandidateMaxSec},
+		"statement_pause_sec":         {c.Window.StatementPauseSec, 0, 10},
+		"max_context_expansion_sec":   {c.Window.MaxContextExpansionSec, 0, 60},
+		"max_event_duration_sec":      {c.Window.MaxEventDurationSec, c.Window.CandidateMaxSec, 600},
+		"max_lead_sec":                {c.Window.MaxLeadSec, 0, 5}, "max_trail_sec": {c.Window.MaxTrailSec, 0, 5},
 	} {
 		if !inRange(limits[0], limits[1], limits[2]) {
 			return fmt.Errorf("highlight %s is invalid", name)
 		}
 	}
-	if c.MaxHighlightsPerEpisode < 1 || c.MaxHighlightsPerEpisode > 9999 || c.CandidateWorkers < 1 || c.CandidateWorkers > 4 {
+	if c.Quality.MaxHighlightsPerEpisode < 1 || c.Quality.MaxHighlightsPerEpisode > 9999 || c.Quality.CandidateWorkers < 1 || c.Quality.CandidateWorkers > 4 {
 		return errors.New("highlight analysis worker or output limits are invalid")
 	}
 	if c.analysisChain() == domain.AnalysisChainAudioTextV1 || c.analysisChain() == domain.AnalysisChainAudioTextStreamV1 {
-		if c.MinHighlightsPerEpisode < 0 || c.MinHighlightsPerEpisode > 9999 {
+		if c.Quality.MinHighlightsPerEpisode < 0 || c.Quality.MinHighlightsPerEpisode > 9999 {
 			return errors.New("highlight min_highlights_per_episode is invalid")
 		}
-		if c.MinHighlightsPerEpisode > c.MaxHighlightsPerEpisode {
+		if c.Quality.MinHighlightsPerEpisode > c.Quality.MaxHighlightsPerEpisode {
 			return errors.New("highlight min_highlights_per_episode must not exceed max_highlights_per_episode")
 		}
 	}
-	if c.MaxCandidatesPerEpisode < 0 || c.MaxCandidatesPerEpisode > 9999 {
+	if c.Quality.MaxCandidatesPerEpisode < 0 || c.Quality.MaxCandidatesPerEpisode > 9999 {
 		return errors.New("highlight max_candidates_per_episode is invalid")
 	}
 	if c.analysisChain() == domain.AnalysisChainAudioTextStreamV1 {
@@ -323,52 +263,52 @@ func (c PublicConfig) Validate() error {
 }
 
 func (c PublicConfig) validateStream() error {
-	if c.LongShotStepSec > c.CandidateTargetSec {
+	if c.Window.LongShotStepSec > c.Window.CandidateTargetSec {
 		return errors.New("highlight long_shot_step_sec must not exceed candidate_target_sec")
 	}
 	for name, value := range map[string]float64{
-		"stream_window_sec": c.StreamWindowSec, "stream_step_sec": c.StreamStepSec,
-		"stream_timestamp_tolerance_sec": c.StreamTimestampToleranceSec,
-		"stream_finalize_delay_sec":      c.StreamFinalizeDelaySec,
-		"vad_noise_floor_percentile":     c.VADNoiseFloorPercentile,
-		"vad_enter_offset_db":            c.VADEnterOffsetDB, "vad_exit_offset_db": c.VADExitOffsetDB,
-		"vad_absolute_enter_dbfs": c.VADAbsoluteEnterDBFS, "vad_absolute_exit_dbfs": c.VADAbsoluteExitDBFS,
-		"vad_min_speech_duration_sec": c.VADMinSpeechDurationSec,
-		"vad_merge_speech_gap_sec":    c.VADMergeSpeechGapSec, "vad_pause_threshold_sec": c.VADPauseThresholdSec,
-		"pitch_min_hz": c.PitchMinHz, "pitch_max_hz": c.PitchMaxHz, "pitch_min_rms": c.PitchMinRMS,
-		"pitch_min_confidence": c.PitchMinConfidence, "pitch_max_zero_crossing_rate": c.PitchMaxZeroCrossingRate,
-		"overlap_min_confidence": c.OverlapMinConfidence,
+		"stream_window_sec": c.Stream.StreamWindowSec, "stream_step_sec": c.Stream.StreamStepSec,
+		"stream_timestamp_tolerance_sec": c.Stream.StreamTimestampToleranceSec,
+		"stream_finalize_delay_sec":      c.Stream.StreamFinalizeDelaySec,
+		"vad_noise_floor_percentile":     c.LocalAudio.VADNoiseFloorPercentile,
+		"vad_enter_offset_db":            c.LocalAudio.VADEnterOffsetDB, "vad_exit_offset_db": c.LocalAudio.VADExitOffsetDB,
+		"vad_absolute_enter_dbfs": c.LocalAudio.VADAbsoluteEnterDBFS, "vad_absolute_exit_dbfs": c.LocalAudio.VADAbsoluteExitDBFS,
+		"vad_min_speech_duration_sec": c.LocalAudio.VADMinSpeechDurationSec,
+		"vad_merge_speech_gap_sec":    c.LocalAudio.VADMergeSpeechGapSec, "vad_pause_threshold_sec": c.LocalAudio.VADPauseThresholdSec,
+		"pitch_min_hz": c.LocalAudio.PitchMinHz, "pitch_max_hz": c.LocalAudio.PitchMaxHz, "pitch_min_rms": c.LocalAudio.PitchMinRMS,
+		"pitch_min_confidence": c.LocalAudio.PitchMinConfidence, "pitch_max_zero_crossing_rate": c.LocalAudio.PitchMaxZeroCrossingRate,
+		"overlap_min_confidence": c.LocalAudio.OverlapMinConfidence,
 	} {
 		if !finite(value) {
 			return fmt.Errorf("highlight %s must be finite", name)
 		}
 	}
-	if !inRange(c.StreamWindowSec, 5, 120) || !inRange(c.StreamStepSec, 0.5, 10) || c.StreamStepSec > c.StreamWindowSec {
+	if !inRange(c.Stream.StreamWindowSec, 5, 120) || !inRange(c.Stream.StreamStepSec, 0.5, 10) || c.Stream.StreamStepSec > c.Stream.StreamWindowSec {
 		return errors.New("highlight stream window or step is invalid")
 	}
-	if c.StreamStableRounds < 1 || c.StreamStableRounds > 5 ||
-		!inRange(c.StreamTimestampToleranceSec, 0, 2) || !inRange(c.StreamFinalizeDelaySec, 0, 10) {
+	if c.Stream.StreamStableRounds < 1 || c.Stream.StreamStableRounds > 5 ||
+		!inRange(c.Stream.StreamTimestampToleranceSec, 0, 2) || !inRange(c.Stream.StreamFinalizeDelaySec, 0, 10) {
 		return errors.New("highlight stream stabilization settings are invalid")
 	}
-	if c.VADNoiseFloorPercentile <= 0 || c.VADNoiseFloorPercentile >= 100 ||
-		!inRange(c.VADEnterOffsetDB, 0, 120) || c.VADExitOffsetDB < 0 || c.VADExitOffsetDB > c.VADEnterOffsetDB ||
-		!inRange(c.VADAbsoluteEnterDBFS, -120, 0) || c.VADAbsoluteExitDBFS < -120 || c.VADAbsoluteExitDBFS > c.VADAbsoluteEnterDBFS {
+	if c.LocalAudio.VADNoiseFloorPercentile <= 0 || c.LocalAudio.VADNoiseFloorPercentile >= 100 ||
+		!inRange(c.LocalAudio.VADEnterOffsetDB, 0, 120) || c.LocalAudio.VADExitOffsetDB < 0 || c.LocalAudio.VADExitOffsetDB > c.LocalAudio.VADEnterOffsetDB ||
+		!inRange(c.LocalAudio.VADAbsoluteEnterDBFS, -120, 0) || c.LocalAudio.VADAbsoluteExitDBFS < -120 || c.LocalAudio.VADAbsoluteExitDBFS > c.LocalAudio.VADAbsoluteEnterDBFS {
 		return errors.New("highlight VAD thresholds are invalid")
 	}
-	if c.VADEnterFrames < 1 || c.VADEnterFrames > 1000 || c.VADExitFrames < 1 || c.VADExitFrames > 1000 ||
-		!inRange(c.VADMinSpeechDurationSec, 0, 86400) || !inRange(c.VADMergeSpeechGapSec, 0, 86400) ||
-		!inRange(c.VADPauseThresholdSec, 0, 86400) {
+	if c.LocalAudio.VADEnterFrames < 1 || c.LocalAudio.VADEnterFrames > 1000 || c.LocalAudio.VADExitFrames < 1 || c.LocalAudio.VADExitFrames > 1000 ||
+		!inRange(c.LocalAudio.VADMinSpeechDurationSec, 0, 86400) || !inRange(c.LocalAudio.VADMergeSpeechGapSec, 0, 86400) ||
+		!inRange(c.LocalAudio.VADPauseThresholdSec, 0, 86400) {
 		return errors.New("highlight VAD hysteresis or durations are invalid")
 	}
-	if c.PitchMinHz < 50 || c.PitchMinHz >= c.PitchMaxHz || c.PitchMaxHz > 500 {
+	if c.LocalAudio.PitchMinHz < 50 || c.LocalAudio.PitchMinHz >= c.LocalAudio.PitchMaxHz || c.LocalAudio.PitchMaxHz > 500 {
 		return errors.New("highlight pitch frequency bounds are invalid")
 	}
-	for _, value := range []float64{c.PitchMinRMS, c.PitchMinConfidence, c.PitchMaxZeroCrossingRate, c.OverlapMinConfidence} {
+	for _, value := range []float64{c.LocalAudio.PitchMinRMS, c.LocalAudio.PitchMinConfidence, c.LocalAudio.PitchMaxZeroCrossingRate, c.LocalAudio.OverlapMinConfidence} {
 		if value <= 0 || value > 1 {
 			return errors.New("highlight pitch or overlap confidence is invalid")
 		}
 	}
-	if c.OverlapMinConsecutiveFrames < 1 || c.OverlapMinConsecutiveFrames > 100 {
+	if c.LocalAudio.OverlapMinConsecutiveFrames < 1 || c.LocalAudio.OverlapMinConsecutiveFrames > 100 {
 		return errors.New("highlight overlap frame count is invalid")
 	}
 	return nil

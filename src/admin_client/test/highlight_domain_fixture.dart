@@ -6,14 +6,14 @@ import 'package:fengshen_admin_client/highlight_params.dart';
 Map<String, dynamic> highlightDomainFixture({
   String chain = highlightAnalysisChainAudioTextStreamV1,
   String schema = highlightAudioFeatureSchemaV1,
-  Map<String, Object?> analysis = const {},
+  Map<String, Object?> overrides = const {},
   Map<String, Object?> export = const {},
 }) {
   final domain = <String, dynamic>{
     'analysis_chain': chain,
     'audio_feature_schema': schema,
   };
-  for (final entry in {...highlightAnalysisDefaults, ...analysis}.entries) {
+  for (final entry in {...highlightAnalysisDefaults, ...overrides}.entries) {
     final group = highlightGroupOf[entry.key] ?? 'quality';
     final fields =
         domain.putIfAbsent(group, () => <String, dynamic>{}) as Map<String, dynamic>;
@@ -34,20 +34,25 @@ Map<String, dynamic> _exportFixture(Map<String, Object?> export) => {
     };
 
 /// 旧独立键迁移前的等价域：Contact Sheet 链、无 schema、无流式指标与每集保底数。
-/// 刻意保留历史扁平 analysis 形态，验证读取回退与旧线兼容。
+/// 分组结构保持当前协议，仅链身份与字段集属于历史档。
 Map<String, dynamic> legacyHighlightDomainFixture({
-  Map<String, Object?> analysis = const {},
+  Map<String, Object?> overrides = const {},
 }) {
-  final fields = <String, Object?>{...highlightAnalysisDefaults, ...analysis};
+  final fields = <String, Object?>{...highlightAnalysisDefaults, ...overrides};
   for (final key in [...highlightExtendedConfigKeys, 'min_highlights_per_episode']) {
     fields.remove(key);
   }
-  return {
+  final domain = <String, dynamic>{
     'analysis_chain': highlightAnalysisChainLegacyContactSheetV1,
     'audio_feature_schema': '',
-    'analysis': fields,
     'export': _exportFixture(const {}),
   };
+  for (final entry in fields.entries) {
+    final group = highlightGroupOf[entry.key]!;
+    (domain.putIfAbsent(group, () => <String, dynamic>{})
+        as Map<String, dynamic>)[entry.key] = entry.value;
+  }
+  return domain;
 }
 
 /// 断代删除前的历史当前线整包：仍带 highlight.scoring 与分离设备。

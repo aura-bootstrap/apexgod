@@ -457,7 +457,7 @@ func TestCenterRunCatalogCallerIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	batchPublic.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	batchPublic.Analysis = localhighlight.LegacyAnalysisDefaults()
+	batchPublic.HighlightAnalysisCfg = localhighlight.LegacyAnalysisDefaults()
 	batchCaps.Capabilities[0].Component.ID = "whisper-batch"
 	batchCaps.Capabilities[0].Component.Protocol = domain.CenterWhisperBatchProtocol
 	batch, code := freezeCenterHighlight(batchPublic, batchPolicy, 60, batchCaps, centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre))
@@ -1052,7 +1052,7 @@ func TestCenterRunStreamingAnalysisFailureDoesNotPublishCompletion(t *testing.T)
 	tk := &store.Task{ID: 1, SrcDir: cfg.SrcDir, WorkDir: work, Target: 1}
 	events := make(chan engine.Event, 256)
 	s := &server{runner: &ffmpeg.Runner{}}
-	projection := localhighlight.Config{AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1), Analysis: snapshot.Analysis}
+	projection := localhighlight.Config{AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1), HighlightAnalysisCfg: snapshot.Analysis}
 	err := s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), nil, identity, []domain.Episode{},
 		pipeline.Dependencies{}, projection, snapshot, nil, nil)
@@ -1094,7 +1094,7 @@ func TestCenterRunStreamingCompletionBoundary(t *testing.T) {
 			s.runner = ffmpeg.NewRunner(filepath.Join(s.exeDir, "bin"))
 			identity := centerResumeExecution(t)
 			snapshot := centerRunSnapshot(t)
-			projection := localhighlight.Config{AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1), Analysis: snapshot.Analysis}
+			projection := localhighlight.Config{AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1), HighlightAnalysisCfg: snapshot.Analysis}
 			if scenario == "resumed_zero" || scenario == "actual_plan_error" {
 				fingerprint, err := episode.Fingerprint([]domain.Episode{})
 				if err != nil {
@@ -1104,7 +1104,7 @@ func TestCenterRunStreamingCompletionBoundary(t *testing.T) {
 				if _, err := streamStore.Create("1", fingerprint, identity); err != nil {
 					t.Fatal(err)
 				}
-				summary := domain.NewAnalysisSummary(0, projection.Analysis.MinHighlightScore, projection.Analysis.MinCompletenessScore)
+				summary := domain.NewAnalysisSummary(0, projection.HighlightAnalysisCfg.Quality.MinHighlightScore, projection.HighlightAnalysisCfg.Quality.MinCompletenessScore)
 				if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
 					t.Fatal(err)
 				}

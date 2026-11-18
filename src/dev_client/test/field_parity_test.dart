@@ -4,13 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
 
 /// 字段表镜像守护:admin config_def 是语义基准,dev traditional models 是本地超集。
-/// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量、刻意例外与分组归属。
-///
-/// 刻意例外(不得当成漂移去"修"):
-/// - versions_per_process:dev 任务全局字段(runFields),admin 无对应面;
-/// - bookends intro/outro path:admin path(用户机路径文本)/ dev videofile(本机文件选择);
-/// - title/scrolling_text font_file:admin dropdown+预植字体清单 / dev fontfile(本机字体选择);
-/// - hint 文案:admin 服务端语境 vs dev 本机语境,不参与比对。
+/// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量与分组归属。
+/// dev 仅允许 versions_per_process 任务全局字段;共享配置不允许控件或文案例外。
 void main() {
   final adminSrc = _readRepoFile('../admin_client/lib/config_def.dart');
   final devSrc = _readRepoFile('lib/modes/traditional/models.dart');
@@ -29,34 +24,53 @@ void main() {
         reason: 'dev 额外键仅允许任务全局字段');
   });
 
-  test('共享键 kind/options 逐字一致,刻意例外仅白名单四处', () {
+  test('共享键控件、选项、标签与字段参数逐字一致', () {
     final admin = _parseAllFields(adminSrc);
     final dev = _parseAllFields(devSrc);
-    const kindExceptions = <String, (String, String)>{
-      'clip.bookends.intro_path': ('path', 'videofile'),
-      'clip.bookends.outro_path': ('path', 'videofile'),
-      'overlay.title.font_file': ('dropdown', 'fontfile'),
-      'overlay.scrolling_text.font_file': ('dropdown', 'fontfile'),
-    };
-    const optionsSkipped = {
-      'overlay.title.font_file',
-      'overlay.scrolling_text.font_file',
-    };
     for (final entry in admin.entries) {
       final key = entry.key;
       final a = entry.value;
       final d = dev[key]!;
-      final exception = kindExceptions[key];
-      if (exception != null) {
-        expect(a.kind, exception.$1, reason: '$key admin kind');
-        expect(d.kind, exception.$2, reason: '$key dev kind');
-      } else {
-        expect(d.kind, a.kind, reason: '$key kind 漂移');
-      }
-      if (!optionsSkipped.contains(key)) {
-        expect(d.options, a.options, reason: '$key options 漂移');
-      }
+      expect(d.kind, a.kind, reason: '$key kind 漂移');
+      expect(d.options, a.options, reason: '$key options 漂移');
       expect(d.label, a.label, reason: '$key label 漂移');
+      expect(d.namedArgs, a.namedArgs, reason: '$key 字段参数漂移');
+    }
+  });
+
+  test('dev/user 片头片尾与预植字体控件同 admin', () {
+    final admin = _parseAllFields(adminSrc);
+    final user = _parseAllFields(
+        _readRepoFile('../user_client/lib/modes/traditional/models.dart'));
+    for (final key in const [
+      'clip.bookends.intro_path',
+      'clip.bookends.outro_path',
+      'overlay.title.font_file',
+      'overlay.scrolling_text.font_file',
+    ]) {
+      expect(user[key]?.kind, admin[key]?.kind, reason: '$key user kind 漂移');
+      expect(user[key]?.options, admin[key]?.options,
+          reason: '$key user options 漂移');
+      expect(user[key]?.label, admin[key]?.label,
+          reason: '$key user label 漂移');
+      expect(user[key]?.namedArgs, admin[key]?.namedArgs,
+          reason: '$key user 字段参数漂移');
+    }
+  });
+
+  test('共享页面副标题与分组说明一致,不含客户端拓扑文案', () {
+    final admin = _parseConfigPages(adminSrc);
+    final dev = _parseConfigPages(devSrc);
+    for (final entry in admin.entries) {
+      final key = entry.key;
+      expect(dev[key]?.pageSubtitle, entry.value.pageSubtitle,
+          reason: '$key 页面副标题漂移');
+      expect(dev[key]?.groupCaption, entry.value.groupCaption,
+          reason: '$key 分组说明漂移');
+    }
+    for (final banned in const ['各机上报', '所有客户端共用', '全网统一', '用户机']) {
+      expect(adminSrc.contains(banned), isFalse, reason: 'admin 残留 $banned');
+      expect(devSrc.contains(banned), isFalse, reason: 'dev 残留 $banned');
     }
   });
 
@@ -83,11 +97,23 @@ void main() {
     expect(adminExtended.toSet().difference(adminDefaults.keys.toSet()), isEmpty,
         reason: '扩展键必须都在分析默认表内');
 
-    expect(ai.highlightAnalysisDefaults.keys.toSet(), adminDefaults.keys.toSet(),
+    final devDefaults = <String, Object>{
+      ...ai.highlightQualityDefaults,
+      ...ai.highlightWindowDefaults,
+      ...ai.highlightStreamDefaults,
+      ...ai.highlightLocalAudioDefaults,
+    };
+    for (final key in const [
+      'candidate_min_sec',
+      'candidate_target_sec',
+      'candidate_max_sec',
+    ]) {
+      devDefaults.remove(key);
+    }
+    expect(devDefaults.keys.toSet(), adminDefaults.keys.toSet(),
         reason: 'dev 分析键集漂移');
     for (final key in adminDefaults.keys) {
-      expect(ai.highlightAnalysisDefaults[key], adminDefaults[key],
-          reason: '$key 默认值漂移');
+      expect(devDefaults[key], adminDefaults[key], reason: '$key 默认值漂移');
     }
     expect(ai.highlightExtendedConfigKeys, adminExtended);
     expect(ai.highlightExportDefaults, adminExport);
@@ -344,14 +370,19 @@ class _ParsedField {
   final String label;
   final String kind;
   final List<String> options;
-  const _ParsedField(this.key, this.label, this.kind, this.options);
+  final Map<String, String> namedArgs;
+  const _ParsedField(
+      this.key, this.label, this.kind, this.options, this.namedArgs);
 }
 
 class _FieldLocation {
   final String page;
+  final String pageSubtitle;
   final String group;
+  final String groupCaption;
   final _ParsedField field;
-  const _FieldLocation(this.page, this.group, this.field);
+  const _FieldLocation(this.page, this.pageSubtitle, this.group,
+      this.groupCaption, this.field);
 }
 
 /// 全文 FieldDef 调用(含 runFields);构造器声明(this. 开头)被跳过。
@@ -368,12 +399,17 @@ Map<String, _ParsedField> _parseAllFields(String src) {
 Map<String, _FieldLocation> _parseConfigPages(String src) {
   final out = <String, _FieldLocation>{};
   for (final pageArgs in _callArgsList(src, 'ConfigPage')) {
-    final page = _unquote(_splitArgs(pageArgs)[0]);
+    final pageParts = _splitArgs(pageArgs);
+    final page = _unquote(pageParts[0]);
+    final pageSubtitle = _unquote(pageParts[2]);
     for (final groupArgs in _callArgsList(pageArgs, 'FieldGroup')) {
-      final group = _unquote(_splitArgs(groupArgs)[0]);
+      final groupParts = _splitArgs(groupArgs);
+      final group = _unquote(groupParts[0]);
+      final groupCaption = _unquote(groupParts[1]);
       for (final fieldArgs in _callArgsList(groupArgs, 'FieldDef')) {
         final field = _parseField(fieldArgs);
-        out[field.key] = _FieldLocation(page, group, field);
+        out[field.key] = _FieldLocation(
+            page, pageSubtitle, group, groupCaption, field);
       }
     }
   }
@@ -386,16 +422,23 @@ _ParsedField _parseField(String args) {
   final label = _unquote(parts[1]);
   final kind = RegExp(r'FieldKind\.(\w+)').firstMatch(parts[2])!.group(1)!;
   var options = <String>[];
+  final namedArgs = <String, String>{};
   for (final part in parts.skip(3)) {
     final named = RegExp(r'^(\w+)\s*:').firstMatch(part);
-    if (named == null || named.group(1) != 'options') continue;
+    if (named == null) continue;
     final value = part.substring(named.end).trim();
+    namedArgs[named.group(1)!] = value
+        .replaceAll(RegExp(r'\s+'), '')
+        .replaceAll(',]', ']')
+        .replaceAll(',)', ')')
+        .replaceAll(',}', '}');
+    if (named.group(1) != 'options') continue;
     if (value.startsWith('[')) {
       final end = _matchBracket(value, 0);
       options = _stringLiterals(value.substring(1, end));
     }
   }
-  return _ParsedField(key, label, kind, options);
+  return _ParsedField(key, label, kind, options, namedArgs);
 }
 
 /// 收集 name( 调用的实参文本;跳过字符串/注释与 this. 构造器声明,嵌套调用可续扫。

@@ -133,6 +133,10 @@ class EngineClient {
       HighlightConfigResponse.fromJson(
           decodeJsonObject(await _get('/api/highlight-config')));
 
+  Future<HighlightConfig> highlightServerConfig() async =>
+      HighlightConfig.fromJson(
+          decodeJsonObject(await _get('/api/highlight-server-config')));
+
   /// 保存完整公开投影。空值或纯星号均转为空 api_key，表示保留旧秘密修订。
   Future<HighlightConfigResponse> putHighlightConfig(
     HighlightConfig config, {

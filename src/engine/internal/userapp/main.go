@@ -28,19 +28,19 @@ import (
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/secret"
 	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/build"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/pidfile"
-	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/shared/fusion"
+	"fengshen-slicer/engine/internal/shared/logfile"
+	"fengshen-slicer/engine/internal/shared/pidfile"
 	"fengshen-slicer/engine/internal/user/cardkey"
+	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/deps"
 	"fengshen-slicer/engine/internal/user/engine"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/license"
-	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/user/scan"
 	"fengshen-slicer/engine/internal/user/store"
 	"fengshen-slicer/engine/internal/user/timbre"
@@ -236,6 +236,7 @@ func (s *server) startupConfig() {
 type server struct {
 	// Private typed boundary seams; production nil uses the real authorization chain.
 	highlightExportPolicyResolver highlightExportPolicyResolver
+	highlightServerReader         highlightServerReader
 	centerCapabilitiesReader      centerCapabilitiesReader
 	centerTimbreReader            centerTimbreReader
 	modelCenterOnce               sync.Once
@@ -337,7 +338,7 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, configRoot: configRoot, binDir: binDir,
 		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
-		assets: assets, assetsErr: assetsErr,
+		assets:   assets, assetsErr: assetsErr,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
 		runs:    make(map[int64]*taskRunState),
@@ -398,51 +399,38 @@ func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, configResponseWithHighlightOverride(cfg))
 }
 
-// configResponseWithHighlightOverride 在完整配置响应里把用户版本地高光覆盖子集
-// 投影到 highlight.analysis / highlight.export(剪辑页同款本地覆盖域),供 UI 读取
-// 与编辑;服务器完整 analysis 不下发到本地投影。
+// configResponseWithHighlightOverride 完整配置响应即本地投影:用户版本地高光
+// 覆盖子集与服务端同路径嵌套(highlight.quality / highlight.window /
+// highlight.export),供 UI 读取与编辑;服务器完整高光域不下发到本地投影。
 func configResponseWithHighlightOverride(cfg *config.Config) map[string]any {
-	raw, _ := json.Marshal(cfg)
+	raw, _ := config.MarshalLocal(cfg)
 	var object map[string]any
 	_ = json.Unmarshal(raw, &object)
-	highlight, _ := object["highlight"].(map[string]any)
-	if highlight == nil {
-		highlight = map[string]any{}
-		object["highlight"] = highlight
-	}
-	analysisRaw, _ := json.Marshal(cfg.HighlightOverride)
-	var analysis map[string]any
-	_ = json.Unmarshal(analysisRaw, &analysis)
-	highlight["analysis"] = analysis
-	// 服务器评分域不下发到本地投影(用户版只编辑本地覆盖子集)。
-	delete(highlight, "scoring")
-	if cfg.HighlightExportOverride != nil {
-		exportRaw, _ := json.Marshal(cfg.HighlightExportOverride)
-		var export map[string]any
-		_ = json.Unmarshal(exportRaw, &export)
-		highlight["export"] = export
-	} else {
-		delete(highlight, "export")
-	}
 	return object
 }
 
 // applyHighlightOverrideFromRequest 从 PUT 请求体提取本地高光覆盖子集
-// (highlight.analysis / highlight.export)写入 Config 的本地覆盖域;请求未携带
-// analysis 时保留磁盘既有覆盖(合并语义)。本地投影不携带服务器完整 analysis,
-// 故清空 Highlight.Analysis 防止覆盖子集污染服务器域。
+// (highlight.quality / highlight.window / highlight.export)写入 Config 的本地
+// 覆盖域;请求未携带的分组保留磁盘既有覆盖(合并语义)。
 func applyHighlightOverrideFromRequest(body []byte, cfg *config.Config) {
 	var probe struct {
 		Highlight struct {
-			Analysis json.RawMessage `json:"analysis"`
-			Export   json.RawMessage `json:"export"`
+			Quality json.RawMessage `json:"quality"`
+			Window  json.RawMessage `json:"window"`
+			Export  json.RawMessage `json:"export"`
 		} `json:"highlight"`
 	}
 	if json.Unmarshal(body, &probe) == nil {
-		if len(probe.Highlight.Analysis) > 0 && string(probe.Highlight.Analysis) != "null" {
-			var ov config.HighlightLocalOverrideCfg
-			if json.Unmarshal(probe.Highlight.Analysis, &ov) == nil {
-				cfg.HighlightOverride = ov
+		if len(probe.Highlight.Quality) > 0 && string(probe.Highlight.Quality) != "null" {
+			var quality config.HighlightQualityOverrideCfg
+			if json.Unmarshal(probe.Highlight.Quality, &quality) == nil {
+				cfg.HighlightOverride.Quality = quality
+			}
+		}
+		if len(probe.Highlight.Window) > 0 && string(probe.Highlight.Window) != "null" {
+			var window config.HighlightWindowOverrideCfg
+			if json.Unmarshal(probe.Highlight.Window, &window) == nil {
+				cfg.HighlightOverride.Window = window
 			}
 		}
 		if len(probe.Highlight.Export) > 0 && string(probe.Highlight.Export) != "null" {
@@ -458,7 +446,6 @@ func applyHighlightOverrideFromRequest(body []byte, cfg *config.Config) {
 			cfg.HighlightExportOverride = nil
 		}
 	}
-	cfg.Highlight.Analysis = config.HighlightAnalysisCfg{}
 }
 
 func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {

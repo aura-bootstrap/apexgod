@@ -229,7 +229,7 @@ func (s *server) applyRuntimeHighlightOverrides(snapshot *config.FrozenCenterExe
 			override, export = disk.HighlightOverride, disk.HighlightExportOverride
 		}
 	}
-	snapshot.Analysis = config.ApplyHighlightLocalOverride(core.Highlight.Analysis, override)
+	snapshot.Analysis = config.ApplyHighlightLocalOverride(core.Highlight.HighlightAnalysisCfg, override)
 	if export != nil {
 		limits := export.ExportDurationSeconds
 		snapshot.ExportOverride = &limits

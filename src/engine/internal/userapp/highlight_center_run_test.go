@@ -230,7 +230,7 @@ func TestCenterStreamingAnalysisFailureDoesNotPublishCompletion(t *testing.T) {
 	s := &server{runner: &ffmpeg.Runner{}}
 	execution := config.HighlightExecutionSnapshot{
 		AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1),
-		Analysis:      config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis),
+		Analysis:      config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg),
 	}
 	err := s.runHighlightStreaming(context.Background(), tk, cfg, nil, nil, events,
 		engine.NewHighlightProgressEmitter(events), nil, identity, []domain.Episode{},
@@ -283,7 +283,7 @@ func TestCenterStreamingCompletionBoundary(t *testing.T) {
 			snapshot.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
 			execution := config.HighlightExecutionSnapshot{
 				AnalysisChain: string(domain.AnalysisChainAudioTextStreamV1),
-				Analysis:      config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis),
+				Analysis:      config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg),
 			}
 			if scenario == "resumed_zero" || scenario == "planned_total_error" {
 				fingerprint, err := episode.Fingerprint([]domain.Episode{})
@@ -294,7 +294,7 @@ func TestCenterStreamingCompletionBoundary(t *testing.T) {
 				if _, err := streamStore.Create("1", fingerprint, identity); err != nil {
 					t.Fatal(err)
 				}
-				summary := domain.NewAnalysisSummary(0, execution.Analysis.MinHighlightScore, execution.Analysis.MinCompletenessScore)
+				summary := domain.NewAnalysisSummary(0, execution.Analysis.Quality.MinHighlightScore, execution.Analysis.Quality.MinCompletenessScore)
 				if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
 					t.Fatal(err)
 				}
@@ -660,21 +660,21 @@ func TestCenterRunMergesServerBaseWithLocalOverrideEachRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	core := config.DefaultCoreProfile()
-	core.Highlight.Analysis.StatementPauseSec = 1.25
-	core.Highlight.Analysis.MinHighlightsPerEpisode = 4
-	core.Highlight.Analysis.MaxHighlightsPerEpisode = 9
+	core.Highlight.HighlightAnalysisCfg.Window.StatementPauseSec = 1.25
+	core.Highlight.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode = 4
+	core.Highlight.HighlightAnalysisCfg.Quality.MaxHighlightsPerEpisode = 9
 	cfg := config.DefaultLocal()
 	episodeMin := 2
-	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{MinHighlightsPerEpisode: &episodeMin}
+	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{Quality: config.HighlightQualityOverrideCfg{MinHighlightsPerEpisode: &episodeMin}}
 	export := config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 40, Default: 30}}
 	cfg.HighlightExportOverride = &export
 	s := &server{guard: &cardkey.Guard{}}
 	params := `{"highlight":{"local":{"subtitle_enabled":true,"scene_threshold":0.3}}}`
 	s.applyRuntimeHighlightOverrides(&snapshot, core, cfg, params)
-	if snapshot.Analysis.StatementPauseSec != 1.25 || snapshot.Analysis.MaxHighlightsPerEpisode != 9 {
+	if snapshot.Analysis.Window.StatementPauseSec != 1.25 || snapshot.Analysis.Quality.MaxHighlightsPerEpisode != 9 {
 		t.Fatalf("服务器全量 base 未生效: %+v", snapshot.Analysis)
 	}
-	if snapshot.Analysis.MinHighlightsPerEpisode != 2 {
+	if snapshot.Analysis.Quality.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("本地覆盖层未恒胜: %+v", snapshot.Analysis)
 	}
 	if snapshot.ExportOverride == nil || *snapshot.ExportOverride != export.ExportDurationSeconds {
@@ -685,9 +685,9 @@ func TestCenterRunMergesServerBaseWithLocalOverrideEachRun(t *testing.T) {
 		t.Fatalf("执行身份未随运行时合并更新: %v", err)
 	}
 	// 第二次运行服务器改值:不依赖创建时冻结值,按本次下发重新叠加。
-	core.Highlight.Analysis.StatementPauseSec = 2.5
+	core.Highlight.HighlightAnalysisCfg.Window.StatementPauseSec = 2.5
 	s.applyRuntimeHighlightOverrides(&snapshot, core, cfg, params)
-	if snapshot.Analysis.StatementPauseSec != 2.5 || snapshot.Analysis.MinHighlightsPerEpisode != 2 {
+	if snapshot.Analysis.Window.StatementPauseSec != 2.5 || snapshot.Analysis.Quality.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("每次运行重新叠加失败: %+v", snapshot.Analysis)
 	}
 }
@@ -696,7 +696,7 @@ func TestCenterRunLegacySnapshotFallsBackToDiskOverrides(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.DefaultLocal()
 	episodeMin := 0
-	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{MinHighlightsPerEpisode: &episodeMin, CandidateTargetSec: 20}
+	cfg.HighlightOverride = config.HighlightLocalOverrideCfg{Quality: config.HighlightQualityOverrideCfg{MinHighlightsPerEpisode: &episodeMin}, Window: config.HighlightWindowOverrideCfg{CandidateTargetSec: 20}}
 	raw, err := config.MarshalLocal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -707,9 +707,9 @@ func TestCenterRunLegacySnapshotFallsBackToDiskOverrides(t *testing.T) {
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json")}
 	snapshot := centerRunSnapshot(t)
 	core := config.DefaultCoreProfile()
-	core.Highlight.Analysis.MinHighlightsPerEpisode = 4
+	core.Highlight.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode = 4
 	s.applyRuntimeHighlightOverrides(&snapshot, core, config.DefaultLocal(), `{}`)
-	if snapshot.Analysis.MinHighlightsPerEpisode != 0 || snapshot.Analysis.CandidateTargetSec != 20 {
+	if snapshot.Analysis.Quality.MinHighlightsPerEpisode != 0 || snapshot.Analysis.Window.CandidateTargetSec != 20 {
 		t.Fatalf("旧快照未回落当前 config.json 覆盖层: %+v", snapshot.Analysis)
 	}
 }

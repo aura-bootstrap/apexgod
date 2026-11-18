@@ -104,13 +104,22 @@ func (s *server) runPreparedHighlight(
 	}
 
 	analysisOptions := pipeline.Options{
-		CandidateWorkers:         snapshot.Analysis.CandidateWorkers,
-		MinHighlightScore:        snapshot.Analysis.MinHighlightScore,
-		MinCompletenessScore:     snapshot.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode:  snapshot.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  snapshot.Analysis.MaxHighlightsPerEpisode,
-		Analysis:                 developmentAnalysisOptions(snapshot.Analysis),
-		ScoringSelectionDisabled: snapshot.Analysis.ScoringSelectionDisabled,
+		CandidateWorkers:         snapshot.Quality.CandidateWorkers,
+		MinHighlightScore:        snapshot.Quality.MinHighlightScore,
+		MinCompletenessScore:     snapshot.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode:  snapshot.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  snapshot.Quality.MaxHighlightsPerEpisode,
+		Analysis: analysis.Options{
+			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
+			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,
+			MinCandidateStartGapSec: snapshot.Window.MinCandidateStartGapSec, StatementPauseSec: snapshot.Window.StatementPauseSec,
+			MaxContextExpansionSec: snapshot.Window.MaxContextExpansionSec, MaxEventDurationSec: snapshot.Window.MaxEventDurationSec,
+			MaxLeadSec: snapshot.Window.MaxLeadSec, MaxTrailSec: snapshot.Window.MaxTrailSec,
+			MinMeanWordProbability:     snapshot.Window.MinMeanWordProbability,
+			MinBoundaryWordProbability: snapshot.Window.MinBoundaryWordProbability,
+			DuplicateOverlapRatio:      snapshot.Window.DuplicateOverlapRatio,
+		},
+		ScoringSelectionDisabled: snapshot.Quality.ScoringSelectionDisabled,
 	}
 	applyCenterPipelineOptions(&analysisOptions, center)
 	result, err := plan.Run(ctx, plan.Request{
@@ -220,15 +229,50 @@ func (s *server) runHighlightStreaming(
 	center localhighlight.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
 ) error {
 	options := pipeline.Options{
-		CandidateWorkers:         snapshot.Analysis.CandidateWorkers,
-		MinHighlightScore:        snapshot.Analysis.MinHighlightScore,
-		MinCompletenessScore:     snapshot.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode:  snapshot.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  snapshot.Analysis.MaxHighlightsPerEpisode,
-		Analysis:                 developmentAnalysisOptions(snapshot.Analysis),
-		ScoringSelectionDisabled: snapshot.Analysis.ScoringSelectionDisabled,
-		Stream:                   developmentStreamOptions(snapshot.Analysis),
-		AudioAnalysis:            developmentAudioAnalysisOptions(snapshot.Analysis),
+		CandidateWorkers:         snapshot.Quality.CandidateWorkers,
+		MinHighlightScore:        snapshot.Quality.MinHighlightScore,
+		MinCompletenessScore:     snapshot.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode:  snapshot.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  snapshot.Quality.MaxHighlightsPerEpisode,
+		Analysis: analysis.Options{
+			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
+			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,
+			MinCandidateStartGapSec: snapshot.Window.MinCandidateStartGapSec, StatementPauseSec: snapshot.Window.StatementPauseSec,
+			MaxContextExpansionSec: snapshot.Window.MaxContextExpansionSec, MaxEventDurationSec: snapshot.Window.MaxEventDurationSec,
+			MaxLeadSec: snapshot.Window.MaxLeadSec, MaxTrailSec: snapshot.Window.MaxTrailSec,
+			MinMeanWordProbability:     snapshot.Window.MinMeanWordProbability,
+			MinBoundaryWordProbability: snapshot.Window.MinBoundaryWordProbability,
+			DuplicateOverlapRatio:      snapshot.Window.DuplicateOverlapRatio,
+		},
+		ScoringSelectionDisabled: snapshot.Quality.ScoringSelectionDisabled,
+		Stream: transcript.StreamOptions{
+			WindowSec: snapshot.Stream.StreamWindowSec, StepSec: snapshot.Stream.StreamStepSec,
+			StableRounds: snapshot.Stream.StreamStableRounds, TimestampToleranceSec: snapshot.Stream.StreamTimestampToleranceSec,
+			FinalizeDelaySec: snapshot.Stream.StreamFinalizeDelaySec,
+		},
+		AudioAnalysis: audio.AnalysisOptions{
+			VAD: audio.VADOptions{
+				NoiseFloorPercentile: snapshot.LocalAudio.VADNoiseFloorPercentile,
+				EnterOffsetDB:        snapshot.LocalAudio.VADEnterOffsetDB,
+				ExitOffsetDB:         snapshot.LocalAudio.VADExitOffsetDB,
+				AbsoluteEnterDBFS:    snapshot.LocalAudio.VADAbsoluteEnterDBFS,
+				AbsoluteExitDBFS:     snapshot.LocalAudio.VADAbsoluteExitDBFS,
+				EnterFrames:          snapshot.LocalAudio.VADEnterFrames,
+				ExitFrames:           snapshot.LocalAudio.VADExitFrames,
+				MinSpeechDurationSec: snapshot.LocalAudio.VADMinSpeechDurationSec,
+				MergeSpeechGapSec:    snapshot.LocalAudio.VADMergeSpeechGapSec,
+				PauseThresholdSec:    snapshot.LocalAudio.VADPauseThresholdSec,
+			},
+			Pitch: audio.PitchOptions{
+				MinHz: snapshot.LocalAudio.PitchMinHz, MaxHz: snapshot.LocalAudio.PitchMaxHz,
+				MinRMS: snapshot.LocalAudio.PitchMinRMS, MinConfidence: snapshot.LocalAudio.PitchMinConfidence,
+				MaxZeroCrossingRate: snapshot.LocalAudio.PitchMaxZeroCrossingRate,
+			},
+			Overlap: audio.ConservativeOverlapDetector{
+				MinConsecutiveFrames: snapshot.LocalAudio.OverlapMinConsecutiveFrames,
+				MinConfidence:        snapshot.LocalAudio.OverlapMinConfidence,
+			},
+		},
 	}
 	applyCenterPipelineOptions(&options, center)
 	sourceEvents := make(chan engine.Event, 256)
@@ -384,60 +428,6 @@ func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {
 		}
 	}
 	return completed, nil
-}
-
-func developmentAnalysisOptions(c localhighlight.AnalysisConfig) analysis.Options {
-	return analysis.Options{
-		CandidateMinSec: c.CandidateMinSec, CandidateTargetSec: c.CandidateTargetSec,
-		CandidateMaxSec: c.CandidateMaxSec, LongShotStepSec: c.LongShotStepSec,
-		MinCandidateStartGapSec: c.MinCandidateStartGapSec, StatementPauseSec: c.StatementPauseSec,
-		MaxContextExpansionSec: c.MaxContextExpansionSec, MaxEventDurationSec: c.MaxEventDurationSec,
-		MaxLeadSec: c.MaxLeadSec, MaxTrailSec: c.MaxTrailSec,
-		MinMeanWordProbability:     c.MinMeanWordProbability,
-		MinBoundaryWordProbability: c.MinBoundaryWordProbability,
-		DuplicateOverlapRatio:      c.DuplicateOverlapRatio,
-	}
-}
-
-// developmentStreamOptions 将冻结快照中的流式窗口参数投影为
-// transcript.StreamOptions。任务 10/11 的流式编排入口消费该投影；批处理
-// 入口有意不读取这些字段。
-func developmentStreamOptions(c localhighlight.AnalysisConfig) transcript.StreamOptions {
-	return transcript.StreamOptions{
-		WindowSec: c.StreamWindowSec, StepSec: c.StreamStepSec,
-		StableRounds: c.StreamStableRounds, TimestampToleranceSec: c.StreamTimestampToleranceSec,
-		FinalizeDelaySec: c.StreamFinalizeDelaySec,
-	}
-}
-
-// developmentAudioAnalysisOptions 将快照中的 VAD、音高与重叠说话参数投影为
-// audio.AnalysisOptions，供任务 10/11 在流式链上使用
-// ConfigurableAnalyzer.AnalyzeWithOptions；audio_text_v1 继续使用默认
-// Analyze 行为，不读取该投影。
-func developmentAudioAnalysisOptions(c localhighlight.AnalysisConfig) audio.AnalysisOptions {
-	return audio.AnalysisOptions{
-		VAD: audio.VADOptions{
-			NoiseFloorPercentile: c.VADNoiseFloorPercentile,
-			EnterOffsetDB:        c.VADEnterOffsetDB,
-			ExitOffsetDB:         c.VADExitOffsetDB,
-			AbsoluteEnterDBFS:    c.VADAbsoluteEnterDBFS,
-			AbsoluteExitDBFS:     c.VADAbsoluteExitDBFS,
-			EnterFrames:          c.VADEnterFrames,
-			ExitFrames:           c.VADExitFrames,
-			MinSpeechDurationSec: c.VADMinSpeechDurationSec,
-			MergeSpeechGapSec:    c.VADMergeSpeechGapSec,
-			PauseThresholdSec:    c.VADPauseThresholdSec,
-		},
-		Pitch: audio.PitchOptions{
-			MinHz: c.PitchMinHz, MaxHz: c.PitchMaxHz,
-			MinRMS: c.PitchMinRMS, MinConfidence: c.PitchMinConfidence,
-			MaxZeroCrossingRate: c.PitchMaxZeroCrossingRate,
-		},
-		Overlap: audio.ConservativeOverlapDetector{
-			MinConsecutiveFrames: c.OverlapMinConsecutiveFrames,
-			MinConfidence:        c.OverlapMinConfidence,
-		},
-	}
 }
 
 func highlightEpisodes(tk *store.Task) ([]domain.Episode, error) {

@@ -209,7 +209,7 @@ func (s *server) runCenterHighlightTask(
 			dependencies.LocalVision = adapter.Scorer("highlight.vision")
 		}
 		projection := localhighlight.Config{
-			Analysis: snapshot.Analysis, AnalysisChain: snapshot.AnalysisChain,
+			HighlightAnalysisCfg: snapshot.Analysis, AnalysisChain: snapshot.AnalysisChain,
 			Local: localhighlight.LocalConfig{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold},
 		}
 		if err := s.runPreparedHighlight(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, snapshot, models, journal.beforeSourceCleanup); err != nil {

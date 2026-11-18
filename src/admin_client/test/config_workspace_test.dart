@@ -246,7 +246,7 @@ void main() {
       jsonEncode({
         'marker': 'v2-remote',
         'highlight': highlightDomainFixture(
-          analysis: {'min_highlight_score': 0.91},
+          overrides: {'min_highlight_score': 0.91},
         ),
       }),
     );

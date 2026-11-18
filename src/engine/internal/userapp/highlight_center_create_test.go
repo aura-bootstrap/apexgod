@@ -29,7 +29,7 @@ func centerCreateFixture(t *testing.T) (*server, highlightapi.ExportPolicyResolv
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
 	public.AudioFeatureSchema = domain.AudioFeatureSchemaV1
 	public.PromptVersion = domain.AudioTextPromptV1
-	public.Analysis = config.DefaultHighlightCore().Analysis
+	public.HighlightAnalysisCfg = config.DefaultHighlightCore().HighlightAnalysisCfg
 	seedHighlightModel(t, s.highlightManager(), public)
 	policy := domain.DraftExportPolicy()
 	_, hash, _ := domain.CanonicalExportPolicy(policy)
@@ -329,7 +329,7 @@ func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 		t.Fatal(code)
 	}
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
-	public.Analysis = config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis)
+	public.HighlightAnalysisCfg = config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg)
 	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "center_component_missing" {
 		t.Fatal(code)
 	}
@@ -390,7 +390,7 @@ func TestCenterFreezeVADProjection(t *testing.T) {
 				}
 				if stream {
 					public.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
-					public.Analysis = config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis)
+					public.HighlightAnalysisCfg = config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg)
 					transcribe.Component.ID = "whisper-stream"
 					transcribe.Component.Protocol = domain.CenterWhisperStreamProtocol
 				}
@@ -523,7 +523,7 @@ func TestHighlightExportPolicyPreviewUsesLocalPolicy(t *testing.T) {
 
 // 中心创建链的调参 base 必须来自服务器 resolve 下发,既不是代码默认档也不是本地档案。
 // 守护 highlight_center_create.go:316 对 highlightAnalysisBase 的依赖:该调用一旦被换回
-// LoadPublic().Analysis 或默认档,下面的区分值立即失配。离线/未配置端点时回落代码默认。
+// LoadPublic().AnalysisConfig 或默认档,下面的区分值立即失配。离线/未配置端点时回落代码默认。
 func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -545,7 +545,7 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 				component, protocol = "whisper-stream", domain.CenterWhisperStreamProtocol
 				// 直裁开关只走流式 wire:批处理档的 audioTextPublicConfigWire 是历史
 				// 字节契约,不携带该字段,旧配置 Ref() 哈希因此不变。
-				served.ScoringSelectionDisabled = true
+				served.Quality.ScoringSelectionDisabled = true
 			}
 			seedHighlightModel(t, s.highlightManager(), public)
 			policy := domain.DraftExportPolicy()
@@ -569,15 +569,15 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 			}
 
 			// 区分值:每一项都同时不同于流式默认档与批处理默认档。
-			served.MinHighlightScore = 0.42
-			served.MinCompletenessScore = 0.43
-			served.StatementPauseSec = 1.25
-			served.MaxLeadSec = 0.31
-			served.MaxTrailSec = 0.37
-			served.DuplicateOverlapRatio = 0.61
-			served.MinHighlightsPerEpisode = 2
-			served.MaxHighlightsPerEpisode = 7
-			served.CandidateWorkers = 3
+			served.Quality.MinHighlightScore = 0.42
+			served.Quality.MinCompletenessScore = 0.43
+			served.Window.StatementPauseSec = 1.25
+			served.Window.MaxLeadSec = 0.31
+			served.Window.MaxTrailSec = 0.37
+			served.Window.DuplicateOverlapRatio = 0.61
+			served.Quality.MinHighlightsPerEpisode = 2
+			served.Quality.MaxHighlightsPerEpisode = 7
+			served.Quality.CandidateWorkers = 3
 			calls := 0
 			var seen highlightapi.ResolveRequest
 			resolve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -618,7 +618,7 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 				if calls != 0 {
 					t.Fatalf("offline chain still called resolve %d times", calls)
 				}
-				if !reflect.DeepEqual(frozen.Analysis, config.DefaultHighlightConfig().Analysis) {
+				if !reflect.DeepEqual(frozen.Analysis, config.DefaultHighlightConfig().HighlightAnalysisCfg) {
 					t.Fatalf("offline base is not the code default: %+v", frozen.Analysis)
 				}
 				return
@@ -645,25 +645,25 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 				got  float64
 				want float64
 			}{
-				{"min_highlight_score", frozen.Analysis.MinHighlightScore, 0.42},
-				{"min_completeness_score", frozen.Analysis.MinCompletenessScore, 0.43},
-				{"statement_pause_sec", frozen.Analysis.StatementPauseSec, 1.25},
-				{"max_lead_sec", frozen.Analysis.MaxLeadSec, 0.31},
-				{"max_trail_sec", frozen.Analysis.MaxTrailSec, 0.37},
-				{"duplicate_overlap_ratio", frozen.Analysis.DuplicateOverlapRatio, 0.61},
+				{"min_highlight_score", frozen.Analysis.Quality.MinHighlightScore, 0.42},
+				{"min_completeness_score", frozen.Analysis.Quality.MinCompletenessScore, 0.43},
+				{"statement_pause_sec", frozen.Analysis.Window.StatementPauseSec, 1.25},
+				{"max_lead_sec", frozen.Analysis.Window.MaxLeadSec, 0.31},
+				{"max_trail_sec", frozen.Analysis.Window.MaxTrailSec, 0.37},
+				{"duplicate_overlap_ratio", frozen.Analysis.Window.DuplicateOverlapRatio, 0.61},
 			} {
 				if field.got != field.want {
 					t.Fatalf("%s = %v, want server-delivered %v", field.name, field.got, field.want)
 				}
 			}
-			if frozen.Analysis.MinHighlightsPerEpisode != 2 || frozen.Analysis.MaxHighlightsPerEpisode != 7 || frozen.Analysis.CandidateWorkers != 3 || frozen.Analysis.ScoringSelectionDisabled != tc.stream {
+			if frozen.Analysis.Quality.MinHighlightsPerEpisode != 2 || frozen.Analysis.Quality.MaxHighlightsPerEpisode != 7 || frozen.Analysis.Quality.CandidateWorkers != 3 || frozen.Analysis.Quality.ScoringSelectionDisabled != tc.stream {
 				t.Fatalf("server tuning lost: %+v", frozen.Analysis)
 			}
 			if tc.stream {
 				if !reflect.DeepEqual(frozen.Analysis, mustAnalysis(t, served)) {
 					t.Fatalf("stream chain must take resolve verbatim: %+v", frozen.Analysis)
 				}
-			} else if frozen.Analysis.CandidateMaxSec != 15 || frozen.Analysis.StreamWindowSec != 30 {
+			} else if frozen.Analysis.Window.CandidateMaxSec != 15 || frozen.Analysis.Stream.StreamWindowSec != 30 {
 				t.Fatalf("batch chain did not fill stream metrics: %+v", frozen.Analysis)
 			}
 		})
@@ -672,9 +672,5 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 
 func mustAnalysis(t *testing.T, public highlightapi.PublicConfig) config.HighlightAnalysisCfg {
 	t.Helper()
-	analysis, err := publicHighlightAnalysis(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return analysis
+	return publicHighlightAnalysis(public)
 }

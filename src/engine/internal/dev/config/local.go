@@ -40,15 +40,13 @@ var localShape = map[string]any{
 // devHighlightShape 是开发版高光执行档(config.json highlight 域)的顶层键门。
 // 与 dev/highlight.Config 的 JSON 键一一对应;嵌套内容的严格校验由管理器的
 // DisallowUnknownFields 解码承担,这里只拒绝未知顶层键。
-// scoring / local_vision 是已删子域的历史档案键:门必须继续放行,否则旧文件会被
-// 判为非法投影而备份重置,历史证据丢失且拿不到可读的身份拒绝提示。它们只被
-// 只读线型解码,绝不进入可运行配置或任何新建/保存路径。
+// quality/window/stream/local_audio 是服务端权威嵌套分组,与存储/下发同构。
 var devHighlightShape = map[string]any{
-	"version": nil, "local": nil, "analysis": nil, "export": nil,
-	"scoring": nil, "secret_revision": nil,
+	"version": nil, "local": nil, "export": nil,
+	"quality": nil, "window": nil, "stream": nil, "local_audio": nil,
+	"secret_revision": nil,
 	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
-	"model_execution": nil, "score_route": nil,
-	"local_vision": nil, "center_execution": nil,
+	"model_execution": nil, "score_route": nil, "center_execution": nil,
 }
 
 type localProjection struct {

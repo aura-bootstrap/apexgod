@@ -50,6 +50,7 @@ type centerMirror struct {
 var centerTypeSeams = []mirrorSeam{
 	{"localhighlight.FrozenCenterExecution", "config.FrozenCenterExecution", "dev 契约类型源＝dev/highlight,user＝user/config"},
 	{"localhighlight.Config{", "config.HighlightExecutionSnapshot{", "同上:执行投影类型名"},
+	{"HighlightAnalysisCfg: snapshot.Analysis", "Analysis: snapshot.Analysis", "同上:执行投影字段名(dev 内联聚合,user 命名 analysis 键)"},
 	{"localhighlight.LocalConfig{", "config.HighlightLocalCfg{", "同上:本地媒体子配置类型名"},
 	{"highlight.FrozenCenterExecution", "config.FrozenCenterExecution", "create 侧未起别名,直接包名引用"},
 	{"highlight.Config", "config.HighlightConfig", "create 侧 public 配置类型名"},
@@ -123,7 +124,7 @@ var centerMirrors = []centerMirror{
 		declInserts: map[string][]mirrorInsert{
 			"server.prepareCenterHighlight": {{
 				anchor: "\tpublic, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\twriteHighlightConfigError(w, err)\n\t\treturn nil, false\n\t}\n",
-				text:   "\t// 调参项 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。\n\tpublic.Analysis = s.highlightAnalysisBase(r.Context(), id, info)\n\tpublic = s.applyLocalHighlightOverlay(public)\n",
+				text:   "\t// 调参项 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。\n\tpublic.HighlightAnalysisCfg = s.highlightAnalysisBase(r.Context(), id, info)\n\tpublic = s.applyLocalHighlightOverlay(public)\n",
 				reason: "配置源:开发版本地配置即唯一真值,不存在「服务器基+本地覆盖」双层,故该三行整段缺失",
 			}},
 		},

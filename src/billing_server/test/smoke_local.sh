@@ -318,7 +318,7 @@ NEWHL=$(python -c "
 import json,sys
 d=json.loads(sys.argv[1])
 hl=d['highlight']
-(hl['quality'] if 'quality' in hl else hl['analysis'])['min_highlight_score']=0.42
+hl['quality']['min_highlight_score']=0.42
 print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
 " "$NEWP")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \
@@ -351,7 +351,7 @@ NEWHL2=$(python -c "
 import json,sys
 d=json.loads(sys.argv[1])
 hl=d['highlight']
-(hl['quality'] if 'quality' in hl else hl['analysis'])['min_highlight_score']=0.55
+hl['quality']['min_highlight_score']=0.55
 print(json.dumps(d,separators=(',',':'),ensure_ascii=False))
 " "$NEWHL")
 r=$(curl -s -X PUT -H "$AUTH_ADMIN" "$BASE/admin/params" \

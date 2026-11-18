@@ -1,10 +1,40 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
-
 import 'highlight_export_models.dart';
 
 export 'highlight_export_models.dart';
+
+/// 与 assets/fonts/manifest.json 的 file 列表逐字一致。
+const bundledFontFiles = [
+  'SourceHanSansCN-Regular.otf',
+  'SourceHanSansCN-Bold.otf',
+  'SourceHanSerifCN-Regular.ttf',
+  '站酷高端黑.ttf',
+  '站酷酷黑体.ttf',
+  '站酷快乐体.ttf',
+  '站酷文艺体.ttf',
+  '庞门正道标题体.ttf',
+  '庞门正道粗书体.ttf',
+  '优设标题黑.ttf',
+  '演示悠然小楷.ttf',
+  '钟齐志莽行书.ttf',
+];
+
+const bundledFontLabels = {
+  '': '默认(内置字体)',
+  'SourceHanSansCN-Regular.otf': '思源黑体 Regular',
+  'SourceHanSansCN-Bold.otf': '思源黑体 Bold',
+  'SourceHanSerifCN-Regular.ttf': '思源宋体 Regular',
+  '站酷高端黑.ttf': '站酷高端黑',
+  '站酷酷黑体.ttf': '站酷酷黑体',
+  '站酷快乐体.ttf': '站酷快乐体',
+  '站酷文艺体.ttf': '站酷文艺体',
+  '庞门正道标题体.ttf': '庞门正道标题体',
+  '庞门正道粗书体.ttf': '庞门正道粗书体',
+  '优设标题黑.ttf': '优设标题黑',
+  '演示悠然小楷.ttf': '演示悠然小楷',
+  '钟齐志莽行书.ttf': '钟齐志莽行书',
+};
 
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 /// 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。
@@ -203,7 +233,7 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场),本机可调,随任务快照固化', [
+  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场)', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
@@ -243,11 +273,11 @@ final configPages = <ConfigPage>[
     ], section: '取段'),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之前'),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+          hint: '本地视频路径，拼接到正文之前'),
       FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之后'),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+          hint: '本地视频路径，拼接到正文之后'),
     ], section: '拼接'),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef('clip.transition.probability', '转场启用概率', FieldKind.slider,
@@ -555,8 +585,9 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.title.font_size_px', '标题字号', FieldKind.range,
           sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('overlay.title.font_file', '标题字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;留空用内置默认字体'),
+      FieldDef('overlay.title.font_file', '标题字体', FieldKind.dropdown,
+          options: ['', ...bundledFontFiles], optionLabels: bundledFontLabels,
+          hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体'),
       FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
       FieldDef('overlay.title.font_stroke_px', '标题描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
@@ -576,8 +607,9 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.scrolling_text.font_size_px', '滚动字幕字号', FieldKind.range,
           sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;留空用内置默认字体'),
+      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.dropdown,
+          options: ['', ...bundledFontFiles], optionLabels: bundledFontLabels,
+          hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体'),
       FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
       FieldDef('overlay.scrolling_text.font_stroke_px', '滚动字幕描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
@@ -599,7 +631,7 @@ final configPages = <ConfigPage>[
           options: ['h264_nvenc', 'h264_mf', 'libx264']),
       FieldDef('encoding.encoder.preset', '编码档位', FieldKind.text, hint: '如 p6 / slow'),
       FieldDef('encoding.gpu_color_pipeline.enabled', 'GPU 色彩流水线', FieldKind.bool,
-          hint: '前提:本机探测到可用 OpenCL;探测失败自动回退 CPU 滤镜链'),
+          hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;本机 OpenCL 不可用时自动回退 CPU 滤镜链'),
       FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
           hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
@@ -614,7 +646,7 @@ final configPages = <ConfigPage>[
       FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
-  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64,随任务快照固化)', [
+  ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64)', [
     FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
       FieldDef('concurrency.automatic_concurrency.enabled', '自动并发', FieldKind.bool,
           hint: '开启后按本机 CPU/GPU/内存实时指派并发;关闭则使用本页固化值'),
@@ -988,10 +1020,20 @@ const highlightCenterExecution = 'center';
 const highlightCenterRoute = 'center';
 
 /// 与管理版 highlight_params.dart / 服务端 params_defaults.json 的
-/// highlight.analysis 默认表逐项一致，仅用于缺项回显与公开投影回退。
-const highlightAnalysisDefaults = <String, Object>{
+/// highlight 分组默认表逐项一致，仅用于缺项回显。
+const highlightQualityDefaults = <String, Object>{
   'min_highlight_score': 0.60,
   'min_completeness_score': 0.70,
+  'min_highlights_per_episode': 1,
+  'max_highlights_per_episode': 5,
+  'max_candidates_per_episode': 0,
+  'candidate_workers': 2,
+};
+
+const highlightWindowDefaults = <String, Object>{
+  'candidate_min_sec': 20,
+  'candidate_target_sec': 60,
+  'candidate_max_sec': 120,
   'long_shot_step_sec': 10,
   'min_candidate_start_gap_sec': 5,
   'statement_pause_sec': 0.6,
@@ -1002,15 +1044,17 @@ const highlightAnalysisDefaults = <String, Object>{
   'min_mean_word_probability': 0.5,
   'min_boundary_word_probability': 0.35,
   'duplicate_overlap_ratio': 0.5,
-  'min_highlights_per_episode': 1,
-  'max_highlights_per_episode': 5,
-  'max_candidates_per_episode': 0,
-  'candidate_workers': 2,
+};
+
+const highlightStreamDefaults = <String, Object>{
   'stream_window_sec': 30,
   'stream_step_sec': 2,
   'stream_stable_rounds': 2,
   'stream_timestamp_tolerance_sec': 0.20,
   'stream_finalize_delay_sec': 2,
+};
+
+const highlightLocalAudioDefaults = <String, Object>{
   'vad_noise_floor_percentile': 20,
   'vad_enter_offset_db': 10,
   'vad_exit_offset_db': 6,
@@ -1029,6 +1073,15 @@ const highlightAnalysisDefaults = <String, Object>{
   'overlap_min_consecutive_frames': 3,
   'overlap_min_confidence': 0.60,
 };
+
+/// 缺项回显:分组默认表按键名直查(与 highlightGroupOf 同覆盖集)。
+Object? highlightAnalysisDefault(String key) => switch (highlightGroupOf[key]) {
+      'quality' => highlightQualityDefaults[key],
+      'window' => highlightWindowDefaults[key],
+      'stream' => highlightStreamDefaults[key],
+      'local_audio' => highlightLocalAudioDefaults[key],
+      _ => null,
+    };
 
 /// 仅属于完整音频文本配置的扩展键；后端 AnalysisConfig 对这些键使用 omitempty，
 /// 零值不进入公开投影。每集保底例外：音频文本链的 0 是合法值（不保底），恒进投影，
@@ -1061,11 +1114,66 @@ const highlightExtendedConfigKeys = <String>[
 
 const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
 
-/// 版本化高光公开配置。密钥只通过独立请求字段提交，永不进入此快照。
+/// 公开指标 → 存储分组(UI 卡片),与管理版 highlightGroupOf 逐字一致。
+const highlightGroupOf = <String, String>{
+  'min_highlight_score': 'quality',
+  'min_completeness_score': 'quality',
+  'min_highlights_per_episode': 'quality',
+  'max_highlights_per_episode': 'quality',
+  'max_candidates_per_episode': 'quality',
+  'candidate_workers': 'quality',
+  'scoring_selection_disabled': 'quality',
+  'long_shot_step_sec': 'window',
+  'min_candidate_start_gap_sec': 'window',
+  'statement_pause_sec': 'window',
+  'max_context_expansion_sec': 'window',
+  'max_event_duration_sec': 'window',
+  'max_lead_sec': 'window',
+  'max_trail_sec': 'window',
+  'min_mean_word_probability': 'window',
+  'min_boundary_word_probability': 'window',
+  'duplicate_overlap_ratio': 'window',
+  'stream_window_sec': 'stream',
+  'stream_step_sec': 'stream',
+  'stream_stable_rounds': 'stream',
+  'stream_timestamp_tolerance_sec': 'stream',
+  'stream_finalize_delay_sec': 'stream',
+  'vad_noise_floor_percentile': 'local_audio',
+  'vad_enter_offset_db': 'local_audio',
+  'vad_exit_offset_db': 'local_audio',
+  'vad_absolute_enter_dbfs': 'local_audio',
+  'vad_absolute_exit_dbfs': 'local_audio',
+  'vad_enter_frames': 'local_audio',
+  'vad_exit_frames': 'local_audio',
+  'vad_min_speech_duration_sec': 'local_audio',
+  'vad_merge_speech_gap_sec': 'local_audio',
+  'vad_pause_threshold_sec': 'local_audio',
+  'pitch_min_hz': 'local_audio',
+  'pitch_max_hz': 'local_audio',
+  'pitch_min_rms': 'local_audio',
+  'pitch_min_confidence': 'local_audio',
+  'pitch_max_zero_crossing_rate': 'local_audio',
+  'overlap_min_consecutive_frames': 'local_audio',
+  'overlap_min_confidence': 'local_audio',
+};
+
+/// 分组 wire 键 → Dart 字段名。
+const highlightGroupFields = <String, String>{
+  'quality': 'quality',
+  'window': 'window',
+  'stream': 'stream',
+  'local_audio': 'localAudio',
+};
+
+/// 版本化高光公开配置,与服务端/引擎 wire 同构:quality/window/stream/local_audio
+/// 顶级嵌套分组直读,无扁平 analysis 中间视图。密钥只通过独立请求字段提交。
 class HighlightConfig {
   final int version;
   final Map<String, dynamic> local;
-  final Map<String, dynamic> analysis;
+  final Map<String, dynamic> quality;
+  final Map<String, dynamic> window;
+  final Map<String, dynamic> stream;
+  final Map<String, dynamic> localAudio;
   final Map<String, dynamic> export;
   final String secretRevision;
   final String analysisChain;
@@ -1075,7 +1183,10 @@ class HighlightConfig {
   const HighlightConfig({
     this.version = 0,
     this.local = const {},
-    this.analysis = const {},
+    this.quality = const {},
+    this.window = const {},
+    this.stream = const {},
+    this.localAudio = const {},
     this.export = const {},
     this.secretRevision = '',
     this.analysisChain = highlightAudioTextStreamChain,
@@ -1089,7 +1200,10 @@ class HighlightConfig {
     return HighlightConfig(
       version: version,
       local: (j['local'] as Map? ?? const {}).cast<String, dynamic>(),
-      analysis: (j['analysis'] as Map? ?? const {}).cast<String, dynamic>(),
+      quality: (j['quality'] as Map? ?? const {}).cast<String, dynamic>(),
+      window: (j['window'] as Map? ?? const {}).cast<String, dynamic>(),
+      stream: (j['stream'] as Map? ?? const {}).cast<String, dynamic>(),
+      localAudio: (j['local_audio'] as Map? ?? const {}).cast<String, dynamic>(),
       export: (j['export'] as Map? ?? const {}).cast<String, dynamic>(),
       secretRevision: j['secret_revision'] as String? ?? '',
       analysisChain: j['analysis_chain'] as String? ??
@@ -1101,10 +1215,22 @@ class HighlightConfig {
     );
   }
 
+  /// 按分组名取嵌套组,与 highlightGroupOf 配合直读原始 JSON 路径。
+  Map<String, dynamic> group(String name) => switch (name) {
+        'quality' => quality,
+        'window' => window,
+        'stream' => stream,
+        'local_audio' => localAudio,
+        _ => const {},
+      };
+
   Map<String, dynamic> toJson() => {
         'version': version,
         'local': local,
-        'analysis': analysis,
+        'quality': quality,
+        'window': window,
+        'stream': stream,
+        'local_audio': localAudio,
         if (export.isNotEmpty) 'export': export,
         'secret_revision': secretRevision,
         if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -1120,12 +1246,15 @@ class HighlightConfig {
   bool get isStreaming => analysisChain == highlightAudioTextStreamChain;
 
   /// 旧视觉链与整集批处理链必须经用户显式修订：界面已不提供换链入口，
-  /// 而引擎刻意不静默迁移已存链(保旧 Ref 哈希)，修订按钮是唯一出路。
+  /// 而引擎不静默迁移已存链，修订按钮是唯一出路。
   bool get needsRevision => isLegacy || analysisChain == highlightAudioTextChain;
 
   HighlightConfig copyWith({
     Map<String, dynamic>? local,
-    Map<String, dynamic>? analysis,
+    Map<String, dynamic>? quality,
+    Map<String, dynamic>? window,
+    Map<String, dynamic>? stream,
+    Map<String, dynamic>? localAudio,
     Map<String, dynamic>? export,
     String? analysisChain,
     String? audioFeatureSchema,
@@ -1135,7 +1264,10 @@ class HighlightConfig {
       HighlightConfig(
         version: version,
         local: local ?? this.local,
-        analysis: analysis ?? this.analysis,
+        quality: quality ?? this.quality,
+        window: window ?? this.window,
+        stream: stream ?? this.stream,
+        localAudio: localAudio ?? this.localAudio,
         export: export ?? this.export,
         secretRevision: secretRevision ?? this.secretRevision,
         analysisChain: analysisChain ?? this.analysisChain,
@@ -1143,92 +1275,22 @@ class HighlightConfig {
         promptVersion: promptVersion ?? this.promptVersion,
       );
 
-  /// 与后端 Config.Ref() 相同的公开字段投影；秘密和本机路径不参与摘要。
-  /// 后端若显式返回 config_sha256，配置响应会优先采用该权威值。
-  Map<String, dynamic> publicReferenceJson() {
-    Object? localValue(String key, Object? fallback) =>
-        local.containsKey(key) ? local[key] : fallback;
-    Object? analysisValue(String key, Object? fallback) =>
-        analysis.containsKey(key) ? analysis[key] : fallback;
-    final localRef = <String, dynamic>{
-      'subtitle_enabled': localValue('subtitle_enabled', true),
-      'scene_threshold': localValue('scene_threshold', 0.3),
-    };
-    final analysisRef = <String, dynamic>{};
-    // 后端对全部扩展键使用 omitempty：零值不进入 canonical 投影，旧配置（无流式
-    // 字段）的哈希语义保持不变。每集保底只在旧视觉链省略零值：音频文本链的 0 是
-    // 合法值（不保底），必须进投影，否则与后端 Ref() 身份不一致。
-    final omitZeroKeys = <String>{
-      if (isLegacy) 'min_highlights_per_episode',
-      ...highlightExtendedConfigKeys,
-    };
-    for (final entry in highlightAnalysisDefaults.entries) {
-      final value = analysisValue(entry.key, entry.value);
-      if (omitZeroKeys.contains(entry.key) && value is num && value == 0) {
-        continue;
-      }
-      analysisRef[entry.key] = value;
-    }
-    // 评分选择开关同属 analysis 域：反向 bool + omitempty，关闭态不进 canonical 投影。
-    if (analysis['scoring_selection_disabled'] == true) {
-      analysisRef['scoring_selection_disabled'] = true;
-    }
-    final exportDuration = export['export_duration_seconds'] as Map? ?? const {};
-    Object? exportValue(String key, Object fallback) =>
-        exportDuration.containsKey(key) ? exportDuration[key] : fallback;
-    return <String, dynamic>{
-      'version': version,
-      'local': localRef,
-      'analysis': analysisRef,
-      if (export.isNotEmpty)
-        'export': {
-          'export_duration_seconds': {
-            'min': exportValue('min', 3),
-            'max': exportValue('max', 60),
-            'default': exportValue('default', 60),
-          },
-        },
-      'secret_revision': '',
-      if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
-      if (audioFeatureSchema.isNotEmpty)
-        'audio_feature_schema': audioFeatureSchema,
-      if (promptVersion.isNotEmpty) 'prompt_version': promptVersion,
-      'model_execution': highlightCenterExecution,
-      'score_route': highlightCenterRoute,
-    };
-  }
-
-  String get publicSHA256 =>
-      sha256.convert(utf8.encode(jsonEncode(publicReferenceJson()))).toString();
 }
 
 class HighlightConfigResponse {
   final HighlightConfig config;
   final bool apiKeySet;
-  final String sha256;
 
-  const HighlightConfigResponse(
-    this.config,
-    this.apiKeySet, {
-    this.sha256 = '',
-  });
-
-  String get publicSHA256 => sha256.isNotEmpty ? sha256 : config.publicSHA256;
+  const HighlightConfigResponse(this.config, this.apiKeySet);
 
   factory HighlightConfigResponse.fromJson(Map<String, dynamic> j) {
     final config = j['config'];
     if (config is! Map) {
       throw const FormatException('高光配置响应缺少 config');
     }
-    final ref = j['config_ref'];
-    final refHash = ref is Map ? ref['sha256'] as String? ?? '' : '';
-    final directHash = j['config_sha256'] as String? ??
-        j['sha256'] as String? ??
-        '';
     return HighlightConfigResponse(
       HighlightConfig.fromJson(config.cast<String, dynamic>()),
       j['api_key_set'] as bool? ?? false,
-      sha256: directHash.isNotEmpty ? directHash : refHash,
     );
   }
 }

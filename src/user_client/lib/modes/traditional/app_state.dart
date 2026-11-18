@@ -123,7 +123,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshHighlightServer() async {
     try {
-      highlightServer = (await client.highlightConfig()).config;
+      highlightServer = await client.highlightServerConfig();
       notifyListeners();
     } catch (_) {
       // 服务端不可达:保留旧视图,缺项由控件边界兜底。
@@ -468,6 +468,7 @@ class AppState extends ChangeNotifier {
     }
     cardkey = next;
     cardkeyError = '';
+    await refreshHighlightServer();
     notifyListeners();
   }
 

@@ -223,17 +223,11 @@ func TestHighlightArchiveProjectionDropsDeletedFields(t *testing.T) {
 	if err := DefaultLocal().Save(filepath.Join(root, "config.json")); err != nil {
 		t.Fatal(err)
 	}
-	legacy := legacyHighlightConfigDefaults()
-	legacy.Version = 3
-	legacy.Local.WhisperCLIPath = `W:\private\whisper-cli.exe`
-	legacy.Local.WhisperStreamCLIPath = `W:\private\whisper-stream-cli.exe`
-	legacy.Local.WhisperModelPath = `W:\private\ggml.bin`
-	legacy.Local.VADModelPath = `W:\private\silero.bin`
-	legacy.Local.TranscriptCacheDir = "legacy-cache"
-	legacy.Local.WhisperThreads = 9
-	legacy.Local.SubtitleEnabled = false
-	legacy.Local.SceneThreshold = 0.42
-	writeHighlightArchive(t, root, legacy)
+	archived := DefaultHighlightConfig()
+	archived.Version = 3
+	archived.Local.SubtitleEnabled = false
+	archived.Local.SceneThreshold = 0.42
+	writeHighlightArchive(t, root, archived)
 
 	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
 	loaded, err := manager.LoadPublic()

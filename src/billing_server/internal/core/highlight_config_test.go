@@ -10,19 +10,6 @@ import (
 	"testing"
 )
 
-// highlightStreamOnlyFieldNames 是仅流式链下发的字段冻结清单,用于钉住
-// audio_text_v1 与流式 wire 的字段边界,防止新字段悄悄渗进历史哈希。
-var highlightStreamOnlyFieldNames = []string{
-	"max_candidates_per_episode",
-	"stream_window_sec", "stream_step_sec", "stream_stable_rounds",
-	"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
-	"vad_noise_floor_percentile", "vad_enter_offset_db", "vad_exit_offset_db",
-	"vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs", "vad_enter_frames", "vad_exit_frames",
-	"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
-	"pitch_min_hz", "pitch_max_hz", "pitch_min_rms", "pitch_min_confidence", "pitch_max_zero_crossing_rate",
-	"overlap_min_consecutive_frames", "overlap_min_confidence",
-}
-
 // completedHighlightDomain 走统一 params 补全，取回 highlight 域(数字保留字面量)。
 func completedHighlightDomain(t *testing.T, payload, previous string) map[string]any {
 	t.Helper()
@@ -88,12 +75,8 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	cfg := DefaultHighlightConfig()
 	if cfg.AnalysisChain != HighlightAnalysisChainAudioTextV1 ||
 		cfg.AudioFeatureSchema != HighlightAudioFeatureSchemaV1 ||
-		cfg.CandidateWorkers != 2 || cfg.MinHighlightsPerEpisode != 1 {
+		cfg.Quality.CandidateWorkers != 2 || cfg.Quality.MinHighlightsPerEpisode != 1 {
 		t.Fatalf("高光音频文本默认值错误: %+v", cfg)
-	}
-	// 模型直连字段不再有默认值,但本体必须留在 canonical wire 上(历史哈希保真)。
-	if cfg.Provider != "" || cfg.BaseURL != "" || cfg.Model != "" || cfg.TimeoutSec != 0 || cfg.VisionEnabled {
-		t.Fatalf("模型直连字段不得再有默认值: %+v", cfg)
 	}
 	first, hash, err := CanonicalHighlightConfig(cfg)
 	if err != nil {
@@ -107,17 +90,23 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 		t.Fatalf("新公开字段未进入 canonical JSON: %s", first)
 	}
 	for _, field := range []string{"provider", "base_url", "model", "timeout_sec", "vision_enabled"} {
-		if _, present := object[field]; !present {
-			t.Errorf("历史 wire 字段 %s 不得从 canonical JSON 消失: %s", field, first)
+		if _, present := object[field]; present {
+			t.Errorf("模型直连字段 %s 不得进入 canonical JSON: %s", field, first)
+		}
+	}
+	quality, _ := object["quality"].(map[string]any)
+	window, _ := object["window"].(map[string]any)
+	for _, field := range []string{"min_highlights_per_episode", "max_highlights_per_episode", "candidate_workers"} {
+		if _, present := quality[field]; !present {
+			t.Errorf("quality 公开参数 %s 丢失: %s", field, first)
 		}
 	}
 	for _, field := range []string{
 		"candidate_min_sec", "candidate_target_sec", "candidate_max_sec", "long_shot_step_sec",
-		"min_candidate_start_gap_sec", "statement_pause_sec", "max_context_expansion_sec",
-		"max_event_duration_sec", "min_highlights_per_episode", "max_highlights_per_episode", "candidate_workers",
+		"min_candidate_start_gap_sec", "statement_pause_sec", "max_context_expansion_sec", "max_event_duration_sec",
 	} {
-		if _, present := object[field]; !present {
-			t.Errorf("既有音频候选公开参数 %s 丢失: %s", field, first)
+		if _, present := window[field]; !present {
+			t.Errorf("window 公开参数 %s 丢失: %s", field, first)
 		}
 	}
 	decoded, err := DecodeHighlightConfig(first)
@@ -146,14 +135,6 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 		t.Fatalf("重复字段应拒绝: %v", err)
 	}
 
-	for _, provider := range []HighlightProvider{HighlightProviderVolcano, HighlightProviderDeepSeek} {
-		cfg = DefaultHighlightConfig()
-		cfg.Provider = provider
-		cfg.VisionEnabled = true
-		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "vision_enabled") {
-			t.Fatalf("新音频文本配置不得开启云端视觉 provider=%s: %v", provider, err)
-		}
-	}
 	for _, chain := range []string{"", "legacy_contact_sheet_v1", "AUDIO_TEXT_V1", "audio_text_v2"} {
 		cfg = DefaultHighlightConfig()
 		cfg.AnalysisChain = chain
@@ -193,12 +174,12 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 	}
 
 	cfg = DefaultHighlightConfig()
-	cfg.CandidateWorkers = 5
+	cfg.Quality.CandidateWorkers = 5
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "candidate_workers") {
 		t.Fatalf("并发越界应指出字段: %v", err)
 	}
 	cfg = DefaultHighlightConfig()
-	cfg.CandidateMinSec = 121
+	cfg.Window.CandidateMinSec = 121
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "candidate_min_sec") {
 		t.Fatalf("候选窗口越界应指出字段: %v", err)
 	}
@@ -214,15 +195,15 @@ func TestHighlightConfigStrictValidation(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := DefaultHighlightConfig()
-			cfg.MinHighlightsPerEpisode = test.min
-			cfg.MaxHighlightsPerEpisode = test.max
+			cfg.Quality.MinHighlightsPerEpisode = test.min
+			cfg.Quality.MaxHighlightsPerEpisode = test.max
 			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), test.field) {
 				t.Fatalf("每集保底校验应指出字段 %s: %v", test.field, err)
 			}
 		})
 	}
 	cfg = DefaultHighlightConfig()
-	cfg.MinHighlightsPerEpisode = 0
+	cfg.Quality.MinHighlightsPerEpisode = 0
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("每集保底 0(不保底)被拒绝: %v", err)
 	}
@@ -261,33 +242,45 @@ func TestStreamHighlightConfigDefaultsAndFieldPresenceMerge(t *testing.T) {
 	if err := json.Unmarshal(canonical, &object); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MinHighlightScore != 0.60 || cfg.MinCompletenessScore != 0.70 || cfg.MinHighlightsPerEpisode != 1 || cfg.MaxHighlightsPerEpisode != 5 {
+	if cfg.Quality.MinHighlightScore != 0.60 || cfg.Quality.MinCompletenessScore != 0.70 || cfg.Quality.MinHighlightsPerEpisode != 1 || cfg.Quality.MaxHighlightsPerEpisode != 5 {
 		t.Fatalf("管理版流式高光默认门槛不是宽松标准: %+v", cfg)
 	}
-	expected := map[string]float64{
-		"max_candidates_per_episode": 0,
-		"stream_window_sec":          30, "stream_step_sec": 2, "stream_stable_rounds": 2,
-		"stream_timestamp_tolerance_sec": 0.20, "stream_finalize_delay_sec": 2,
-		"vad_noise_floor_percentile": 20, "vad_enter_offset_db": 10, "vad_exit_offset_db": 6,
-		"vad_absolute_enter_dbfs": -50, "vad_absolute_exit_dbfs": -55,
-		"vad_enter_frames": 2, "vad_exit_frames": 3,
-		"vad_min_speech_duration_sec": 0.06, "vad_merge_speech_gap_sec": 0.20, "vad_pause_threshold_sec": 0.35,
-		"pitch_min_hz": 70, "pitch_max_hz": 350, "pitch_min_rms": 0.003,
-		"pitch_min_confidence": 0.55, "pitch_max_zero_crossing_rate": 0.30,
-		"overlap_min_consecutive_frames": 3, "overlap_min_confidence": 0.60,
+	expected := map[string]map[string]float64{
+		"quality": {"max_candidates_per_episode": 0},
+		"stream": {
+			"stream_window_sec": 30, "stream_step_sec": 2, "stream_stable_rounds": 2,
+			"stream_timestamp_tolerance_sec": 0.20, "stream_finalize_delay_sec": 2,
+		},
+		"local_audio": {
+			"vad_noise_floor_percentile": 20, "vad_enter_offset_db": 10, "vad_exit_offset_db": 6,
+			"vad_absolute_enter_dbfs": -50, "vad_absolute_exit_dbfs": -55,
+			"vad_enter_frames": 2, "vad_exit_frames": 3,
+			"vad_min_speech_duration_sec": 0.06, "vad_merge_speech_gap_sec": 0.20, "vad_pause_threshold_sec": 0.35,
+			"pitch_min_hz": 70, "pitch_max_hz": 350, "pitch_min_rms": 0.003,
+			"pitch_min_confidence": 0.55, "pitch_max_zero_crossing_rate": 0.30,
+			"overlap_min_consecutive_frames": 3, "overlap_min_confidence": 0.60,
+		},
 	}
-	if len(expected) != len(highlightStreamOnlyFieldNames) {
-		t.Fatalf("流式字段测试清单不完整: test=%d production=%d", len(expected), len(highlightStreamOnlyFieldNames))
-	}
-	for field, want := range expected {
-		raw, present := object[field]
+	for group, fields := range expected {
+		var groupObject map[string]json.RawMessage
+		raw, present := object[group]
 		if !present {
-			t.Errorf("流式 canonical JSON 缺少 %s: %s", field, canonical)
+			t.Errorf("流式 canonical JSON 缺分组 %s: %s", group, canonical)
 			continue
 		}
-		var got float64
-		if err := json.Unmarshal(raw, &got); err != nil || got != want {
-			t.Errorf("%s = %v, want %v (err=%v)", field, got, want, err)
+		if err := json.Unmarshal(raw, &groupObject); err != nil {
+			t.Fatal(err)
+		}
+		for field, want := range fields {
+			raw, present := groupObject[field]
+			if !present {
+				t.Errorf("流式 canonical JSON 缺少 %s.%s: %s", group, field, canonical)
+				continue
+			}
+			var got float64
+			if err := json.Unmarshal(raw, &got); err != nil || got != want {
+				t.Errorf("%s.%s = %v, want %v (err=%v)", group, field, got, want, err)
+			}
 		}
 	}
 
@@ -322,13 +315,18 @@ func TestStreamHighlightConfigPreservesExplicitZeroValues(t *testing.T) {
 	if err := json.Unmarshal(canonical, &object); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{
-		"min_highlight_score", "min_completeness_score", "max_candidates_per_episode",
-		"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
-		"vad_enter_offset_db", "vad_exit_offset_db", "vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs",
-		"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
+	for group, fields := range map[string][]string{
+		"quality": {"min_highlight_score", "min_completeness_score", "max_candidates_per_episode"},
+		"stream":  {"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec"},
+		"local_audio": {
+			"vad_enter_offset_db", "vad_exit_offset_db", "vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs",
+			"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
+		},
 	} {
-		object[field] = 0
+		groupObject := object[group].(map[string]any)
+		for _, field := range fields {
+			groupObject[field] = 0
+		}
 	}
 	raw, err := json.Marshal(object)
 	if err != nil {
@@ -339,20 +337,20 @@ func TestStreamHighlightConfigPreservesExplicitZeroValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	for field, value := range map[string]float64{
-		"min_highlight_score": cfg.MinHighlightScore, "min_completeness_score": cfg.MinCompletenessScore,
-		"stream_timestamp_tolerance_sec": cfg.StreamTimestampToleranceSec,
-		"stream_finalize_delay_sec":      cfg.StreamFinalizeDelaySec,
-		"vad_enter_offset_db":            cfg.VADEnterOffsetDB, "vad_exit_offset_db": cfg.VADExitOffsetDB,
-		"vad_absolute_enter_dbfs": cfg.VADAbsoluteEnterDBFS, "vad_absolute_exit_dbfs": cfg.VADAbsoluteExitDBFS,
-		"vad_min_speech_duration_sec": cfg.VADMinSpeechDurationSec,
-		"vad_merge_speech_gap_sec":    cfg.VADMergeSpeechGapSec, "vad_pause_threshold_sec": cfg.VADPauseThresholdSec,
+		"min_highlight_score": cfg.Quality.MinHighlightScore, "min_completeness_score": cfg.Quality.MinCompletenessScore,
+		"stream_timestamp_tolerance_sec": cfg.Stream.StreamTimestampToleranceSec,
+		"stream_finalize_delay_sec":      cfg.Stream.StreamFinalizeDelaySec,
+		"vad_enter_offset_db":            cfg.LocalAudio.VADEnterOffsetDB, "vad_exit_offset_db": cfg.LocalAudio.VADExitOffsetDB,
+		"vad_absolute_enter_dbfs": cfg.LocalAudio.VADAbsoluteEnterDBFS, "vad_absolute_exit_dbfs": cfg.LocalAudio.VADAbsoluteExitDBFS,
+		"vad_min_speech_duration_sec": cfg.LocalAudio.VADMinSpeechDurationSec,
+		"vad_merge_speech_gap_sec":    cfg.LocalAudio.VADMergeSpeechGapSec, "vad_pause_threshold_sec": cfg.LocalAudio.VADPauseThresholdSec,
 	} {
 		if value != 0 {
 			t.Errorf("显式零值 %s 被默认值覆盖: %v", field, value)
 		}
 	}
-	if cfg.MaxCandidatesPerEpisode != 0 {
-		t.Fatalf("显式候选限额零值被覆盖: %d", cfg.MaxCandidatesPerEpisode)
+	if cfg.Quality.MaxCandidatesPerEpisode != 0 {
+		t.Fatalf("显式候选限额零值被覆盖: %d", cfg.Quality.MaxCandidatesPerEpisode)
 	}
 	if _, _, err := CanonicalHighlightConfig(cfg); err != nil {
 		t.Fatalf("合法显式零值未通过校验: %v", err)
@@ -360,17 +358,20 @@ func TestStreamHighlightConfigPreservesExplicitZeroValues(t *testing.T) {
 }
 
 func TestStreamHighlightConfigRejectsNonFiniteAndCrossFieldConflicts(t *testing.T) {
-	cfgType := reflect.TypeOf(DefaultStreamHighlightConfig())
-	for index := 0; index < cfgType.NumField(); index++ {
-		field := cfgType.Field(index)
-		if field.Type.Kind() != reflect.Float64 {
-			continue
-		}
-		for _, invalid := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-			cfg := DefaultStreamHighlightConfig()
-			reflect.ValueOf(&cfg).Elem().Field(index).SetFloat(invalid)
-			if err := cfg.Validate(); err == nil {
-				t.Errorf("%s 接受非有限值 %v", field.Name, invalid)
+	cfgValue := reflect.ValueOf(DefaultStreamHighlightConfig())
+	for _, group := range []string{"Quality", "Window", "Stream", "LocalAudio"} {
+		groupValue := cfgValue.FieldByName(group)
+		for index := 0; index < groupValue.NumField(); index++ {
+			field := groupValue.Type().Field(index)
+			if field.Type.Kind() != reflect.Float64 {
+				continue
+			}
+			for _, invalid := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+				cfg := DefaultStreamHighlightConfig()
+				reflect.ValueOf(&cfg).Elem().FieldByName(group).Field(index).SetFloat(invalid)
+				if err := cfg.Validate(); err == nil {
+					t.Errorf("%s.%s 接受非有限值 %v", group, field.Name, invalid)
+				}
 			}
 		}
 	}
@@ -378,16 +379,16 @@ func TestStreamHighlightConfigRejectsNonFiniteAndCrossFieldConflicts(t *testing.
 		name   string
 		mutate func(*HighlightConfig)
 	}{
-		{name: "stream step exceeds window", mutate: func(cfg *HighlightConfig) { cfg.StreamWindowSec, cfg.StreamStepSec = 5, 10 }},
-		{name: "long shot gap", mutate: func(cfg *HighlightConfig) { cfg.LongShotStepSec = cfg.CandidateTargetSec + 1 }},
-		{name: "VAD offsets reversed", mutate: func(cfg *HighlightConfig) { cfg.VADExitOffsetDB = cfg.VADEnterOffsetDB + 1 }},
-		{name: "VAD absolute thresholds reversed", mutate: func(cfg *HighlightConfig) { cfg.VADAbsoluteExitDBFS = cfg.VADAbsoluteEnterDBFS + 1 }},
-		{name: "pitch bounds equal", mutate: func(cfg *HighlightConfig) { cfg.PitchMaxHz = cfg.PitchMinHz }},
-		{name: "invalid candidate limit", mutate: func(cfg *HighlightConfig) { cfg.MaxCandidatesPerEpisode = -1 }},
-		{name: "invalid stable rounds", mutate: func(cfg *HighlightConfig) { cfg.StreamStableRounds = 0 }},
-		{name: "invalid noise percentile", mutate: func(cfg *HighlightConfig) { cfg.VADNoiseFloorPercentile = 100 }},
-		{name: "invalid pitch confidence", mutate: func(cfg *HighlightConfig) { cfg.PitchMinConfidence = 0 }},
-		{name: "invalid overlap confidence", mutate: func(cfg *HighlightConfig) { cfg.OverlapMinConfidence = 0 }},
+		{name: "stream step exceeds window", mutate: func(cfg *HighlightConfig) { cfg.Stream.StreamWindowSec, cfg.Stream.StreamStepSec = 5, 10 }},
+		{name: "long shot gap", mutate: func(cfg *HighlightConfig) { cfg.Window.LongShotStepSec = cfg.Window.CandidateTargetSec + 1 }},
+		{name: "VAD offsets reversed", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.VADExitOffsetDB = cfg.LocalAudio.VADEnterOffsetDB + 1 }},
+		{name: "VAD absolute thresholds reversed", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.VADAbsoluteExitDBFS = cfg.LocalAudio.VADAbsoluteEnterDBFS + 1 }},
+		{name: "pitch bounds equal", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.PitchMaxHz = cfg.LocalAudio.PitchMinHz }},
+		{name: "invalid candidate limit", mutate: func(cfg *HighlightConfig) { cfg.Quality.MaxCandidatesPerEpisode = -1 }},
+		{name: "invalid stable rounds", mutate: func(cfg *HighlightConfig) { cfg.Stream.StreamStableRounds = 0 }},
+		{name: "invalid noise percentile", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.VADNoiseFloorPercentile = 100 }},
+		{name: "invalid pitch confidence", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.PitchMinConfidence = 0 }},
+		{name: "invalid overlap confidence", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.OverlapMinConfidence = 0 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := DefaultStreamHighlightConfig()
@@ -406,20 +407,10 @@ func TestStreamHighlightConfigHashAndAudioTextWireFrozen(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := cfg
-	changed.PitchMinConfidence = 0.56
+	changed.LocalAudio.PitchMinConfidence = 0.56
 	_, changedHash, err := CanonicalHighlightConfig(changed)
 	if err != nil || changedHash == streamHash {
 		t.Fatalf("完整公开音频参数未进入版本哈希: %s/%s err=%v", streamHash, changedHash, err)
-	}
-
-	oldAudioPayload, _, err := CanonicalHighlightConfig(DefaultHighlightConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range highlightStreamOnlyFieldNames {
-		if bytes.Contains(oldAudioPayload, []byte(`"`+field+`"`)) {
-			t.Errorf("旧 audio_text_v1 wire 增加字段 %s: %s", field, oldAudioPayload)
-		}
 	}
 }
 
@@ -430,7 +421,7 @@ func TestHighlightConfigMinimumJSONRoundTrip(t *testing.T) {
 			for _, minimum := range []int{2, 0} {
 				cfg := DefaultHighlightConfig()
 				cfg.AnalysisChain = analysisChain
-				cfg.MinHighlightsPerEpisode = minimum
+				cfg.Quality.MinHighlightsPerEpisode = minimum
 				payload, err := json.Marshal(cfg)
 				if err != nil {
 					t.Fatal(err)
@@ -442,8 +433,8 @@ func TestHighlightConfigMinimumJSONRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if decoded.MinHighlightsPerEpisode != minimum {
-					t.Fatalf("MinHighlightsPerEpisode = %d, want %d", decoded.MinHighlightsPerEpisode, minimum)
+				if decoded.Quality.MinHighlightsPerEpisode != minimum {
+					t.Fatalf("MinHighlightsPerEpisode = %d, want %d", decoded.Quality.MinHighlightsPerEpisode, minimum)
 				}
 			}
 		})
@@ -525,7 +516,7 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 		t.Fatalf("不含该键的流式快照解码失败: %v", err)
 	}
 	on := off
-	on.ScoringSelectionDisabled = true
+	on.Quality.ScoringSelectionDisabled = true
 	onPayload, onHash, err := CanonicalHighlightConfig(on)
 	if err != nil {
 		t.Fatal(err)
@@ -534,7 +525,7 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 		t.Fatalf("开启态未进入 canonical JSON 或哈希未变: %s", onPayload)
 	}
 	decoded, err := DecodeHighlightConfig(onPayload)
-	if err != nil || !decoded.ScoringSelectionDisabled {
+	if err != nil || !decoded.Quality.ScoringSelectionDisabled {
 		t.Fatalf("开启态往返丢失: %+v %v", decoded, err)
 	}
 	domain, err := HighlightParamsDomain(on, DraftHighlightExportPolicy())
@@ -549,29 +540,19 @@ func TestHighlightScoringSelectionDisabledDelivery(t *testing.T) {
 		t.Fatalf("scoring 子域已下线,不得再构造: %v", domain)
 	}
 	for _, value := range []string{"true", "false"} {
-		payload := `{"highlight":{"analysis":{"scoring_selection_disabled":` + value + `}}}`
+		payload := `{"highlight":{"quality":{"scoring_selection_disabled":` + value + `}}}`
 		quality, _ := completedHighlightDomain(t, payload, "")["quality"].(map[string]any)
 		if got, ok := quality["scoring_selection_disabled"].(bool); !ok || got != (value == "true") {
 			t.Fatalf("统一 params 写入未保留开关 %s: %v", value, quality)
 		}
 	}
-	// 批处理 wire 已冻结，开关只随内置流式档下发。
-	frozen := on
-	frozen.AnalysisChain = HighlightAnalysisChainAudioTextV1
-	wire, err := json.Marshal(frozen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(wire, []byte("scoring_selection_disabled")) {
-		t.Fatalf("历史 wire 被新字段污染: %s", wire)
-	}
 }
 
-// 存储域与管理版 UI 嵌套分组同构；下发参数包与 canonical 哈希仍走扁平投影；
-// 旧扁平当前线/提交（回滚、旧 UI）保存时升级嵌套，显式提交恒胜已存值。
-func TestHighlightNestedStorageAndFlatDelivery(t *testing.T) {
+// 存储域、管理版 UI 与 canonical JSON 均为同一嵌套分组；
+// 嵌套已存当前线与显式提交按字段合并，显式值恒胜。
+func TestHighlightNestedStorageAndExplicitOverlay(t *testing.T) {
 	cfg := DefaultStreamHighlightConfig()
-	cfg.ScoringSelectionDisabled = true
+	cfg.Quality.ScoringSelectionDisabled = true
 	domain, err := HighlightParamsDomain(cfg, DraftHighlightExportPolicy())
 	if err != nil {
 		t.Fatal(err)
@@ -592,55 +573,24 @@ func TestHighlightNestedStorageAndFlatDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, flatHash, err := CanonicalHighlightConfig(cfg)
-	if err != nil || nestedHash != flatHash {
-		t.Fatalf("嵌套存储不得改变 canonical 哈希: %s vs %s (%v)", nestedHash, flatHash, err)
+	_, cfgHash, err := CanonicalHighlightConfig(cfg)
+	if err != nil || nestedHash != cfgHash {
+		t.Fatalf("嵌套存储往返不得改变 canonical 哈希: %s vs %s (%v)", nestedHash, cfgHash, err)
 	}
 
-	// 下发反投影:参数包 CoreProfile 仍按扁平 analysis 整取。
-	out := map[string]any{highlightDomainKey: domain}
-	flattenHighlightForClient(out)
-	got := out[highlightDomainKey].(map[string]any)
-	analysis, ok := got["analysis"].(map[string]any)
-	if !ok || analysis["scoring_selection_disabled"] != true {
-		t.Fatalf("下发未反投影出扁平 analysis: %v", got)
-	}
-	for _, group := range highlightGroups {
-		if _, present := got[group]; present {
-			t.Fatalf("下发域不得残留分组 %s: %v", group, got)
-		}
-	}
-	// 扁平形态(锁定线冻结快照)原样透传。
-	flatOut := map[string]any{highlightDomainKey: map[string]any{
-		"analysis": map[string]any{"min_highlight_score": 0.6},
-	}}
-	flattenHighlightForClient(flatOut)
-	if _, present := flatOut[highlightDomainKey].(map[string]any)["quality"]; present {
-		t.Fatalf("扁平快照被错误升级: %v", flatOut)
-	}
-
-	// 旧扁平当前线 + 嵌套显式提交:fillMissing 键级合并,显式恒胜。
+	// 嵌套已存当前线 + 嵌套显式提交:fillMissing 键级合并,显式恒胜。
 	prevCfg := cfg
-	prevCfg.MinHighlightScore = 0.9
+	prevCfg.Quality.MinHighlightScore = 0.9
 	prevRaw, err := json.Marshal(prevCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var prevFlat map[string]any
-	if err := json.Unmarshal(prevRaw, &prevFlat); err != nil {
+	var prevDomain map[string]any
+	if err := json.Unmarshal(prevRaw, &prevDomain); err != nil {
 		t.Fatal(err)
 	}
-	prevAnalysis := map[string]any{}
-	for name, value := range prevFlat {
-		if !highlightRootFields[name] && !highlightLegacyWireFields[name] {
-			prevAnalysis[name] = value
-		}
-	}
-	prevPayload, err := json.Marshal(map[string]any{highlightDomainKey: map[string]any{
-		"analysis_chain": cfg.AnalysisChain, "audio_feature_schema": cfg.AudioFeatureSchema,
-		"analysis": prevAnalysis,
-		"export":   map[string]any{"schema": 1, "export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60}},
-	}})
+	prevDomain["export"] = map[string]any{"schema": 1, "export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60}}
+	prevPayload, err := json.Marshal(map[string]any{highlightDomainKey: prevDomain})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,23 +612,7 @@ func TestHighlightNestedStorageAndFlatDelivery(t *testing.T) {
 	if quality["min_highlight_score"] != json.Number("0.6") {
 		t.Fatalf("显式提交未胜已存值: %v", quality)
 	}
-	if quality["candidate_workers"] != json.Number(strconv.Itoa(cfg.CandidateWorkers)) {
+	if quality["candidate_workers"] != json.Number(strconv.Itoa(cfg.Quality.CandidateWorkers)) {
 		t.Fatalf("已存当前线未补进嵌套分组: %v", quality)
-	}
-	if _, present := root[highlightDomainKey].(map[string]any)["analysis"]; present {
-		t.Fatalf("补全结果残留扁平 analysis: %v", root)
-	}
-
-	// 同键双形态=重复,拒绝;历史 wire 字段夹带拒绝。
-	dup := map[string]any{
-		"quality":  map[string]any{"min_highlight_score": 0.6},
-		"analysis": map[string]any{"min_highlight_score": 0.7},
-	}
-	if err := normalizeHighlightStructure(dup); err == nil {
-		t.Fatal("同键双形态未拒绝")
-	}
-	retired := map[string]any{"analysis": map[string]any{"provider": "volcano"}}
-	if err := normalizeHighlightStructure(retired); err == nil {
-		t.Fatal("历史模型直连字段未拒绝")
 	}
 }

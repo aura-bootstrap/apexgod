@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/domain"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // HighlightLocalCfg 仅包含用户设备上的媒体与字幕设置。转写/评分/视觉模型一律经
@@ -21,13 +21,32 @@ type HighlightLocalCfg struct {
 }
 
 // HighlightAnalysisCfg 与 highlightapi.PublicConfig / billing HighlightConfig
-// 的公开字段集一一对应。流式与本地音频分析字段全部使用 omitempty：旧配置
-// （这些字段为零值）的 canonical JSON 字节与升级前完全一致，因此旧任务快照
-// 的公开 Ref() 哈希在升级后仍可校验通过。显式零值由“默认值 + JSON 字段
-// 存在性覆盖”的合并语义保留，不依赖 struct 是否为零。
+// 的公开字段集一一对应:quality/window/stream/local_audio 嵌套分组与服务端
+// 存储、下发 wire 同构,全链直读同一 JSON 路径,不做扁平化投影。流式与本地
+// 音频分组字段使用 omitempty,批处理链的零值分组不产生多余字节。显式零值由
+// “默认值 + JSON 字段存在性覆盖”的合并语义保留,不依赖 struct 是否为零。
 type HighlightAnalysisCfg struct {
-	MinHighlightScore          float64 `json:"min_highlight_score"`
-	MinCompletenessScore       float64 `json:"min_completeness_score"`
+	Quality    HighlightQualityCfg    `json:"quality"`
+	Window     HighlightWindowCfg     `json:"window"`
+	Stream     HighlightStreamCfg     `json:"stream"`
+	LocalAudio HighlightLocalAudioCfg `json:"local_audio"`
+}
+
+type HighlightQualityCfg struct {
+	MinHighlightScore    float64 `json:"min_highlight_score"`
+	MinCompletenessScore float64 `json:"min_completeness_score"`
+	// 每集保底不带 omitempty:0 是合法值(不保底),序列化省略会把显式 0 丢掉。
+	MinHighlightsPerEpisode int `json:"min_highlights_per_episode"`
+	MaxHighlightsPerEpisode int `json:"max_highlights_per_episode"`
+	CandidateWorkers        int `json:"candidate_workers"`
+	// ScoringSelectionDisabled 由管理版 highlight.quality 下发，本地显式覆盖恒胜：
+	// true 时跳过 llama 评分，把候选窗口直裁当高光；总目标、每集上限与去重仍生效；
+	// 候选窗口上下限统一由导出时长区间推算。
+	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
+	MaxCandidatesPerEpisode  int  `json:"max_candidates_per_episode,omitempty"`
+}
+
+type HighlightWindowCfg struct {
 	CandidateMinSec            float64 `json:"candidate_min_sec"`
 	CandidateTargetSec         float64 `json:"candidate_target_sec"`
 	CandidateMaxSec            float64 `json:"candidate_max_sec"`
@@ -41,25 +60,17 @@ type HighlightAnalysisCfg struct {
 	MinMeanWordProbability     float64 `json:"min_mean_word_probability"`
 	MinBoundaryWordProbability float64 `json:"min_boundary_word_probability"`
 	DuplicateOverlapRatio      float64 `json:"duplicate_overlap_ratio"`
-	// 每集保底不带 omitempty:0 是合法值(不保底),被省略后解码侧会按"缺项=旧
-	// 配置"补 1,显式 0 就丢了。旧视觉快照由 MarshalHighlightExecution 显式省略
-	// 该字段,字节与升级前一致。
-	MinHighlightsPerEpisode int `json:"min_highlights_per_episode"`
-	MaxHighlightsPerEpisode int `json:"max_highlights_per_episode"`
-	CandidateWorkers        int `json:"candidate_workers"`
-	// ScoringSelectionDisabled 由管理版 highlight.analysis 下发，本地覆盖层可再开启：
-	// true 时跳过 llama 评分，把候选窗口直裁当高光；总目标、每集上限与去重仍生效；
-	// 候选窗口上下限统一由导出时长区间推算。
-	// 反向 bool + omitempty 保证旧配置（零值=开启评分选择）的 canonical 字节与
-	// Ref() 哈希不变。
-	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
+}
 
-	MaxCandidatesPerEpisode     int     `json:"max_candidates_per_episode,omitempty"`
+type HighlightStreamCfg struct {
 	StreamWindowSec             float64 `json:"stream_window_sec,omitempty"`
 	StreamStepSec               float64 `json:"stream_step_sec,omitempty"`
 	StreamStableRounds          int     `json:"stream_stable_rounds,omitempty"`
 	StreamTimestampToleranceSec float64 `json:"stream_timestamp_tolerance_sec,omitempty"`
 	StreamFinalizeDelaySec      float64 `json:"stream_finalize_delay_sec,omitempty"`
+}
+
+type HighlightLocalAudioCfg struct {
 	VADNoiseFloorPercentile     float64 `json:"vad_noise_floor_percentile,omitempty"`
 	VADEnterOffsetDB            float64 `json:"vad_enter_offset_db,omitempty"`
 	VADExitOffsetDB             float64 `json:"vad_exit_offset_db,omitempty"`
@@ -80,53 +91,68 @@ type HighlightAnalysisCfg struct {
 }
 
 type HighlightCfg struct {
-	Local    HighlightLocalCfg    `json:"local"`
-	Analysis HighlightAnalysisCfg `json:"analysis"`
+	Local HighlightLocalCfg `json:"local"`
+	HighlightAnalysisCfg
+	Export *HighlightExportCfg `json:"export,omitempty"`
 }
 
-// HighlightLocalOverrideCfg 是用户版本地高光覆盖层,取管理版 analysis 的子集
-// (每集选取数量 + 音频候选窗口)外加评分选择开关。质量/完整度门槛不下放用户版,
-// 恒用服务器值,故不在覆盖层内。与剪辑页同款层级叠加:
+// HighlightLocalOverrideCfg 是用户版本地高光覆盖层,与服务端同路径嵌套:
+// quality(每集选取数量 + 评分选择开关)与 window(音频候选窗口)的稀疏子集。
+// 质量/完整度门槛不下放用户版,恒用服务器值,故不在覆盖层内。与剪辑页同款层级叠加:
 // 运行时以服务器/base 高光配置为底,本地已设字段恒胜同名字段(见 MergeCore /
 // ApplyHighlightLocalOverride);未设字段沿用底值。omitempty 保证未编辑
 // 时不落盘、不改变既有配置字节。成片时长上下限另由 HighlightExportCfg 承载。
-// 每集保底用指针:0 是合法值(不保底),不能兼作"未覆盖"哨兵。每集上限没有合法
-// 0,仍用零值哨兵,保持既有"提交 0=沿用底值"语义。
+// 每集保底与快速模式开关用指针:0/false 都是合法显式覆盖,不能兼作"未覆盖"哨兵。
+// 每集上限没有合法 0,仍用零值哨兵,保持既有"提交 0=沿用底值"语义。
 type HighlightLocalOverrideCfg struct {
-	CandidateMinSec          float64 `json:"candidate_min_sec,omitempty"`
-	CandidateTargetSec       float64 `json:"candidate_target_sec,omitempty"`
-	CandidateMaxSec          float64 `json:"candidate_max_sec,omitempty"`
-	MinHighlightsPerEpisode  *int    `json:"min_highlights_per_episode,omitempty"`
-	MaxHighlightsPerEpisode  int     `json:"max_highlights_per_episode,omitempty"`
-	ScoringSelectionDisabled bool    `json:"scoring_selection_disabled,omitempty"`
+	Quality HighlightQualityOverrideCfg `json:"quality"`
+	Window  HighlightWindowOverrideCfg  `json:"window"`
+}
+
+type HighlightQualityOverrideCfg struct {
+	MinHighlightsPerEpisode  *int  `json:"min_highlights_per_episode,omitempty"`
+	MaxHighlightsPerEpisode  int   `json:"max_highlights_per_episode,omitempty"`
+	ScoringSelectionDisabled *bool `json:"scoring_selection_disabled,omitempty"`
+}
+
+func (q HighlightQualityOverrideCfg) IsZero() bool {
+	return q.MinHighlightsPerEpisode == nil && q.MaxHighlightsPerEpisode == 0 && q.ScoringSelectionDisabled == nil
+}
+
+type HighlightWindowOverrideCfg struct {
+	CandidateMinSec    float64 `json:"candidate_min_sec,omitempty"`
+	CandidateTargetSec float64 `json:"candidate_target_sec,omitempty"`
+	CandidateMaxSec    float64 `json:"candidate_max_sec,omitempty"`
+}
+
+func (w HighlightWindowOverrideCfg) IsZero() bool {
+	return w.CandidateMinSec == 0 && w.CandidateTargetSec == 0 && w.CandidateMaxSec == 0
 }
 
 func (o HighlightLocalOverrideCfg) IsZero() bool {
-	return o.CandidateMinSec == 0 && o.CandidateTargetSec == 0 && o.CandidateMaxSec == 0 &&
-		o.MinHighlightsPerEpisode == nil && o.MaxHighlightsPerEpisode == 0 && !o.ScoringSelectionDisabled
+	return o.Quality.IsZero() && o.Window.IsZero()
 }
 
 // ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅已设本地字段
-// 恒胜,其余沿用底值(宽松覆盖)。评分开关取或:本地 true 恒胜,本地 false 不撤销
-// 管理版已开启的直裁。
+// 恒胜,其余沿用底值(宽松覆盖);快速模式显式 false 也会撤销服务器 true。
 func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOverrideCfg) HighlightAnalysisCfg {
-	if o.CandidateMinSec != 0 {
-		base.CandidateMinSec = o.CandidateMinSec
+	if o.Window.CandidateMinSec != 0 {
+		base.Window.CandidateMinSec = o.Window.CandidateMinSec
 	}
-	if o.CandidateTargetSec != 0 {
-		base.CandidateTargetSec = o.CandidateTargetSec
+	if o.Window.CandidateTargetSec != 0 {
+		base.Window.CandidateTargetSec = o.Window.CandidateTargetSec
 	}
-	if o.CandidateMaxSec != 0 {
-		base.CandidateMaxSec = o.CandidateMaxSec
+	if o.Window.CandidateMaxSec != 0 {
+		base.Window.CandidateMaxSec = o.Window.CandidateMaxSec
 	}
-	if o.MinHighlightsPerEpisode != nil {
-		base.MinHighlightsPerEpisode = *o.MinHighlightsPerEpisode
+	if o.Quality.MinHighlightsPerEpisode != nil {
+		base.Quality.MinHighlightsPerEpisode = *o.Quality.MinHighlightsPerEpisode
 	}
-	if o.MaxHighlightsPerEpisode != 0 {
-		base.MaxHighlightsPerEpisode = o.MaxHighlightsPerEpisode
+	if o.Quality.MaxHighlightsPerEpisode != 0 {
+		base.Quality.MaxHighlightsPerEpisode = o.Quality.MaxHighlightsPerEpisode
 	}
-	if o.ScoringSelectionDisabled {
-		base.ScoringSelectionDisabled = true
+	if o.Quality.ScoringSelectionDisabled != nil {
+		base.Quality.ScoringSelectionDisabled = *o.Quality.ScoringSelectionDisabled
 	}
 	return base
 }
@@ -192,7 +218,7 @@ func (s FrozenCenterExecution) Validate() error {
 		if a.IsZero() {
 			return domain.ErrCenterExecutionInvalid
 		}
-		cfg := Config{Highlight: HighlightCfg{Analysis: a}}
+		cfg := Config{Highlight: HighlightCfg{HighlightAnalysisCfg: a}}
 		if errs := cfg.validateHighlight(); len(errs) > 0 {
 			return errs[0]
 		}
@@ -228,17 +254,6 @@ func (s *FrozenCenterExecution) UnmarshalJSON(data []byte) error {
 	if err := domain.DecodeCenterJSON(data, &decoded); err != nil {
 		return err
 	}
-	var fields struct {
-		Analysis map[string]json.RawMessage `json:"analysis"`
-	}
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	if domain.IsAudioTextAnalysis(domain.AnalysisChain(decoded.AnalysisChain)) {
-		if _, exists := fields.Analysis["min_highlights_per_episode"]; !exists {
-			decoded.Analysis.MinHighlightsPerEpisode = 1
-		}
-	}
 	candidate := FrozenCenterExecution(decoded)
 	if err := candidate.Validate(); err != nil {
 		return err
@@ -273,15 +288,19 @@ func DefaultHighlightLocal() HighlightLocalCfg {
 
 func DefaultHighlightCore() HighlightCfg {
 	return HighlightCfg{
-		Analysis: HighlightAnalysisCfg{
-			MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
-			CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
-			LongShotStepSec: 30, MinCandidateStartGapSec: 20,
-			StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
-			MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
-			MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
-			DuplicateOverlapRatio: 0.5, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3,
-			CandidateWorkers: 2,
+		HighlightAnalysisCfg: HighlightAnalysisCfg{
+			Quality: HighlightQualityCfg{
+				MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
+				MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
+			},
+			Window: HighlightWindowCfg{
+				CandidateMinSec: 20, CandidateTargetSec: 60, CandidateMaxSec: 120,
+				LongShotStepSec: 30, MinCandidateStartGapSec: 20,
+				StatementPauseSec: 0.6, MaxContextExpansionSec: 8,
+				MaxEventDurationSec: 136, MaxLeadSec: 0.12, MaxTrailSec: 0.20,
+				MinMeanWordProbability: 0.5, MinBoundaryWordProbability: 0.35,
+				DuplicateOverlapRatio: 0.5,
+			},
 		},
 	}
 }
@@ -298,60 +317,60 @@ func (c *Config) validateHighlight() []FieldError {
 		}
 	}
 
-	a := c.Highlight.Analysis
+	a := c.Highlight.HighlightAnalysisCfg
 	if !a.IsZero() {
 		probability := []struct {
 			field string
 			value float64
 		}{
-			{"highlight.analysis.min_highlight_score", a.MinHighlightScore},
-			{"highlight.analysis.min_completeness_score", a.MinCompletenessScore},
-			{"highlight.analysis.min_mean_word_probability", a.MinMeanWordProbability},
-			{"highlight.analysis.min_boundary_word_probability", a.MinBoundaryWordProbability},
-			{"highlight.analysis.duplicate_overlap_ratio", a.DuplicateOverlapRatio},
+			{"highlight.quality.min_highlight_score", a.Quality.MinHighlightScore},
+			{"highlight.quality.min_completeness_score", a.Quality.MinCompletenessScore},
+			{"highlight.window.min_mean_word_probability", a.Window.MinMeanWordProbability},
+			{"highlight.window.min_boundary_word_probability", a.Window.MinBoundaryWordProbability},
+			{"highlight.window.duplicate_overlap_ratio", a.Window.DuplicateOverlapRatio},
 		}
 		for _, item := range probability {
 			if !finite(item.value) || item.value < 0 || item.value > 1 {
 				add(item.field, "须为 0..1 的有限数")
 			}
 		}
-		if !finite(a.CandidateMinSec) || !finite(a.CandidateTargetSec) || !finite(a.CandidateMaxSec) || a.CandidateMinSec <= 0 || a.CandidateMinSec > a.CandidateTargetSec || a.CandidateTargetSec > a.CandidateMaxSec || a.CandidateMaxSec > 600 {
-			add("highlight.analysis.candidate_target_sec", "候选时长须满足 0<min<=target<=max<=600")
+		if !finite(a.Window.CandidateMinSec) || !finite(a.Window.CandidateTargetSec) || !finite(a.Window.CandidateMaxSec) || a.Window.CandidateMinSec <= 0 || a.Window.CandidateMinSec > a.Window.CandidateTargetSec || a.Window.CandidateTargetSec > a.Window.CandidateMaxSec || a.Window.CandidateMaxSec > 600 {
+			add("highlight.window.candidate_target_sec", "候选时长须满足 0<min<=target<=max<=600")
 		}
-		if !finite(a.LongShotStepSec) || a.LongShotStepSec < 1 || a.LongShotStepSec > a.CandidateMaxSec {
-			add("highlight.analysis.long_shot_step_sec", "须为 1..candidate_max_sec 的有限秒数")
+		if !finite(a.Window.LongShotStepSec) || a.Window.LongShotStepSec < 1 || a.Window.LongShotStepSec > a.Window.CandidateMaxSec {
+			add("highlight.window.long_shot_step_sec", "须为 1..candidate_max_sec 的有限秒数")
 		}
-		if !finite(a.MinCandidateStartGapSec) || a.MinCandidateStartGapSec < 0 || a.MinCandidateStartGapSec > a.CandidateMaxSec {
-			add("highlight.analysis.min_candidate_start_gap_sec", "须为 0..candidate_max_sec 的有限秒数")
+		if !finite(a.Window.MinCandidateStartGapSec) || a.Window.MinCandidateStartGapSec < 0 || a.Window.MinCandidateStartGapSec > a.Window.CandidateMaxSec {
+			add("highlight.window.min_candidate_start_gap_sec", "须为 0..candidate_max_sec 的有限秒数")
 		}
-		if !finite(a.StatementPauseSec) || a.StatementPauseSec < 0 || a.StatementPauseSec > 10 {
-			add("highlight.analysis.statement_pause_sec", "须为 0..10 的有限秒数")
+		if !finite(a.Window.StatementPauseSec) || a.Window.StatementPauseSec < 0 || a.Window.StatementPauseSec > 10 {
+			add("highlight.window.statement_pause_sec", "须为 0..10 的有限秒数")
 		}
-		if !finite(a.MaxContextExpansionSec) || a.MaxContextExpansionSec < 0 || a.MaxContextExpansionSec > 60 {
-			add("highlight.analysis.max_context_expansion_sec", "须为 0..60 的有限秒数")
+		if !finite(a.Window.MaxContextExpansionSec) || a.Window.MaxContextExpansionSec < 0 || a.Window.MaxContextExpansionSec > 60 {
+			add("highlight.window.max_context_expansion_sec", "须为 0..60 的有限秒数")
 		}
-		if !finite(a.MaxEventDurationSec) || a.MaxEventDurationSec < a.CandidateMaxSec || a.MaxEventDurationSec > 600 {
-			add("highlight.analysis.max_event_duration_sec", "须为 candidate_max_sec..600 的有限秒数")
+		if !finite(a.Window.MaxEventDurationSec) || a.Window.MaxEventDurationSec < a.Window.CandidateMaxSec || a.Window.MaxEventDurationSec > 600 {
+			add("highlight.window.max_event_duration_sec", "须为 candidate_max_sec..600 的有限秒数")
 		}
-		if !finite(a.MaxLeadSec) || a.MaxLeadSec < 0 || a.MaxLeadSec > 5 {
-			add("highlight.analysis.max_lead_sec", "须为 0..5 的有限秒数")
+		if !finite(a.Window.MaxLeadSec) || a.Window.MaxLeadSec < 0 || a.Window.MaxLeadSec > 5 {
+			add("highlight.window.max_lead_sec", "须为 0..5 的有限秒数")
 		}
-		if !finite(a.MaxTrailSec) || a.MaxTrailSec < 0 || a.MaxTrailSec > 5 {
-			add("highlight.analysis.max_trail_sec", "须为 0..5 的有限秒数")
+		if !finite(a.Window.MaxTrailSec) || a.Window.MaxTrailSec < 0 || a.Window.MaxTrailSec > 5 {
+			add("highlight.window.max_trail_sec", "须为 0..5 的有限秒数")
 		}
-		if a.MaxHighlightsPerEpisode < 1 || a.MaxHighlightsPerEpisode > 9999 {
-			add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
+		if a.Quality.MaxHighlightsPerEpisode < 1 || a.Quality.MaxHighlightsPerEpisode > 9999 {
+			add("highlight.quality.max_highlights_per_episode", "须为 1..9999 的整数")
 		}
-		if a.MinHighlightsPerEpisode < 0 || a.MinHighlightsPerEpisode > 9999 {
-			add("highlight.analysis.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
-		} else if a.MinHighlightsPerEpisode > a.MaxHighlightsPerEpisode {
-			add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
+		if a.Quality.MinHighlightsPerEpisode < 0 || a.Quality.MinHighlightsPerEpisode > 9999 {
+			add("highlight.quality.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
+		} else if a.Quality.MinHighlightsPerEpisode > a.Quality.MaxHighlightsPerEpisode {
+			add("highlight.quality.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
 		}
-		if a.MaxCandidatesPerEpisode < 0 || a.MaxCandidatesPerEpisode > 9999 {
-			add("highlight.analysis.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")
+		if a.Quality.MaxCandidatesPerEpisode < 0 || a.Quality.MaxCandidatesPerEpisode > 9999 {
+			add("highlight.quality.max_candidates_per_episode", "须为 0..9999 的整数(0=不限)")
 		}
-		if a.CandidateWorkers < 1 || a.CandidateWorkers > 4 {
-			add("highlight.analysis.candidate_workers", "须为 1..4 的整数")
+		if a.Quality.CandidateWorkers < 1 || a.Quality.CandidateWorkers > 4 {
+			add("highlight.quality.candidate_workers", "须为 1..4 的整数")
 		}
 	}
 
@@ -369,28 +388,28 @@ func (c *Config) validateHighlightOverride() []FieldError {
 		field string
 		value float64
 	}{
-		{"highlight.analysis.candidate_min_sec", o.CandidateMinSec},
-		{"highlight.analysis.candidate_target_sec", o.CandidateTargetSec},
-		{"highlight.analysis.candidate_max_sec", o.CandidateMaxSec},
+		{"highlight.window.candidate_min_sec", o.Window.CandidateMinSec},
+		{"highlight.window.candidate_target_sec", o.Window.CandidateTargetSec},
+		{"highlight.window.candidate_max_sec", o.Window.CandidateMaxSec},
 	} {
 		if item.value != 0 && (!finite(item.value) || item.value <= 0 || item.value > 600) {
 			add(item.field, "须为 0..600 的正有限秒数")
 		}
 	}
-	if o.CandidateMinSec != 0 && o.CandidateTargetSec != 0 && o.CandidateMinSec > o.CandidateTargetSec {
-		add("highlight.analysis.candidate_target_sec", "候选最短不得大于目标秒数")
+	if o.Window.CandidateMinSec != 0 && o.Window.CandidateTargetSec != 0 && o.Window.CandidateMinSec > o.Window.CandidateTargetSec {
+		add("highlight.window.candidate_target_sec", "候选最短不得大于目标秒数")
 	}
-	if o.CandidateTargetSec != 0 && o.CandidateMaxSec != 0 && o.CandidateTargetSec > o.CandidateMaxSec {
-		add("highlight.analysis.candidate_max_sec", "候选目标不得大于最长秒数")
+	if o.Window.CandidateTargetSec != 0 && o.Window.CandidateMaxSec != 0 && o.Window.CandidateTargetSec > o.Window.CandidateMaxSec {
+		add("highlight.window.candidate_max_sec", "候选目标不得大于最长秒数")
 	}
-	if o.MinHighlightsPerEpisode != nil && (*o.MinHighlightsPerEpisode < 0 || *o.MinHighlightsPerEpisode > 9999) {
-		add("highlight.analysis.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
+	if o.Quality.MinHighlightsPerEpisode != nil && (*o.Quality.MinHighlightsPerEpisode < 0 || *o.Quality.MinHighlightsPerEpisode > 9999) {
+		add("highlight.quality.min_highlights_per_episode", "须为 0..9999 的整数(0=不保底)")
 	}
-	if o.MaxHighlightsPerEpisode != 0 && (o.MaxHighlightsPerEpisode < 1 || o.MaxHighlightsPerEpisode > 9999) {
-		add("highlight.analysis.max_highlights_per_episode", "须为 1..9999 的整数")
+	if o.Quality.MaxHighlightsPerEpisode != 0 && (o.Quality.MaxHighlightsPerEpisode < 1 || o.Quality.MaxHighlightsPerEpisode > 9999) {
+		add("highlight.quality.max_highlights_per_episode", "须为 1..9999 的整数")
 	}
-	if o.MinHighlightsPerEpisode != nil && o.MaxHighlightsPerEpisode != 0 && *o.MinHighlightsPerEpisode > o.MaxHighlightsPerEpisode {
-		add("highlight.analysis.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
+	if o.Quality.MinHighlightsPerEpisode != nil && o.Quality.MaxHighlightsPerEpisode != 0 && *o.Quality.MinHighlightsPerEpisode > o.Quality.MaxHighlightsPerEpisode {
+		add("highlight.quality.min_highlights_per_episode", "不得大于 max_highlights_per_episode")
 	}
 	if c.HighlightExportOverride != nil {
 		if err := c.HighlightExportOverride.Validate(); err != nil {
@@ -410,82 +429,82 @@ func highlightInRange(value, min, max float64) bool {
 // validateStream 范围与交叉规则，仅在 audio_text_stream_v1 链上生效；旧链
 // 的保存值不做流式校验，也不被静默迁移。
 func validateHighlightStreamAnalysis(a HighlightAnalysisCfg) error {
-	if a.LongShotStepSec > a.CandidateTargetSec {
-		return FieldError{Field: "highlight.analysis.long_shot_step_sec", Msg: "流式链须不大于 candidate_target_sec"}
+	if a.Window.LongShotStepSec > a.Window.CandidateTargetSec {
+		return FieldError{Field: "highlight.window.long_shot_step_sec", Msg: "流式链须不大于 candidate_target_sec"}
 	}
 	finites := []struct {
 		field string
 		value float64
 	}{
-		{"highlight.analysis.stream_window_sec", a.StreamWindowSec},
-		{"highlight.analysis.stream_step_sec", a.StreamStepSec},
-		{"highlight.analysis.stream_timestamp_tolerance_sec", a.StreamTimestampToleranceSec},
-		{"highlight.analysis.stream_finalize_delay_sec", a.StreamFinalizeDelaySec},
-		{"highlight.analysis.vad_noise_floor_percentile", a.VADNoiseFloorPercentile},
-		{"highlight.analysis.vad_enter_offset_db", a.VADEnterOffsetDB},
-		{"highlight.analysis.vad_exit_offset_db", a.VADExitOffsetDB},
-		{"highlight.analysis.vad_absolute_enter_dbfs", a.VADAbsoluteEnterDBFS},
-		{"highlight.analysis.vad_absolute_exit_dbfs", a.VADAbsoluteExitDBFS},
-		{"highlight.analysis.vad_min_speech_duration_sec", a.VADMinSpeechDurationSec},
-		{"highlight.analysis.vad_merge_speech_gap_sec", a.VADMergeSpeechGapSec},
-		{"highlight.analysis.vad_pause_threshold_sec", a.VADPauseThresholdSec},
-		{"highlight.analysis.pitch_min_hz", a.PitchMinHz},
-		{"highlight.analysis.pitch_max_hz", a.PitchMaxHz},
-		{"highlight.analysis.pitch_min_rms", a.PitchMinRMS},
-		{"highlight.analysis.pitch_min_confidence", a.PitchMinConfidence},
-		{"highlight.analysis.pitch_max_zero_crossing_rate", a.PitchMaxZeroCrossingRate},
-		{"highlight.analysis.overlap_min_confidence", a.OverlapMinConfidence},
+		{"highlight.stream.stream_window_sec", a.Stream.StreamWindowSec},
+		{"highlight.stream.stream_step_sec", a.Stream.StreamStepSec},
+		{"highlight.stream.stream_timestamp_tolerance_sec", a.Stream.StreamTimestampToleranceSec},
+		{"highlight.stream.stream_finalize_delay_sec", a.Stream.StreamFinalizeDelaySec},
+		{"highlight.local_audio.vad_noise_floor_percentile", a.LocalAudio.VADNoiseFloorPercentile},
+		{"highlight.local_audio.vad_enter_offset_db", a.LocalAudio.VADEnterOffsetDB},
+		{"highlight.local_audio.vad_exit_offset_db", a.LocalAudio.VADExitOffsetDB},
+		{"highlight.local_audio.vad_absolute_enter_dbfs", a.LocalAudio.VADAbsoluteEnterDBFS},
+		{"highlight.local_audio.vad_absolute_exit_dbfs", a.LocalAudio.VADAbsoluteExitDBFS},
+		{"highlight.local_audio.vad_min_speech_duration_sec", a.LocalAudio.VADMinSpeechDurationSec},
+		{"highlight.local_audio.vad_merge_speech_gap_sec", a.LocalAudio.VADMergeSpeechGapSec},
+		{"highlight.local_audio.vad_pause_threshold_sec", a.LocalAudio.VADPauseThresholdSec},
+		{"highlight.local_audio.pitch_min_hz", a.LocalAudio.PitchMinHz},
+		{"highlight.local_audio.pitch_max_hz", a.LocalAudio.PitchMaxHz},
+		{"highlight.local_audio.pitch_min_rms", a.LocalAudio.PitchMinRMS},
+		{"highlight.local_audio.pitch_min_confidence", a.LocalAudio.PitchMinConfidence},
+		{"highlight.local_audio.pitch_max_zero_crossing_rate", a.LocalAudio.PitchMaxZeroCrossingRate},
+		{"highlight.local_audio.overlap_min_confidence", a.LocalAudio.OverlapMinConfidence},
 	}
 	for _, item := range finites {
 		if !finite(item.value) {
 			return FieldError{Field: item.field, Msg: "须为有限数"}
 		}
 	}
-	if !highlightInRange(a.StreamWindowSec, 5, 120) || !highlightInRange(a.StreamStepSec, 0.5, 10) || a.StreamStepSec > a.StreamWindowSec {
-		return FieldError{Field: "highlight.analysis.stream_window_sec", Msg: "流式窗口须为 5..120 秒，步进须为 0.5..10 秒且不大于窗口"}
+	if !highlightInRange(a.Stream.StreamWindowSec, 5, 120) || !highlightInRange(a.Stream.StreamStepSec, 0.5, 10) || a.Stream.StreamStepSec > a.Stream.StreamWindowSec {
+		return FieldError{Field: "highlight.stream.stream_window_sec", Msg: "流式窗口须为 5..120 秒，步进须为 0.5..10 秒且不大于窗口"}
 	}
-	if a.StreamStableRounds < 1 || a.StreamStableRounds > 5 {
-		return FieldError{Field: "highlight.analysis.stream_stable_rounds", Msg: "须为 1..5 的整数"}
+	if a.Stream.StreamStableRounds < 1 || a.Stream.StreamStableRounds > 5 {
+		return FieldError{Field: "highlight.stream.stream_stable_rounds", Msg: "须为 1..5 的整数"}
 	}
-	if !highlightInRange(a.StreamTimestampToleranceSec, 0, 2) {
-		return FieldError{Field: "highlight.analysis.stream_timestamp_tolerance_sec", Msg: "须为 0..2 秒"}
+	if !highlightInRange(a.Stream.StreamTimestampToleranceSec, 0, 2) {
+		return FieldError{Field: "highlight.stream.stream_timestamp_tolerance_sec", Msg: "须为 0..2 秒"}
 	}
-	if !highlightInRange(a.StreamFinalizeDelaySec, 0, 10) {
-		return FieldError{Field: "highlight.analysis.stream_finalize_delay_sec", Msg: "须为 0..10 秒"}
+	if !highlightInRange(a.Stream.StreamFinalizeDelaySec, 0, 10) {
+		return FieldError{Field: "highlight.stream.stream_finalize_delay_sec", Msg: "须为 0..10 秒"}
 	}
-	if a.VADNoiseFloorPercentile <= 0 || a.VADNoiseFloorPercentile >= 100 {
-		return FieldError{Field: "highlight.analysis.vad_noise_floor_percentile", Msg: "须为 (0,100) 的百分位"}
+	if a.LocalAudio.VADNoiseFloorPercentile <= 0 || a.LocalAudio.VADNoiseFloorPercentile >= 100 {
+		return FieldError{Field: "highlight.local_audio.vad_noise_floor_percentile", Msg: "须为 (0,100) 的百分位"}
 	}
-	if !highlightInRange(a.VADEnterOffsetDB, 0, 120) || a.VADExitOffsetDB < 0 || a.VADExitOffsetDB > a.VADEnterOffsetDB {
-		return FieldError{Field: "highlight.analysis.vad_enter_offset_db", Msg: "进入偏移须为 0..120dB，退出偏移须为 0..进入偏移"}
+	if !highlightInRange(a.LocalAudio.VADEnterOffsetDB, 0, 120) || a.LocalAudio.VADExitOffsetDB < 0 || a.LocalAudio.VADExitOffsetDB > a.LocalAudio.VADEnterOffsetDB {
+		return FieldError{Field: "highlight.local_audio.vad_enter_offset_db", Msg: "进入偏移须为 0..120dB，退出偏移须为 0..进入偏移"}
 	}
-	if !highlightInRange(a.VADAbsoluteEnterDBFS, -120, 0) || a.VADAbsoluteExitDBFS < -120 || a.VADAbsoluteExitDBFS > a.VADAbsoluteEnterDBFS {
-		return FieldError{Field: "highlight.analysis.vad_absolute_enter_dbfs", Msg: "绝对进入门限须为 -120..0dBFS，退出门限不得高于进入门限"}
+	if !highlightInRange(a.LocalAudio.VADAbsoluteEnterDBFS, -120, 0) || a.LocalAudio.VADAbsoluteExitDBFS < -120 || a.LocalAudio.VADAbsoluteExitDBFS > a.LocalAudio.VADAbsoluteEnterDBFS {
+		return FieldError{Field: "highlight.local_audio.vad_absolute_enter_dbfs", Msg: "绝对进入门限须为 -120..0dBFS，退出门限不得高于进入门限"}
 	}
-	if a.VADEnterFrames < 1 || a.VADEnterFrames > 1000 || a.VADExitFrames < 1 || a.VADExitFrames > 1000 {
-		return FieldError{Field: "highlight.analysis.vad_enter_frames", Msg: "VAD 迟滞帧数须为 1..1000 的整数"}
+	if a.LocalAudio.VADEnterFrames < 1 || a.LocalAudio.VADEnterFrames > 1000 || a.LocalAudio.VADExitFrames < 1 || a.LocalAudio.VADExitFrames > 1000 {
+		return FieldError{Field: "highlight.local_audio.vad_enter_frames", Msg: "VAD 迟滞帧数须为 1..1000 的整数"}
 	}
-	if !highlightInRange(a.VADMinSpeechDurationSec, 0, 86400) || !highlightInRange(a.VADMergeSpeechGapSec, 0, 86400) || !highlightInRange(a.VADPauseThresholdSec, 0, 86400) {
-		return FieldError{Field: "highlight.analysis.vad_min_speech_duration_sec", Msg: "VAD 时长参数须为 0..86400 秒"}
+	if !highlightInRange(a.LocalAudio.VADMinSpeechDurationSec, 0, 86400) || !highlightInRange(a.LocalAudio.VADMergeSpeechGapSec, 0, 86400) || !highlightInRange(a.LocalAudio.VADPauseThresholdSec, 0, 86400) {
+		return FieldError{Field: "highlight.local_audio.vad_min_speech_duration_sec", Msg: "VAD 时长参数须为 0..86400 秒"}
 	}
-	if a.PitchMinHz < 50 || a.PitchMinHz >= a.PitchMaxHz || a.PitchMaxHz > 500 {
-		return FieldError{Field: "highlight.analysis.pitch_min_hz", Msg: "音高频率须满足 50<=min<max<=500"}
+	if a.LocalAudio.PitchMinHz < 50 || a.LocalAudio.PitchMinHz >= a.LocalAudio.PitchMaxHz || a.LocalAudio.PitchMaxHz > 500 {
+		return FieldError{Field: "highlight.local_audio.pitch_min_hz", Msg: "音高频率须满足 50<=min<max<=500"}
 	}
 	for _, item := range []struct {
 		field string
 		value float64
 	}{
-		{"highlight.analysis.pitch_min_rms", a.PitchMinRMS},
-		{"highlight.analysis.pitch_min_confidence", a.PitchMinConfidence},
-		{"highlight.analysis.pitch_max_zero_crossing_rate", a.PitchMaxZeroCrossingRate},
-		{"highlight.analysis.overlap_min_confidence", a.OverlapMinConfidence},
+		{"highlight.local_audio.pitch_min_rms", a.LocalAudio.PitchMinRMS},
+		{"highlight.local_audio.pitch_min_confidence", a.LocalAudio.PitchMinConfidence},
+		{"highlight.local_audio.pitch_max_zero_crossing_rate", a.LocalAudio.PitchMaxZeroCrossingRate},
+		{"highlight.local_audio.overlap_min_confidence", a.LocalAudio.OverlapMinConfidence},
 	} {
 		if item.value <= 0 || item.value > 1 {
 			return FieldError{Field: item.field, Msg: "须为 (0,1] 的有限数"}
 		}
 	}
-	if a.OverlapMinConsecutiveFrames < 1 || a.OverlapMinConsecutiveFrames > 100 {
-		return FieldError{Field: "highlight.analysis.overlap_min_consecutive_frames", Msg: "须为 1..100 的整数"}
+	if a.LocalAudio.OverlapMinConsecutiveFrames < 1 || a.LocalAudio.OverlapMinConsecutiveFrames > 100 {
+		return FieldError{Field: "highlight.local_audio.overlap_min_consecutive_frames", Msg: "须为 1..100 的整数"}
 	}
 	return nil
 }

@@ -51,7 +51,7 @@ class _HighlightConfigPageState extends State<HighlightConfigPage> {
         icon: Icons.auto_awesome,
         title: '高光',
         sectionLabel: '用户配置',
-        subtitle: '音频分析与候选选取策略；修改后自动保存为新版本，随任务快照固化',
+        subtitle: '音频分析与候选选取策略；修改后自动保存为新版本',
         trailing: SaveStateText(phase: store.savePhase, onBanner: true),
         errorMessage: store.bannerError,
         loading: store.loading && !store.loaded,

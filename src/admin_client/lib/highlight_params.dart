@@ -133,11 +133,9 @@ const highlightAnalysisDefaults = <String, Object>{
 
 const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
 
-/// 读取公开指标:嵌套分组(当前存储)→ 扁平 analysis(历史版本/旧线)→ 显示默认值。
+/// 读取公开指标:只读当前嵌套分组,缺项使用显示默认值。
 Object? highlightAnalysisValue(Map<String, dynamic> data, String key) =>
-    getPath(data, highlightAnalysisPath(key)) ??
-    getPath(data, 'highlight.analysis.$key') ??
-    highlightAnalysisDefaults[key];
+    getPath(data, highlightAnalysisPath(key)) ?? highlightAnalysisDefaults[key];
 
 String highlightChainOf(Map<String, dynamic> data) {
   final value = getPath(data, highlightChainPath);
@@ -156,18 +154,6 @@ void pruneRetiredModelFields(Map<String, dynamic> data) {
   final highlight = data['highlight'];
   if (highlight is Map) {
     highlight.remove('scoring');
-    final analysis = highlight['analysis'];
-    if (analysis is Map) {
-      for (final key in const [
-        'provider',
-        'base_url',
-        'model',
-        'timeout_sec',
-        'vision_enabled',
-      ]) {
-        analysis.remove(key);
-      }
-    }
   }
   final stem = getPath(data, 'dedup.audio_timbre.stem_separation');
   if (stem is Map) stem.remove('device');

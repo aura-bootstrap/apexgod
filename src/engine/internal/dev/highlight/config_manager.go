@@ -33,44 +33,24 @@ func NewConfigManager(dataRoot string, secrets SecretStore) *ConfigManager {
 	}
 }
 
-func configDefaultsForStoredJSON(data []byte) legacyArchiveWire {
-	config := legacyConfigDefaults()
-	var identity struct {
-		AnalysisChain string `json:"analysis_chain"`
-	}
-	if json.Unmarshal(data, &identity) == nil && domain.IsAudioTextAnalysis(domain.AnalysisChain(identity.AnalysisChain)) {
-		config.Analysis.MinHighlightsPerEpisode = 1
-	}
-	return config
-}
-
 func (m *ConfigManager) Path() string { return m.path }
 
-// decodeStoredWire 严格解码一份执行档 JSON 到历史线型:历史默认值 +
-// DisallowUnknownFields + 单值校验。线型是当前 Config 的严格超集,新 schema 与
-// 历史档案都能逐字解码,已删子域只存在于线型里。
-func decodeStoredWire(data []byte) (legacyArchiveWire, error) {
-	c := configDefaultsForStoredJSON(data)
+// decodeStored 严格解码一份执行档 JSON:DisallowUnknownFields + 单值校验。存储
+// 形态即嵌套 Config,无历史线型投影;omitempty 字段零值省略、解码回零值,旧链
+// 配置不被补写流式默认值。
+func decodeStored(data []byte) (Config, error) {
+	// 分析分组零值基线:不给批处理档补流式默认值;local 本机媒体设置缺省回落出厂默认。
+	c := Config{Local: DefaultConfig().Local}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
-		return legacyArchiveWire{}, err
+		return Config{}, err
 	}
 	var extra any
 	if err := d.Decode(&extra); err != io.EOF {
-		return legacyArchiveWire{}, fmt.Errorf("高光配置包含多个 JSON 值")
+		return Config{}, fmt.Errorf("高光配置包含多个 JSON 值")
 	}
 	return c, nil
-}
-
-// decodeStored 解码后投影到当前可运行配置:已删的 scoring/local_vision/whisper
-// 子域整体丢弃,存储键与档案字节都不被改写。
-func decodeStored(data []byte) (Config, error) {
-	wire, err := decodeStoredWire(data)
-	if err != nil {
-		return Config{}, err
-	}
-	return wire.live(), nil
 }
 
 // loadModelLocked 从 config.json highlight 域读取完整执行档。域缺失时尝试一次性
@@ -92,7 +72,7 @@ func (m *ConfigManager) loadModelLocked() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	archived, err := decodeStoredWire(data)
+	archived, err := decodeStored(data)
 	if err != nil {
 		return Config{}, err
 	}
@@ -107,7 +87,7 @@ func (m *ConfigManager) loadModelLocked() (Config, error) {
 	if err := os.Remove(m.archivePath); err != nil {
 		return Config{}, err
 	}
-	return archived.live(), nil
+	return archived, nil
 }
 
 // saveModelLocked 把完整执行档写回 config.json highlight 域(唯一本地文件)。
@@ -151,8 +131,8 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 	if old.Local != incoming.Local {
 		probe.Local = incoming.Local
 	}
-	if old.Analysis != incoming.Analysis || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
-		probe.Analysis = incoming.Analysis
+	if old.HighlightAnalysisCfg != incoming.HighlightAnalysisCfg || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
+		probe.HighlightAnalysisCfg = incoming.HighlightAnalysisCfg
 		probe.AnalysisChain = incoming.AnalysisChain
 		probe.AudioFeatureSchema = incoming.AudioFeatureSchema
 		probe.PromptVersion = incoming.PromptVersion
@@ -163,7 +143,7 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 	if err := probe.Validate(); err != nil {
 		return Config{}, err
 	}
-	old.Local, old.Analysis = incoming.Local, incoming.Analysis
+	old.Local, old.HighlightAnalysisCfg = incoming.Local, incoming.HighlightAnalysisCfg
 	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
 	// 执行身份是代码常量,不接受请求改写,也不再存在翻档重置。
 	old.ModelExecution, old.ScoreRoute = string(domain.ModelExecutionCenter), string(domain.ScoreRouteCenter)

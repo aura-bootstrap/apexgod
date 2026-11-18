@@ -69,19 +69,6 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	// 已存历史当前线可能仍带模型直连字段,补全前先摘掉,否则 fillMissing 会把它们
 	// 补进每一次新提交,让白名单拒绝所有写入。
 	pruneLegacyModelFields(prev)
-	// 旧扁平 analysis 当前线/提交(回滚、旧 UI)先统一升级为嵌套分组,
-	// fillMissing 才能按键级合并、显式提交恒胜已存值。
-	for _, side := range []map[string]any{prev, cur} {
-		domain, present, err := highlightDomainOf(side)
-		if err != nil {
-			return nil, err
-		}
-		if present {
-			if err := normalizeHighlightStructure(domain); err != nil {
-				return nil, err
-			}
-		}
-	}
 	fillMissing(cur, prev)
 	fillMissing(cur, def)
 	if err := completeHighlightDomain(cur); err != nil {

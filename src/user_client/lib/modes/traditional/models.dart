@@ -5,6 +5,38 @@ import 'highlight_models.dart';
 export 'highlight_models.dart';
 export 'highlight_export_models.dart';
 
+/// 与 assets/fonts/manifest.json 的 file 列表逐字一致。
+const bundledFontFiles = [
+  'SourceHanSansCN-Regular.otf',
+  'SourceHanSansCN-Bold.otf',
+  'SourceHanSerifCN-Regular.ttf',
+  '站酷高端黑.ttf',
+  '站酷酷黑体.ttf',
+  '站酷快乐体.ttf',
+  '站酷文艺体.ttf',
+  '庞门正道标题体.ttf',
+  '庞门正道粗书体.ttf',
+  '优设标题黑.ttf',
+  '演示悠然小楷.ttf',
+  '钟齐志莽行书.ttf',
+];
+
+const bundledFontLabels = {
+  '': '默认(内置字体)',
+  'SourceHanSansCN-Regular.otf': '思源黑体 Regular',
+  'SourceHanSansCN-Bold.otf': '思源黑体 Bold',
+  'SourceHanSerifCN-Regular.ttf': '思源宋体 Regular',
+  '站酷高端黑.ttf': '站酷高端黑',
+  '站酷酷黑体.ttf': '站酷酷黑体',
+  '站酷快乐体.ttf': '站酷快乐体',
+  '站酷文艺体.ttf': '站酷文艺体',
+  '庞门正道标题体.ttf': '庞门正道标题体',
+  '庞门正道粗书体.ttf': '庞门正道粗书体',
+  '优设标题黑.ttf': '优设标题黑',
+  '演示悠然小楷.ttf': '演示悠然小楷',
+  '钟齐志莽行书.ttf': '钟齐志莽行书',
+};
+
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 /// 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。
 
@@ -179,7 +211,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
 /// 高光页(highlight)是管理版高光配置 UI 的可编辑子集:分区标题/字段控件与管理版
 /// 同构,仅暴露可本地覆盖项(质量门槛/候选窗口/成片时长/评分开关),落 config.json
-/// 本地投影(highlight.analysis/export),执行时本地值恒胜服务器下发(见后端
+/// 本地投影(highlight.quality/export),执行时本地值恒胜服务器下发(见后端
 /// config.MergeCore / ApplyHighlightLocalOverride)。本机 Whisper 路径与模型中心
 /// 不属管理版配置 UI,不在本页呈现。
 const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
@@ -215,11 +247,11 @@ final configPages = <ConfigPage>[
     ], section: '取段'),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之前'),
+      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+          hint: '本地视频路径，拼接到正文之前'),
       FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.videofile,
-          hint: '选择本地视频，拼接到正文之后'),
+      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+          hint: '本地视频路径，拼接到正文之后'),
     ], section: '拼接'),
   ]),
   ConfigPage('highlight', '高光', '高光任务参数,仅对新建高光任务生效', [
@@ -274,8 +306,9 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.title.font_size_px', '标题字号', FieldKind.range,
           sliderMin: 12, sliderMax: 36, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('overlay.title.font_file', '标题字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;留空用内置默认字体'),
+      FieldDef('overlay.title.font_file', '标题字体', FieldKind.dropdown,
+          options: ['', ...bundledFontFiles], optionLabels: bundledFontLabels,
+          hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体'),
       FieldDef('overlay.title.font_bold', '标题加粗', FieldKind.bool),
       FieldDef('overlay.title.font_stroke_px', '标题描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,
@@ -295,8 +328,9 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.scrolling_text.font_size_px', '滚动字幕字号', FieldKind.range,
           sliderMin: 12, sliderMax: 40, hardMin: 1, hardMax: 200,
           rangeInteger: true),
-      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.fontfile,
-          hint: '引擎 fonts/ 目录下的字体文件;留空用内置默认字体'),
+      FieldDef('overlay.scrolling_text.font_file', '滚动字幕字体', FieldKind.dropdown,
+          options: ['', ...bundledFontFiles], optionLabels: bundledFontLabels,
+          hint: '预植字体随安装包进引擎 fonts/ 目录;留空用内置默认字体'),
       FieldDef('overlay.scrolling_text.font_bold', '滚动字幕加粗', FieldKind.bool),
       FieldDef('overlay.scrolling_text.font_stroke_px', '滚动字幕描边', FieldKind.range,
           sliderMin: 0, sliderMax: 6, unit: 'px', hardMin: 0, hardMax: 6,

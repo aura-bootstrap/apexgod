@@ -21,7 +21,7 @@ import (
 func engineHighlightConfig() config.HighlightConfig {
 	public := config.DefaultHighlightConfig()
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	public.Analysis = config.DefaultHighlightCore().Analysis
+	public.HighlightAnalysisCfg = config.DefaultHighlightCore().HighlightAnalysisCfg
 	return public
 }
 

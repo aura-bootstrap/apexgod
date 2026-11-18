@@ -2,8 +2,6 @@ package highlight
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -97,8 +95,8 @@ func TestCenterConfigRejectsIncompleteIdentity(t *testing.T) {
 		"component": func(s *FrozenCenterExecution) { s.Bindings[0].Component.ManifestSHA256 = "" },
 		"protocol":  func(s *FrozenCenterExecution) { s.Bindings[0].Component.Protocol = "batch/v1" },
 		"vision":    func(s *FrozenCenterExecution) { s.VisionEnabled = true },
-		"analysis":  func(s *FrozenCenterExecution) { s.Analysis.CandidateTargetSec = 0 },
-		"stream":    func(s *FrozenCenterExecution) { s.Analysis.StreamWindowSec = 0 },
+		"analysis":  func(s *FrozenCenterExecution) { s.Analysis.Window.CandidateTargetSec = 0 },
+		"stream":    func(s *FrozenCenterExecution) { s.Analysis.Stream.StreamWindowSec = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := centerConfigFixture(t)
@@ -113,45 +111,5 @@ func TestCenterConfigRejectsIncompleteIdentity(t *testing.T) {
 		if _, err := DecodeFrozenCenterExecution([]byte(bad)); err == nil {
 			t.Fatal("invalid center JSON accepted")
 		}
-	}
-}
-
-const oldDevelopmentHighlightGolden = `{"version":3,"local":{"subtitle_enabled":true,"transcript_cache_dir":"highlight-cache","whisper_cli_path":"","whisper_model_path":"","vad_model_path":"","whisper_threads":4,"scene_threshold":0.3},"analysis":{"min_highlight_score":0.7,"min_completeness_score":0.8,"candidate_min_sec":20,"candidate_target_sec":60,"candidate_max_sec":120,"long_shot_step_sec":30,"min_candidate_start_gap_sec":20,"statement_pause_sec":0.6,"max_context_expansion_sec":8,"max_event_duration_sec":136,"max_lead_sec":0.12,"max_trail_sec":0.2,"min_mean_word_probability":0.5,"min_boundary_word_probability":0.35,"duplicate_overlap_ratio":0.5,"min_highlights_per_episode":1,"max_highlights_per_episode":3,"candidate_workers":2},"scoring":{"provider":"local","base_url":"http://127.0.0.1:11434/v1","model":"qwen2.5:3b","timeout_sec":120,"vision_enabled":false},"secret_revision":"","analysis_chain":"audio_text_v1","audio_feature_schema":"audio_features_v1","prompt_version":"audio_text_prompt_v1","model_execution":"local","score_route":"loopback","local_vision":{"enabled":false,"base_url":"http://127.0.0.1:11434/v1","model":"","timeout_sec":120,"secret_revision":""}}`
-
-func TestCenterFieldOmittedFromOldConfigBytesAndHash(t *testing.T) {
-	// 历史配置夹具直接取自 golden 字节（升级前保存的 audio_text_v1 配置），
-	// 不与当前默认值函数耦合：默认值对齐管理版后，旧配置的 canonical 字节与
-	// 公开 Ref() 哈希仍须逐字不变。已删子域只存在于只读线型里。
-	var archived legacyArchiveWire
-	if err := json.Unmarshal([]byte(oldDevelopmentHighlightGolden), &archived); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(archived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != oldDevelopmentHighlightGolden {
-		t.Fatalf("old bytes changed: %s", raw)
-	}
-	canonical := strings.Replace(oldDevelopmentHighlightGolden, `"transcript_cache_dir":"highlight-cache"`, `"transcript_cache_dir":""`, 1)
-	digest := sha256.Sum256([]byte(canonical))
-	if archived.Ref().SHA256 != hex.EncodeToString(digest[:]) {
-		t.Fatal("old public hash changed")
-	}
-	if strings.Contains(string(raw), "center_execution") {
-		t.Fatal("nil center field changed old canonical bytes")
-	}
-	var object map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &object)
-	if _, ok := object["schema"]; ok {
-		t.Fatal("schema2 leaked into old config")
-	}
-	// 投影到当前 schema 后旧档不再可运行,但历史身份字面量原样保留。
-	live := archived.live()
-	if live.ModelExecution != "local" || live.ScoreRoute != "loopback" {
-		t.Fatalf("投影改写了历史身份: %+v", live)
-	}
-	if err := live.Validate(); err == nil {
-		t.Fatal("历史 local 音频文本档投影后仍可运行")
 	}
 }

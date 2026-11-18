@@ -373,7 +373,7 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	out.Highlight = core.Highlight
 	out.Highlight.Local = local.Highlight.Local
 	// 高光与剪辑页同款层级叠加:服务器/base 高光为底,本地子集非零字段恒胜。
-	out.Highlight.Analysis = ApplyHighlightLocalOverride(core.Highlight.Analysis, local.HighlightOverride)
+	out.Highlight.HighlightAnalysisCfg = ApplyHighlightLocalOverride(core.Highlight.HighlightAnalysisCfg, local.HighlightOverride)
 	out.HighlightOverride = local.HighlightOverride
 	out.HighlightExportOverride = local.HighlightExportOverride
 	return &out
@@ -386,7 +386,7 @@ func (c *Config) CoreEmpty() bool {
 	return reflect.ValueOf(CoreProfile{
 		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
-		Highlight: HighlightCfg{Analysis: c.Highlight.Analysis},
+		Highlight: HighlightCfg{HighlightAnalysisCfg: c.Highlight.HighlightAnalysisCfg, Export: c.Highlight.Export},
 	}).IsZero()
 }
 func DefaultConcurrency() ConcurrencyCfg {
@@ -436,7 +436,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Analysis: p.Highlight.Analysis}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), HighlightAnalysisCfg: p.Highlight.HighlightAnalysisCfg}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
@@ -579,24 +579,42 @@ var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
 	"subtitle_enabled": nil, "scene_threshold": nil,
 }
-var highlightAnalysisShape = map[string]any{
+var highlightQualityShape = map[string]any{
 	"min_highlight_score": nil, "min_completeness_score": nil,
+	"min_highlights_per_episode": nil, "max_highlights_per_episode": nil,
+	"max_candidates_per_episode": nil, "candidate_workers": nil,
+	"scoring_selection_disabled": nil,
+}
+var highlightWindowShape = map[string]any{
 	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
 	"long_shot_step_sec": nil, "min_candidate_start_gap_sec": nil,
 	"statement_pause_sec": nil, "max_context_expansion_sec": nil,
 	"max_event_duration_sec": nil, "max_lead_sec": nil, "max_trail_sec": nil,
 	"min_mean_word_probability": nil, "min_boundary_word_probability": nil,
-	"duplicate_overlap_ratio": nil, "min_highlights_per_episode": nil,
-	"max_highlights_per_episode": nil, "candidate_workers": nil,
-	"scoring_selection_disabled": nil,
+	"duplicate_overlap_ratio": nil,
+}
+var highlightStreamShape = map[string]any{
+	"stream_window_sec": nil, "stream_step_sec": nil, "stream_stable_rounds": nil,
+	"stream_timestamp_tolerance_sec": nil, "stream_finalize_delay_sec": nil,
+}
+var highlightLocalAudioShape = map[string]any{
+	"vad_noise_floor_percentile": nil, "vad_enter_offset_db": nil, "vad_exit_offset_db": nil,
+	"vad_absolute_enter_dbfs": nil, "vad_absolute_exit_dbfs": nil,
+	"vad_enter_frames": nil, "vad_exit_frames": nil,
+	"vad_min_speech_duration_sec": nil, "vad_merge_speech_gap_sec": nil, "vad_pause_threshold_sec": nil,
+	"pitch_min_hz": nil, "pitch_max_hz": nil, "pitch_min_rms": nil, "pitch_min_confidence": nil, "pitch_max_zero_crossing_rate": nil,
+	"overlap_min_consecutive_frames": nil, "overlap_min_confidence": nil,
 }
 
-// highlightLocalOverrideShape 用户版本地高光覆盖层(管理版 analysis 子集 + 评分开关)。
-// 质量/完整度门槛不下放用户版,不在键集内:旧配置残留值由 normalizeLocalHighlight 丢弃。
-var highlightLocalOverrideShape = map[string]any{
-	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
+// 用户版本地高光覆盖层与服务端同路径嵌套:quality(每集数量 + 评分开关)与
+// window(候选窗口)的稀疏子集。质量/完整度门槛不下放用户版,不在键集内:
+// 旧配置残留值由 normalizeLocalHighlight 丢弃。
+var highlightQualityOverrideShape = map[string]any{
 	"min_highlights_per_episode": nil, "max_highlights_per_episode": nil,
 	"scoring_selection_disabled": nil,
+}
+var highlightWindowOverrideShape = map[string]any{
+	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
 }
 var highlightExportShape = map[string]any{
 	"export_duration_seconds": map[string]any{"min": nil, "max": nil, "default": nil},
@@ -609,32 +627,13 @@ var highlightModelShape = optionalShape(map[string]any{
 	"version": nil, "secret_revision": nil,
 	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
 	"model_execution": nil, "score_route": nil,
-	"local":    optionalShape(highlightLocalShape),
-	"analysis": optionalShape(highlightModelAnalysisShape),
-	"export":   optionalShape(highlightExportShape),
+	"local":       optionalShape(highlightLocalShape),
+	"quality":     optionalShape(highlightQualityShape),
+	"window":      optionalShape(highlightWindowShape),
+	"stream":      optionalShape(highlightStreamShape),
+	"local_audio": optionalShape(highlightLocalAudioShape),
+	"export":      optionalShape(highlightExportShape),
 })
-
-// highlightModelAnalysisShape = 公开 analysis 子集 + 流式/本地音频指标键。
-var highlightModelAnalysisShape = func() map[string]any {
-	shape := map[string]any{}
-	for key, child := range highlightAnalysisShape {
-		shape[key] = child
-	}
-	for _, key := range []string{
-		"max_candidates_per_episode",
-		"stream_window_sec", "stream_step_sec", "stream_stable_rounds",
-		"stream_timestamp_tolerance_sec", "stream_finalize_delay_sec",
-		"vad_noise_floor_percentile", "vad_enter_offset_db", "vad_exit_offset_db",
-		"vad_absolute_enter_dbfs", "vad_absolute_exit_dbfs",
-		"vad_enter_frames", "vad_exit_frames",
-		"vad_min_speech_duration_sec", "vad_merge_speech_gap_sec", "vad_pause_threshold_sec",
-		"pitch_min_hz", "pitch_max_hz", "pitch_min_rms", "pitch_min_confidence", "pitch_max_zero_crossing_rate",
-		"overlap_min_consecutive_frames", "overlap_min_confidence",
-	} {
-		shape[key] = nil
-	}
-	return shape
-}()
 var coreShape = map[string]any{
 	"master": map[string]any{
 		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
@@ -673,7 +672,9 @@ var coreShape = map[string]any{
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
 	"highlight": map[string]any{
-		"local": highlightLocalShape, "analysis": highlightAnalysisShape,
+		"local": highlightLocalShape, "quality": optionalShape(highlightQualityShape),
+		"window": optionalShape(highlightWindowShape), "stream": optionalShape(highlightStreamShape),
+		"local_audio": optionalShape(highlightLocalAudioShape), "export": optionalShape(highlightExportShape),
 	},
 }
 
@@ -815,29 +816,6 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if raw, exists := object["highlight"]; exists {
-		var highlight map[string]json.RawMessage
-		if json.Unmarshal(raw, &highlight) == nil && highlight != nil {
-			if rawAnalysis, hasAnalysis := highlight["analysis"]; hasAnalysis {
-				var analysis map[string]json.RawMessage
-				if json.Unmarshal(rawAnalysis, &analysis) == nil && analysis != nil {
-					if _, hasMinimum := analysis["min_highlights_per_episode"]; !hasMinimum {
-						analysis["min_highlights_per_episode"] = json.RawMessage(`1`)
-						analysisValue, err := json.Marshal(analysis)
-						if err != nil {
-							return nil, err
-						}
-						highlight["analysis"] = analysisValue
-						highlightValue, err := json.Marshal(highlight)
-						if err != nil {
-							return nil, err
-						}
-						object["highlight"] = highlightValue
-					}
-				}
-			}
-		}
-	}
 	if _, exists := object["highlight"]; !exists {
 		highlight := DefaultHighlightCore()
 		highlight.Local = DefaultHighlightLocal()
@@ -890,20 +868,24 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 		}
 		result["local"] = localValue
 	}
-	// 本地高光覆盖层(管理版 analysis 子集 + 成片时长)随投影保留;未知键宽松丢弃。
-	// 空覆盖不落 analysis 键,保持零覆盖配置字节稳定(哈希/历史对账不受影响)。
-	if analysisRaw, ok := highlight["analysis"]; ok {
-		var analysis map[string]json.RawMessage
-		if err := json.Unmarshal(analysisRaw, &analysis); err == nil && analysis != nil {
+	// 本地高光覆盖层(quality/window 稀疏子集 + 成片时长)随投影保留;未知键宽松丢弃。
+	// 空覆盖不落分组键,保持零覆盖配置字节稳定(哈希/历史对账不受影响)。
+	for group, shape := range map[string]map[string]any{"quality": highlightQualityOverrideShape, "window": highlightWindowOverrideShape} {
+		groupRaw, ok := highlight[group]
+		if !ok {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(groupRaw, &fields); err == nil && fields != nil {
 			cleaned := map[string]json.RawMessage{}
-			for key := range highlightLocalOverrideShape {
-				if value, exists := analysis[key]; exists {
+			for key := range shape {
+				if value, exists := fields[key]; exists {
 					cleaned[key] = value
 				}
 			}
 			if len(cleaned) > 0 {
 				if value, err := json.Marshal(cleaned); err == nil {
-					result["analysis"] = value
+					result[group] = value
 				}
 			}
 		}
@@ -990,7 +972,7 @@ var localShape = map[string]any{
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay":   coreShape["overlay"],
-	"highlight": map[string]any{"local": highlightLocalShape, "analysis": optionalShape(highlightLocalOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
+	"highlight": map[string]any{"local": highlightLocalShape, "quality": optionalShape(highlightQualityOverrideShape), "window": optionalShape(highlightWindowOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
 	"env":       map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
 }
 
@@ -1012,10 +994,11 @@ type localProjection struct {
 	} `json:"clip"`
 	Overlay   OverlayCfg `json:"overlay"`
 	Highlight struct {
-		Local    HighlightLocalCfg          `json:"local"`
-		Analysis *HighlightLocalOverrideCfg `json:"analysis,omitempty"`
-		Export   *HighlightExportCfg        `json:"export,omitempty"`
-		Model    *HighlightConfig           `json:"model,omitempty"`
+		Local   HighlightLocalCfg            `json:"local"`
+		Quality *HighlightQualityOverrideCfg `json:"quality,omitempty"`
+		Window  *HighlightWindowOverrideCfg  `json:"window,omitempty"`
+		Export  *HighlightExportCfg          `json:"export,omitempty"`
+		Model   *HighlightConfig             `json:"model,omitempty"`
 	} `json:"highlight"`
 	Env EnvCfg `json:"env"`
 }
@@ -1026,9 +1009,13 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
 	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
 	p.Highlight.Local = c.Highlight.Local
-	if !c.HighlightOverride.IsZero() {
-		override := c.HighlightOverride
-		p.Highlight.Analysis = &override
+	if !c.HighlightOverride.Quality.IsZero() {
+		quality := c.HighlightOverride.Quality
+		p.Highlight.Quality = &quality
+	}
+	if !c.HighlightOverride.Window.IsZero() {
+		window := c.HighlightOverride.Window
+		p.Highlight.Window = &window
 	}
 	p.Highlight.Export = c.HighlightExportOverride
 	p.Highlight.Model = c.HighlightModel
@@ -1071,8 +1058,11 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
 	c.Highlight.Local = p.Highlight.Local
-	if p.Highlight.Analysis != nil {
-		c.HighlightOverride = *p.Highlight.Analysis
+	if p.Highlight.Quality != nil {
+		c.HighlightOverride.Quality = *p.Highlight.Quality
+	}
+	if p.Highlight.Window != nil {
+		c.HighlightOverride.Window = *p.Highlight.Window
 	}
 	c.HighlightExportOverride = p.Highlight.Export
 	c.HighlightModel = p.Highlight.Model

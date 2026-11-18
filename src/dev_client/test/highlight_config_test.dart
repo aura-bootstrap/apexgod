@@ -113,7 +113,7 @@ Map<String, dynamic> _historic({
       'audio_feature_schema': 'audio_features_v1',
       'prompt_version': 'audio_text_prompt_v1',
       'local': {'subtitle_enabled': true, 'scene_threshold': 0.3},
-      'analysis': {'candidate_workers': 2},
+      'quality': {'candidate_workers': 2},
       'scoring': {
         'provider': local ? 'local' : 'volcano',
         'base_url': 'historic-endpoint',
@@ -160,8 +160,8 @@ void main() {
       expect(saved.containsKey('local_vision'), isFalse);
       expect(saved['analysis_chain'], 'audio_text_stream_v1');
       expect(saved['local'], original['local']);
-      expect((saved['analysis'] as Map)['candidate_workers'], 2);
-      expect((saved['analysis'] as Map)['min_highlight_score'], 0.75);
+      expect((saved['quality'] as Map)['candidate_workers'], 2);
+      expect((saved['quality'] as Map)['min_highlight_score'], 0.75);
       expect(saved['secret_revision'], 'text-r4');
       expect(body['api_key'], '');
       expect(find.text('● 保存失败'), findsNothing);
@@ -188,10 +188,11 @@ void main() {
     expect(saved['audio_feature_schema'], 'audio_features_v1');
     expect(saved['model_execution'], 'center');
     expect(saved.containsKey('scoring'), isFalse);
-    final analysis = (saved['analysis'] as Map).cast<String, dynamic>();
-    expect(analysis['candidate_workers'], 2);
+    expect((saved['quality'] as Map)['candidate_workers'], 2);
     for (final key in highlightExtendedConfigKeys) {
-      expect(analysis[key], highlightAnalysisDefaults[key], reason: key);
+      final group = highlightGroupOf[key]!;
+      expect((saved[group] as Map)[key], highlightAnalysisDefault(key),
+          reason: key);
     }
     expect(find.text('● 保存失败'), findsNothing);
   });
@@ -230,7 +231,7 @@ void main() {
       'audio_feature_schema': 'audio_features_v1',
       'prompt_version': 'audio_text_prompt_v1',
       'local': {'subtitle_enabled': true},
-      'analysis': {'candidate_workers': 2},
+      'quality': {'candidate_workers': 2},
       'secret_revision': 'text-r2',
     });
     await _pump(t, fake);
@@ -238,7 +239,7 @@ void main() {
     const switchKey = Key('highlight-field-scoring_selection_disabled');
     Switch scoringSwitch() => t.widget<Switch>(find.byKey(switchKey));
     // 缺项即关闭，且不在分析指标默认表内。
-    expect(highlightAnalysisDefaults.containsKey('scoring_selection_disabled'),
+    expect(highlightQualityDefaults.containsKey('scoring_selection_disabled'),
         isFalse);
     expect(scoringSwitch().value, isFalse);
     expect(scoringSwitch().onChanged, isNotNull);
@@ -250,10 +251,10 @@ void main() {
     expect(find.text('已开启'), findsOneWidget);
 
     await _flushSave(t);
-    final analysis =
-        (fake.puts.single['config']['analysis'] as Map).cast<String, dynamic>();
-    expect(analysis['scoring_selection_disabled'], isTrue);
-    expect(analysis['candidate_workers'], 2);
+    final quality =
+        (fake.puts.single['config']['quality'] as Map).cast<String, dynamic>();
+    expect(quality['scoring_selection_disabled'], isTrue);
+    expect(quality['candidate_workers'], 2);
     expect(find.text('● 保存失败'), findsNothing);
   });
 
@@ -272,7 +273,7 @@ void main() {
     await _editScore(t, '0.8');
     await _flushSave(t);
     expect(find.text('● 保存失败'), findsNothing);
-    expect((fake.puts.last['config']['analysis'] as Map)['min_highlight_score'],
+    expect((fake.puts.last['config']['quality'] as Map)['min_highlight_score'],
         0.8);
   });
 
@@ -288,24 +289,20 @@ void main() {
     expect(fake.puts, isEmpty);
   });
 
-  test('评分选择开关只在开启时进入公开 canonical 投影', () {
-    const off = HighlightConfig(analysis: {'candidate_workers': 2});
-    expect(off.publicReferenceJson()['analysis'],
-        isNot(contains('scoring_selection_disabled')));
-    final on = off.copyWith(analysis: {
+  test('快速模式直接写回 quality,显式 false 原样保留', () {
+    const off = HighlightConfig(quality: {'candidate_workers': 2});
+    expect(off.toJson()['quality'], {'candidate_workers': 2});
+    final on = off.copyWith(quality: {
       'candidate_workers': 2,
       'scoring_selection_disabled': true,
     });
-    expect(
-      (on.publicReferenceJson()['analysis'] as Map)['scoring_selection_disabled'],
-      isTrue,
-    );
-    expect(on.publicSHA256, isNot(off.publicSHA256));
-    // 显式 false 与缺项等价：都不进投影，旧配置哈希不变。
-    final explicitOff = off.copyWith(analysis: {
+    expect((on.toJson()['quality'] as Map)['scoring_selection_disabled'], isTrue);
+    final explicitOff = off.copyWith(quality: {
       'candidate_workers': 2,
       'scoring_selection_disabled': false,
     });
-    expect(explicitOff.publicSHA256, off.publicSHA256);
+    expect(
+        (explicitOff.toJson()['quality'] as Map)['scoring_selection_disabled'],
+        isFalse);
   });
 }

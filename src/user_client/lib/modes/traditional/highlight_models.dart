@@ -8,12 +8,13 @@ const highlightLegacyChain = 'legacy_contact_sheet_v1';
 const highlightAudioFeatureSchema = 'audio_features_v1';
 const highlightAudioTextPrompt = 'audio_text_prompt_v1';
 
-/// 独立高光配置的完整公开持久化投影。普通配置版本管理不包含这些字段。
+/// 独立高光配置的公开视图,与服务端 wire 同构:quality/window/stream/local_audio
+/// 顶级嵌套分组直读,无扁平 analysis 中间视图。用户版界面只消费 quality 组。
 /// 模型推理一律经客户端模型中心:执行位置与路由是代码常量,不再是可配置字段。
 class HighlightConfig {
   final int version;
   final Map<String, dynamic> local;
-  final Map<String, dynamic> analysis;
+  final Map<String, dynamic> quality;
   final Map<String, dynamic> export;
   final String secretRevision;
   final String analysisChain;
@@ -23,7 +24,7 @@ class HighlightConfig {
   const HighlightConfig({
     this.version = 0,
     this.local = const {},
-    this.analysis = const {},
+    this.quality = const {},
     this.export = const {},
     this.secretRevision = '',
     this.analysisChain = highlightAudioTextStreamChain,
@@ -37,7 +38,7 @@ class HighlightConfig {
     return HighlightConfig(
       version: version,
       local: _stringMap(j['local']),
-      analysis: _stringMap(j['analysis']),
+      quality: _stringMap(j['quality']),
       export: _stringMap(j['export']),
       secretRevision: j['secret_revision'] as String? ?? '',
       analysisChain: j['analysis_chain'] as String? ??
@@ -56,7 +57,7 @@ class HighlightConfig {
   Map<String, dynamic> toJson() => {
         'version': version,
         'local': local,
-        'analysis': analysis,
+        'quality': quality,
         if (export.isNotEmpty) 'export': export,
         if (secretRevision.isNotEmpty) 'secret_revision': secretRevision,
         if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -71,7 +72,7 @@ class HighlightConfig {
   HighlightConfig copyWith({
     int? version,
     Map<String, dynamic>? local,
-    Map<String, dynamic>? analysis,
+    Map<String, dynamic>? quality,
     Map<String, dynamic>? export,
     String? secretRevision,
     String? analysisChain,
@@ -81,7 +82,7 @@ class HighlightConfig {
       HighlightConfig(
         version: version ?? this.version,
         local: local ?? this.local,
-        analysis: analysis ?? this.analysis,
+        quality: quality ?? this.quality,
         export: export ?? this.export,
         secretRevision: secretRevision ?? this.secretRevision,
         analysisChain: analysisChain ?? this.analysisChain,

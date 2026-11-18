@@ -455,7 +455,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	t.Cleanup(fixture.center.Close)
 
 	public := highlightapi.DefaultPublicConfig()
-	public.CandidateWorkers = options.workers
+	public.Quality.CandidateWorkers = options.workers
 	highlightSimResolveServer(t, public)
 
 	oldVersion := appVersion
@@ -504,9 +504,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	}
 	s.modelCenterClient = shared
 	fixture.verifier = &highlightSimVerifier{}
-	if analysis, analysisErr := publicHighlightAnalysis(public); analysisErr == nil {
-		fixture.verifier.highlight = config.HighlightCfg{Analysis: analysis}
-	}
+	fixture.verifier.highlight = config.HighlightCfg{HighlightAnalysisCfg: publicHighlightAnalysis(public)}
 
 	s.runner.Source = "highlight-simulation"
 	fixture.media = &highlightSimMedia{duration: options.duration, boundaries: options.boundaries}

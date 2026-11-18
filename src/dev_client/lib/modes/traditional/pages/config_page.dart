@@ -108,7 +108,8 @@ class _GroupFields extends StatelessWidget {
   Future<void> _browse(BuildContext context, FieldDef def) async {
     try {
       final String? path;
-      if (def.kind == FieldKind.videofile) {
+      if (def.key == 'clip.bookends.intro_path' ||
+          def.key == 'clip.bookends.outro_path') {
         final file = await openFile(acceptedTypeGroups: const [
           XTypeGroup(label: '视频', extensions: ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm', 'ts', 'm2ts']),
         ]);

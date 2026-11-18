@@ -50,7 +50,7 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 		PromptVersion:      domain.AudioTextPromptV1,
 		ModelExecution:     string(domain.ModelExecutionCenter),
 		ScoreRoute:         string(domain.ScoreRouteCenter),
-		Analysis:           config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis),
+		Analysis:           config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg),
 	}
 	centerSnapshot := centerResumeSnapshot(t, domain.AnalysisChainAudioTextStreamV1)
 	catalogExecution, err := centerCatalogExecution(centerSnapshot)
@@ -86,7 +86,7 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	summary := domain.NewAnalysisSummary(0, execution.Analysis.MinHighlightScore, execution.Analysis.MinCompletenessScore)
+	summary := domain.NewAnalysisSummary(0, execution.Analysis.Quality.MinHighlightScore, execution.Analysis.Quality.MinCompletenessScore)
 	if err := streamStore.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateExhausted, StopReason: "exhausted"}, summary); err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +137,12 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 }
 
 // TestUserStreamProjectionHelpers 验证冻结快照中的流式参数经
-// userStreamOptions / userAudioAnalysisOptions 投影为任务 10/11 可直接消费
+// testUserStreamOptions / testUserAudioAnalysisOptions 投影为任务 10/11 可直接消费
 // 的入参：默认投影通过各自 Validate，显式数值（含合法零值）逐字段原样保留。
 func TestUserStreamProjectionHelpers(t *testing.T) {
-	analysis := config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().Analysis)
+	analysis := config.DefaultHighlightStreamAnalysis(config.DefaultHighlightCore().HighlightAnalysisCfg)
 
-	options := userStreamOptions(analysis)
+	options := testUserStreamOptions(analysis)
 	want := transcript.StreamOptions{
 		WindowSec: 30, StepSec: 2, StableRounds: 2,
 		TimestampToleranceSec: 0.20, FinalizeDelaySec: 2,
@@ -155,12 +155,12 @@ func TestUserStreamProjectionHelpers(t *testing.T) {
 	}
 
 	custom := analysis
-	custom.StreamWindowSec = 45
-	custom.StreamStepSec = 3
-	custom.StreamStableRounds = 4
-	custom.StreamTimestampToleranceSec = 0
-	custom.StreamFinalizeDelaySec = 0
-	options = userStreamOptions(custom)
+	custom.Stream.StreamWindowSec = 45
+	custom.Stream.StreamStepSec = 3
+	custom.Stream.StreamStableRounds = 4
+	custom.Stream.StreamTimestampToleranceSec = 0
+	custom.Stream.StreamFinalizeDelaySec = 0
+	options = testUserStreamOptions(custom)
 	if options.WindowSec != 45 || options.StepSec != 3 || options.StableRounds != 4 ||
 		options.TimestampToleranceSec != 0 || options.FinalizeDelaySec != 0 {
 		t.Fatalf("显式流式参数（含零值）未被原样投影: %+v", options)
@@ -169,7 +169,7 @@ func TestUserStreamProjectionHelpers(t *testing.T) {
 		t.Fatalf("含零容差/零延迟的流式参数应通过校验: %v", err)
 	}
 
-	projected := userAudioAnalysisOptions(analysis)
+	projected := testUserAudioAnalysisOptions(analysis)
 	if err := projected.Validate(); err != nil {
 		t.Fatalf("投影的 AnalysisOptions 应通过音频校验: %v", err)
 	}
@@ -192,15 +192,49 @@ func TestUserStreamProjectionHelpers(t *testing.T) {
 
 	// legacy 链的流式字段全为零：投影必须保持零值，audio 的零值语义会选择
 	// 默认分析行为，任务 10/11 不会在批处理链上读到伪造的流式参数。
-	legacyAnalysis := config.DefaultHighlightCore().Analysis
-	if got := userStreamOptions(legacyAnalysis); got != (transcript.StreamOptions{}) {
+	legacyAnalysis := config.DefaultHighlightCore().HighlightAnalysisCfg
+	if got := testUserStreamOptions(legacyAnalysis); got != (transcript.StreamOptions{}) {
 		t.Fatalf("legacy 配置的流式窗口投影必须为零值: %+v", got)
 	}
-	legacy := userAudioAnalysisOptions(legacyAnalysis)
+	legacy := testUserAudioAnalysisOptions(legacyAnalysis)
 	if legacy != (audio.AnalysisOptions{}) {
 		t.Fatalf("legacy 配置的音频分析投影必须为零值: %+v", legacy)
 	}
 	if legacy.WithDefaults() != audio.DefaultAnalysisOptions() {
 		t.Fatalf("零值投影应回退到默认分析选项")
+	}
+}
+
+func testUserStreamOptions(c config.HighlightAnalysisCfg) transcript.StreamOptions {
+	return transcript.StreamOptions{
+		WindowSec: c.Stream.StreamWindowSec, StepSec: c.Stream.StreamStepSec,
+		StableRounds: c.Stream.StreamStableRounds, TimestampToleranceSec: c.Stream.StreamTimestampToleranceSec,
+		FinalizeDelaySec: c.Stream.StreamFinalizeDelaySec,
+	}
+}
+
+func testUserAudioAnalysisOptions(c config.HighlightAnalysisCfg) audio.AnalysisOptions {
+	return audio.AnalysisOptions{
+		VAD: audio.VADOptions{
+			NoiseFloorPercentile: c.LocalAudio.VADNoiseFloorPercentile,
+			EnterOffsetDB:        c.LocalAudio.VADEnterOffsetDB,
+			ExitOffsetDB:         c.LocalAudio.VADExitOffsetDB,
+			AbsoluteEnterDBFS:    c.LocalAudio.VADAbsoluteEnterDBFS,
+			AbsoluteExitDBFS:     c.LocalAudio.VADAbsoluteExitDBFS,
+			EnterFrames:          c.LocalAudio.VADEnterFrames,
+			ExitFrames:           c.LocalAudio.VADExitFrames,
+			MinSpeechDurationSec: c.LocalAudio.VADMinSpeechDurationSec,
+			MergeSpeechGapSec:    c.LocalAudio.VADMergeSpeechGapSec,
+			PauseThresholdSec:    c.LocalAudio.VADPauseThresholdSec,
+		},
+		Pitch: audio.PitchOptions{
+			MinHz: c.LocalAudio.PitchMinHz, MaxHz: c.LocalAudio.PitchMaxHz,
+			MinRMS: c.LocalAudio.PitchMinRMS, MinConfidence: c.LocalAudio.PitchMinConfidence,
+			MaxZeroCrossingRate: c.LocalAudio.PitchMaxZeroCrossingRate,
+		},
+		Overlap: audio.ConservativeOverlapDetector{
+			MinConsecutiveFrames: c.LocalAudio.OverlapMinConsecutiveFrames,
+			MinConfidence:        c.LocalAudio.OverlapMinConfidence,
+		},
 	}
 }

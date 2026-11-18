@@ -245,7 +245,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   /// 因此这里只认显式 true，缺项即关闭。
   Widget _scoringSelectionToggle() {
     final enabled = !store.config.isLegacy;
-    final value = store.config.analysis['scoring_selection_disabled'] == true;
+    final value = store.config.quality['scoring_selection_disabled'] == true;
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',
@@ -260,8 +260,8 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
           value: value,
           onChanged: enabled
               ? (next) => store.update(store.config.copyWith(
-                    analysis: {
-                      ...store.config.analysis,
+                    quality: {
+                      ...store.config.quality,
                       'scoring_selection_disabled': next,
                     },
                   ))
@@ -287,8 +287,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget _numberField(String key) {
     final def = highlightFieldDefs[key]!;
     final disabled = store.config.isLegacy;
+    final group = highlightGroupOf[key]!;
     final value = asDouble(
-            store.config.analysis[key] ?? highlightAnalysisDefaults[key]) ??
+            store.config.group(group)[key] ?? highlightAnalysisDefault(key)) ??
         0;
     final control = FieldShell(
       def: def,
@@ -299,10 +300,18 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         def: def,
         value: value,
         onChanged: (v) => store.update(store.config.copyWith(
-          analysis: {
-            ...store.config.analysis,
-            key: def.rangeInteger ? v.round() : v,
-          },
+          quality: group == 'quality'
+              ? {...store.config.quality, key: def.rangeInteger ? v.round() : v}
+              : null,
+          window: group == 'window'
+              ? {...store.config.window, key: def.rangeInteger ? v.round() : v}
+              : null,
+          stream: group == 'stream'
+              ? {...store.config.stream, key: def.rangeInteger ? v.round() : v}
+              : null,
+          localAudio: group == 'local_audio'
+              ? {...store.config.localAudio, key: def.rangeInteger ? v.round() : v}
+              : null,
         )),
       ),
     );

@@ -127,11 +127,11 @@ func TestCenterPolicyConfigUILoop(t *testing.T) {
 			}
 			bounds := domain.ExportDurationSeconds{Min: 3, Max: 20, Default: 20}
 			public.Export = &highlight.ExportConfig{ExportDurationSeconds: bounds}
-			public.Analysis.MinHighlightScore = 0.42
-			public.Analysis.MinCompletenessScore = 0.37
-			public.Analysis.StreamWindowSec = 45
-			public.Analysis.StreamStepSec = 3
-			public.Analysis.ScoringSelectionDisabled = skipScoring
+			public.HighlightAnalysisCfg.Quality.MinHighlightScore = 0.42
+			public.HighlightAnalysisCfg.Quality.MinCompletenessScore = 0.37
+			public.HighlightAnalysisCfg.Stream.StreamWindowSec = 45
+			public.HighlightAnalysisCfg.Stream.StreamStepSec = 3
+			public.HighlightAnalysisCfg.Quality.ScoringSelectionDisabled = skipScoring
 			body, err := json.Marshal(highlightConfigEnvelope{Config: public})
 			if err != nil {
 				t.Fatal(err)
@@ -143,7 +143,7 @@ func TestCenterPolicyConfigUILoop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if saved.Analysis != public.Analysis || saved.Export == nil || saved.Export.ExportDurationSeconds != bounds {
+			if saved.HighlightAnalysisCfg != public.HighlightAnalysisCfg || saved.Export == nil || saved.Export.ExportDurationSeconds != bounds {
 				t.Fatalf("UI 保存值未落本机配置: %+v", saved)
 			}
 
@@ -165,10 +165,10 @@ func TestCenterPolicyConfigUILoop(t *testing.T) {
 			if frozen.Export.DurationSec != bounds.Default || frozen.ExportOverride == nil || *frozen.ExportOverride != bounds {
 				t.Fatalf("冻结导出区间未取界面值: %+v", frozen.Export)
 			}
-			if frozen.Analysis != saved.Analysis {
-				t.Fatalf("冻结分析调参未取界面值:\n got %+v\nwant %+v", frozen.Analysis, saved.Analysis)
+			if frozen.Analysis != saved.HighlightAnalysisCfg {
+				t.Fatalf("冻结分析调参未取界面值:\n got %+v\nwant %+v", frozen.Analysis, saved.HighlightAnalysisCfg)
 			}
-			if frozen.Analysis.ScoringSelectionDisabled != skipScoring {
+			if frozen.Analysis.Quality.ScoringSelectionDisabled != skipScoring {
 				t.Fatalf("执行模式开关丢失: %+v", frozen.Analysis)
 			}
 
@@ -545,7 +545,7 @@ func TestCenterCreateVADRejectsBeforeWrites(t *testing.T) {
 
 	public := highlight.DefaultConfig()
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	public.Analysis = highlight.LegacyAnalysisDefaults()
+	public.HighlightAnalysisCfg = highlight.LegacyAnalysisDefaults()
 	caps.Capabilities[0].Component.ID = "whisper-batch"
 	caps.Capabilities[0].Component.Protocol = domain.CenterWhisperBatchProtocol
 	for _, projection := range []string{"true", "nil"} {
@@ -588,7 +588,7 @@ func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 	}
 	// 批处理链需要 whisper-batch;stream 组件不匹配。
 	public.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	public.Analysis = highlight.LegacyAnalysisDefaults()
+	public.HighlightAnalysisCfg = highlight.LegacyAnalysisDefaults()
 	if _, code = freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{}); code != "center_component_missing" {
 		t.Fatal(code)
 	}

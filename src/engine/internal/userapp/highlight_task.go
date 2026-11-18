@@ -96,13 +96,22 @@ func (s *server) runPreparedHighlight(
 	}
 
 	analysisOptions := pipeline.Options{
-		CandidateWorkers:         execution.Analysis.CandidateWorkers,
-		MinHighlightScore:        execution.Analysis.MinHighlightScore,
-		MinCompletenessScore:     execution.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode:  execution.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  execution.Analysis.MaxHighlightsPerEpisode,
-		Analysis:                 userAnalysisOptions(execution.Analysis),
-		ScoringSelectionDisabled: execution.Analysis.ScoringSelectionDisabled,
+		CandidateWorkers:         execution.Analysis.Quality.CandidateWorkers,
+		MinHighlightScore:        execution.Analysis.Quality.MinHighlightScore,
+		MinCompletenessScore:     execution.Analysis.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode:  execution.Analysis.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  execution.Analysis.Quality.MaxHighlightsPerEpisode,
+		Analysis: analysis.Options{
+			CandidateMinSec: execution.Analysis.Window.CandidateMinSec, CandidateTargetSec: execution.Analysis.Window.CandidateTargetSec,
+			CandidateMaxSec: execution.Analysis.Window.CandidateMaxSec, LongShotStepSec: execution.Analysis.Window.LongShotStepSec,
+			MinCandidateStartGapSec: execution.Analysis.Window.MinCandidateStartGapSec, StatementPauseSec: execution.Analysis.Window.StatementPauseSec,
+			MaxContextExpansionSec: execution.Analysis.Window.MaxContextExpansionSec, MaxEventDurationSec: execution.Analysis.Window.MaxEventDurationSec,
+			MaxLeadSec: execution.Analysis.Window.MaxLeadSec, MaxTrailSec: execution.Analysis.Window.MaxTrailSec,
+			MinMeanWordProbability:     execution.Analysis.Window.MinMeanWordProbability,
+			MinBoundaryWordProbability: execution.Analysis.Window.MinBoundaryWordProbability,
+			DuplicateOverlapRatio:      execution.Analysis.Window.DuplicateOverlapRatio,
+		},
+		ScoringSelectionDisabled: execution.Analysis.Quality.ScoringSelectionDisabled,
 	}
 	applyCenterPipelineOptions(&analysisOptions, center)
 	result, err := plan.Run(ctx, plan.Request{
@@ -213,15 +222,50 @@ func (s *server) runHighlightStreaming(
 	center config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
 ) error {
 	options := pipeline.Options{
-		CandidateWorkers:         execution.Analysis.CandidateWorkers,
-		MinHighlightScore:        execution.Analysis.MinHighlightScore,
-		MinCompletenessScore:     execution.Analysis.MinCompletenessScore,
-		MinHighlightsPerEpisode:  execution.Analysis.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  execution.Analysis.MaxHighlightsPerEpisode,
-		Analysis:                 userAnalysisOptions(execution.Analysis),
-		ScoringSelectionDisabled: execution.Analysis.ScoringSelectionDisabled,
-		Stream:                   userStreamOptions(execution.Analysis),
-		AudioAnalysis:            userAudioAnalysisOptions(execution.Analysis),
+		CandidateWorkers:         execution.Analysis.Quality.CandidateWorkers,
+		MinHighlightScore:        execution.Analysis.Quality.MinHighlightScore,
+		MinCompletenessScore:     execution.Analysis.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode:  execution.Analysis.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode:  execution.Analysis.Quality.MaxHighlightsPerEpisode,
+		Analysis: analysis.Options{
+			CandidateMinSec: execution.Analysis.Window.CandidateMinSec, CandidateTargetSec: execution.Analysis.Window.CandidateTargetSec,
+			CandidateMaxSec: execution.Analysis.Window.CandidateMaxSec, LongShotStepSec: execution.Analysis.Window.LongShotStepSec,
+			MinCandidateStartGapSec: execution.Analysis.Window.MinCandidateStartGapSec, StatementPauseSec: execution.Analysis.Window.StatementPauseSec,
+			MaxContextExpansionSec: execution.Analysis.Window.MaxContextExpansionSec, MaxEventDurationSec: execution.Analysis.Window.MaxEventDurationSec,
+			MaxLeadSec: execution.Analysis.Window.MaxLeadSec, MaxTrailSec: execution.Analysis.Window.MaxTrailSec,
+			MinMeanWordProbability:     execution.Analysis.Window.MinMeanWordProbability,
+			MinBoundaryWordProbability: execution.Analysis.Window.MinBoundaryWordProbability,
+			DuplicateOverlapRatio:      execution.Analysis.Window.DuplicateOverlapRatio,
+		},
+		ScoringSelectionDisabled: execution.Analysis.Quality.ScoringSelectionDisabled,
+		Stream: transcript.StreamOptions{
+			WindowSec: execution.Analysis.Stream.StreamWindowSec, StepSec: execution.Analysis.Stream.StreamStepSec,
+			StableRounds: execution.Analysis.Stream.StreamStableRounds, TimestampToleranceSec: execution.Analysis.Stream.StreamTimestampToleranceSec,
+			FinalizeDelaySec: execution.Analysis.Stream.StreamFinalizeDelaySec,
+		},
+		AudioAnalysis: audio.AnalysisOptions{
+			VAD: audio.VADOptions{
+				NoiseFloorPercentile: execution.Analysis.LocalAudio.VADNoiseFloorPercentile,
+				EnterOffsetDB:        execution.Analysis.LocalAudio.VADEnterOffsetDB,
+				ExitOffsetDB:         execution.Analysis.LocalAudio.VADExitOffsetDB,
+				AbsoluteEnterDBFS:    execution.Analysis.LocalAudio.VADAbsoluteEnterDBFS,
+				AbsoluteExitDBFS:     execution.Analysis.LocalAudio.VADAbsoluteExitDBFS,
+				EnterFrames:          execution.Analysis.LocalAudio.VADEnterFrames,
+				ExitFrames:           execution.Analysis.LocalAudio.VADExitFrames,
+				MinSpeechDurationSec: execution.Analysis.LocalAudio.VADMinSpeechDurationSec,
+				MergeSpeechGapSec:    execution.Analysis.LocalAudio.VADMergeSpeechGapSec,
+				PauseThresholdSec:    execution.Analysis.LocalAudio.VADPauseThresholdSec,
+			},
+			Pitch: audio.PitchOptions{
+				MinHz: execution.Analysis.LocalAudio.PitchMinHz, MaxHz: execution.Analysis.LocalAudio.PitchMaxHz,
+				MinRMS: execution.Analysis.LocalAudio.PitchMinRMS, MinConfidence: execution.Analysis.LocalAudio.PitchMinConfidence,
+				MaxZeroCrossingRate: execution.Analysis.LocalAudio.PitchMaxZeroCrossingRate,
+			},
+			Overlap: audio.ConservativeOverlapDetector{
+				MinConsecutiveFrames: execution.Analysis.LocalAudio.OverlapMinConsecutiveFrames,
+				MinConfidence:        execution.Analysis.LocalAudio.OverlapMinConfidence,
+			},
+		},
 	}
 	applyCenterPipelineOptions(&options, center)
 	sourceEvents := make(chan engine.Event, 256)
@@ -377,72 +421,21 @@ func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {
 	return completed, nil
 }
 
-func userAnalysisOptions(c config.HighlightAnalysisCfg) analysis.Options {
-	return analysis.Options{
-		CandidateMinSec: c.CandidateMinSec, CandidateTargetSec: c.CandidateTargetSec,
-		CandidateMaxSec: c.CandidateMaxSec, LongShotStepSec: c.LongShotStepSec,
-		MinCandidateStartGapSec: c.MinCandidateStartGapSec, StatementPauseSec: c.StatementPauseSec,
-		MaxContextExpansionSec: c.MaxContextExpansionSec, MaxEventDurationSec: c.MaxEventDurationSec,
-		MaxLeadSec: c.MaxLeadSec, MaxTrailSec: c.MaxTrailSec,
-		MinMeanWordProbability:     c.MinMeanWordProbability,
-		MinBoundaryWordProbability: c.MinBoundaryWordProbability,
-		DuplicateOverlapRatio:      c.DuplicateOverlapRatio,
-	}
-}
-
-// userStreamOptions 将冻结快照中的流式窗口参数投影为
-// transcript.StreamOptions。任务 10/11 的流式编排入口消费该投影；批处理
-// 入口有意不读取这些字段。
-func userStreamOptions(c config.HighlightAnalysisCfg) transcript.StreamOptions {
-	return transcript.StreamOptions{
-		WindowSec: c.StreamWindowSec, StepSec: c.StreamStepSec,
-		StableRounds: c.StreamStableRounds, TimestampToleranceSec: c.StreamTimestampToleranceSec,
-		FinalizeDelaySec: c.StreamFinalizeDelaySec,
-	}
-}
-
-// userAudioAnalysisOptions 将快照中的 VAD、音高与重叠说话参数投影为
-// audio.AnalysisOptions，供任务 10/11 在流式链上使用
-// ConfigurableAnalyzer.AnalyzeWithOptions；audio_text_v1 继续使用默认
-// Analyze 行为，不读取该投影。
-func userAudioAnalysisOptions(c config.HighlightAnalysisCfg) audio.AnalysisOptions {
-	return audio.AnalysisOptions{
-		VAD: audio.VADOptions{
-			NoiseFloorPercentile: c.VADNoiseFloorPercentile,
-			EnterOffsetDB:        c.VADEnterOffsetDB,
-			ExitOffsetDB:         c.VADExitOffsetDB,
-			AbsoluteEnterDBFS:    c.VADAbsoluteEnterDBFS,
-			AbsoluteExitDBFS:     c.VADAbsoluteExitDBFS,
-			EnterFrames:          c.VADEnterFrames,
-			ExitFrames:           c.VADExitFrames,
-			MinSpeechDurationSec: c.VADMinSpeechDurationSec,
-			MergeSpeechGapSec:    c.VADMergeSpeechGapSec,
-			PauseThresholdSec:    c.VADPauseThresholdSec,
+func publicHighlightAnalysis(public highlightapi.PublicConfig) config.HighlightAnalysisCfg {
+	return config.HighlightAnalysisCfg{
+		Quality: config.HighlightQualityCfg{
+			MinHighlightScore:        public.Quality.MinHighlightScore,
+			MinCompletenessScore:     public.Quality.MinCompletenessScore,
+			MinHighlightsPerEpisode:  public.Quality.MinHighlightsPerEpisode,
+			MaxHighlightsPerEpisode:  public.Quality.MaxHighlightsPerEpisode,
+			MaxCandidatesPerEpisode:  public.Quality.MaxCandidatesPerEpisode,
+			CandidateWorkers:         public.Quality.CandidateWorkers,
+			ScoringSelectionDisabled: public.Quality.ScoringSelectionDisabled,
 		},
-		Pitch: audio.PitchOptions{
-			MinHz: c.PitchMinHz, MaxHz: c.PitchMaxHz,
-			MinRMS: c.PitchMinRMS, MinConfidence: c.PitchMinConfidence,
-			MaxZeroCrossingRate: c.PitchMaxZeroCrossingRate,
-		},
-		Overlap: audio.ConservativeOverlapDetector{
-			MinConsecutiveFrames: c.OverlapMinConsecutiveFrames,
-			MinConfidence:        c.OverlapMinConfidence,
-		},
+		Window:     config.HighlightWindowCfg(public.Window),
+		Stream:     config.HighlightStreamCfg(public.Stream),
+		LocalAudio: config.HighlightLocalAudioCfg(public.LocalAudio),
 	}
-}
-
-// publicHighlightAnalysis 只投影服务器下发的调参项。执行身份是代码常量,scoring
-// 子块已随模型直连一起下线,不再参与投影。
-func publicHighlightAnalysis(public highlightapi.PublicConfig) (config.HighlightAnalysisCfg, error) {
-	encoded, err := json.Marshal(public)
-	if err != nil {
-		return config.HighlightAnalysisCfg{}, err
-	}
-	var analysis config.HighlightAnalysisCfg
-	if err := json.Unmarshal(encoded, &analysis); err != nil {
-		return config.HighlightAnalysisCfg{}, err
-	}
-	return analysis, nil
 }
 
 // highlightConfigClient 只服务调参解析(/v1/highlight-config/resolve)。模型推理
@@ -467,7 +460,7 @@ func highlightConfigClient() (*highlightapi.Client, error) {
 // 运行时调参不以此为准:applyRuntimeHighlightOverrides 每次运行按 verify-task
 // 全量下发重新叠加本地覆盖层。
 func (s *server) highlightAnalysisBase(ctx context.Context, taskID string, info json.RawMessage) config.HighlightAnalysisCfg {
-	base := config.DefaultHighlightConfig().Analysis
+	base := config.DefaultHighlightConfig().HighlightAnalysisCfg
 	if s.guard == nil {
 		return base
 	}
@@ -481,10 +474,7 @@ func (s *server) highlightAnalysisBase(ctx context.Context, taskID string, info 
 	if err != nil {
 		return base
 	}
-	analysis, err := publicHighlightAnalysis(resolved.Config)
-	if err != nil {
-		return base
-	}
+	analysis := publicHighlightAnalysis(resolved.Config)
 	if domain.AnalysisChain(resolved.Config.AnalysisChain) != domain.AnalysisChainAudioTextStreamV1 {
 		return config.DefaultHighlightStreamAnalysis(analysis)
 	}

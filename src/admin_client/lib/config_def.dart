@@ -337,10 +337,10 @@ final configPages = <ConfigPage>[
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
       FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
       FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
-          hint: '用户机本地视频路径，拼接到正文之前'),
+          hint: '本地视频路径，拼接到正文之前'),
       FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
       FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
-          hint: '用户机本地视频路径，拼接到正文之后'),
+          hint: '本地视频路径，拼接到正文之后'),
     ], section: '拼接'),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef(
@@ -1084,12 +1084,12 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('encoding', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [
-    FieldGroup('自动编码', '开启后按各机上报硬件指派编码器/档位/GPU 色彩流水线,编码器组参数只读', [
+    FieldGroup('自动编码', '开启后按本机硬件实时指派编码器/档位/GPU 色彩流水线与超时,编码器组参数只读', [
       FieldDef(
         'encoding.automatic_encoding.enabled',
         '自动编码',
         FieldKind.bool,
-        hint: '开启后按各机实测编码器与 OpenCL 可用性动态指派;关闭则所有客户端共用下方固化值',
+        hint: '开启后按本机实测编码器与 OpenCL 可用性指派;关闭则使用本页固化值',
       ),
     ]),
     FieldGroup('编码器', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
@@ -1104,14 +1104,14 @@ final configPages = <ConfigPage>[
         'encoding.gpu_color_pipeline.enabled',
         'GPU 色彩流水线',
         FieldKind.bool,
-        hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;客户端 OpenCL 不可用时自动回退 CPU 滤镜链',
+        hint: '开启后色彩/色带/噪点在 GPU 单 kernel 一次算完;本机 OpenCL 不可用时自动回退 CPU 滤镜链',
       ),
       FieldDef('encoding.encoder.timeout_sec', '单条超时(秒)', FieldKind.integer,
           hint: '自动并发/自动编码开启时按版本并发数自动放大'),
     ]),
   ]),
-  ConfigPage('spec', '规格', '产出码率与体积要求(全网统一)', [
-    FieldGroup('产出规格', '码率与体积要求,全网统一', [
+  ConfigPage('spec', '规格', '产出码率与体积要求', [
+    FieldGroup('产出规格', '码率与体积要求', [
       FieldDef('spec.output_spec.video_target_bitrate', '码率', FieldKind.text, hint: '如 4000k'),
       FieldDef('spec.output_spec.video_max_bitrate', '峰值码率', FieldKind.text),
       FieldDef('spec.output_spec.video_buffer_size', '缓冲', FieldKind.text),
@@ -1121,12 +1121,12 @@ final configPages = <ConfigPage>[
     ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64)', [
-    FieldGroup('自动并发', '开启后按各机上报硬件指派并发,本页其余参数只读', [
+    FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
       FieldDef(
         'concurrency.automatic_concurrency.enabled',
         '自动并发',
         FieldKind.bool,
-        hint: '开启后按各机上报的 CPU/GPU/内存指派并发;关闭则所有客户端共用本页固化值',
+        hint: '开启后按本机 CPU/GPU/内存实时指派并发;关闭则使用本页固化值',
       ),
     ]),
     FieldGroup('任务调度', '同时运行的任务数与单任务同时生成的版本数', [

@@ -37,7 +37,7 @@ func (e HighlightExportCfg) Validate() error {
 type HighlightConfig struct {
 	Version            int64                `json:"version"`
 	Local              HighlightLocalCfg    `json:"local"`
-	Analysis           HighlightAnalysisCfg `json:"analysis"`
+	HighlightAnalysisCfg
 	SecretRevision     string               `json:"secret_revision,omitempty"`
 	AnalysisChain      string               `json:"analysis_chain,omitempty"`
 	AudioFeatureSchema string               `json:"audio_feature_schema,omitempty"`
@@ -51,7 +51,7 @@ func DefaultHighlightConfig() HighlightConfig {
 	core := DefaultHighlightCore()
 	return HighlightConfig{
 		Local:              DefaultHighlightLocal(),
-		Analysis:           DefaultHighlightStreamAnalysis(core.Analysis),
+		HighlightAnalysisCfg: DefaultHighlightStreamAnalysis(core.HighlightAnalysisCfg),
 		AnalysisChain:      string(domain.AnalysisChainAudioTextStreamV1),
 		AudioFeatureSchema: domain.AudioFeatureSchemaV1,
 		PromptVersion:      domain.AudioTextPromptV1,
@@ -65,34 +65,34 @@ func DefaultHighlightConfig() HighlightConfig {
 // 构建新的 audio_text_stream_v1 配置；已保存的 audio_text_v1 / legacy 配置
 // 不会被补写或迁移。
 func DefaultHighlightStreamAnalysis(base HighlightAnalysisCfg) HighlightAnalysisCfg {
-	base.CandidateMinSec = 10
-	base.CandidateTargetSec = 12
-	base.CandidateMaxSec = 15
-	base.LongShotStepSec = 10
-	base.MinCandidateStartGapSec = 5
-	base.MaxCandidatesPerEpisode = 0
-	base.StreamWindowSec = 30
-	base.StreamStepSec = 2
-	base.StreamStableRounds = 2
-	base.StreamTimestampToleranceSec = 0.20
-	base.StreamFinalizeDelaySec = 2
-	base.VADNoiseFloorPercentile = 20
-	base.VADEnterOffsetDB = 10
-	base.VADExitOffsetDB = 6
-	base.VADAbsoluteEnterDBFS = -50
-	base.VADAbsoluteExitDBFS = -55
-	base.VADEnterFrames = 2
-	base.VADExitFrames = 3
-	base.VADMinSpeechDurationSec = 0.06
-	base.VADMergeSpeechGapSec = 0.20
-	base.VADPauseThresholdSec = 0.35
-	base.PitchMinHz = 70
-	base.PitchMaxHz = 350
-	base.PitchMinRMS = 0.003
-	base.PitchMinConfidence = 0.55
-	base.PitchMaxZeroCrossingRate = 0.30
-	base.OverlapMinConsecutiveFrames = 3
-	base.OverlapMinConfidence = 0.60
+	base.Window.CandidateMinSec = 10
+	base.Window.CandidateTargetSec = 12
+	base.Window.CandidateMaxSec = 15
+	base.Window.LongShotStepSec = 10
+	base.Window.MinCandidateStartGapSec = 5
+	base.Quality.MaxCandidatesPerEpisode = 0
+	base.Stream.StreamWindowSec = 30
+	base.Stream.StreamStepSec = 2
+	base.Stream.StreamStableRounds = 2
+	base.Stream.StreamTimestampToleranceSec = 0.20
+	base.Stream.StreamFinalizeDelaySec = 2
+	base.LocalAudio.VADNoiseFloorPercentile = 20
+	base.LocalAudio.VADEnterOffsetDB = 10
+	base.LocalAudio.VADExitOffsetDB = 6
+	base.LocalAudio.VADAbsoluteEnterDBFS = -50
+	base.LocalAudio.VADAbsoluteExitDBFS = -55
+	base.LocalAudio.VADEnterFrames = 2
+	base.LocalAudio.VADExitFrames = 3
+	base.LocalAudio.VADMinSpeechDurationSec = 0.06
+	base.LocalAudio.VADMergeSpeechGapSec = 0.20
+	base.LocalAudio.VADPauseThresholdSec = 0.35
+	base.LocalAudio.PitchMinHz = 70
+	base.LocalAudio.PitchMaxHz = 350
+	base.LocalAudio.PitchMinRMS = 0.003
+	base.LocalAudio.PitchMinConfidence = 0.55
+	base.LocalAudio.PitchMaxZeroCrossingRate = 0.30
+	base.LocalAudio.OverlapMinConsecutiveFrames = 3
+	base.LocalAudio.OverlapMinConfidence = 0.60
 	return base
 }
 
@@ -112,7 +112,7 @@ func (c HighlightConfig) Ref() HighlightConfigRef {
 }
 
 func (c HighlightConfig) Public() HighlightCfg {
-	return HighlightCfg{Local: c.Local, Analysis: c.Analysis}
+	return HighlightCfg{Local: c.Local, HighlightAnalysisCfg: c.HighlightAnalysisCfg}
 }
 
 func (c HighlightConfig) Validate() error {
@@ -123,11 +123,7 @@ func (c HighlightConfig) Validate() error {
 	if c.Version < 0 {
 		return FieldError{Field: "version", Msg: "不能为负数"}
 	}
-	base := Config{Highlight: HighlightCfg{Local: c.Local, Analysis: c.Analysis}}
-	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(c.AnalysisChain)) {
-		// 旧视觉配置没有该字段；仅用音频文本默认值复用其余公共校验。
-		base.Highlight.Analysis.MinHighlightsPerEpisode = 1
-	}
+	base := Config{Highlight: HighlightCfg{Local: c.Local, HighlightAnalysisCfg: c.HighlightAnalysisCfg}}
 	if errs := base.validateHighlight(); len(errs) > 0 {
 		return errs[0]
 	}
@@ -146,7 +142,7 @@ func (c HighlightConfig) Validate() error {
 			return FieldError{Field: "analysis_chain", Msg: "音频文本链、特征 schema 或提示词版本无效"}
 		}
 		if domain.AnalysisChain(c.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
-			if err := validateHighlightStreamAnalysis(c.Analysis); err != nil {
+			if err := validateHighlightStreamAnalysis(c.HighlightAnalysisCfg); err != nil {
 				return err
 			}
 		}
@@ -161,7 +157,7 @@ func (c HighlightConfig) Validate() error {
 
 func (s HighlightExecutionSnapshot) modelConfig() HighlightConfig {
 	config := HighlightConfig{
-		Local: s.Local, Analysis: s.Analysis,
+		Local: s.Local, HighlightAnalysisCfg: s.Analysis,
 		AnalysisChain: s.AnalysisChain, AudioFeatureSchema: s.AudioFeatureSchema,
 		PromptVersion: s.PromptVersion, ModelExecution: s.ModelExecution, ScoreRoute: s.ScoreRoute,
 	}

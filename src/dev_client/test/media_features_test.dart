@@ -176,7 +176,7 @@ void main() {
   });
 
   testWidgets('video path control reports selected path and survives rebuild', (t) async {
-    const def = FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.videofile);
+    const def = FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path);
     String path = '';
     late StateSetter refresh;
     await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(

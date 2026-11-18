@@ -30,7 +30,14 @@ class _FakeClient extends EngineClient {
   CardkeyStatus? statusResponse;
   CardkeyStatus? activateResponse;
   String? lastKey;
+  int highlightServerReads = 0;
   Map<String, dynamic>? lastTaskPayload;
+
+  @override
+  Future<HighlightConfig> highlightServerConfig() async {
+    highlightServerReads++;
+    return const HighlightConfig(quality: {'max_highlights_per_episode': 20});
+  }
 
   @override
   Future<CardkeyStatus> cardkeyStatus() async {
@@ -199,6 +206,8 @@ void main() {
     await st.activateCard('AAAA-BBBB-CCCC-DDDD');
     expect(st.cardkey.cardKey, 'NEW-****-****-CARD');
     expect(st.cardkey.isActive, isTrue);
+    expect(c.highlightServerReads, 1);
+    expect(st.highlightServer?.quality['max_highlights_per_episode'], 20);
   });
 
   test('EngineClient:200 inactive 激活失败,非2xx 解析 code/message', () async {

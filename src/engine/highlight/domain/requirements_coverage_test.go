@@ -81,7 +81,7 @@ func TestModelCenterSoleRouteRequirementsCoverageMatrix(t *testing.T) {
 			{"src/engine/internal/dev/store/param_locks_test.go", "func TestParamLockVersionMustIncrease(", []string{"dev", "billing", "admin"}},
 		}},
 		{10, []requirementCoverageEvidence{
-			{"src/engine/internal/user/config/highlight_center_test.go", "func TestOldUserHighlightBytesHashAndRecoveryGolden(", []string{"user", "local", "legacy", "failure"}},
+			{"src/engine/internal/user/config/highlight_center_test.go", "func TestCenterExecutionRoundTripAndOldRecoveryGate(", []string{"user", "local", "legacy", "failure"}},
 			{"src/engine/highlight/plan/legacy_resume_fixture_test.go", "func TestHistoricalCloudVisionCatalogFixtureIsRejectedWithoutRewriteOrAnalysis(", []string{"local", "generation", "legacy", "failure"}},
 			{"src/engine/internal/devapp/task_v2_center_contract_test.go", "func TestDevCenterStartSkipsSecretManagerAndLegacyFailsClosed(", []string{"dev", "legacy", "failure"}},
 			{"src/engine/internal/user/config/highlight_center_test.go", "func TestCenterExecutionRejectsIncompleteOrMixedIdentity(", []string{"user", "local", "failure"}},

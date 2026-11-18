@@ -30,16 +30,16 @@ func dualModeAudioTextConfig(skipScoring bool) func(*localhighlight.Config) {
 		cfg.PromptVersion = domain.AudioTextPromptV1
 		cfg.ModelExecution = string(domain.ModelExecutionCenter)
 		cfg.ScoreRoute = string(domain.ScoreRouteCenter)
-		cfg.Analysis.CandidateMinSec = 5
-		cfg.Analysis.CandidateTargetSec = 10
-		cfg.Analysis.CandidateMaxSec = 30
-		cfg.Analysis.LongShotStepSec = 10
-		cfg.Analysis.MinCandidateStartGapSec = 5
-		cfg.Analysis.MaxEventDurationSec = 40
-		cfg.Analysis.CandidateWorkers = 1
-		cfg.Analysis.MinHighlightsPerEpisode = 1
-		cfg.Analysis.MaxHighlightsPerEpisode = 1
-		cfg.Analysis.ScoringSelectionDisabled = skipScoring
+		cfg.HighlightAnalysisCfg.Window.CandidateMinSec = 5
+		cfg.HighlightAnalysisCfg.Window.CandidateTargetSec = 10
+		cfg.HighlightAnalysisCfg.Window.CandidateMaxSec = 30
+		cfg.HighlightAnalysisCfg.Window.LongShotStepSec = 10
+		cfg.HighlightAnalysisCfg.Window.MinCandidateStartGapSec = 5
+		cfg.HighlightAnalysisCfg.Window.MaxEventDurationSec = 40
+		cfg.HighlightAnalysisCfg.Quality.CandidateWorkers = 1
+		cfg.HighlightAnalysisCfg.Quality.MinHighlightsPerEpisode = 1
+		cfg.HighlightAnalysisCfg.Quality.MaxHighlightsPerEpisode = 1
+		cfg.HighlightAnalysisCfg.Quality.ScoringSelectionDisabled = skipScoring
 	}
 }
 
@@ -55,7 +55,7 @@ func TestHighlightDualModeScorerRequirement(t *testing.T) {
 			SourceFolder: t.TempDir(), OutputFolder: t.TempDir(),
 			CandidateWorkers:         1,
 			ScoringSelectionDisabled: skipScoring,
-			Analysis:                 developmentAnalysisOptions(dualModeAnalysis(skipScoring)),
+			Analysis:                 testDevelopmentAnalysisOptions(dualModeAnalysis(skipScoring)),
 		}
 		dependencies := pipeline.Dependencies{
 			Media: media, AudioPreparer: &fakeHighlightAudioPreparer{}, AudioAnalyzer: &fakeHighlightAudioAnalyzer{},
@@ -88,10 +88,10 @@ func TestHighlightDualModeScorerRequirement(t *testing.T) {
 }
 
 // dualModeAnalysis 是与 dualModeAudioTextConfig 同源的分析参数(不经过配置保存)。
-func dualModeAnalysis(skipScoring bool) localhighlight.AnalysisConfig {
+func dualModeAnalysis(skipScoring bool) localhighlight.HighlightAnalysisCfg {
 	cfg := localhighlight.DefaultConfig()
 	dualModeAudioTextConfig(skipScoring)(&cfg)
-	return cfg.Analysis
+	return cfg.HighlightAnalysisCfg
 }
 
 // writeDualModeEpisode 写一集 150 秒、四句分散台词的素材:候选窗口足够多,
@@ -120,16 +120,16 @@ func writeDualModeEpisode(t *testing.T, directory string, number int) string {
 func TestHighlightDualModeCenterProjection(t *testing.T) {
 	for _, skipScoring := range []bool{true, false} {
 		snapshot := centerRunSnapshot(t)
-		snapshot.Analysis.ScoringSelectionDisabled = skipScoring
+		snapshot.Analysis.Quality.ScoringSelectionDisabled = skipScoring
 		options := pipeline.Options{
 			SourceFolder: t.TempDir(), OutputFolder: t.TempDir(),
-			CandidateWorkers:         snapshot.Analysis.CandidateWorkers,
-			MinHighlightScore:        snapshot.Analysis.MinHighlightScore,
-			MinCompletenessScore:     snapshot.Analysis.MinCompletenessScore,
-			Analysis:                 developmentAnalysisOptions(snapshot.Analysis),
-			ScoringSelectionDisabled: snapshot.Analysis.ScoringSelectionDisabled,
-			Stream:                   developmentStreamOptions(snapshot.Analysis),
-			AudioAnalysis:            developmentAudioAnalysisOptions(snapshot.Analysis),
+			CandidateWorkers:         snapshot.Analysis.Quality.CandidateWorkers,
+			MinHighlightScore:        snapshot.Analysis.Quality.MinHighlightScore,
+			MinCompletenessScore:     snapshot.Analysis.Quality.MinCompletenessScore,
+			Analysis:                 testDevelopmentAnalysisOptions(snapshot.Analysis),
+			ScoringSelectionDisabled: snapshot.Analysis.Quality.ScoringSelectionDisabled,
+			Stream:                   testDevelopmentStreamOptions(snapshot.Analysis),
+			AudioAnalysis:            testDevelopmentAudioAnalysisOptions(snapshot.Analysis),
 		}
 		applyCenterPipelineOptions(&options, snapshot)
 		if options.ExportMinDurationSec != 3 || options.ExportMaxDurationSec != 60 {
@@ -168,7 +168,7 @@ func TestHighlightDualModeCenterBindingGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		public.Analysis.ScoringSelectionDisabled = skipScoring
+		public.HighlightAnalysisCfg.Quality.ScoringSelectionDisabled = skipScoring
 		timbre := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre)
 		if _, code := freezeCenterHighlight(public, policy, 60, caps, timbre); code != "" {
 			t.Fatalf("skip=%v 齐备绑定被拒: %s", skipScoring, code)
@@ -202,10 +202,10 @@ func TestHighlightDualModeCenterBindingGate(t *testing.T) {
 func TestHighlightDualModeExportOverride(t *testing.T) {
 	for _, skipScoring := range []bool{true, false} {
 		snapshot := centerRunSnapshot(t)
-		snapshot.Analysis.ScoringSelectionDisabled = skipScoring
+		snapshot.Analysis.Quality.ScoringSelectionDisabled = skipScoring
 		override := domain.ExportDurationSeconds{Min: 5, Max: 15, Default: 15}
 		snapshot.ExportOverride = &override
-		options := pipeline.Options{SourceFolder: t.TempDir(), OutputFolder: t.TempDir(), Analysis: developmentAnalysisOptions(snapshot.Analysis)}
+		options := pipeline.Options{SourceFolder: t.TempDir(), OutputFolder: t.TempDir(), Analysis: testDevelopmentAnalysisOptions(snapshot.Analysis)}
 		applyCenterPipelineOptions(&options, snapshot)
 		if options.ExportMinDurationSec != 5 || options.ExportMaxDurationSec != 15 {
 			t.Fatalf("skip=%v override 未生效: %+v", skipScoring, options)
@@ -230,18 +230,18 @@ func TestHighlightDualModeStreamProjection(t *testing.T) {
 	}
 	options := pipeline.Options{
 		SourceFolder: t.TempDir(), OutputFolder: t.TempDir(),
-		Analysis:      developmentAnalysisOptions(snapshot.Analysis),
-		Stream:        developmentStreamOptions(snapshot.Analysis),
-		AudioAnalysis: developmentAudioAnalysisOptions(snapshot.Analysis),
+		Analysis:      testDevelopmentAnalysisOptions(snapshot.Analysis),
+		Stream:        testDevelopmentStreamOptions(snapshot.Analysis),
+		AudioAnalysis: testDevelopmentAudioAnalysisOptions(snapshot.Analysis),
 	}
 	applyCenterPipelineOptions(&options, snapshot)
 	normalized, err := pipeline.NormalizeOptions(options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if normalized.Stream.WindowSec != snapshot.Analysis.StreamWindowSec ||
-		normalized.Stream.StepSec != snapshot.Analysis.StreamStepSec ||
-		normalized.Stream.StableRounds != snapshot.Analysis.StreamStableRounds {
+	if normalized.Stream.WindowSec != snapshot.Analysis.Stream.StreamWindowSec ||
+		normalized.Stream.StepSec != snapshot.Analysis.Stream.StreamStepSec ||
+		normalized.Stream.StableRounds != snapshot.Analysis.Stream.StreamStableRounds {
 		t.Fatalf("流式窗口参数未原样投影: %+v vs %+v", normalized.Stream, snapshot.Analysis)
 	}
 	if err := normalized.Stream.Validate(); err != nil {

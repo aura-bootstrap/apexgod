@@ -81,10 +81,10 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
 
   /// 评分选择开关：本地显式覆盖恒胜；缺项回落服务端最新下发视图。
   Widget _scoringSelectionToggle() {
-    const path = 'highlight.analysis.scoring_selection_disabled';
+    const path = 'highlight.quality.scoring_selection_disabled';
     final enabled = !highlightIsLegacy(state.config);
     final value = (getPath(state.config, path) ??
-            state.highlightServer?.analysis['scoring_selection_disabled']) ==
+            state.highlightServer?.quality['scoring_selection_disabled']) ==
         true;
     return FieldShell(
       def: const FieldDef(
@@ -122,7 +122,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     final def = highlightFieldDefs[key]!;
     final disabled = highlightIsLegacy(state.config);
     final value = asDouble(highlightAnalysisOverride(state.config, key) ??
-            state.highlightServer?.analysis[key]) ??
+            state.highlightServer?.quality[key]) ??
         def.sliderMin;
     final control = FieldShell(
       def: def,

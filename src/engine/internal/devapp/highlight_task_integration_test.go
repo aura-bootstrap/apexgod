@@ -49,12 +49,12 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
 		clipMutator:     configureRealHighlightIntegrationConfig,
 		modelMutator: func(cfg *localhighlight.Config) {
-			cfg.Analysis.CandidateMinSec = 2
-			cfg.Analysis.CandidateTargetSec = 4
-			cfg.Analysis.CandidateMaxSec = 8
-			cfg.Analysis.LongShotStepSec = 4
-			cfg.Analysis.MinCandidateStartGapSec = 2
-			cfg.Analysis.MaxEventDurationSec = 10
+			cfg.HighlightAnalysisCfg.Window.CandidateMinSec = 2
+			cfg.HighlightAnalysisCfg.Window.CandidateTargetSec = 4
+			cfg.HighlightAnalysisCfg.Window.CandidateMaxSec = 8
+			cfg.HighlightAnalysisCfg.Window.LongShotStepSec = 4
+			cfg.HighlightAnalysisCfg.Window.MinCandidateStartGapSec = 2
+			cfg.HighlightAnalysisCfg.Window.MaxEventDurationSec = 10
 		},
 	})
 	// 明确使用生产媒体、音频分析、字幕转写与 engine.RunSources,不使用任务级 fake。

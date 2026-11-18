@@ -34,7 +34,7 @@ func validStreamHighlightConfig() HighlightConfig {
 func savedAudioTextV1Config() HighlightConfig {
 	config := DefaultHighlightConfig()
 	config.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	config.Analysis = DefaultHighlightCore().Analysis
+	config.HighlightAnalysisCfg = DefaultHighlightCore().HighlightAnalysisCfg
 	config.ModelExecution = "local"
 	config.ScoreRoute = "loopback"
 	config.Version = 3
@@ -46,12 +46,12 @@ func TestFreshInstallDefaultsToStreamChain(t *testing.T) {
 	if config.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || config.AudioFeatureSchema != domain.AudioFeatureSchemaV1 || config.PromptVersion != domain.AudioTextPromptV1 {
 		t.Fatalf("全新安装默认链错误: %+v", config)
 	}
-	want := DefaultHighlightStreamAnalysis(DefaultHighlightCore().Analysis)
-	if config.Analysis != want {
-		t.Fatalf("流式默认值与公开契约不一致: %+v", config.Analysis)
+	want := DefaultHighlightStreamAnalysis(DefaultHighlightCore().HighlightAnalysisCfg)
+	if config.HighlightAnalysisCfg != want {
+		t.Fatalf("流式默认值与公开契约不一致: %+v", config.HighlightAnalysisCfg)
 	}
-	if config.Analysis.MinHighlightsPerEpisode != 1 || config.Analysis.StreamWindowSec != 30 || config.Analysis.StreamStepSec != 2 || config.Analysis.StreamStableRounds != 2 || config.Analysis.StreamTimestampToleranceSec != 0.20 || config.Analysis.StreamFinalizeDelaySec != 2 || config.Analysis.MaxCandidatesPerEpisode != 0 {
-		t.Fatalf("流式默认值错误: %+v", config.Analysis)
+	if config.Quality.MinHighlightsPerEpisode != 1 || config.Stream.StreamWindowSec != 30 || config.Stream.StreamStepSec != 2 || config.Stream.StreamStableRounds != 2 || config.Stream.StreamTimestampToleranceSec != 0.20 || config.Stream.StreamFinalizeDelaySec != 2 || config.Quality.MaxCandidatesPerEpisode != 0 {
+		t.Fatalf("流式默认值错误: %+v", config.HighlightAnalysisCfg)
 	}
 	if err := validStreamHighlightConfig().Validate(); err != nil {
 		t.Fatalf("全新流式默认配置必须合法: %v", err)
@@ -67,7 +67,7 @@ func TestFreshInstallDefaultsToStreamChain(t *testing.T) {
 	}
 }
 
-func TestSavedAudioTextAndLegacyConfigsAreNotMigratedOrRunnable(t *testing.T) {
+func TestSavedAudioTextConfigIsNotMigratedOrRunnable(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	manager := NewHighlightConfigManager(root, newCountingHighlightSecretStore())
@@ -81,11 +81,6 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigratedOrRunnable(t *testing.T) {
 			t.Fatalf("旧 audio_text_v1 序列化不得出现新字段 %s: %s", key, data)
 		}
 	}
-	// 模拟 min_highlights_per_episode 加入前保存的 audio_text_v1 文件。
-	data = []byte(strings.Replace(string(data), `"min_highlights_per_episode":1,`, "", 1))
-	if strings.Contains(string(data), "min_highlights_per_episode") {
-		t.Fatalf("历史 audio_text_v1 fixture 仍包含每集保底字段: %s", data)
-	}
 	if err := os.WriteFile(filepath.Join(root, "highlight-config.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +91,8 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigratedOrRunnable(t *testing.T) {
 	if loaded.AnalysisChain != string(domain.AnalysisChainAudioTextV1) {
 		t.Fatalf("已有显式配置被静默迁移: %+v", loaded)
 	}
-	if loaded.Analysis != DefaultHighlightCore().Analysis {
-		t.Fatalf("旧配置继承了流式默认值: %+v", loaded.Analysis)
+	if loaded.HighlightAnalysisCfg != DefaultHighlightCore().HighlightAnalysisCfg {
+		t.Fatalf("旧配置继承了流式默认值: %+v", loaded.HighlightAnalysisCfg)
 	}
 	// 历史 local/loopback 身份不再可表达:解码保留原值,但校验与快照都必须拒绝。
 	if err := loaded.Validate(); err == nil {
@@ -107,29 +102,6 @@ func TestSavedAudioTextAndLegacyConfigsAreNotMigratedOrRunnable(t *testing.T) {
 		t.Fatal("历史 local 音频文本档被放行为新任务")
 	}
 
-	legacy := legacyHighlightConfigDefaults()
-	legacy.Version = 7
-	legacy.Scoring.Model = "legacy-cloud-model"
-	legacyData, _ := json.Marshal(legacy)
-	// 另一份历史档案用独立根目录:迁移会把模型固化进 config.json,
-	// 同根再投档案会被当作残留清除而非重新读取。
-	legacyRoot := t.TempDir()
-	legacyManager := NewHighlightConfigManager(legacyRoot, newCountingHighlightSecretStore())
-	if err := os.WriteFile(filepath.Join(legacyRoot, "highlight-config.json"), legacyData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loadedLegacy, _, err := legacyManager.Load(ctx)
-	if err != nil || loadedLegacy.AnalysisChain != "" || loadedLegacy.ModelExecution != "cloud" {
-		t.Fatalf("legacy 配置被迁移: %+v err=%v", loadedLegacy, err)
-	}
-	legacyAnalysis := DefaultHighlightCore().Analysis
-	legacyAnalysis.MinHighlightsPerEpisode = 0
-	if loadedLegacy.Analysis != legacyAnalysis {
-		t.Fatalf("legacy 配置继承了音频文本默认值: %+v", loadedLegacy.Analysis)
-	}
-	if _, err := legacyManager.Snapshot(ctx); err == nil {
-		t.Fatal("legacy 配置不得直接启动新任务")
-	}
 }
 
 func TestStreamConfigHashStabilityAndSecretExclusion(t *testing.T) {
@@ -157,12 +129,12 @@ func TestStreamConfigHashStabilityAndSecretExclusion(t *testing.T) {
 		t.Fatal("Ref 必须单独携带不透明秘密修订身份")
 	}
 	windowChanged := stream
-	windowChanged.Analysis.StreamWindowSec = 45
+	windowChanged.Stream.StreamWindowSec = 45
 	if windowChanged.Ref().SHA256 == baseline {
 		t.Fatal("流式公开参数未纳入 Ref() 哈希")
 	}
 	minimumChanged := stream
-	minimumChanged.Analysis.MinHighlightsPerEpisode = 2
+	minimumChanged.Quality.MinHighlightsPerEpisode = 2
 	if minimumChanged.Ref().SHA256 == baseline {
 		t.Fatal("每集最少高光数未纳入 Ref() 哈希")
 	}
@@ -176,7 +148,7 @@ func TestStreamConfigHashStabilityAndSecretExclusion(t *testing.T) {
 func TestStreamSnapshotFreezesLocalMediaSettings(t *testing.T) {
 	saved := validStreamHighlightConfig()
 	saved.Version = 4
-	saved.Analysis.MinHighlightsPerEpisode = 2
+	saved.Quality.MinHighlightsPerEpisode = 2
 	saved.Local = HighlightLocalCfg{SubtitleEnabled: false, SceneThreshold: 0.42}
 	if err := saved.Validate(); err != nil {
 		t.Fatalf("携带本机媒体设置的配置必须合法: %v", err)
@@ -196,7 +168,7 @@ func TestStreamSnapshotFreezesLocalMediaSettings(t *testing.T) {
 	if snapshot.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || snapshot.Local != saved.Local {
 		t.Fatalf("流式执行身份未固化: %+v", snapshot)
 	}
-	if snapshot.Analysis.MinHighlightsPerEpisode != 2 {
+	if snapshot.Analysis.Quality.MinHighlightsPerEpisode != 2 {
 		t.Fatalf("每集最少高光数未通过执行快照 JSON 往返: %+v", snapshot.Analysis)
 	}
 	if snapshot.ModelExecution != string(domain.ModelExecutionCenter) || snapshot.ScoreRoute != string(domain.ScoreRouteCenter) || snapshot.ConfigRef.Version != saved.Version {
@@ -217,48 +189,48 @@ func TestExplicitZeroStreamValuesSurviveMergeAndReload(t *testing.T) {
 	ctx := context.Background()
 	manager := NewHighlightConfigManager(t.TempDir(), newCountingHighlightSecretStore())
 	incoming := validStreamHighlightConfig()
-	incoming.Analysis.StreamTimestampToleranceSec = 0
-	incoming.Analysis.StreamFinalizeDelaySec = 0
-	incoming.Analysis.MaxCandidatesPerEpisode = 0
+	incoming.Stream.StreamTimestampToleranceSec = 0
+	incoming.Stream.StreamFinalizeDelaySec = 0
+	incoming.Quality.MaxCandidatesPerEpisode = 0
 	saved, _, err := manager.Save(ctx, incoming, "")
 	if err != nil {
 		t.Fatalf("显式零值流式配置保存失败: %v", err)
 	}
-	if saved.Analysis.StreamTimestampToleranceSec != 0 || saved.Analysis.StreamFinalizeDelaySec != 0 {
-		t.Fatalf("保存路径覆盖了显式零值: %+v", saved.Analysis)
+	if saved.Stream.StreamTimestampToleranceSec != 0 || saved.Stream.StreamFinalizeDelaySec != 0 {
+		t.Fatalf("保存路径覆盖了显式零值: %+v", saved.HighlightAnalysisCfg)
 	}
 	loaded, _, err := manager.Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Analysis.StreamTimestampToleranceSec != 0 || loaded.Analysis.StreamFinalizeDelaySec != 0 || loaded.Analysis.MaxCandidatesPerEpisode != 0 {
-		t.Fatalf("重载后显式零值被默认值覆盖: %+v", loaded.Analysis)
+	if loaded.Stream.StreamTimestampToleranceSec != 0 || loaded.Stream.StreamFinalizeDelaySec != 0 || loaded.Quality.MaxCandidatesPerEpisode != 0 {
+		t.Fatalf("重载后显式零值被默认值覆盖: %+v", loaded.HighlightAnalysisCfg)
 	}
-	if loaded.Analysis.StreamWindowSec != 30 || loaded.Analysis.StreamStableRounds != 2 {
-		t.Fatalf("非零流式默认值丢失: %+v", loaded.Analysis)
+	if loaded.Stream.StreamWindowSec != 30 || loaded.Stream.StreamStableRounds != 2 {
+		t.Fatalf("非零流式默认值丢失: %+v", loaded.HighlightAnalysisCfg)
 	}
 
 	// PUT 合并语义：请求体按 JSON 字段存在性覆盖既有配置，显式零保留，
 	// 缺失字段不被默认值重写。
 	existing := loaded
-	body := []byte(`{"analysis":{"stream_timestamp_tolerance_sec":0.5,"candidate_workers":3}}`)
+	body := []byte(`{"quality":{"candidate_workers":3},"stream":{"stream_timestamp_tolerance_sec":0.5}}`)
 	merged := existing
 	if err := json.Unmarshal(body, &merged); err != nil {
 		t.Fatal(err)
 	}
-	if merged.Analysis.StreamTimestampToleranceSec != 0.5 || merged.Analysis.CandidateWorkers != 3 {
-		t.Fatalf("存在性合并未覆盖显式字段: %+v", merged.Analysis)
+	if merged.Stream.StreamTimestampToleranceSec != 0.5 || merged.Quality.CandidateWorkers != 3 {
+		t.Fatalf("存在性合并未覆盖显式字段: %+v", merged.HighlightAnalysisCfg)
 	}
-	if merged.Analysis.StreamFinalizeDelaySec != 0 || merged.Analysis.StreamWindowSec != 30 {
-		t.Fatalf("存在性合并重写了缺失字段: %+v", merged.Analysis)
+	if merged.Stream.StreamFinalizeDelaySec != 0 || merged.Stream.StreamWindowSec != 30 {
+		t.Fatalf("存在性合并重写了缺失字段: %+v", merged.HighlightAnalysisCfg)
 	}
-	zeroBody := []byte(`{"analysis":{"stream_timestamp_tolerance_sec":0}}`)
+	zeroBody := []byte(`{"stream":{"stream_timestamp_tolerance_sec":0}}`)
 	zeroed := merged
 	if err := json.Unmarshal(zeroBody, &zeroed); err != nil {
 		t.Fatal(err)
 	}
-	if zeroed.Analysis.StreamTimestampToleranceSec != 0 || zeroed.Analysis.CandidateWorkers != 3 {
-		t.Fatalf("显式零值合并被默认值覆盖: %+v", zeroed.Analysis)
+	if zeroed.Stream.StreamTimestampToleranceSec != 0 || zeroed.Quality.CandidateWorkers != 3 {
+		t.Fatalf("显式零值合并被默认值覆盖: %+v", zeroed.HighlightAnalysisCfg)
 	}
 }
 
@@ -268,44 +240,44 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 		mutate func(*HighlightAnalysisCfg)
 		field  string
 	}{
-		{"window too small", func(a *HighlightAnalysisCfg) { a.StreamWindowSec = 4 }, "stream_window_sec"},
-		{"window too large", func(a *HighlightAnalysisCfg) { a.StreamWindowSec = 121 }, "stream_window_sec"},
-		{"step too small", func(a *HighlightAnalysisCfg) { a.StreamStepSec = 0.4 }, "stream_window_sec"},
-		{"step too large", func(a *HighlightAnalysisCfg) { a.StreamStepSec = 11 }, "stream_window_sec"},
-		{"step above window", func(a *HighlightAnalysisCfg) { a.StreamWindowSec = 5; a.StreamStepSec = 6 }, "stream_window_sec"},
-		{"stable rounds zero", func(a *HighlightAnalysisCfg) { a.StreamStableRounds = 0 }, "stream_stable_rounds"},
-		{"stable rounds above max", func(a *HighlightAnalysisCfg) { a.StreamStableRounds = 6 }, "stream_stable_rounds"},
-		{"tolerance above max", func(a *HighlightAnalysisCfg) { a.StreamTimestampToleranceSec = 2.5 }, "stream_timestamp_tolerance_sec"},
-		{"tolerance negative", func(a *HighlightAnalysisCfg) { a.StreamTimestampToleranceSec = -0.1 }, "stream_timestamp_tolerance_sec"},
-		{"finalize above max", func(a *HighlightAnalysisCfg) { a.StreamFinalizeDelaySec = 11 }, "stream_finalize_delay_sec"},
-		{"noise percentile zero", func(a *HighlightAnalysisCfg) { a.VADNoiseFloorPercentile = 0 }, "vad_noise_floor_percentile"},
-		{"noise percentile hundred", func(a *HighlightAnalysisCfg) { a.VADNoiseFloorPercentile = 100 }, "vad_noise_floor_percentile"},
-		{"enter offset above max", func(a *HighlightAnalysisCfg) { a.VADEnterOffsetDB = 121 }, "vad_enter_offset_db"},
-		{"exit offset above enter", func(a *HighlightAnalysisCfg) { a.VADEnterOffsetDB = 10; a.VADExitOffsetDB = 11 }, "vad_enter_offset_db"},
-		{"absolute enter below min", func(a *HighlightAnalysisCfg) { a.VADAbsoluteEnterDBFS = -121 }, "vad_absolute_enter_dbfs"},
-		{"absolute exit above enter", func(a *HighlightAnalysisCfg) { a.VADAbsoluteEnterDBFS = -50; a.VADAbsoluteExitDBFS = -40 }, "vad_absolute_enter_dbfs"},
-		{"enter frames zero", func(a *HighlightAnalysisCfg) { a.VADEnterFrames = 0 }, "vad_enter_frames"},
-		{"exit frames above max", func(a *HighlightAnalysisCfg) { a.VADExitFrames = 1001 }, "vad_enter_frames"},
-		{"min speech negative", func(a *HighlightAnalysisCfg) { a.VADMinSpeechDurationSec = -1 }, "vad_min_speech_duration_sec"},
-		{"pitch min below floor", func(a *HighlightAnalysisCfg) { a.PitchMinHz = 49 }, "pitch_min_hz"},
-		{"pitch bounds equal", func(a *HighlightAnalysisCfg) { a.PitchMinHz = 350 }, "pitch_min_hz"},
-		{"pitch max above ceiling", func(a *HighlightAnalysisCfg) { a.PitchMaxHz = 501 }, "pitch_min_hz"},
-		{"pitch rms zero", func(a *HighlightAnalysisCfg) { a.PitchMinRMS = 0 }, "pitch_min_rms"},
-		{"pitch confidence above one", func(a *HighlightAnalysisCfg) { a.PitchMinConfidence = 1.5 }, "pitch_min_confidence"},
-		{"zero crossing above one", func(a *HighlightAnalysisCfg) { a.PitchMaxZeroCrossingRate = 1.2 }, "pitch_max_zero_crossing_rate"},
-		{"overlap confidence zero", func(a *HighlightAnalysisCfg) { a.OverlapMinConfidence = 0 }, "overlap_min_confidence"},
-		{"overlap frames zero", func(a *HighlightAnalysisCfg) { a.OverlapMinConsecutiveFrames = 0 }, "overlap_min_consecutive_frames"},
-		{"overlap frames above max", func(a *HighlightAnalysisCfg) { a.OverlapMinConsecutiveFrames = 101 }, "overlap_min_consecutive_frames"},
-		{"long shot above target", func(a *HighlightAnalysisCfg) { a.LongShotStepSec = 61 }, "long_shot_step_sec"},
-		{"candidates negative", func(a *HighlightAnalysisCfg) { a.MaxCandidatesPerEpisode = -1 }, "max_candidates_per_episode"},
-		{"candidates above max", func(a *HighlightAnalysisCfg) { a.MaxCandidatesPerEpisode = 10000 }, "max_candidates_per_episode"},
-		{"minimum negative", func(a *HighlightAnalysisCfg) { a.MinHighlightsPerEpisode = -1 }, "min_highlights_per_episode"},
-		{"minimum above max range", func(a *HighlightAnalysisCfg) { a.MinHighlightsPerEpisode = 10000 }, "min_highlights_per_episode"},
-		{"minimum exceeds maximum", func(a *HighlightAnalysisCfg) { a.MinHighlightsPerEpisode = a.MaxHighlightsPerEpisode + 1 }, "min_highlights_per_episode"},
+		{"window too small", func(a *HighlightAnalysisCfg) { a.Stream.StreamWindowSec = 4 }, "stream_window_sec"},
+		{"window too large", func(a *HighlightAnalysisCfg) { a.Stream.StreamWindowSec = 121 }, "stream_window_sec"},
+		{"step too small", func(a *HighlightAnalysisCfg) { a.Stream.StreamStepSec = 0.4 }, "stream_window_sec"},
+		{"step too large", func(a *HighlightAnalysisCfg) { a.Stream.StreamStepSec = 11 }, "stream_window_sec"},
+		{"step above window", func(a *HighlightAnalysisCfg) { a.Stream.StreamWindowSec = 5; a.Stream.StreamStepSec = 6 }, "stream_window_sec"},
+		{"stable rounds zero", func(a *HighlightAnalysisCfg) { a.Stream.StreamStableRounds = 0 }, "stream_stable_rounds"},
+		{"stable rounds above max", func(a *HighlightAnalysisCfg) { a.Stream.StreamStableRounds = 6 }, "stream_stable_rounds"},
+		{"tolerance above max", func(a *HighlightAnalysisCfg) { a.Stream.StreamTimestampToleranceSec = 2.5 }, "stream_timestamp_tolerance_sec"},
+		{"tolerance negative", func(a *HighlightAnalysisCfg) { a.Stream.StreamTimestampToleranceSec = -0.1 }, "stream_timestamp_tolerance_sec"},
+		{"finalize above max", func(a *HighlightAnalysisCfg) { a.Stream.StreamFinalizeDelaySec = 11 }, "stream_finalize_delay_sec"},
+		{"noise percentile zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADNoiseFloorPercentile = 0 }, "vad_noise_floor_percentile"},
+		{"noise percentile hundred", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADNoiseFloorPercentile = 100 }, "vad_noise_floor_percentile"},
+		{"enter offset above max", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterOffsetDB = 121 }, "vad_enter_offset_db"},
+		{"exit offset above enter", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterOffsetDB = 10; a.LocalAudio.VADExitOffsetDB = 11 }, "vad_enter_offset_db"},
+		{"absolute enter below min", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADAbsoluteEnterDBFS = -121 }, "vad_absolute_enter_dbfs"},
+		{"absolute exit above enter", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADAbsoluteEnterDBFS = -50; a.LocalAudio.VADAbsoluteExitDBFS = -40 }, "vad_absolute_enter_dbfs"},
+		{"enter frames zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterFrames = 0 }, "vad_enter_frames"},
+		{"exit frames above max", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADExitFrames = 1001 }, "vad_enter_frames"},
+		{"min speech negative", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADMinSpeechDurationSec = -1 }, "vad_min_speech_duration_sec"},
+		{"pitch min below floor", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMinHz = 49 }, "pitch_min_hz"},
+		{"pitch bounds equal", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMinHz = 350 }, "pitch_min_hz"},
+		{"pitch max above ceiling", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMaxHz = 501 }, "pitch_min_hz"},
+		{"pitch rms zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMinRMS = 0 }, "pitch_min_rms"},
+		{"pitch confidence above one", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMinConfidence = 1.5 }, "pitch_min_confidence"},
+		{"zero crossing above one", func(a *HighlightAnalysisCfg) { a.LocalAudio.PitchMaxZeroCrossingRate = 1.2 }, "pitch_max_zero_crossing_rate"},
+		{"overlap confidence zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.OverlapMinConfidence = 0 }, "overlap_min_confidence"},
+		{"overlap frames zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.OverlapMinConsecutiveFrames = 0 }, "overlap_min_consecutive_frames"},
+		{"overlap frames above max", func(a *HighlightAnalysisCfg) { a.LocalAudio.OverlapMinConsecutiveFrames = 101 }, "overlap_min_consecutive_frames"},
+		{"long shot above target", func(a *HighlightAnalysisCfg) { a.Window.LongShotStepSec = 61 }, "long_shot_step_sec"},
+		{"candidates negative", func(a *HighlightAnalysisCfg) { a.Quality.MaxCandidatesPerEpisode = -1 }, "max_candidates_per_episode"},
+		{"candidates above max", func(a *HighlightAnalysisCfg) { a.Quality.MaxCandidatesPerEpisode = 10000 }, "max_candidates_per_episode"},
+		{"minimum negative", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = -1 }, "min_highlights_per_episode"},
+		{"minimum above max range", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = 10000 }, "min_highlights_per_episode"},
+		{"minimum exceeds maximum", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = a.Quality.MaxHighlightsPerEpisode + 1 }, "min_highlights_per_episode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := validStreamHighlightConfig()
-			test.mutate(&candidate.Analysis)
+			test.mutate(&candidate.HighlightAnalysisCfg)
 			err := candidate.Validate()
 			if err == nil || !strings.Contains(err.Error(), test.field) {
 				t.Fatalf("error=%v, want field %s", err, test.field)
@@ -315,28 +287,28 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 
 	// 合法边界值必须通过。
 	edge := validStreamHighlightConfig()
-	edge.Analysis.StreamWindowSec = 5
-	edge.Analysis.StreamStepSec = 0.5
-	edge.Analysis.StreamStableRounds = 5
-	edge.Analysis.StreamTimestampToleranceSec = 0
-	edge.Analysis.StreamFinalizeDelaySec = 0
-	edge.Analysis.VADNoiseFloorPercentile = 99.9
-	edge.Analysis.VADEnterOffsetDB = 120
-	edge.Analysis.VADExitOffsetDB = 120
-	edge.Analysis.VADAbsoluteEnterDBFS = 0
-	edge.Analysis.VADAbsoluteExitDBFS = -120
-	edge.Analysis.VADEnterFrames = 1000
-	edge.Analysis.VADExitFrames = 1
-	edge.Analysis.MaxCandidatesPerEpisode = 9999
-	edge.Analysis.MinHighlightsPerEpisode = edge.Analysis.MaxHighlightsPerEpisode
-	edge.Analysis.LongShotStepSec = 12
+	edge.Stream.StreamWindowSec = 5
+	edge.Stream.StreamStepSec = 0.5
+	edge.Stream.StreamStableRounds = 5
+	edge.Stream.StreamTimestampToleranceSec = 0
+	edge.Stream.StreamFinalizeDelaySec = 0
+	edge.LocalAudio.VADNoiseFloorPercentile = 99.9
+	edge.LocalAudio.VADEnterOffsetDB = 120
+	edge.LocalAudio.VADExitOffsetDB = 120
+	edge.LocalAudio.VADAbsoluteEnterDBFS = 0
+	edge.LocalAudio.VADAbsoluteExitDBFS = -120
+	edge.LocalAudio.VADEnterFrames = 1000
+	edge.LocalAudio.VADExitFrames = 1
+	edge.Quality.MaxCandidatesPerEpisode = 9999
+	edge.Quality.MinHighlightsPerEpisode = edge.Quality.MaxHighlightsPerEpisode
+	edge.Window.LongShotStepSec = 12
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法流式边界值被拒绝: %v", err)
 	}
 
 	// 保底 0 = 不保底,是合法下界。
 	noMinimum := validStreamHighlightConfig()
-	noMinimum.Analysis.MinHighlightsPerEpisode = 0
+	noMinimum.Quality.MinHighlightsPerEpisode = 0
 	if err := noMinimum.Validate(); err != nil {
 		t.Fatalf("保底 0 被拒绝: %v", err)
 	}
@@ -344,7 +316,7 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 	// audio_text_v1 不做流式校验，中心身份下的旧批处理值不被拒绝或迁移。
 	batch := validStreamHighlightConfig()
 	batch.AnalysisChain = string(domain.AnalysisChainAudioTextV1)
-	batch.Analysis = DefaultHighlightCore().Analysis
+	batch.HighlightAnalysisCfg = DefaultHighlightCore().HighlightAnalysisCfg
 	batch.Version = 0
 	if err := batch.Validate(); err != nil {
 		t.Fatalf("旧批处理链配置被流式规则拒绝: %v", err)
@@ -387,11 +359,4 @@ func TestStreamChainKeyStorageAndLegacySaveGate(t *testing.T) {
 		t.Fatalf("配置管理器读取了秘密明文: gets=%d", secrets.gets)
 	}
 
-	// 流式链保存门禁：legacy 视觉档仍被拒绝,不得静默保存为新任务。
-	legacy := legacyHighlightConfigDefaults()
-	legacy.Version = 2
-	legacy.Scoring.Model = "legacy-cloud-model"
-	if _, _, err := manager.Save(ctx, legacy.live(), ""); err == nil {
-		t.Fatal("legacy 配置被静默保存为新任务")
-	}
 }

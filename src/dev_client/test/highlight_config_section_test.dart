@@ -37,7 +37,7 @@ class _Fake {
               config['version'] = (config['version'] as num).toInt() + bumpVersion;
             }
             if (resyncScore != null) {
-              (config['analysis'] as Map)['min_highlight_score'] = resyncScore;
+              (config['quality'] as Map)['min_highlight_score'] = resyncScore;
             }
           }
           return http.Response(
@@ -49,7 +49,7 @@ class _Fake {
 Future<_Fake> _pumpPage(
   WidgetTester t, {
   String chain = highlightAudioTextStreamChain,
-  Map<String, dynamic> analysis = const {},
+  Map<String, dynamic> quality = const {},
 }) async {
   t.view.physicalSize = const Size(1400, 3200);
   t.view.devicePixelRatio = 1;
@@ -60,7 +60,7 @@ Future<_Fake> _pumpPage(
     'analysis_chain': chain,
     'audio_feature_schema': 'audio_features_v1',
     'prompt_version': 'audio_text_prompt_v1',
-    'analysis': analysis,
+    'quality': quality,
   });
   final state = AppState(fake.client, enablePolling: false);
   addTearDown(state.dispose);
@@ -165,19 +165,19 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('数值编辑自动保存写回 analysis,整数项取整、超程钳到极限', (t) async {
+  testWidgets('数值编辑自动保存写回 quality,整数项取整、超程钳到极限', (t) async {
     final fake = await _pumpPage(t);
     await editField(t, 'min_highlight_score', '0.75');
     await _flushSave(t);
-    expect(fake.puts.single['config']['analysis']['min_highlight_score'], 0.75);
+    expect(fake.puts.single['config']['quality']['min_highlight_score'], 0.75);
     await editField(t, 'candidate_workers', '3');
     await _flushSave(t);
-    expect(fake.puts.last['config']['analysis']['candidate_workers'], 3);
-    expect(fake.puts.last['config']['analysis']['candidate_workers'], isA<int>());
+    expect(fake.puts.last['config']['quality']['candidate_workers'], 3);
+    expect(fake.puts.last['config']['quality']['candidate_workers'], isA<int>());
     // 候选并发硬上限 4:输入 9 钳到 4 后取整写回。
     await editField(t, 'candidate_workers', '9');
     await _flushSave(t);
-    expect(fake.puts.last['config']['analysis']['candidate_workers'], 4);
+    expect(fake.puts.last['config']['quality']['candidate_workers'], 4);
   });
 
   testWidgets('成片时长编辑联动 default=max,硬限位 3–60', (t) async {

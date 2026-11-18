@@ -158,7 +158,7 @@ void main() {
       5,
       jsonEncode({
         'marker': 'traditional-untouched',
-        'highlight': highlightDomainFixture(analysis: {
+        'highlight': highlightDomainFixture(overrides: {
           'candidate_min_sec': 23.0,
           'candidate_target_sec': 63.0,
           'candidate_max_sec': 123.0,
@@ -201,7 +201,7 @@ void main() {
       6,
       jsonEncode({
         'marker': 'traditional-untouched',
-        'highlight': highlightDomainFixture(analysis: {
+        'highlight': highlightDomainFixture(overrides: {
           'candidate_target_sec': 66.0,
           'candidate_max_sec': 120.0,
           'statement_pause_sec': 0.95,
@@ -630,7 +630,7 @@ void main() {
       6,
       jsonEncode({
         'highlight': highlightDomainFixture(
-            analysis: {'scoring_selection_disabled': true}),
+            overrides: {'scoring_selection_disabled': true}),
       }),
     );
     await state.paramsV2.load();
@@ -727,7 +727,6 @@ class _FakeBilling {
   }
 
   /// 服务端同等约束的抽验：域根白名单、字段归属、范围与端点冻结。
-  /// 与服务端一致,扁平 analysis 提交先升级为嵌套分组再校验(回滚/旧线兼容)。
   String? _validateHighlight(Object? raw) {
     if (raw is! Map<String, dynamic>) return 'highlight 须为 JSON 对象';
     final domain = _copy(raw);
@@ -738,23 +737,6 @@ class _FakeBilling {
       'timeout_sec',
       'vision_enabled',
     };
-    final legacy = domain.remove('analysis');
-    if (legacy != null) {
-      if (legacy is! Map<String, dynamic>) return 'highlight.analysis 须为对象';
-      for (final entry in legacy.entries) {
-        if (retired.contains(entry.key)) {
-          return 'highlight.analysis 含已下线的模型直连字段 ${entry.key}';
-        }
-        final group = highlightGroupOf[entry.key];
-        if (group == null) return 'highlight.analysis 含未知字段 ${entry.key}';
-        final fields = (domain[group] ??= <String, dynamic>{})
-            as Map<String, dynamic>;
-        if (fields.containsKey(entry.key)) {
-          return 'highlight 域字段重复 ${entry.key}';
-        }
-        fields[entry.key] = entry.value;
-      }
-    }
     for (final key in domain.keys) {
       if (!const {
         'analysis_chain',
