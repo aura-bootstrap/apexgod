@@ -117,8 +117,8 @@ begin
     MsgBox('安装清单写入失败(退出码 ' + IntToStr(ResultCode) + ')。模型/资源路径可能不可用,请检查日志: ' + LogPath, mbError, MB_OK);
 end;
 
-; 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.fengshen/slicer/dev,
-; 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。
+// 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.fengshen/slicer/dev,
+// 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。
 [UninstallDelete]
 Type: files; Name: "{app}\v3\app.lock"
 Type: files; Name: "{app}\app.lock"
