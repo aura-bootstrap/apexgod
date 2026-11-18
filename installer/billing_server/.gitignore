@@ -1,4 +1,4 @@
-# deploy.env 按仓库所有者决定纳入版本控制(含 AdminRootPassword/SessionKey/MasterKey),故此处不再忽略。
+# deploy.env 是历史遗留机密文件,已无人读取(三密钥改内嵌 runtime profile);由仓根 .gitignore 统一忽略。
 # sam 本地部署配置(首次部署后可能写入参数覆盖),按机器本地保留
 samconfig.toml
 # sam/构建临时产物

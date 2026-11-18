@@ -22,11 +22,11 @@ var srv *core.Server
 
 func main() {
 	var err error
-	srv, err = core.NewServerFromEnv(context.Background())
+	srv, err = core.NewServer(context.Background())
 	if err != nil {
 		log.Fatalf("billingserver init: %v", err)
 	}
-	// 冷启动幂等种入 root(读 ADMIN_ROOT_PASSWORD);best-effort,失败仅日志不致命。
+	// 冷启动幂等种入 root(密码取自内嵌 profile 的 secrets.rootPassword);best-effort,失败仅日志不致命。
 	if err := srv.EnsureRoot(context.Background()); err != nil {
 		log.Printf("billingserver: 种入 root 跳过/失败: %v", err)
 	}

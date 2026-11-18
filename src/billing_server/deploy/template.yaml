@@ -3,8 +3,8 @@
 #   + DynamoDB 单表 redimo(redimo/v2 Redis-API 单表存储,pk(B)+sk(B),TTL on exp,PROVISIONED 25/25 恰吃满永久免费额度)
 #   + 最小 IAM。仅 Lambda + DDB,无 API Gateway。
 #   全球账号(ap-east-1 香港);Function URL 事件为 payload v2(LambdaFunctionURLRequest)。
-#   密钥走 Parameters(NoEcho):root 初始密码 + 会话签名密钥 + 主密钥,真值存同区 SSM SecureString
-#   (/fengshen-cardkey/*,见 installer/billing_server/ssm_seed.ps1),部署时读出传给 sam deploy,不进 git。
+#   运行环境只由 FENGSHEN_SLICER_RUNTIME=prod 选中;表名与三密钥(root 初始密码/会话签名密钥/主密钥)
+#   全部内嵌在 internal/runtime/config/runtime/prod/*.yaml(仓库 private),模板不再有机密 Parameter。
 #
 # 2026-09-12 单表化(redimo-single-table spec):旧四表(cardkey/audit/admin_user/params_hist)数据已迁入
 # redimo 并从本模板删除(备份落 W:\QoderCN\fs-accept\redimo_mig_backup_20260912\);drift 红线:
@@ -14,21 +14,6 @@ Transform: AWS::Serverless-2016-10-31
 Description: 授权码鉴权与参数下发平台 billingserver(cardkey-platform)
 
 Parameters:
-  AdminRootPassword:
-    Type: String
-    NoEcho: true
-    MinLength: 8
-    Description: 超级管理员 root 的初始密码(部署期幂等种入;首次登录后请尽快改密)
-  SessionKey:
-    Type: String
-    NoEcho: true
-    MinLength: 32
-    Description: 会话令牌 HMAC 签名密钥(32 字节原文或 base64(32 字节);泄露=可伪造会话,轮换会使全部会话失效)
-  MasterKey:
-    Type: String
-    NoEcho: true
-    MinLength: 32
-    Description: param_key 信封加密主密钥(32 字节原文或 base64(32 字节))
   AdminWebOrigin:
     Type: String
     Default: '*'
@@ -69,12 +54,9 @@ Resources:
       Timeout: 10
       Environment:
         Variables:
-          # 选运行环境的唯一开关:prod profile 内嵌表名 redimo(与 RedimoTable.TableName 一致),
-          # 端点/凭据留空走 Lambda 执行角色 IAM 链。密钥仍只由部署期注入,不进配置资产。
+          # 选运行环境的唯一开关:prod profile 内嵌表名 redimo(与 RedimoTable.TableName 一致)、
+          # 端点/凭据留空走 Lambda 执行角色 IAM 链,三密钥也在 profile 里。函数不再需要任何机密环境变量。
           FENGSHEN_SLICER_RUNTIME: prod
-          ADMIN_ROOT_PASSWORD: !Ref AdminRootPassword
-          SESSION_KEY: !Ref SessionKey
-          MASTER_KEY: !Ref MasterKey
       # 仅用 Lambda Function URL 暴露公网 HTTPS(全球账号支持;无 API Gateway、无阶段前缀)。
       # AuthType NONE = 由应用层自行鉴权(admin 会话令牌 / 客户端授权码信封);CORS 允许管理端 Web 源。
       FunctionUrlConfig:

@@ -1,6 +1,6 @@
 // Package runtime 用单一 FENGSHEN_SLICER_RUNTIME 选择运行环境(参照 rocket-nano):
 // 内嵌 generic + runtime/<环境> 两层 YAML 深合并,前缀化环境变量只做逐键覆盖。
-// 密钥不在此处,仍由部署期环境变量注入。
+// 数据库与三密钥都在内嵌 profile 里(仓库 private),部署期不再注入任何机密环境变量。
 package runtime
 
 import (
@@ -28,7 +28,8 @@ const EnvironmentVariable = "FENGSHEN_SLICER_RUNTIME"
 
 const envPrefix = "FENGSHEN_SLICER"
 
-// Profile 是一份运行环境的数据库配置。EndpointURL 为空即走真实 AWS 默认凭证链。
+// Profile 是一份运行环境的完整配置。EndpointURL 为空即走真实 AWS 默认凭证链。
+// 三密钥保留配置原文(base64 或 32 字节原样),解码由 core.DecodeKey 负责。
 type Profile struct {
 	Name            string
 	Table           string
@@ -36,6 +37,10 @@ type Profile struct {
 	SigningRegion   string
 	AccessKeyID     string
 	SecretAccessKey string
+
+	MasterKey    string // param_key 信封加密主密钥;换了它存量授权码全部解不开
+	SessionKey   string // 会话令牌 HMAC 签名密钥;换了它全部在线会话失效
+	RootPassword string // root 初始密码,仅首次种入生效(EnsureRoot 幂等)
 }
 
 // Local 报告是否连本地 DynamoDB(而非线上 AWS)。
@@ -62,9 +67,9 @@ func LoadNamed(raw string) (Profile, error) {
 	cfg.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	profile := readProfile(cfg, name)
 	if !base.Local() {
-		// 正式环境只认 IAM 默认链与内嵌表名:任何改道覆盖都会把线上流量打到别处。
+		// 正式环境只认 IAM 默认链与内嵌表名/密钥:任何改道覆盖都会把线上流量或解密能力打到别处。
 		if profile != base {
-			return Profile{}, fmt.Errorf("runtime %s 走真实 AWS,不接受 DDB 覆盖键", name)
+			return Profile{}, fmt.Errorf("runtime %s 走真实 AWS,不接受覆盖键", name)
 		}
 	}
 	if err := profile.validate(); err != nil {
@@ -81,12 +86,18 @@ func readProfile(cfg *auraconfig.Config, name string) Profile {
 		SigningRegion:   strings.TrimSpace(cfg.GetString("ddb.endpoint.signingRegion")),
 		AccessKeyID:     strings.TrimSpace(cfg.GetString("ddb.credentials.accessKeyID")),
 		SecretAccessKey: strings.TrimSpace(cfg.GetString("ddb.credentials.secretAccessKey")),
+		MasterKey:       strings.TrimSpace(cfg.GetString("secrets.masterKey")),
+		SessionKey:      strings.TrimSpace(cfg.GetString("secrets.sessionKey")),
+		RootPassword:    strings.TrimSpace(cfg.GetString("secrets.rootPassword")),
 	}
 }
 
 func (p Profile) validate() error {
 	if p.Table == "" {
 		return fmt.Errorf("runtime %s: ddb.table 不得为空", p.Name)
+	}
+	if p.MasterKey == "" || p.SessionKey == "" {
+		return fmt.Errorf("runtime %s: secrets.masterKey/sessionKey 不得为空", p.Name)
 	}
 	if !p.Local() {
 		return nil

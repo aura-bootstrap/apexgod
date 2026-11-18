@@ -6,15 +6,14 @@
 .DESCRIPTION
   流程:交叉编译 billingserver 静态二进制(linux/arm64)→ 打成只含 bootstrap
         的 function.zip(强制 0755 可执行位,否则 Lambda 报 Permission denied)→ 部署。
-    -First     首次:sam deploy 建 redimo 单表 + 函数 + IAM 角色 + Function URL(需要机密参数)
+    -First     首次:sam deploy 建 redimo 单表 + 函数 + IAM 角色 + Function URL(机密已内嵌,免交互)
     -PreviewChangeset 与 -First 同用:只创建 changeset 不执行,动线上前先审阅差异
-    (默认)     日常:aws lambda update-function-code 换函数代码,最快,不动机密/表
+    (默认)     日常:aws lambda update-function-code 换函数代码,最快,不动表
     -BuildOnly 只编译打包自检,不碰云资源
 
-  机密(AdminRootPassword/SessionKey/MasterKey)读取优先级:环境变量 > 同区 SSM Parameter Store
-  (SecureString,默认前缀 /fengshen-cardkey,见 ssm_seed.ps1) > -First 时交互输入。
-  SESSION_KEY 缺失时自动生成 32 字节 base64 并写回 SSM(轮换会使全部会话失效)。
-  日常更新不需要机密(函数环境变量已存在云上)。部署凭证需 ssm:GetParameter(迁入/轮换用 ssm_seed.ps1 另需 ssm:PutParameter)。
+  三密钥(rootPassword/sessionKey/masterKey)内嵌在 src\billing_server\internal\runtime\config\
+  runtime\<环境>\secrets.yaml(仓库 private),由 FENGSHEN_SLICER_RUNTIME 选中;部署期不读环境变量、
+  不读 SSM、模板也没有机密 Parameter。轮换=改该文件后重新部署(后果见 README)。
 
 .EXAMPLE
   powershell -File installer\billing_server\deploy.ps1 -First      # 首次部署
@@ -29,8 +28,7 @@ param(
   [string]$Profile      = 'default',
   [string]$StackName    = 'fengshen-cardkey',
   [string]$FunctionName = 'fengshen-cardkey',
-  [string]$AdminWebOrigin = '*',
-  [string]$SsmPrefix = '/fengshen-cardkey'
+  [string]$AdminWebOrigin = '*'
 )
 $ErrorActionPreference = 'Stop'
 $runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:FENGSHEN_SLICER_RUNTIME)) { 'prod' } else { $env:FENGSHEN_SLICER_RUNTIME.Trim().ToLowerInvariant() }
@@ -44,13 +42,11 @@ $templatePath = Join-Path $billingServerDir 'deploy\template.yaml'
 $samconfig    = Join-Path $PSScriptRoot 'samconfig.toml'
 
 if ($runtimeEnvironment -eq 'test') {
-  # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名默认取内嵌 test profile,
-  # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖。
+  # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
+  # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖,
+  # 沿用沙盒既有随机密钥用 FENGSHEN_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
   $env:FENGSHEN_SLICER_RUNTIME = 'test'
   if ([string]::IsNullOrWhiteSpace($env:CARDKEY_ADDR)) { $env:CARDKEY_ADDR = '127.0.0.1:18090' }
-  if ([string]::IsNullOrWhiteSpace($env:ADMIN_ROOT_PASSWORD)) { $env:ADMIN_ROOT_PASSWORD = 'qweasdzx' }
-  if ([string]::IsNullOrWhiteSpace($env:SESSION_KEY)) { $env:SESSION_KEY = 'fedcba9876543210fedcba9876543210' }
-  if ([string]::IsNullOrWhiteSpace($env:MASTER_KEY)) { $env:MASTER_KEY = '0123456789abcdef0123456789abcdef' }
   Push-Location $billingServerDir
   try {
     if ($BuildOnly) {
@@ -72,35 +68,6 @@ if ($runtimeEnvironment -eq 'test') {
 
 function Assert-Tool([string]$name, [string]$hint) {
   if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "未找到 $name。$hint" }
-}
-
-# 机密读取:环境变量 > 同区 SSM SecureString。ssmKey 为 SSM 参数名末段(小写连字符)。
-# 函数在 $awsBase 组装之后才被调用,直接引用脚本级 $awsBase。
-function Get-Secret([string]$name, [string]$ssmKey) {
-  $v = [Environment]::GetEnvironmentVariable($name)
-  if ($v) { return $v }
-  $v = & aws ssm get-parameter --name "$SsmPrefix/$ssmKey" --with-decryption `
-        --query 'Parameter.Value' --output text @awsBase 2>$null
-  if ($LASTEXITCODE -eq 0 -and $v -and $v.Trim() -ne 'None') { return $v.Trim() }
-  return $null
-}
-
-# 机密写回 SSM(SESSION_KEY 自动生成时)
-function Set-SecretSsm([string]$ssmKey, [string]$value) {
-  & aws ssm put-parameter --name "$SsmPrefix/$ssmKey" --value $value --type SecureString --overwrite @awsBase | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "写回 SSM $SsmPrefix/$ssmKey 失败(需要 ssm:PutParameter)" }
-}
-
-function Test-Key32([string]$k) {
-  if ([string]::IsNullOrEmpty($k)) { return $false }
-  try { if ([Convert]::FromBase64String($k).Length -eq 32) { return $true } } catch {}
-  return ($k.Length -eq 32)   # 32 字节原文
-}
-
-function New-Key32Base64 {
-  $b = New-Object byte[] 32
-  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-  return [Convert]::ToBase64String($b)
 }
 
 # --- 1. 交叉编译 arm64 bootstrap(billingserver 单函数)---
@@ -151,22 +118,10 @@ if ($Profile) { $awsBase += @('--profile', $Profile) }
 if ($First) {
   Assert-Tool 'sam' 'sam cli 缺失(choco install awssamcli)'
   $env:PYTHONUTF8 = '1'   # 中文 Windows 下强制 sam(Python)以 UTF-8 读取含中文注释的 template.yaml,否则报 gbk 解码错
-  $rootPw         = Get-Secret 'ADMIN_ROOT_PASSWORD' 'admin-root-password'
-  $sessionKey     = Get-Secret 'SESSION_KEY' 'session-key'
-  $masterKey      = Get-Secret 'MASTER_KEY' 'master-key'
-  if (-not $rootPw) { $rootPw = Read-Host 'AdminRootPassword (>=8 位,超级管理员 root 初始密码;首次登录后请改密;或用 ssm_seed.ps1 预先种入 SSM)' }
-  if (-not $masterKey) { $masterKey = Read-Host 'MasterKey (32 字节原文或 base64(32字节);务必离线备份;或用 ssm_seed.ps1 预先种入 SSM)' }
-  if (-not $sessionKey) {
-    $sessionKey = New-Key32Base64
-    Set-SecretSsm 'session-key' $sessionKey
-    Write-Host "!! SESSION_KEY 未配置,已自动生成并写回 SSM $SsmPrefix/session-key(轮换会使全部会话失效)。" -ForegroundColor Yellow
-  }
-  if ($rootPw.Length -lt 8) { throw 'AdminRootPassword 至少 8 位' }
-  if (-not (Test-Key32 $sessionKey)) { throw 'SessionKey 须为 32 字节原文或 base64(32字节)' }
-  if (-not (Test-Key32 $masterKey)) { throw 'MasterKey 须为 32 字节原文或 base64(32字节)' }
 
   Write-Host "== sam deploy(建/更新 redimo 单表 + 函数 + IAM 角色 + Function URL)→ $Region" -ForegroundColor Cyan
-  $overrides = @("AdminRootPassword=$rootPw", "SessionKey=$sessionKey", "MasterKey=$masterKey", "AdminWebOrigin=$AdminWebOrigin")
+  # 机密已内嵌在 prod profile,模板只剩 CORS 源一个参数。
+  $overrides = @("AdminWebOrigin=$AdminWebOrigin")
   $samArgs = @(
     'deploy',
     '--template-file', $templatePath,
@@ -177,6 +132,8 @@ if ($First) {
     '--no-fail-on-empty-changeset',
     '--parameter-overrides'
   ) + $overrides + $awsBase
+  # 旧 samconfig.toml 里若还留着 AdminRootPassword/SessionKey/MasterKey 覆盖,模板已无这些 Parameter,
+  # sam 会带上去被 CFN 拒;先删掉那几项再部署。
   if (Test-Path -LiteralPath $samconfig) { $samArgs += @('--config-file', $samconfig) }
   if ($PreviewChangeset) { $samArgs += '--no-execute-changeset' }
   & sam @samArgs
@@ -198,7 +155,7 @@ if ($First) {
         --query "Stacks[0].Outputs[?OutputKey=='FunctionUrl'].OutputValue" --output text
   Write-Host "== 部署完成。Function URL 入口: $url" -ForegroundColor Green
   Write-Host "   客户端 baseUrl 用此值(结尾斜杠可去):更新进 user_client(guard.go)与 admin_client(state.dart)默认地址后重建。" -ForegroundColor Green
-  Write-Host "   首次:用 root / 上面的初始密码登录 → 在「账号管理」建 admin 账号 → 各管理员用 admin 账号登录管业务。" -ForegroundColor Green
+  Write-Host "   首次:用 root / prod profile 里的 secrets.rootPassword 登录 → 在「账号管理」建 admin 账号 → 各管理员用 admin 账号登录管业务。" -ForegroundColor Green
   Write-Host "   root 只管账号,不碰业务;admin 只管业务,不能开账号。" -ForegroundColor Green
 } else {
   $targets = @(

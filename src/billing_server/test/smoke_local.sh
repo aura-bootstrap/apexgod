@@ -16,11 +16,10 @@ cd "$(dirname "$0")/.."
 # 换端口用 FENGSHEN_SLICER_DDB_ENDPOINT_URL 覆盖。
 export FENGSHEN_SLICER_RUNTIME=test
 export PYTHONUTF8=1
-# 会话签名密钥与主密钥:32 字节原文或 base64(见 DecodeKey)。本地固定值即可。
-export SESSION_KEY=${SESSION_KEY:-smoke-session-key-0123456789abcd}
-export MASTER_KEY=${MASTER_KEY:-0123456789abcdef0123456789abcdef}
-# root 初始密码(EnsureRoot 幂等种入;重复运行不覆盖,故须与首跑一致)。
-export ADMIN_ROOT_PASSWORD=${ADMIN_ROOT_PASSWORD:-fengshen_slicer}
+# 三密钥(会话签名/主密钥/root 初始密码)取自内嵌 test profile,不再走环境变量。
+# 沙盒要沿用既有 root 口令时设 FENGSHEN_SLICER_SECRETS_ROOTPASSWORD,本脚本登录用同一值;
+# 重复运行不覆盖已存在的 root(EnsureRoot 幂等),故须与首跑一致。
+ROOT_PW="${FENGSHEN_SLICER_SECRETS_ROOTPASSWORD:-qweasdzx}"
 # 端口可覆盖:本脚本自起 devlocal 并写库,验证时须能避开正在跑的沙盒实例。
 BASE="${CARDKEY_BASE_URL:-http://127.0.0.1:18090}"
 ADMIN_PW="Smoke-Admin-123"
@@ -69,7 +68,7 @@ trap 'kill $SRV 2>/dev/null || true; rm -f "$BIN"' EXIT
 # 就绪判据:root 能登录(EnsureRoot 在 ListenAndServe 前同步完成)
 R=""
 for i in $(seq 1 40); do
-  R="$(login root "$ADMIN_ROOT_PASSWORD" 2>/dev/null || true)"
+  R="$(login root "$ROOT_PW" 2>/dev/null || true)"
   if [ -n "$R" ] && echo "$R" | jget "d['ok']" 2>/dev/null | grep -q True; then break; fi
   sleep 0.3
 done

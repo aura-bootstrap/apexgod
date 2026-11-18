@@ -126,15 +126,20 @@ func TestMasterSealRoundTrip(t *testing.T) {
 }
 
 func TestDecodeKey(t *testing.T) {
-	if _, err := DecodeKey("MASTER_KEY", ""); err == nil {
+	if _, err := DecodeKey("secrets.masterKey", ""); err == nil {
 		t.Fatal("空应报错")
 	}
-	if _, err := DecodeKey("MASTER_KEY", "short"); err == nil {
+	if _, err := DecodeKey("secrets.masterKey", "short"); err == nil {
 		t.Fatal("长度错应报错")
 	}
-	k, err := DecodeKey("MASTER_KEY", "0123456789abcdef0123456789abcdef")
+	k, err := DecodeKey("secrets.masterKey", "0123456789abcdef0123456789abcdef")
 	if err != nil || len(k) != 32 {
 		t.Fatalf("原文 32 字节: %v", err)
+	}
+	// base64(32 字节) 形态:prod profile 内嵌的就是这一种。
+	b, err := DecodeKey("secrets.masterKey", base64.StdEncoding.EncodeToString(k))
+	if err != nil || string(b) != string(k) {
+		t.Fatalf("base64 形态: %v", err)
 	}
 }
 

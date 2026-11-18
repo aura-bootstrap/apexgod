@@ -73,8 +73,8 @@ func NormalizeCardKey(in string) (string, error) {
 	return raw[0:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16], nil
 }
 
-// DecodeKey 解析环境变量密钥:base64(解后须 32 字节)或 32 字节原样字符串。
-// name 为变量名,仅用于生成可读错误(MASTER_KEY / SESSION_KEY 共用)。
+// DecodeKey 解析 profile 里的密钥:base64(解后须 32 字节)或 32 字节原样字符串。
+// name 为配置键名,仅用于生成可读错误(secrets.masterKey / secrets.sessionKey 共用)。
 func DecodeKey(name, s string) ([]byte, error) {
 	if s == "" {
 		return nil, fmt.Errorf("%s 未配置", name)

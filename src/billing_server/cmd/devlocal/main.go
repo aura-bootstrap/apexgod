@@ -20,10 +20,11 @@ import (
 )
 
 func main() {
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv(runtime.EnvironmentVariable)), "test") {
+	runtimeName := strings.ToLower(strings.TrimSpace(os.Getenv(runtime.EnvironmentVariable)))
+	if runtimeName != "test" {
 		log.Fatalf("devlocal 仅允许 %s=test", runtime.EnvironmentVariable)
 	}
-	srv, err := core.NewServerFromEnv(context.Background())
+	srv, err := core.NewServer(context.Background())
 	if err != nil {
 		log.Fatalf("init: %v", err)
 	}
@@ -35,7 +36,7 @@ func main() {
 		Addr: addr, Handler: localHandler(srv), ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("devlocal 监听 %s (runtime=%s endpoint=%s table=%s)", addr,
-		runtime.EnvironmentVariable, aws.ToString(srv.DB.Options().BaseEndpoint), srv.TableRedimo)
+		runtimeName, aws.ToString(srv.DB.Options().BaseEndpoint), srv.TableRedimo)
 	log.Fatal(server.ListenAndServe())
 }
 

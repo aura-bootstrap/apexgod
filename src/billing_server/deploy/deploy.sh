@@ -4,10 +4,9 @@
 # 注意:Windows 日常部署以 installer\billing_server\deploy.ps1 为准;本脚本供类 Unix 环境使用。
 #
 #   日常更新:  ./deploy/deploy.sh
-#   首次部署:  ./deploy/deploy.sh --first   (机密从同区 SSM SecureString /fengshen-cardkey/* 读取,
-#                                           三项齐全则免交互 sam deploy;否则回退 --guided)
+#   首次部署:  ./deploy/deploy.sh --first   (机密已内嵌在 prod profile,免交互 sam deploy)
 #
-# 前置:aws cli 已配置有 Lambda/DynamoDB/CFN 权限的凭证;首次另需 sam cli 与 ssm:GetParameter。
+# 前置:aws cli 已配置有 Lambda/DynamoDB/CFN 权限的凭证;首次另需 sam cli。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,14 +14,12 @@ runtime=${FENGSHEN_SLICER_RUNTIME:-prod}
 runtime=${runtime,,}
 case "$runtime" in
   test)
-    # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名默认取内嵌 test profile,
-    # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖。
+    # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
+    # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖,
+    # 沿用沙盒既有随机密钥用 FENGSHEN_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
     export FENGSHEN_SLICER_RUNTIME=test
     : "${CARDKEY_ADDR:=127.0.0.1:18090}"
-    : "${ADMIN_ROOT_PASSWORD:=qweasdzx}"
-    : "${SESSION_KEY:=fedcba9876543210fedcba9876543210}"
-    : "${MASTER_KEY:=0123456789abcdef0123456789abcdef}"
-    export CARDKEY_ADDR ADMIN_ROOT_PASSWORD SESSION_KEY MASTER_KEY
+    export CARDKEY_ADDR
     go run ./cmd/mktables
     go run ./cmd/backfillcardindex --apply
     exec go run ./cmd/devlocal
@@ -33,16 +30,8 @@ esac
 
 FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
 REGION=${AWS_REGION:-ap-east-1}
-SSM_PREFIX=${CARDKEY_SSM_PREFIX:-/fengshen-cardkey}
 
 say() { echo "== $*"; }
-
-# 同区 SSM SecureString 读取(失败/不存在时输出空)
-# MSYS_NO_PATHCONV:Git Bash 会把 /fengshen-cardkey/x 误转成 Windows 路径导致 ParameterNotFound
-ssm_get() {
-  MSYS_NO_PATHCONV=1 aws ssm get-parameter --name "$SSM_PREFIX/$1" --with-decryption --region "$REGION" \
-    --query 'Parameter.Value' --output text 2>/dev/null | grep -v '^None$' || true
-}
 
 say "交叉编译 GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
 mkdir -p dist
@@ -61,22 +50,10 @@ EOF
 
 if [ "${1:-}" = "--first" ]; then
   say "首次部署(模板 deploy/template.yaml,区=$REGION)"
-  # 机密优先级:环境变量 > SSM;三项齐全则免交互,否则回退 --guided 手工输入
-  root_pw=${ADMIN_ROOT_PASSWORD:-$(ssm_get admin-root-password)}
-  session_key=${SESSION_KEY:-$(ssm_get session-key)}
-  master_key=${MASTER_KEY:-$(ssm_get master-key)}
-  if [ -n "$root_pw" ] && [ -n "$session_key" ] && [ -n "$master_key" ]; then
-    say "机密已从 SSM($SSM_PREFIX)读取,免交互 sam deploy"
-    overrides=("AdminRootPassword=$root_pw" "SessionKey=$session_key" "MasterKey=$master_key")
-    sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
-      --capabilities CAPABILITY_IAM --region "$REGION" \
-      --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset \
-      --parameter-overrides "${overrides[@]}"
-  else
-    say "SSM 机密不全(先用 ssm_seed.ps1 种入),回退 sam deploy --guided"
-    sam deploy --guided --template deploy/template.yaml --stack-name fengshen-cardkey \
-      --capabilities CAPABILITY_IAM --region "$REGION"
-  fi
+  # 机密已内嵌在 prod profile,模板只剩 AdminWebOrigin(默认 *),无需 --parameter-overrides。
+  sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
+    --capabilities CAPABILITY_IAM --region "$REGION" \
+    --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset
   say "部署后核验:redimo 表 TTL 须为 ENABLED"
   ttl=$(aws dynamodb describe-time-to-live --table-name redimo --region "$REGION" \
         --query 'TimeToLiveDescription.[AttributeName,TimeToLiveStatus]' --output text)

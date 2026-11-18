@@ -40,7 +40,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$BaseUrl,
   [string]$Username = 'root',
-  [string]$Password = $env:ADMIN_ROOT_PASSWORD,
+  [string]$Password = '',
   [ValidateSet('v2', 'v3')][string]$Track = 'v2',
   [string]$VersionsFile = '',
   [string[]]$Versions = @(),
@@ -163,7 +163,7 @@ function Assert-ApiOk {
 $BaseUrl = $BaseUrl.TrimEnd('/')
 if ($BaseUrl -notmatch '^https?://') { throw "BaseUrl 须为 http(s) 地址: $BaseUrl" }
 if ([string]::IsNullOrWhiteSpace($Password)) {
-  throw '缺管理员口令:给 -Password 或设 ADMIN_ROOT_PASSWORD 环境变量'
+  throw '缺管理员口令:给 -Password(线上 root 口令见 internal/runtime/config/runtime/prod/secrets.yaml)'
 }
 $Locks = @(Expand-ArgList -Items $Locks)
 $Versions = @(Expand-ArgList -Items $Versions)

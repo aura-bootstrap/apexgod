@@ -32,7 +32,7 @@ release/
 warehouse/*
 !warehouse/.gitkeep
 
-# 生产机密已迁 SSM(见 installer/billing_server/README.md);防本地遗留文件被误提交
+# 生产机密已内嵌 runtime profile(见 installer/billing_server/README.md);防本地遗留文件被误提交
 installer/billing_server/deploy.env
 
 .qoder/

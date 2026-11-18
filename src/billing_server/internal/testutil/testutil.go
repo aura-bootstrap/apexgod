@@ -42,7 +42,7 @@ func LocalDB(t *testing.T, options ...func(*middleware.Stack) error) (*dynamodb.
 	return dynamodb.NewFromConfig(cfg), profile
 }
 
-// NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + 测试密钥。
+// NewServer 建测试 Server:唯一表名(并行测试隔离)+ 固定时钟 + profile 密钥。
 func NewServer(t *testing.T) *core.Server {
 	t.Helper()
 	return NewServerWithAPIOptions(t)
@@ -50,12 +50,20 @@ func NewServer(t *testing.T) *core.Server {
 
 func NewServerWithAPIOptions(t *testing.T, options ...func(*middleware.Stack) error) *core.Server {
 	t.Helper()
-	db, _ := LocalDB(t, options...)
+	db, profile := LocalDB(t, options...)
+	masterKey, err := core.DecodeKey("secrets.masterKey", profile.MasterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionKey, err := core.DecodeKey("secrets.sessionKey", profile.SessionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	suffix := time.Now().UnixNano()
 	s := &core.Server{
-		SessionKey: []byte("fedcba9876543210fedcba9876543210"),
-		MasterKey:  []byte("0123456789abcdef0123456789abcdef"),
+		SessionKey: sessionKey,
+		MasterKey:  masterKey,
 		Now:        time.Now,
 	}
 	s.AttachStore(db, TableRedimo+"_"+itoa(suffix))

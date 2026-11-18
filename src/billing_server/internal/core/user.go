@@ -42,7 +42,7 @@ func (s *Server) getUser(ctx context.Context, username string) (*User, error) {
 	return s.store.getUser(ctx, username)
 }
 
-// EnsureRoot 部署期幂等种入超级管理员:env ADMIN_ROOT_PASSWORD 非空且 root 不存在则建。
+// EnsureRoot 部署期幂等种入超级管理员:profile 的 secrets.rootPassword 非空且 root 不存在则建。
 // 已存在则跳过(不覆盖密码,避免每次部署重置 root 口令)。恢复手段:删 root 行后重部署。
 func (s *Server) EnsureRoot(ctx context.Context) error {
 	if s.RootPassword == "" {
