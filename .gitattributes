@@ -3,9 +3,9 @@
 src/admin_client/windows/flutter/generated_plugin_registrant.cc -text
 src/admin_client/windows/flutter/generated_plugin_registrant.h -text
 src/admin_client/windows/flutter/generated_plugins.cmake -text
-src/dev_client/frontend/windows/flutter/generated_plugin_registrant.cc -text
-src/dev_client/frontend/windows/flutter/generated_plugin_registrant.h -text
-src/dev_client/frontend/windows/flutter/generated_plugins.cmake -text
-src/user_client/frontend/windows/flutter/generated_plugin_registrant.cc -text
-src/user_client/frontend/windows/flutter/generated_plugin_registrant.h -text
-src/user_client/frontend/windows/flutter/generated_plugins.cmake -text
+src/dev_client/windows/flutter/generated_plugin_registrant.cc -text
+src/dev_client/windows/flutter/generated_plugin_registrant.h -text
+src/dev_client/windows/flutter/generated_plugins.cmake -text
+src/user_client/windows/flutter/generated_plugin_registrant.cc -text
+src/user_client/windows/flutter/generated_plugin_registrant.h -text
+src/user_client/windows/flutter/generated_plugins.cmake -text

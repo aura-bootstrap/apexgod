@@ -557,13 +557,13 @@ function Update-PartManifest {
 
 function Get-VersionFixturePaths {
   return @(
-    'src/user_client/frontend/pubspec.yaml',
-    'src/user_client/frontend/lib/modes/ai/app_shell.dart',
-    'src/user_client/frontend/lib/modes/traditional/app_shell.dart',
+    'src/user_client/pubspec.yaml',
+    'src/user_client/lib/modes/ai/app_shell.dart',
+    'src/user_client/lib/modes/traditional/app_shell.dart',
     'installer/user_client/setup.iss',
-    'src/dev_client/frontend/pubspec.yaml',
-    'src/dev_client/frontend/lib/modes/ai/app_shell.dart',
-    'src/dev_client/frontend/lib/modes/traditional/app_shell.dart',
+    'src/dev_client/pubspec.yaml',
+    'src/dev_client/lib/modes/ai/app_shell.dart',
+    'src/dev_client/lib/modes/traditional/app_shell.dart',
     'installer/dev_client/setup.iss',
     'src/admin_client/pubspec.yaml',
     'src/admin_client/lib/main.dart',
@@ -711,13 +711,13 @@ Invoke-Test 'sync repairs all projections and writes UTF-8 without BOM' {
 Invoke-Test 'version drift is rejected in every one of eleven projections' {
   $fixture = New-VersionFixture
   $cases = @(
-    @('src/user_client/frontend/pubspec.yaml', '3.0.0+1', '3.0.1+1'),
-    @('src/user_client/frontend/lib/modes/ai/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
-    @('src/user_client/frontend/lib/modes/traditional/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
+    @('src/user_client/pubspec.yaml', '3.0.0+1', '3.0.1+1'),
+    @('src/user_client/lib/modes/ai/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
+    @('src/user_client/lib/modes/traditional/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
     @('installer/user_client/setup.iss', '#define MyAppVersion "3.0.0"', '#define MyAppVersion "3.0.1"'),
-    @('src/dev_client/frontend/pubspec.yaml', '3.0.0+1', '3.0.1+1'),
-    @('src/dev_client/frontend/lib/modes/ai/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
-    @('src/dev_client/frontend/lib/modes/traditional/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
+    @('src/dev_client/pubspec.yaml', '3.0.0+1', '3.0.1+1'),
+    @('src/dev_client/lib/modes/ai/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
+    @('src/dev_client/lib/modes/traditional/app_shell.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
     @('installer/dev_client/setup.iss', '#define MyAppVersion "3.0.0"', '#define MyAppVersion "3.0.1"'),
     @('src/admin_client/pubspec.yaml', '3.0.0+1', '3.0.1+1'),
     @('src/admin_client/lib/main.dart', "const kAppVersion = '3.0.0';", "const kAppVersion = '3.0.1';"),
@@ -736,8 +736,8 @@ Invoke-Test 'version drift is rejected in every one of eleven projections' {
 Invoke-Test 'build drift is rejected in pubspec and Inno projections' {
   $fixture = New-VersionFixture
   $paths = @(
-    'src/user_client/frontend/pubspec.yaml',
-    'src/dev_client/frontend/pubspec.yaml',
+    'src/user_client/pubspec.yaml',
+    'src/dev_client/pubspec.yaml',
     'src/admin_client/pubspec.yaml'
   )
   foreach ($relative in $paths) {
@@ -894,12 +894,12 @@ Invoke-Test 'Flutter generated Windows files are exempt from EOL conversion' {
     'src/admin_client/windows/flutter/generated_plugin_registrant.cc',
     'src/admin_client/windows/flutter/generated_plugin_registrant.h',
     'src/admin_client/windows/flutter/generated_plugins.cmake',
-    'src/dev_client/frontend/windows/flutter/generated_plugin_registrant.cc',
-    'src/dev_client/frontend/windows/flutter/generated_plugin_registrant.h',
-    'src/dev_client/frontend/windows/flutter/generated_plugins.cmake',
-    'src/user_client/frontend/windows/flutter/generated_plugin_registrant.cc',
-    'src/user_client/frontend/windows/flutter/generated_plugin_registrant.h',
-    'src/user_client/frontend/windows/flutter/generated_plugins.cmake'
+    'src/dev_client/windows/flutter/generated_plugin_registrant.cc',
+    'src/dev_client/windows/flutter/generated_plugin_registrant.h',
+    'src/dev_client/windows/flutter/generated_plugins.cmake',
+    'src/user_client/windows/flutter/generated_plugin_registrant.cc',
+    'src/user_client/windows/flutter/generated_plugin_registrant.h',
+    'src/user_client/windows/flutter/generated_plugins.cmake'
   )
   foreach ($relative in $paths) {
     $lines = @(git -C $script:RepoRoot check-attr text -- $relative)
@@ -1012,7 +1012,7 @@ Invoke-Test 'mount generator names preserve internal identities and install dire
     Assert-True ($setup.Contains("DefaultDirName={localappdata}\Programs\$($case.InstallDir)")) "$channel install directory changed."
     Assert-True (-not $setup.Contains('峰神引擎-切片生成器')) "$channel old installer name remains."
 
-    $frontend = if ($channel -eq 'admin') { 'src/admin_client' } else { "src/${channel}_client/frontend" }
+    $frontend = if ($channel -eq 'admin') { 'src/admin_client' } else { "src/${channel}_client" }
     $runner = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "$frontend/windows/runner/Runner.rc"))
     Assert-True ($runner.Contains("VALUE `"ProductName`", `"挂载生成器($($case.Edition))`"")) "$runner product name."
     Assert-True ($runner.Contains("VALUE `"FileDescription`", `"挂载生成器($($case.Edition))`"")) "$runner file description."
@@ -1030,8 +1030,8 @@ Invoke-Test 'mount generator names preserve internal identities and install dire
 
 Invoke-Test 'standard window sizes match the ModelSurge reference at both startup layers' {
   $cases = @(
-    @{ Channel = 'user'; Frontend = 'src/user_client/frontend'; Entry = 'lib/main.dart' },
-    @{ Channel = 'dev'; Frontend = 'src/dev_client/frontend'; Entry = 'lib/main.dart' },
+    @{ Channel = 'user'; Frontend = 'src/user_client'; Entry = 'lib/main.dart' },
+    @{ Channel = 'dev'; Frontend = 'src/dev_client'; Entry = 'lib/main.dart' },
     @{ Channel = 'admin'; Frontend = 'src/admin_client'; Entry = 'lib/window_frame_io.dart' }
   )
   foreach ($case in $cases) {
@@ -1051,7 +1051,7 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
   $definitions = @(Get-ChannelDefinitions -Root $script:RepoRoot -WorkRoot $workRoot -PartsRoot $partsRoot -Version $truth.Version -Build $truth.Build)
   foreach ($channel in @('user', 'dev')) {
     $definition = @($definitions | Where-Object { $_.Channel -ceq $channel })[0]
-    Assert-Equal (Join-Path $script:RepoRoot "src/${channel}_client/frontend") $definition.FrontendDir "$channel unified frontend."
+    Assert-Equal (Join-Path $script:RepoRoot "src/${channel}_client") $definition.FrontendDir "$channel unified frontend."
     Assert-Equal (Join-Path $script:RepoRoot 'src/engine') $definition.BackendDir "$channel unified backend."
     Assert-True $definition.IncludeEngine "$channel must include the unified engine."
     Assert-True (-not ($definition.PSObject.Properties.Name -contains 'IncludeV2')) "$channel must not define a second track."

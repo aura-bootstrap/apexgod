@@ -12,7 +12,7 @@ import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
 /// - title/scrolling_text font_file:admin dropdown+预植字体清单 / dev fontfile(本机字体选择);
 /// - hint 文案:admin 服务端语境 vs dev 本机语境,不参与比对。
 void main() {
-  final adminSrc = _readRepoFile('../../admin_client/lib/config_def.dart');
+  final adminSrc = _readRepoFile('../admin_client/lib/config_def.dart');
   final devSrc = _readRepoFile('lib/modes/traditional/models.dart');
 
   test('admin 键集是 dev 子集,dev 仅多 versions_per_process', () {
@@ -74,7 +74,7 @@ void main() {
   });
 
   test('高光 38 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
-    final src = _readRepoFile('../../admin_client/lib/highlight_params.dart');
+    final src = _readRepoFile('../admin_client/lib/highlight_params.dart');
     final adminDefaults = _parseNumMap(src, 'highlightAnalysisDefaults');
     final adminExtended = _parseStringList(src, 'highlightExtendedConfigKeys');
     final adminExport = _parseNumMap(src, 'highlightExportDefaults');
@@ -120,14 +120,14 @@ void main() {
     for (final rel in shared) {
       final devBytes = File('lib/$rel').readAsBytesSync();
       final userBytes =
-          File('../../user_client/frontend/lib/$rel').readAsBytesSync();
+          File('../user_client/lib/$rel').readAsBytesSync();
       expect(devBytes, userBytes, reason: '$rel 共用段漂移(须 cp 同步)');
     }
   });
 
   test('生成策略六键覆盖 admin 四区块策略路径', () {
     final adminPolicy =
-        _readRepoFile('../../admin_client/lib/pages/v3_generation_config.dart');
+        _readRepoFile('../admin_client/lib/pages/v3_generation_config.dart');
     for (final path in const [
       'server.allowed_resolutions',
       'server.duration_seconds',
@@ -174,7 +174,7 @@ void main() {
     ];
     final devClient = _readRepoFile('lib/modes/traditional/engine_client.dart');
     final userClient = _readRepoFile(
-        '../../user_client/frontend/lib/modes/traditional/engine_client.dart');
+        '../user_client/lib/modes/traditional/engine_client.dart');
     final dev = _parseCreateTask(devClient);
     final user = _parseCreateTask(userClient);
     expect(dev.params, user.params, reason: 'createTask 命名参数集漂移');
@@ -191,7 +191,7 @@ void main() {
     final devWizard =
         _readRepoFile('lib/modes/traditional/widgets/task_wizard_dialog.dart');
     final userWizard = _readRepoFile(
-        '../../user_client/frontend/lib/modes/traditional/widgets/task_wizard_dialog.dart');
+        '../user_client/lib/modes/traditional/widgets/task_wizard_dialog.dart');
     final devFields = _wizardResultFields(devWizard);
     expect(devFields, _wizardResultFields(userWizard),
         reason: 'TaskWizardResult 字段集漂移');
@@ -208,9 +208,9 @@ void main() {
   });
 
   test('导出策略模型键集与 Go 契约逐字一致,dev/user 共用段同源', () {
-    final goPolicy = _readRepoFile('../../engine/highlight/domain/export_policy.go');
+    final goPolicy = _readRepoFile('../engine/highlight/domain/export_policy.go');
     final goFrozen =
-        _readRepoFile('../../engine/highlight/domain/center_execution.go');
+        _readRepoFile('../engine/highlight/domain/center_execution.go');
     final model =
         _readRepoFile('lib/modes/traditional/highlight_export_models.dart');
 
@@ -233,7 +233,7 @@ void main() {
     expect(model.contains('seconds < 3 || seconds > 60'), isTrue);
 
     final userModel = _readRepoFile(
-        '../../user_client/frontend/lib/modes/traditional/highlight_export_models.dart');
+        '../user_client/lib/modes/traditional/highlight_export_models.dart');
     expect(model, userModel, reason: '导出策略模型共用段漂移(须 cp 同步)');
     expect(model.contains('void validateHighlightCreateRoute('), isTrue);
   });
@@ -241,8 +241,8 @@ void main() {
   test('配置 base_version 乐观锁路径 dev↔admin 双端覆盖', () {
     final devClient = _readRepoFile('lib/modes/traditional/engine_client.dart');
     final devState = _readRepoFile('lib/modes/traditional/app_state.dart');
-    final adminApi = _readRepoFile('../../admin_client/lib/api.dart');
-    final goApi = _readRepoFile('../../engine/internal/devapp/v2_api.go');
+    final adminApi = _readRepoFile('../admin_client/lib/api.dart');
+    final goApi = _readRepoFile('../engine/internal/devapp/v2_api.go');
 
     // dev:查询参数通道(配置 PUT);admin:请求体通道(参数库/模板)。两条通道
     // 语义同构——基线不一致即拒写并回传当前态,不得静默覆盖。
@@ -348,7 +348,7 @@ Set<String> _goJsonTags(String src, String typeName) {
       .toSet();
 }
 
-/// flutter test 工作目录为包根(src/dev_client/frontend),相对路径直达仓库内文件。
+/// flutter test 工作目录为包根(src/dev_client),相对路径直达仓库内文件。
 String _readRepoFile(String relative) {
   final file = File(relative);
   if (!file.existsSync()) {

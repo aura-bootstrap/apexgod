@@ -67,9 +67,9 @@ function Get-ComponentMatrix {
     [pscustomobject]@{
       Channel = 'user'
       Components = @(Get-ChannelComponents -Channel 'user')
-      FrontendDir = Join-Path $repo 'src/user_client/frontend'
+      FrontendDir = Join-Path $repo 'src/user_client'
       BackendDir = Join-Path $repo 'src/engine'
-      FlutterReleaseDir = Join-Path $repo 'src/user_client/frontend/build/windows/x64/runner/Release'
+      FlutterReleaseDir = Join-Path $repo 'src/user_client/build/windows/x64/runner/Release'
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
       InternalFlavor = $false
@@ -82,9 +82,9 @@ function Get-ComponentMatrix {
     [pscustomobject]@{
       Channel = 'dev'
       Components = @(Get-ChannelComponents -Channel 'dev')
-      FrontendDir = Join-Path $repo 'src/dev_client/frontend'
+      FrontendDir = Join-Path $repo 'src/dev_client'
       BackendDir = Join-Path $repo 'src/engine'
-      FlutterReleaseDir = Join-Path $repo 'src/dev_client/frontend/build/windows/x64/runner/Release'
+      FlutterReleaseDir = Join-Path $repo 'src/dev_client/build/windows/x64/runner/Release'
       SourceUiName = 'fengshen_ui.exe'
       DeployedUiName = 'fengshen-slicer-ui.exe'
       InternalFlavor = $true

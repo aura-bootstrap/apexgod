@@ -1,6 +1,6 @@
 // 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。
 // 不做强类型镜像,保证与 internal/config 格式零偏差(round-trip 无损)。
-// 本文件为 dev_client/frontend/lib/models.dart 配置定义段的独立副本
+// 本文件为 dev_client/lib/models.dart 配置定义段的独立副本
 // (config-zone-dual-view T1):管理端配置区表单页与内部版共用同一字段表语义。
 
 Object? getPath(Map<String, dynamic> cfg, String path) {

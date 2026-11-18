@@ -20,7 +20,7 @@ E:/projects/
 
 ```powershell
 $env:FENGSHEN_FUSION_RESOURCE_DIR = 'D:\素材库\template_fusion'
-# 在用户版或开发版的 frontend 目录中执行构建。
+# 在 src/user_client 或 src/dev_client 包根目录中执行构建。
 flutter build windows --release
 ```
 

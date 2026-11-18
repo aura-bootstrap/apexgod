@@ -7,7 +7,7 @@ import 'color_swatch.dart';
 
 /// 字段控件族:全部控件改动经 onChanged(key, value) 上报(字符串/数字/列表原样回写 JSON)。
 /// 颜色一律经 context.tokens 取(明暗主题自适应)。
-/// 本文件为 dev_client/frontend/lib/widgets/param_field.dart 的独立副本
+/// 本文件为 dev_client/lib/widgets/param_field.dart 的独立副本
 /// (config-zone-dual-view T1)。
 
 String _fmtNum(double v) {

@@ -36,7 +36,7 @@ SolidCompression=yes
 DiskSpanning=yes
 DiskSliceSize=2000000000
 WizardStyle=modern
-SetupIconFile=src\user_client\frontend\windows\runner\resources\app_icon.ico
+SetupIconFile=src\user_client\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ; 源目录:发布包 release\user_client\(相对本脚本所在 installer\user_client\ 目录上溯两级到仓根)
 SourceDir=..\..
