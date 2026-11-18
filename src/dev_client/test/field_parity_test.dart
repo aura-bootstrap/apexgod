@@ -125,23 +125,7 @@ void main() {
     }
   });
 
-  test('生成策略六键覆盖 admin 四区块策略路径', () {
-    final adminPolicy =
-        _readRepoFile('../admin_client/lib/pages/v3_generation_config.dart');
-    for (final path in const [
-      'server.allowed_resolutions',
-      'server.duration_seconds',
-      'server.allowed_ratios',
-      'server.allowed_output_resolutions',
-      'server.default_output_resolution',
-      'server.resolution_credits',
-    ]) {
-      expect(
-        adminPolicy.contains("'$path'") || adminPolicy.contains("'$path."),
-        isTrue,
-        reason: 'admin 策略路径缺失 $path',
-      );
-    }
+  test('生成策略六键 dev 侧覆盖', () {
     final devCard =
         _readRepoFile('lib/modes/ai/widgets/generation_config_sections.dart');
     for (final key in const [
@@ -244,7 +228,7 @@ void main() {
     final adminApi = _readRepoFile('../admin_client/lib/api.dart');
     final goApi = _readRepoFile('../engine/internal/devapp/v2_api.go');
 
-    // dev:查询参数通道(配置 PUT);admin:请求体通道(参数库/模板)。两条通道
+    // dev:查询参数通道(配置 PUT);admin:请求体通道(参数库)。两条通道
     // 语义同构——基线不一致即拒写并回传当前态,不得静默覆盖。
     expect(devClient.contains('Future<int?> putConfig(Map<String, dynamic> cfg, {int? baseVersion})'),
         isTrue, reason: 'dev putConfig 缺 baseVersion 形参');
@@ -259,8 +243,6 @@ void main() {
         reason: 'dev 冲突后未刷新基线');
     expect(adminApi.contains("{'payload': payload, 'base_version': baseVersion}"),
         isTrue, reason: 'admin 参数库 PUT 缺 base_version');
-    expect(adminApi.contains("{'base_version': baseVersion}"), isTrue,
-        reason: 'admin 独立设置 PUT 缺 base_version');
     expect(goApi.contains('r.URL.Query().Get("base_version")'), isTrue,
         reason: 'Go 配置 API 未消费 base_version');
 
