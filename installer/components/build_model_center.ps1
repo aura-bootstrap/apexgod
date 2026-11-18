@@ -47,7 +47,10 @@ try {
   if ($dirty.Count -gt 0) { throw "Center repository has uncommitted changes; release evidence requires a clean tree." }
 
   # --- Official center build (its own test/vet gates run inside) -------------
-  $officialOut = Join-Path $outputRoot 'official-build'
+  # The official gate only accepts outputs under <center>/build or outside the
+  # repo, and its relative-path probe misjudges cross-drive paths (TEMP on C:
+  # vs the center repo on W:), so build inside the center's ignored build/.
+  $officialOut = Join-Path $CenterRepo ('build\slicer-' + $Channel + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   $officialScript = Join-Path $CenterRepo 'external\model-center\build.ps1'
   Write-Output "Running official center build: $officialScript -> $officialOut"
   Invoke-NativeComponent -FilePath 'powershell.exe' -WorkingDirectory $CenterRepo -Arguments @(
