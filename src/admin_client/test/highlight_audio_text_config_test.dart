@@ -17,47 +17,41 @@ import 'package:fengshen_admin_client/theme.dart';
 
 import 'highlight_domain_fixture.dart';
 
-/// 高光已并入传统轨道 params：这里只桩统一 params 路由，不再有高光专用读写。
+/// 高光已并入统一 params：这里只桩统一 params 路由，不再有高光专用读写。
 class HighlightParamsApi extends AdminApi {
   HighlightParamsApi() : super('', '');
 
-  final values = <ConfigTrack, (int, String)>{
-    ConfigTrack.v2: (0, '{}'),
-    ConfigTrack.v3: (0, '{}'),
-  };
+  (int, String) value = (0, '{}');
   Completer<ParamsSnapshot>? nextLoad;
   Object? putError;
   int loadCalls = 0;
   final putRequests =
-      <({ConfigTrack track, Map<String, dynamic> payload, int baseVersion})>[];
+      <({Map<String, dynamic> payload, int baseVersion})>[];
 
   @override
-  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
+  Future<ParamsSnapshot> params() async {
     loadCalls++;
     final pending = nextLoad;
-    if (pending != null && track == ConfigTrack.v2) {
+    if (pending != null) {
       nextLoad = null;
       return pending.future;
     }
-    final value = values[track]!;
     return ParamsSnapshot(value.$1, value.$2);
   }
 
   @override
   Future<int> putParams(
     Map<String, dynamic> payload, {
-    required ConfigTrack track,
     required int baseVersion,
   }) async {
     putRequests.add((
-      track: track,
       payload: jsonDecode(jsonEncode(payload)) as Map<String, dynamic>,
       baseVersion: baseVersion,
     ));
     final error = putError;
     if (error != null) throw error;
-    final next = values[track]!.$1 + 1;
-    values[track] = (next, jsonEncode(payload));
+    final next = value.$1 + 1;
+    value = (next, jsonEncode(payload));
     return next;
   }
 
@@ -203,7 +197,7 @@ void main() {
           reason: key);
     }
 
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       6,
       jsonEncode({
         'marker': 'traditional-untouched',
@@ -225,7 +219,7 @@ void main() {
 
   testWidgets('流式参数恒显，零值可保存且非法值由服务端拒绝', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       3,
       jsonEncode({'highlight': highlightDomainFixture()}),
     );
@@ -248,7 +242,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
-    expect(api.putRequests.single.track, ConfigTrack.v2);
     expect(api.putRequests.single.baseVersion, 3);
     final zeros = api.putRequests.single.payload;
     // 界面不编辑身份字段，但 payload 必须继续携带它们(协议与 ConfigRef 哈希依赖)。
@@ -290,7 +283,7 @@ void main() {
 
   testWidgets('legacy 域只读，显式新建音频文本版本仍走统一自动保存', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       7,
       jsonEncode({
         'marker': 'legacy-master',
@@ -332,7 +325,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
-    expect(api.putRequests.single.track, ConfigTrack.v2);
     expect(api.putRequests.single.baseVersion, 7);
     final payload = api.putRequests.single.payload;
     expect(payload['marker'], 'legacy-master');
@@ -427,9 +419,9 @@ void main() {
       expect(firstEncoded, isNot(contains(forbidden)), reason: forbidden);
     }
 
-    final firstHistory = await api.paramsHistory(track: ConfigTrack.v2);
+    final firstHistory = await api.paramsHistory();
     expect(firstHistory.map((entry) => entry.version), [4]);
-    final firstDetail = await api.paramsHistoryDetail(4, track: ConfigTrack.v2);
+    final firstDetail = await api.paramsHistoryDetail(4);
     expect(firstDetail.version, 4);
     expect(firstDetail.payload, firstPayload);
 
@@ -439,10 +431,10 @@ void main() {
     expect(billing.puts, hasLength(2));
     expect(billing.puts.last.baseVersion, 4);
 
-    final history = await api.paramsHistory(track: ConfigTrack.v2);
+    final history = await api.paramsHistory();
     expect(history.map((entry) => entry.version), [5, 4]);
-    final secondDetail = await api.paramsHistoryDetail(5, track: ConfigTrack.v2);
-    final unchangedFirst = await api.paramsHistoryDetail(4, track: ConfigTrack.v2);
+    final secondDetail = await api.paramsHistoryDetail(5);
+    final unchangedFirst = await api.paramsHistoryDetail(4);
     expect(
       getPath(secondDetail.payload, highlightAnalysisPath('statement_pause_sec')),
       0.95,
@@ -464,13 +456,13 @@ void main() {
         reason: path,
       );
     }
-    expect(billing.tracks.every((track) => track == 'v2'), isTrue);
+    expect(billing.tracks, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('已存批处理档：无分析链卡，流式分组与每集最多候选数恒显', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       2,
       jsonEncode({
         // 历史批处理档：界面不再提供换链入口，收敛由服务端保存路径承担。
@@ -550,8 +542,7 @@ void main() {
       'enabled': true,
     };
     await expectLater(
-      api.putParams(withLocalVision,
-          track: ConfigTrack.v2, baseVersion: baseVersion),
+      api.putParams(withLocalVision, baseVersion: baseVersion),
       throwsA(isA<ApiException>()
           .having((e) => e.status, 'status', 400)
           .having((e) => e.message, 'message', contains('local_vision'))),
@@ -564,7 +555,7 @@ void main() {
       'vision_enabled': true,
     };
     await expectLater(
-      api.putParams(withScoring, track: ConfigTrack.v2, baseVersion: baseVersion),
+      api.putParams(withScoring, baseVersion: baseVersion),
       throwsA(isA<ApiException>()
           .having((e) => e.status, 'status', 400)
           .having((e) => e.message, 'message', contains('scoring'))),
@@ -574,7 +565,7 @@ void main() {
     final withDevice = _copy(state.paramsV2.data);
     setPath(withDevice, 'dedup.audio_timbre.stem_separation.device', 'cuda');
     await expectLater(
-      api.putParams(withDevice, track: ConfigTrack.v2, baseVersion: baseVersion),
+      api.putParams(withDevice, baseVersion: baseVersion),
       throwsA(isA<ApiException>()
           .having((e) => e.status, 'status', 400)
           .having((e) => e.message, 'message', contains('device'))),
@@ -584,7 +575,7 @@ void main() {
 
     // 默认档自身（无任何模型直连字段）合法可保存。
     final savedVersion = await api.putParams(_copy(state.paramsV2.data),
-        track: ConfigTrack.v2, baseVersion: baseVersion);
+        baseVersion: baseVersion);
     expect(savedVersion, baseVersion + 1);
     expect(billing.version, baseVersion + 1);
   });
@@ -592,7 +583,7 @@ void main() {
   testWidgets('评分选择开关：缺项即关闭，开启随统一自动保存下发', (tester) async {
     const switchKey = Key('highlight-field-scoring_selection_disabled');
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       4,
       jsonEncode({'highlight': highlightDomainFixture()}),
     );
@@ -635,7 +626,7 @@ void main() {
     expect(state.paramsV2.savePhase, SavePhase.saved);
 
     // 远端接管回读 true 后开关跟着亮。
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       6,
       jsonEncode({
         'highlight': highlightDomainFixture(

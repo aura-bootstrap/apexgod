@@ -89,7 +89,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Future<void> _loadHist() async {
     if (!widget.state.loggedIn) return;
     try {
-      final items = await widget.state.api.paramsHistory(track: store.track);
+      final items = await widget.state.api.paramsHistory();
       if (!mounted) return;
       setState(() {
         _hist = items;
@@ -113,7 +113,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Future<void> _loadLocks() async {
     if (!widget.state.loggedIn) return;
     try {
-      final items = await widget.state.api.paramLocks(track: store.track);
+      final items = await widget.state.api.paramLocks();
       if (!mounted) return;
       setState(() {
         _locks = items;
@@ -155,7 +155,7 @@ class _VersionsPageState extends State<VersionsPage> {
       _errs.remove(version);
     });
     widget.state.api
-        .paramsHistoryDetail(version, track: store.track)
+        .paramsHistoryDetail(version)
         .then((d) {
           if (!mounted) return;
           setState(() {
@@ -178,7 +178,7 @@ class _VersionsPageState extends State<VersionsPage> {
     try {
       final cached = _details[v];
       final d = cached ??
-          await widget.state.api.paramsHistoryDetail(v, track: store.track);
+          await widget.state.api.paramsHistoryDetail(v);
       if (!mounted) return;
       if (cached == null) setState(() => _details[v] = d);
       await Clipboard.setData(
@@ -281,7 +281,7 @@ class _VersionsPageState extends State<VersionsPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      final nv = await widget.state.api.rollbackParams(v, track: store.track);
+      final nv = await widget.state.api.rollbackParams(v);
       if (!mounted) return;
       await store.load();
       if (!mounted) return;
@@ -324,7 +324,6 @@ class _VersionsPageState extends State<VersionsPage> {
       final e = await widget.state.api.createParamLock(
         v,
         max,
-        track: store.track,
       );
       if (!mounted) return;
       TopToast.show(
@@ -372,7 +371,7 @@ class _VersionsPageState extends State<VersionsPage> {
     if (ok != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      await widget.state.api.deleteParamLock(lock.id, track: store.track);
+      await widget.state.api.deleteParamLock(lock.id);
       if (!mounted) return;
       TopToast.show(context, '已解锁 v$v');
       await _loadLocks();
@@ -436,7 +435,7 @@ class _VersionsPageState extends State<VersionsPage> {
   /// 不用紫色:与同行首字母头像及选中底色太接近,分不清。
   Widget _lockChip(AppTokens t, ParamLockEntry l) {
     return Container(
-      key: Key('${store.track.name}:lock-chip-${l.version}'),
+      key: Key('v2:lock-chip-${l.version}'),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: t.warn.withValues(alpha: 0.12),
@@ -732,7 +731,7 @@ class _VersionsPageState extends State<VersionsPage> {
               behavior: HitTestBehavior.opaque,
               onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
               child: InkWell(
-                key: Key('${store.track.name}:version-item-${e.version}'),
+                key: Key('v2:version-item-${e.version}'),
                 borderRadius: BorderRadius.circular(8),
                 onTap: () =>
                     _pick(e.version, HardwareKeyboard.instance.isControlPressed),
@@ -789,7 +788,7 @@ class _VersionsPageState extends State<VersionsPage> {
                         width: 20,
                         height: 20,
                         child: IconButton(
-                          key: Key('${store.track.name}:copy-version-${e.version}'),
+                          key: Key('v2:copy-version-${e.version}'),
                           padding: EdgeInsets.zero,
                           iconSize: 12.5,
                           tooltip: '拷贝配置',
@@ -817,7 +816,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Widget _signChip(AppTokens t, int v) {
     final isBase = v == _base;
     return Container(
-      key: Key('${store.track.name}:sign-chip-$v'),
+      key: Key('v2:sign-chip-$v'),
       width: 14,
       height: 14,
       alignment: Alignment.center,
@@ -858,7 +857,7 @@ class _VersionsPageState extends State<VersionsPage> {
             child: GestureDetector(
               onSecondaryTapUp: (d) => _rowMenu(d.globalPosition, e.version),
               child: ChoiceChip(
-                key: Key('${store.track.name}:version-item-${e.version}'),
+                key: Key('v2:version-item-${e.version}'),
                 label: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'work_mode.dart';
-
 enum DepsStatus { checking, pass, degraded, fail }
 
 DepsStatus depsStatusFromWire(String? value) => switch (value) {
@@ -134,14 +132,14 @@ const Map<DepsCenter, String> kDepsCenterLabels = {
 };
 
 /// 管理版三中心分组,与引擎 adminapp 清单序一致(引擎 → 模型三 → 会话)。
-Map<DepsCenter, List<String>> depsGroupsFor(WorkMode _) => {
+Map<DepsCenter, List<String>> depsGroupsFor() => {
       DepsCenter.resource: ['engine'],
       DepsCenter.model: ['modelcenter', 'modelcomponents', 'modelweights'],
       DepsCenter.license: ['session'],
     };
 
-List<String> depsIdsFor(WorkMode mode) => [
-      for (final ids in depsGroupsFor(mode).values) ...ids,
+List<String> depsIdsFor() => [
+      for (final ids in depsGroupsFor().values) ...ids,
     ];
 
 class DepsRow {
@@ -161,7 +159,6 @@ class DepsRow {
         description = description ?? depsDescription(id);
 }
 
-List<DepsRow> initialDepsRows(WorkMode mode) =>
-    depsIdsFor(mode).map(DepsRow.new).toList();
+List<DepsRow> initialDepsRows() => depsIdsFor().map(DepsRow.new).toList();
 
-typedef DepsCheckHandler = Stream<DepsFrame> Function(WorkMode target);
+typedef DepsCheckHandler = Stream<DepsFrame> Function();

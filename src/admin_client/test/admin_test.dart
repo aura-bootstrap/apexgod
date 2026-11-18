@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/config_def_v3.dart';
 import 'package:fengshen_admin_client/diff.dart';
 import 'package:fengshen_admin_client/main.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
@@ -277,7 +276,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<ParamsSnapshot> params({required ConfigTrack track}) async {
+  Future<ParamsSnapshot> params() async {
     final e = paramsError;
     if (e != null) throw e;
     return ParamsSnapshot(paramsValue.$1, paramsValue.$2);
@@ -286,7 +285,6 @@ class _FakeApi extends AdminApi {
   @override
   Future<int> putParams(
     Map<String, dynamic> payload, {
-    required ConfigTrack track,
     required int baseVersion,
   }) async {
     putBaseVersion = baseVersion;
@@ -312,15 +310,10 @@ class _FakeApi extends AdminApi {
   int? lastRollback;
 
   @override
-  Future<List<ParamHistEntry>> paramsHistory({
-    required ConfigTrack track,
-  }) async => hist;
+  Future<List<ParamHistEntry>> paramsHistory() async => hist;
 
   @override
-  Future<ParamHistDetail> paramsHistoryDetail(
-    int version, {
-    required ConfigTrack track,
-  }) async {
+  Future<ParamHistDetail> paramsHistoryDetail(int version) async {
     histDetailRequests.add(version);
     final hook = histDetailHook;
     if (hook != null) return hook(version);
@@ -334,10 +327,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<int> rollbackParams(
-    int version, {
-    required ConfigTrack track,
-  }) async {
+  Future<int> rollbackParams(int version) async {
     final e = rollbackError;
     if (e != null) throw e;
     lastRollback = version;
@@ -352,16 +342,13 @@ class _FakeApi extends AdminApi {
   Object? lockDeleteError;
 
   @override
-  Future<List<ParamLockEntry>> paramLocks({
-    required ConfigTrack track,
-  }) async => locks;
+  Future<List<ParamLockEntry>> paramLocks() async => locks;
 
   @override
   Future<ParamLockEntry> createParamLock(
     int version,
-    String maxClientVersion, {
-    required ConfigTrack track,
-  }) async {
+    String maxClientVersion,
+  ) async {
     final e = lockCreateError;
     if (e != null) throw e;
     lastLockCreate = (version: version, max: maxClientVersion);
@@ -377,10 +364,7 @@ class _FakeApi extends AdminApi {
   }
 
   @override
-  Future<void> deleteParamLock(
-    int id, {
-    required ConfigTrack track,
-  }) async {
+  Future<void> deleteParamLock(int id) async {
     final e = lockDeleteError;
     if (e != null) throw e;
     lastLockDelete = id;
@@ -408,7 +392,7 @@ AdminState _stateWith(_FakeApi api) {
   return st;
 }
 
-Widget _app(AdminState st, {String configVersion = 'v3'}) => MaterialApp(
+Widget _app(AdminState st) => MaterialApp(
   locale: const Locale('zh', 'CN'),
   localizationsDelegates: const [
     GlobalMaterialLocalizations.delegate,
@@ -420,22 +404,12 @@ Widget _app(AdminState st, {String configVersion = 'v3'}) => MaterialApp(
   home: AnimatedBuilder(
     animation: st,
     builder: (context, _) => st.loggedIn
-        ? AdminShell(state: st, initialConfigVersion: configVersion)
+        ? AdminShell(state: st)
         : const SizedBox(),
   ),
 );
 
-Future<void> _openV2Versions(WidgetTester t) async {
-  final brand = find.byKey(const Key('brand-version-switch'));
-  for (var i = 0; i < 5; i++) {
-    await t.tap(brand);
-    await t.pump();
-  }
-  await t.pumpAndSettle();
-  await t.tap(find.byKey(const Key('config-version-v2')));
-  await t.pumpAndSettle();
-  await t.tap(find.byKey(const Key('config-version-dialog-close')));
-  await t.pumpAndSettle();
+Future<void> _openVersions(WidgetTester t) async {
   await t.ensureVisible(find.text('版本管理'));
   await t.pump();
   await t.tap(find.text('版本管理'));
@@ -674,7 +648,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 2600));
     await t.pumpAndSettle();
 
-    // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理;缺省切片模式→V2 配置区)
+    // 成功 → 主壳(admin 见业务 + 配置区 + 修改密码,不见账号管理)
     api.loginError = null;
     await t.tap(find.text('登 录'));
     await t.pumpAndSettle();
@@ -713,8 +687,8 @@ void main() {
     await t.pumpAndSettle();
     // root 导航 = 业务 + 账号管理 + 配置区 + 修改密码(默认落首项授权码页)
     expect(find.text('授权码'), findsWidgets); // 导航项 + 页标题
-    expect(find.text('模板管理'), findsOneWidget);
-    expect(find.text('生成配置'), findsOneWidget);
+    expect(find.text('前段'), findsOneWidget);
+    expect(find.text('高光'), findsOneWidget);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('账号管理'), findsOneWidget);
@@ -1599,10 +1573,9 @@ void main() {
     expect(find.text('导出 txt'), findsOneWidget);
   });
 
-  testWidgets('配置导航:授权与用户分栏平铺;用户版本页可达', (t) async {
+  testWidgets('配置导航:授权与用户分栏平铺;用户配置页可达', (t) async {
     _wide(t);
-    final api = _FakeApi()
-      ..paramsValue = (1, jsonEncode(defaultV3Config()));
+    final api = _FakeApi()..paramsValue = (1, _sevenDomainJson());
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
@@ -1635,47 +1608,25 @@ void main() {
       findsNothing,
     );
     for (final label in ['前段', '高光', '剪辑', '去重', '蒙版', '编码', '规格', '并发']) {
-      expect(find.text(label), findsNothing);
-    }
-    for (final label in ['模板管理', '生成配置']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('模板管理'), findsNothing);
+    expect(find.text('生成配置'), findsNothing);
     expect(find.text('模型配置'), findsNothing);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('任务界面'), findsNothing);
     expect(find.text('运行策略'), findsNothing);
     expect(find.text('版本管理'), findsOneWidget);
 
-    await t.tap(find.text('模板管理'));
+    await t.tap(find.text('前段'));
     await t.pumpAndSettle();
     expect(find.text('导航'), findsOneWidget);
-    expect(find.text('本页分区'), findsNothing);
-    expect(find.text('用户版配置发布'), findsNothing);
-    expect(find.text('文本模板'), findsNWidgets(2));
-    expect(find.text('模板管理'), findsNWidgets(2));
-    final templateTitle = t.widget<Text>(
-      find.descendant(
-        of: find.byKey(const ValueKey('v3:templates')),
-        matching: find.text('模板管理'),
-      ),
-    );
-    expect(templateTitle.style?.fontSize, 21);
-    expect(templateTitle.style?.fontWeight, FontWeight.w700);
     final banner = find.byType(PageBanner);
     expect(
       find.descendant(of: banner, matching: find.text('用户配置')),
       findsOneWidget,
     );
-    final bannerIcon = t.widget<Icon>(
-      find.descendant(of: banner, matching: find.byIcon(Icons.article_outlined)),
-    );
-    expect(bannerIcon.size, 23);
-    expect(find.text('生成配置'), findsOneWidget);
     expect(find.byKey(const Key('publish-history-toggle')), findsNothing);
-    expect(find.text('拷贝配置'), findsNothing);
-    expect(find.text('锁定版本'), findsNothing);
-    expect(find.text('保存配置'), findsNothing);
-    expect(find.text('重置'), findsNothing);
     expect(find.text('保存新版本'), findsNothing);
     expect(find.text('重新加载'), findsNothing);
   });
@@ -1691,7 +1642,7 @@ void main() {
     await t.pumpAndSettle();
 
     // 进版本管理页:当前版本徽标 = 加载时的 3(编辑入口在表单页,与 store 同源)
-    await _openV2Versions(t);
+    await _openVersions(t);
     expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
@@ -1801,8 +1752,8 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
-    // 默认单选最新 v3:单版本只读视图,完整展示动态 JSON
+    await _openVersions(t);
+    // 默认单选最新版本:单版本只读视图,完整展示动态 JSON
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
     expect(find.textContaining('"project"'), findsOneWidget);
@@ -1816,13 +1767,13 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.textContaining('"encoder_threads": 7'), findsOneWidget);
-    // 单击 v2 → 改为单看 v2(仍是单版本视图,不触发对比)
+    // 单击版本 2 → 改为单看版本 2(仍是单版本视图,不触发对比)
     await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(api.histDetailRequests, contains(2));
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
-    // Ctrl+单击 v3 → 两版本对比:基线 v2 红 −(600),目标 v3 绿 +(900)
+    // Ctrl+单击版本 3 → 两版本对比:基线版本 2 红 −(600),目标版本 3 绿 +(900)
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -1853,7 +1804,7 @@ void main() {
       t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNull,
     );
-    // 再单击 v2 → 退出对比回单看,回滚按钮恢复可用
+    // 再单击版本 2 → 退出对比回单看,回滚按钮恢复可用
     await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
@@ -1885,7 +1836,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
     expect(find.text('v3'), findsOneWidget);
     expect(find.text('v2'), findsOneWidget);
 
@@ -1939,7 +1890,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
     expect(find.byKey(const Key('v2:copy-version-3')), findsOneWidget);
     expect(find.byKey(const Key('v2:copy-version-2')), findsOneWidget);
@@ -1947,7 +1898,7 @@ void main() {
     await t.pumpAndSettle();
     expect(copied, contains('"target_duration_sec": 600'));
     expect(find.text('已拷贝 v2 配置 JSON'), findsOneWidget);
-    // 拷贝不改动当前选中态(默认单选 v3,视图仍显示 900)
+    // 拷贝不改动当前选中态(默认单选版本 3,视图仍显示 900)
     expect(find.textContaining('"target_duration_sec": 900'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 600'), findsNothing);
     await t.pump(const Duration(seconds: 3)); // 放完 Toast 定时器
@@ -1989,9 +1940,9 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
-    // 默认单选 v3(未锁):锁定可用、解锁置灰;顶部拷贝 = v3(900)
+    // 默认单选版本 3(未锁):锁定可用、解锁置灰;顶部拷贝 = 版本 3(900)
     expect(
       t
           .widget<OutlinedButton>(find.byKey(const Key('lock-version-button')))
@@ -2013,7 +1964,7 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
 
-    // 选中 v2:顶部拷贝 = v2(600);顶部锁定走阈值弹框,锁定后解锁可用、锁定置灰
+    // 选中版本 2:顶部拷贝 = 版本 2(600);顶部锁定走阈值弹框,锁定后解锁可用、锁定置灰
     copied = null;
     await t.tap(find.byKey(const Key('v2:version-item-2')));
     await t.pumpAndSettle();
@@ -2056,7 +2007,7 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
 
-    // 顶部回滚选中版 v2 → 对话框(操作人 admin1)→ rollback(2)
+    // 顶部回滚选中版本 2 → 对话框(操作人 admin1)→ rollback(2)
     await t.tap(find.byKey(const Key('rollback-btn')));
     await t.pumpAndSettle();
     expect(find.text('回滚到版本 v2'), findsOneWidget);
@@ -2090,9 +2041,9 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
-    // 默认单选最新 v3;Ctrl+单击 v3 不退选
+    // 默认单选最新版本;Ctrl+单击不退选
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -2116,7 +2067,7 @@ void main() {
     await t.tap(find.byKey(const Key('v2:version-item-3')));
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pumpAndSettle();
-    // 退掉 v3 后剩 v2 单看,仍非空且按钮可用
+    // 退掉版本 3 后剩版本 2 单看,仍非空且按钮可用
     expect(find.textContaining('"target_duration_sec": 600'), findsOneWidget);
     expect(find.textContaining('"target_duration_sec": 900'), findsNothing);
     expect(
@@ -2160,7 +2111,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
     // 右键 v2(未选中)→ 菜单两项(按 Key 断言:菜单项文案与页顶回滚按钮同名)
     await t.tap(
@@ -2248,7 +2199,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
     // v2 未锁定:锁定可用、解锁置灰
     await t.tap(
@@ -2331,7 +2282,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
 
     await t.tap(find.byKey(const Key('paste-create-btn')));
     await t.pumpAndSettle();
@@ -2405,14 +2356,14 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t); // 自动选中 v3
+    await _openVersions(t); // 自动选中最新版
     expect(find.textContaining('"note": "new"'), findsOneWidget);
 
-    await t.tap(find.byKey(const Key('v2:version-item-2'))); // v2 请求在途
+    await t.tap(find.byKey(const Key('v2:version-item-2'))); // 版本 2 请求在途
     await t.pump();
-    await t.tap(find.byKey(const Key('v2:version-item-3'))); // 立即切回 v3
+    await t.tap(find.byKey(const Key('v2:version-item-3'))); // 立即切回版本 3
     await t.pump();
-    await t.pump(const Duration(milliseconds: 600)); // v2 旧响应到达,应被丢弃
+    await t.pump(const Duration(milliseconds: 600)); // 版本 2 旧响应到达,应被丢弃
     await t.pumpAndSettle();
     expect(find.textContaining('"note": "new"'), findsOneWidget);
     expect(find.textContaining('"note": "old"'), findsNothing);
@@ -2428,7 +2379,7 @@ void main() {
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
     await t.pumpAndSettle();
-    await _openV2Versions(t);
+    await _openVersions(t);
     expect(find.textContaining('加载失败:db down'), findsOneWidget);
 
     api.histDetailError = null;

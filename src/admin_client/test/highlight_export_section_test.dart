@@ -51,7 +51,7 @@ bool _exportDisabled(WidgetTester tester) => tester
 void main() {
   testWidgets('成片时长投影统一 JSON，min/max/default 同笔保存且无默认时长选项', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       2,
       jsonEncode({
         'marker': 'traditional-untouched',
@@ -74,7 +74,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(api.putRequests, hasLength(1));
-    expect(api.putRequests.single.track, ConfigTrack.v2);
     expect(api.putRequests.single.baseVersion, 2);
     final payload = api.putRequests.single.payload;
     expect(payload['marker'], 'traditional-untouched');
@@ -107,7 +106,7 @@ void main() {
 
   testWidgets('数字框越界输入钳制到 3–60，不再触发保存拒绝', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       2,
       jsonEncode({
         'highlight': highlightDomainFixture(
@@ -133,7 +132,7 @@ void main() {
 
   testWidgets('legacy 域只读；深色窄屏冲突自动接管远端档位后可重试', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       4,
       jsonEncode({'highlight': legacyHighlightDomainFixture()}),
     );
@@ -143,7 +142,7 @@ void main() {
     expect(_exportDisabled(tester), isTrue);
     expect(api.putRequests, isEmpty);
 
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       4,
       jsonEncode({'highlight': highlightDomainFixture()}),
     );
@@ -162,7 +161,7 @@ void main() {
       '参数已被他人修改',
       conflictSnapshot: ParamsSnapshot(9, jsonEncode(remote)),
     );
-    api.values[ConfigTrack.v2] = (9, jsonEncode(remote));
+    api.value = (9, jsonEncode(remote));
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     // 统一 store 的冲突语义:远端整体接管,本地未保存编辑丢弃。
@@ -186,7 +185,7 @@ void main() {
 
   testWidgets('高光分组与导出策略共用同一 store，不产生额外加载', (tester) async {
     final api = HighlightParamsApi();
-    api.values[ConfigTrack.v2] = (
+    api.value = (
       6,
       jsonEncode({'highlight': highlightDomainFixture()}),
     );

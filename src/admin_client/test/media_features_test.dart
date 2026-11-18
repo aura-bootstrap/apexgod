@@ -12,9 +12,9 @@ class _API extends AdminApi {
   Map<String,dynamic> data={'dedup':{'display_matrix':{'zero_key_values':false}}};
   int version=1;
   @override
-  Future<ParamsSnapshot> params({required ConfigTrack track}) async => ParamsSnapshot(version,jsonEncode(data));
+  Future<ParamsSnapshot> params() async => ParamsSnapshot(version,jsonEncode(data));
   @override
-  Future<int> putParams(Map<String,dynamic> p,{required ConfigTrack track,required int baseVersion}) async {
+  Future<int> putParams(Map<String,dynamic> p,{required int baseVersion}) async {
     expect(baseVersion,version);
     data=jsonDecode(jsonEncode(p)) as Map<String,dynamic>;
     return ++version;

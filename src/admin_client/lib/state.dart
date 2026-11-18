@@ -8,7 +8,6 @@ import 'api.dart';
 import 'deps_check.dart';
 import 'params_store.dart';
 import 'token_store.dart';
-import 'work_mode.dart';
 
 /// 管理端 UI 状态。远端会话、记住令牌与 401 自愈均由本地引擎承载；
 /// 这里的 session 只是引擎签发的进程内不透明句柄。
@@ -31,14 +30,7 @@ class AdminState extends ChangeNotifier {
   Timer? _usageTimer;
   bool _usageInFlight = false;
 
-  late final ConfigStore paramsV2 = ConfigStore(
-    this,
-    track: ConfigTrack.v2,
-  );
-  late final ConfigStore paramsV3 = ConfigStore(
-    this,
-    track: ConfigTrack.v3,
-  );
+  late final ConfigStore paramsV2 = ConfigStore(this);
 
   AdminState({String? baseUrl, this._localToken = ''})
     : baseUrl = baseUrl ?? onlineBaseUrl {
@@ -105,14 +97,12 @@ class AdminState extends ChangeNotifier {
   Future<void> login(String user, String pass) async {
     final s = await _newApi('').login(user.trim(), pass);
     paramsV2.reset();
-    paramsV3.reset();
     _applySession(s);
     notifyListeners();
   }
 
   Future<void> logout({bool revoke = true}) async {
     paramsV2.reset();
-    paramsV3.reset();
     if (_session != null && _session!.isNotEmpty) {
       if (revoke) {
         try {
@@ -140,7 +130,7 @@ class AdminState extends ChangeNotifier {
     return false;
   }
 
-  Stream<DepsFrame> checkDeps(WorkMode target) async* {
+  Stream<DepsFrame> checkDeps() async* {
     if (baseUrl.isEmpty) {
       yield const DepsFrame.engineDown();
       return;
@@ -148,7 +138,7 @@ class AdminState extends ChangeNotifier {
     final client = http.Client();
     try {
       final request = http.Request('POST', Uri.parse('$baseUrl/api/deps/check'))
-        ..body = jsonEncode({'mode': target.wire});
+        ..body = jsonEncode({'mode': 'traditional'});
       if (_localToken.isNotEmpty) {
         request.headers['X-Fengshen-Token'] = _localToken;
       }
@@ -213,7 +203,6 @@ class AdminState extends ChangeNotifier {
   void dispose() {
     _usageTimer?.cancel();
     paramsV2.dispose();
-    paramsV3.dispose();
     super.dispose();
   }
 }

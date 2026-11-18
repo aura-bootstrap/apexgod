@@ -5,21 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_admin_client/deps_check.dart';
 import 'package:fengshen_admin_client/theme.dart';
 import 'package:fengshen_admin_client/widgets/deps_check_capsule.dart';
-import 'package:fengshen_admin_client/work_mode.dart';
 
 class _FakeDeps {
   StreamController<DepsFrame>? _current;
-  final requested = <WorkMode>[];
+  int requests = 0;
   int cancels = 0;
 
-  DepsCheckHandler get handler => (mode) {
+  DepsCheckHandler get handler => () {
         late StreamController<DepsFrame> controller;
         controller = StreamController<DepsFrame>(
           sync: true,
           onCancel: () => cancels++,
         );
         _current = controller;
-        requested.add(mode);
+        requests++;
         return controller.stream;
       };
 
@@ -32,7 +31,6 @@ class _FakeDeps {
 }
 
 Widget _harness(
-  WorkMode current,
   _FakeDeps fake, {
   VoidCallback? onManageLicense,
 }) =>
@@ -42,7 +40,6 @@ Widget _harness(
         body: Align(
           alignment: Alignment.bottomRight,
           child: DepsCheckCapsule(
-            currentMode: current,
             onCheckDeps: fake.handler,
             onManageLicense: onManageLicense,
           ),
@@ -95,10 +92,9 @@ void _expectLayout(
 
 void _expectVisibleCenter(
   WidgetTester tester,
-  WorkMode mode,
   DepsCenter center,
 ) {
-  final groups = depsGroupsFor(mode);
+  final groups = depsGroupsFor();
   for (final id in groups[center]!) {
     expect(find.byKey(Key('deps-row-$id')), findsOneWidget);
   }
@@ -139,10 +135,10 @@ void main() {
   for (final stop in ['done', 'close', 'engineDown', 'error']) {
     testWidgets('暂停投影 $stop 停止等待动画且重检恢复检查中', (tester) async {
       final fake = _FakeDeps();
-      await tester.pumpWidget(_harness(WorkMode.ai, fake));
+      await tester.pumpWidget(_harness(fake));
       await _openDialog(tester);
-      final visible = depsGroupsFor(WorkMode.ai)[DepsCenter.resource]!;
-      final total = depsIdsFor(WorkMode.ai).length;
+      final visible = depsGroupsFor()[DepsCenter.resource]!;
+      final total = depsIdsFor().length;
       final rects = _rowRects(tester, visible);
       final listTopBefore = tester.getRect(find.byKey(const Key('deps-list'))).top;
       expect(find.byType(CircularProgressIndicator), findsNWidgets(visible.length));
@@ -219,7 +215,7 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
       await tester.tap(find.byKey(const Key('deps-check-recheck')));
       await tester.pump();
-      expect(fake.requested, [WorkMode.ai, WorkMode.ai]);
+      expect(fake.requests, 2);
       expect(find.byType(CircularProgressIndicator), findsNWidgets(visible.length));
       expect(_rowText('检查中'), findsNWidgets(visible.length));
       expect(_rowText('正在检查，结果将在此处显示…'), findsNWidgets(visible.length));
@@ -231,22 +227,20 @@ void main() {
     });
   }
 
-  test('两种工作模式均预列五项固定依赖并全部等待结果', () {
-    for (final mode in WorkMode.values) {
-      final rows = initialDepsRows(mode);
-      expect(rows, hasLength(5));
-      expect(rows.map((row) => row.id), _expectedDepsIds);
-      expect(rows.map((row) => row.label), [
-        '引擎连接与本地控制服务',
-        '模型管理中心',
-        '模型交付组件',
-        '模型权重与组成',
-        '管理会话',
-      ]);
-      expect(rows.map((row) => row.status),
-          List.filled(5, DepsStatus.checking));
-      expect(rows.map((row) => row.detail), ['', '', '', '', '']);
-    }
+  test('预列五项固定依赖并全部等待结果', () {
+    final rows = initialDepsRows();
+    expect(rows, hasLength(5));
+    expect(rows.map((row) => row.id), _expectedDepsIds);
+    expect(rows.map((row) => row.label), [
+      '引擎连接与本地控制服务',
+      '模型管理中心',
+      '模型交付组件',
+      '模型权重与组成',
+      '管理会话',
+    ]);
+    expect(rows.map((row) => row.status),
+        List.filled(5, DepsStatus.checking));
+    expect(rows.map((row) => row.detail), ['', '', '', '', '']);
   });
 
   test('SSE 单项结果与完成帧逐帧解析', () async {
@@ -263,17 +257,16 @@ void main() {
 
   testWidgets('打开即并发检查五项依赖，三中心 Tab 与逐中心环', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
-    const mode = WorkMode.ai;
-    final total = depsIdsFor(mode).length;
+    final total = depsIdsFor().length;
 
-    expect(fake.requested, [mode]);
+    expect(fake.requests, 1);
     final header = find.byKey(const Key('deps-check-header'));
     final titleFinder =
         find.descendant(of: header, matching: find.text('依赖检查'));
     expect(titleFinder, findsOneWidget);
-    expect(find.text('${mode.label} · 0/$total 通过'), findsOneWidget);
+    expect(find.text('切片模式 · 0/$total 通过'), findsOneWidget);
     expect(find.text('引擎连接与本地控制服务'), findsOneWidget);
     expect(find.text('管理端与本地引擎的控制通道'), findsOneWidget);
     expect(tester.getRect(find.byKey(const Key('deps-notice'))).height, 0);
@@ -342,7 +335,7 @@ void main() {
     expect(find.byKey(const Key('deps-legend-degraded')), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-waiting')), findsOneWidget);
     expect(find.byKey(const Key('deps-legend-fail')), findsNothing);
-    _expectVisibleCenter(tester, mode, DepsCenter.resource);
+    _expectVisibleCenter(tester, DepsCenter.resource);
     expect(_rowText('检查中'), findsOneWidget);
     expect(find.text('正在检查，结果将在此处显示…'), findsOneWidget);
     expect(find.text('正在检查 $total 项依赖能力…'), findsOneWidget);
@@ -359,8 +352,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('deps-tab-model')));
     await tester.pump();
-    _expectVisibleCenter(tester, mode, DepsCenter.model);
-    final modelIds = depsGroupsFor(mode)[DepsCenter.model]!;
+    _expectVisibleCenter(tester, DepsCenter.model);
+    final modelIds = depsGroupsFor()[DepsCenter.model]!;
     final modelDialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
     final modelList = tester.getRect(find.byKey(const Key('deps-list')));
     final modelRects = _rowRects(tester, modelIds);
@@ -396,7 +389,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('deps-tab-license')));
     await tester.pump();
-    _expectVisibleCenter(tester, mode, DepsCenter.license);
+    _expectVisibleCenter(tester, DepsCenter.license);
     expect(
       tester.widget<Text>(find.byKey(const Key('deps-ring-total-license'))).data,
       '0/1',
@@ -412,15 +405,14 @@ void main() {
     fake.doneFrame();
     fake.done();
     await tester.pumpAndSettle();
-    _expectVisibleCenter(tester, mode, DepsCenter.resource);
+    _expectVisibleCenter(tester, DepsCenter.resource);
     expect(find.text('共 $total 项依赖能力 · 全部就绪'), findsOneWidget);
   });
 
   testWidgets('三中心切换外框尺寸恒定,中部列表可上下滚动', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
-    const mode = WorkMode.traditional;
     final dialogFinder = find.byKey(const Key('deps-check-dialog'));
     final boxFinder =
         find.descendant(of: dialogFinder, matching: find.byType(Material)).first;
@@ -433,7 +425,7 @@ void main() {
       await tester.pump();
       expect(tester.getRect(boxFinder), stable);
     }
-    final groups = depsGroupsFor(mode);
+    final groups = depsGroupsFor();
     final scrollCenter = DepsCenter.values.reduce(
       (a, b) => groups[a]!.length >= groups[b]!.length ? a : b,
     );
@@ -465,22 +457,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   });
 
-  testWidgets('重检取消旧订阅并保留当前工作模式', (tester) async {
+  testWidgets('重检取消旧订阅并重置清单', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.traditional, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
-    const mode = WorkMode.traditional;
-    final total = depsIdsFor(mode).length;
+    final total = depsIdsFor().length;
     expect(_rowText('检查中'), findsOneWidget);
     fake.result('modelcenter', DepsStatus.pass, '旧检查结果');
     await tester.pump();
-    _expectVisibleCenter(tester, mode, DepsCenter.resource);
+    _expectVisibleCenter(tester, DepsCenter.resource);
     await tester.tap(find.byKey(const Key('deps-check-recheck')));
     await tester.pump();
 
-    expect(fake.requested, [mode, mode]);
+    expect(fake.requests, 2);
     expect(fake.cancels, greaterThanOrEqualTo(1));
-    expect(find.text('${mode.label} · 0/$total 通过'), findsOneWidget);
+    expect(find.text('切片模式 · 0/$total 通过'), findsOneWidget);
     expect(_rowText('检查中'), findsOneWidget);
     expect(find.text('正在检查 $total 项依赖能力…'), findsOneWidget);
     expect(find.text('旧检查结果'), findsNothing);
@@ -496,10 +487,9 @@ void main() {
     testWidgets(
         '${closeStream ? '流关闭' : 'done 帧'}不把未返回的依赖伪造成通过', (tester) async {
       final fake = _FakeDeps();
-      await tester.pumpWidget(_harness(WorkMode.ai, fake));
+      await tester.pumpWidget(_harness(fake));
       await _openDialog(tester);
-      const mode = WorkMode.ai;
-      final total = depsIdsFor(mode).length;
+      final total = depsIdsFor().length;
       fake.result('engine', DepsStatus.pass, '引擎可用');
       await tester.pump();
       if (closeStream) {
@@ -524,9 +514,8 @@ void main() {
 
   testWidgets('完成后自动聚焦首个降级中心(admin 无缺失级)', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
-    const mode = WorkMode.ai;
     for (final id in _expectedDepsIds) {
       fake.result(
         id,
@@ -537,7 +526,7 @@ void main() {
     }
     fake.doneFrame();
     await tester.pump();
-    _expectVisibleCenter(tester, mode, DepsCenter.license);
+    _expectVisibleCenter(tester, DepsCenter.license);
     _expectTabSelected(tester, DepsCenter.license, true);
     expect(_rowText('降级可用'), findsOneWidget);
     expect(find.text('登录已过期'), findsOneWidget);
@@ -552,14 +541,14 @@ void main() {
     }
     fake.doneFrame();
     await tester.pump();
-    _expectVisibleCenter(tester, mode, DepsCenter.model);
+    _expectVisibleCenter(tester, DepsCenter.model);
     expect(_rowText('降级可用'), findsOneWidget);
     expect(_tabText(DepsCenter.model, '1 降级'), findsOneWidget);
   });
 
   testWidgets('结果、清单外帧与错误均保留单行和固定布局', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
     final row = find.byKey(const Key('deps-row-engine'));
     final dialog = tester.getRect(find.byKey(const Key('deps-check-dialog')));
@@ -597,7 +586,7 @@ void main() {
 
   testWidgets('关闭对话框取消订阅', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
     final dialog = find.byKey(const Key('deps-check-dialog'));
     final dialogRect = tester.getRect(
@@ -637,7 +626,6 @@ void main() {
     final fake = _FakeDeps();
     var manages = 0;
     await tester.pumpWidget(_harness(
-      WorkMode.ai,
       fake,
       onManageLicense: () {
         manages++;
@@ -669,7 +657,7 @@ void main() {
 
   testWidgets('未注入回调时任何中心都不显示动作按钮', (tester) async {
     final fake = _FakeDeps();
-    await tester.pumpWidget(_harness(WorkMode.ai, fake));
+    await tester.pumpWidget(_harness(fake));
     await _openDialog(tester);
     for (final center in DepsCenter.values) {
       await tester.tap(find.byKey(Key('deps-tab-${center.name}')));

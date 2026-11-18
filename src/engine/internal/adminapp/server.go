@@ -27,13 +27,14 @@ type httpClient interface {
 }
 
 type session struct {
-	mu       sync.Mutex
-	id       string
-	token    string
-	remember string
-	username string
-	role     string
-	configs  map[string]int
+	mu            sync.Mutex
+	id            string
+	token         string
+	remember      string
+	username      string
+	role          string
+	configVersion int
+	configTracked bool
 }
 
 func (s *session) remoteToken() string {
@@ -300,7 +301,7 @@ func (s *server) installSession(message remoteSession) (*session, error) {
 	}
 	entry := &session{
 		id: localID, token: message.Token, remember: message.Remember,
-		username: message.Username, role: message.Role, configs: make(map[string]int),
+		username: message.Username, role: message.Role,
 	}
 	s.mu.Lock()
 	if s.current != nil {
@@ -403,7 +404,7 @@ func (s *server) forward(ctx context.Context, incoming *http.Request, body []byt
 }
 
 func isConfigWrite(r *http.Request) bool {
-	return r.Method == http.MethodPut && r.URL.Path == "/admin/params" && (r.URL.Query().Get("track") == "v2" || r.URL.Query().Get("track") == "v3")
+	return r.Method == http.MethodPut && r.URL.Path == "/admin/params"
 }
 
 func (s *server) configConflict(r *http.Request, body []byte, entry *session) bool {
@@ -418,8 +419,7 @@ func (s *server) configConflict(r *http.Request, body []byte, entry *session) bo
 	}
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
-	current, ok := entry.configs[r.URL.Query().Get("track")]
-	return ok && current != *payload.BaseVersion
+	return entry.configTracked && entry.configVersion != *payload.BaseVersion
 }
 
 func (s *server) respondConfigConflict(w http.ResponseWriter, r *http.Request, entry *session) {
@@ -447,10 +447,6 @@ func (s *server) respondConfigConflict(w http.ResponseWriter, r *http.Request, e
 }
 
 func (s *server) trackConfig(r *http.Request, responseBody []byte, entry *session) {
-	track := r.URL.Query().Get("track")
-	if track != "v2" && track != "v3" {
-		return
-	}
 	if !((r.Method == http.MethodGet || r.Method == http.MethodPut) && r.URL.Path == "/admin/params") && !(r.Method == http.MethodPost && r.URL.Path == "/admin/params/rollback") {
 		return
 	}
@@ -461,7 +457,8 @@ func (s *server) trackConfig(r *http.Request, responseBody []byte, entry *sessio
 		return
 	}
 	entry.mu.Lock()
-	entry.configs[track] = envelope.Version
+	entry.configVersion = envelope.Version
+	entry.configTracked = true
 	entry.mu.Unlock()
 }
 

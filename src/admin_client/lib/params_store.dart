@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'config_def.dart';
-import 'config_def_v3.dart';
 import 'highlight_params.dart';
 import 'state.dart';
 
@@ -21,10 +20,9 @@ enum SavePhase { idle, saving, saved, failed }
 /// CONFLICT → 自动接管:重载最新版本 + applyRemote + Toast(FR-5,本地未保存编辑丢弃);
 /// 加载失败(非 NO_PARAMS)→ loadFailed 禁存保护(防覆盖线上版本,继承原 params_page 语义)。
 class ConfigStore extends ChangeNotifier {
-  ConfigStore(this._st, {required this.track});
+  ConfigStore(this._st);
 
   final AdminState _st;
-  final ConfigTrack track;
 
   AdminState get state => _st;
   int _epoch = 0;
@@ -78,7 +76,7 @@ class ConfigStore extends ChangeNotifier {
               ? saveError
               : '';
 
-  Future<ParamsSnapshot> _params(AdminApi api) => api.params(track: track);
+  Future<ParamsSnapshot> _params(AdminApi api) => api.params();
 
   /// 首次进入任一配置页时拉取远端参数(仅一次;失败后手动重试走 [load])。
   Future<void> ensureLoaded() async {
@@ -105,12 +103,7 @@ class ConfigStore extends ChangeNotifier {
     } on ApiException catch (e) {
       if (!_isCurrent(epoch)) return;
       if (e.code == 'NO_PARAMS') {
-        applyRemote(
-          track == ConfigTrack.v3
-              ? defaultV3Config()
-              : <String, dynamic>{},
-          version: 0,
-        );
+        applyRemote(<String, dynamic>{}, version: 0);
       } else if (_st.handleUnauthorized(e)) {
         // 401 自愈中:保持现状,恢复后页面重建可重试
       } else {
@@ -228,7 +221,6 @@ class ConfigStore extends ChangeNotifier {
       final sent = jsonEncode(data);
       version = await api.putParams(
         data,
-        track: track,
         baseVersion: version,
       );
       if (!_isCurrent(epoch)) return;

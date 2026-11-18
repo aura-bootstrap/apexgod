@@ -12,7 +12,6 @@ import 'pages/config_form_page.dart';
 import 'pages/highlight_config_page.dart';
 import 'pages/login_page.dart';
 import 'pages/users_page.dart';
-import 'pages/v3_publish_page.dart';
 import 'pages/versions_page.dart';
 import 'settings.dart';
 import 'state.dart';
@@ -22,8 +21,6 @@ import 'widgets/deps_check_capsule.dart';
 import 'widgets/theme_color_capsule.dart';
 import 'widgets/themed_logo.dart';
 import 'widgets/top_toast.dart';
-import 'widgets/work_mode_capsule.dart';
-import 'work_mode.dart';
 
 /// 应用版本号(侧栏展示;发版时与 pubspec version 同步)。
 const kAppVersion = '3.13.2';
@@ -178,21 +175,18 @@ class _AdminAppState extends State<AdminApp> {
 
 /// 响应式骨架:≥900 固定侧栏,<900 AppBar+Drawer。
 /// 导航按角色分流:root 拥有所有功能管理权(业务 + 账号管理);admin 只见业务;
-/// 两者皆有「修改密码」与登出。配置项使用 V3 Store,提供表单自动保存。
+/// 两者皆有「修改密码」与登出。配置项使用统一参数 Store,提供表单自动保存。
 class AdminShell extends StatefulWidget {
   final AdminState state;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
   final DepsCheckHandler? onCheckDeps;
-  /// 首启配置版本:v2=切片模式(缺省),v3=生成模式(仅经品牌区五击进入)。
-  final String initialConfigVersion;
   const AdminShell({
     super.key,
     required this.state,
     this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
     this.onCheckDeps,
-    this.initialConfigVersion = 'v2',
   });
 
   @override
@@ -204,37 +198,18 @@ class _AdminShellState extends State<AdminShell> {
   String _page = 'cards';
   /// 授权码详情「查看全部审计记录」带入的授权码;手动进入审计页时清空。
   String _auditKey = '';
-  late String _configVersion;
-  int _brandTapCount = 0;
 
   AdminState get st => widget.state;
-  WorkMode get _workMode =>
-      _configVersion == 'v2' ? WorkMode.traditional : WorkMode.ai;
-
-  Future<String?> _switchWorkMode(WorkMode target) async {
-    setState(() {
-      _configVersion = target == WorkMode.traditional ? 'v2' : 'v3';
-      _page = target == WorkMode.traditional ? 'v2:master' : 'v3:templates';
-    });
-    return null;
-  }
 
   @override
   void initState() {
     super.initState();
-    _configVersion = widget.initialConfigVersion;
     st.startUsagePolling();
     // 参数状态机的 Toast 通道(冲突接管提示等,FR-5)。
     st.paramsV2.onToast = (m) {
       if (mounted) TopToast.show(context, m);
     };
-    st.paramsV3.onToast = (m) {
-      if (mounted) TopToast.show(context, m);
-    };
     st.paramsV2.onErrorToast = (m) {
-      if (mounted) TopToast.show(context, m, error: true);
-    };
-    st.paramsV3.onErrorToast = (m) {
       if (mounted) TopToast.show(context, m, error: true);
     };
   }
@@ -243,9 +218,7 @@ class _AdminShellState extends State<AdminShell> {
   void dispose() {
     st.stopUsagePolling();
     st.paramsV2.onToast = null;
-    st.paramsV3.onToast = null;
     st.paramsV2.onErrorToast = null;
-    st.paramsV3.onErrorToast = null;
     super.dispose();
   }
 
@@ -274,256 +247,105 @@ class _AdminShellState extends State<AdminShell> {
         () => ChangePasswordPage(state: st),
       ),
     ]),
-    if (_configVersion == 'v2')
-      _NavGroup('user-config', '用户配置', [
-        _NavItem(
-          'v2:master',
-          Icons.link,
-          '前段',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:master'),
-            store: st.paramsV2,
-            page: _cfgV2('master'),
-            disabledRule: fieldDisabled,
-          ),
+    _NavGroup('user-config', '用户配置', [
+      _NavItem(
+        'v2:master',
+        Icons.link,
+        '前段',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:master'),
+          store: st.paramsV2,
+          page: _cfgV2('master'),
+          disabledRule: fieldDisabled,
         ),
-        _NavItem(
-          'v2:highlight',
-          Icons.auto_awesome,
-          '高光',
-          () => HighlightConfigPage(
-            key: const ValueKey('v2:highlight'),
-            store: st.paramsV2,
-          ),
-        ),
-        _NavItem(
-          'v2:clip',
-          Icons.content_cut,
-          '剪辑',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:clip'),
-            store: st.paramsV2,
-            page: _cfgV2('clip'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:dedup',
-          Icons.tune,
-          '去重',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:dedup'),
-            store: st.paramsV2,
-            page: _cfgV2('dedup'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:overlay',
-          Icons.palette_outlined,
-          '蒙版',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:overlay'),
-            store: st.paramsV2,
-            page: _cfgV2('overlay'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:encoding',
-          Icons.memory,
-          '编码',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:encoding'),
-            store: st.paramsV2,
-            page: _cfgV2('encoding'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:spec',
-          Icons.straighten,
-          '规格',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:spec'),
-            store: st.paramsV2,
-            page: _cfgV2('spec'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:concurrency',
-          Icons.account_tree_outlined,
-          '并发',
-          () => ConfigFormPage(
-            key: const ValueKey('v2:concurrency'),
-            store: st.paramsV2,
-            page: _cfgV2('concurrency'),
-            disabledRule: fieldDisabled,
-          ),
-        ),
-        _NavItem(
-          'v2:versions',
-          Icons.history,
-          '版本管理',
-          () => VersionsPage(
-            key: const ValueKey('v2:versions'),
-            state: st,
-            store: st.paramsV2,
-          ),
-        ),
-      ])
-    else
-      _NavGroup('user-config', '用户配置', [
-        _NavItem(
-          'v3:templates',
-          Icons.article_outlined,
-          '模板管理',
-          () => V3PublishPage(
-            key: const ValueKey('v3:templates'),
-            state: st,
-            store: st.paramsV3,
-            section: V3PublishSection.templates,
-          ),
-        ),
-        _NavItem(
-          'v3:generation',
-          Icons.tune,
-          '生成配置',
-          () => V3PublishPage(
-            key: const ValueKey('v3:generation'),
-            state: st,
-            store: st.paramsV3,
-            section: V3PublishSection.generation,
-          ),
-        ),
-        _NavItem(
-          'v3:versions',
-          Icons.history,
-          '版本管理',
-          () => VersionsPage(
-            key: const ValueKey('v3:versions'),
-            state: st,
-            store: st.paramsV3,
-          ),
-        ),
-      ]),
-  ];
-
-  void _onBrandTap() {
-    _brandTapCount++;
-    if (_brandTapCount < 5) return;
-    _brandTapCount = 0;
-    _showConfigVersionDialog();
-  }
-
-  void _showConfigVersionDialog() {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final t = context.tokens;
-          return AlertDialog(
-            key: const Key('config-version-dialog'),
-            title: const Text('切换配置版本'),
-            content: SizedBox(
-              width: 420,
-              child: Row(
-                children: [
-                  for (final version in const ['v2', 'v3']) ...[
-                    if (version == 'v3') const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 112,
-                        child: Material(
-                          color: _configVersion == version
-                              ? t.primarySoft
-                              : t.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(
-                              color: _configVersion == version
-                                  ? t.primary
-                                  : t.border,
-                              width: _configVersion == version ? 1.5 : 1,
-                            ),
-                          ),
-                          child: InkWell(
-                            key: Key('config-version-$version'),
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () {
-                              setDialogState(() {});
-                              setState(() {
-                                _configVersion = version;
-                                _page = version == 'v2'
-                                    ? 'v2:master'
-                                    : 'v3:templates';
-                              });
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        version.toUpperCase(),
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w800,
-                                          color: _configVersion == version
-                                              ? t.primaryInk
-                                              : t.ink,
-                                        ),
-                                      ),
-                                      Icon(
-                                        _configVersion == version
-                                            ? Icons.check_circle
-                                            : Icons.circle_outlined,
-                                        size: 20,
-                                        color: _configVersion == version
-                                            ? t.primary
-                                            : t.faint,
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    _configVersion == version
-                                        ? '当前使用'
-                                        : '点击切换',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: t.dim,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                key: const Key('config-version-dialog-close'),
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('关闭'),
-              ),
-            ],
-          );
-        },
       ),
-    );
-  }
+      _NavItem(
+        'v2:highlight',
+        Icons.auto_awesome,
+        '高光',
+        () => HighlightConfigPage(
+          key: const ValueKey('v2:highlight'),
+          store: st.paramsV2,
+        ),
+      ),
+      _NavItem(
+        'v2:clip',
+        Icons.content_cut,
+        '剪辑',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:clip'),
+          store: st.paramsV2,
+          page: _cfgV2('clip'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:dedup',
+        Icons.tune,
+        '去重',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:dedup'),
+          store: st.paramsV2,
+          page: _cfgV2('dedup'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:overlay',
+        Icons.palette_outlined,
+        '蒙版',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:overlay'),
+          store: st.paramsV2,
+          page: _cfgV2('overlay'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:encoding',
+        Icons.memory,
+        '编码',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:encoding'),
+          store: st.paramsV2,
+          page: _cfgV2('encoding'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:spec',
+        Icons.straighten,
+        '规格',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:spec'),
+          store: st.paramsV2,
+          page: _cfgV2('spec'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:concurrency',
+        Icons.account_tree_outlined,
+        '并发',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:concurrency'),
+          store: st.paramsV2,
+          page: _cfgV2('concurrency'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
+        'v2:versions',
+        Icons.history,
+        '版本管理',
+        () => VersionsPage(
+          key: const ValueKey('v2:versions'),
+          state: st,
+          store: st.paramsV2,
+        ),
+      ),
+    ]),
+  ];
 
   void _openAudit(String cardKey) {
     setState(() {
@@ -575,11 +397,9 @@ class _AdminShellState extends State<AdminShell> {
         ),
         body: body,
         bottomNavigationBar: _StatusBar(
-          currentMode: _workMode,
           cpuUsage: st.cpuUsage,
           gpuUsage: st.gpuUsage,
           memUsage: st.memUsage,
-          onSwitchWorkMode: _switchWorkMode,
           onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
           themeColor: widget.themeColor,
           onThemeColorChanged: widget.onThemeColorChanged,
@@ -598,11 +418,9 @@ class _AdminShellState extends State<AdminShell> {
         ],
       ),
       bottomNavigationBar: _StatusBar(
-        currentMode: _workMode,
         cpuUsage: st.cpuUsage,
         gpuUsage: st.gpuUsage,
         memUsage: st.memUsage,
-        onSwitchWorkMode: _switchWorkMode,
         onCheckDeps: widget.onCheckDeps ?? st.checkDeps,
         themeColor: widget.themeColor,
         onThemeColorChanged: widget.onThemeColorChanged,
@@ -625,55 +443,50 @@ class _AdminShellState extends State<AdminShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
-            key: const Key('brand-version-switch'),
-            behavior: HitTestBehavior.opaque,
-            onTap: _onBrandTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: ThemedLogo(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ThemedLogo(
+                    size: 36,
+                    errorBuilder: (context, error, stackTrace) => Icon(
+                      Icons.admin_panel_settings,
                       size: 36,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.admin_panel_settings,
-                        size: 36,
-                        color: t.primary,
+                      color: t.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '挂载生成器',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                          color: t.ink,
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '挂载生成器',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.2,
-                            color: t.ink,
-                          ),
+                      Text(
+                        '$kAppEdition v$kAppVersion',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0.2,
+                          color: t.dim,
                         ),
-                        Text(
-                          '$kAppEdition v$kAppVersion',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0.2,
-                            color: t.dim,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -745,8 +558,6 @@ class _AdminShellState extends State<AdminShell> {
 }
 
 class _StatusBar extends StatelessWidget {
-  final WorkMode currentMode;
-  final WorkModeSwitchHandler onSwitchWorkMode;
   final DepsCheckHandler onCheckDeps;
   final ThemeColor themeColor;
   final ValueChanged<ThemeColor>? onThemeColorChanged;
@@ -755,8 +566,6 @@ class _StatusBar extends StatelessWidget {
   final double gpuUsage;
   final double memUsage;
   const _StatusBar({
-    required this.currentMode,
-    required this.onSwitchWorkMode,
     required this.onCheckDeps,
     this.themeColor = ThemeColor.green,
     this.onThemeColorChanged,
@@ -791,14 +600,8 @@ class _StatusBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           DepsCheckCapsule(
-            currentMode: currentMode,
             onCheckDeps: onCheckDeps,
             onManageLicense: onManageLicense,
-          ),
-          const SizedBox(width: 8),
-          WorkModeCapsule(
-            currentMode: currentMode,
-            onSwitch: onSwitchWorkMode,
           ),
         ],
       ),

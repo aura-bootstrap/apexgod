@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../deps_check.dart';
 import '../theme.dart';
-import '../work_mode.dart';
 
 Color _centerColor(AppTokens t, DepsCenter center) => switch (center) {
       DepsCenter.resource => t.info,
@@ -32,13 +31,11 @@ const Map<DepsCenter, String> _kCenterDescriptions = {
 };
 
 class DepsCheckCapsule extends StatelessWidget {
-  final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
   final VoidCallback? onManageLicense;
 
   const DepsCheckCapsule({
     super.key,
-    required this.currentMode,
     required this.onCheckDeps,
     this.onManageLicense,
   });
@@ -55,7 +52,6 @@ class DepsCheckCapsule extends StatelessWidget {
         key: const Key('deps-check-switch'),
         onTap: () => showDepsCheckDialog(
           context,
-          currentMode: currentMode,
           onCheckDeps: onCheckDeps,
           onManageLicense: onManageLicense,
         ),
@@ -89,14 +85,12 @@ class DepsCheckCapsule extends StatelessWidget {
 
 void showDepsCheckDialog(
   BuildContext context, {
-  required WorkMode currentMode,
   required DepsCheckHandler onCheckDeps,
   VoidCallback? onManageLicense,
 }) {
   showDialog<void>(
     context: context,
     builder: (_) => _DepsCheckDialog(
-      currentMode: currentMode,
       onCheckDeps: onCheckDeps,
       onManageLicense: onManageLicense,
     ),
@@ -104,12 +98,10 @@ void showDepsCheckDialog(
 }
 
 class _DepsCheckDialog extends StatefulWidget {
-  final WorkMode currentMode;
   final DepsCheckHandler onCheckDeps;
   final VoidCallback? onManageLicense;
 
   const _DepsCheckDialog({
-    required this.currentMode,
     required this.onCheckDeps,
     this.onManageLicense,
   });
@@ -130,7 +122,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
   @override
   void initState() {
     super.initState();
-    _rows = initialDepsRows(widget.currentMode);
+    _rows = initialDepsRows();
     _runCheck();
   }
 
@@ -144,14 +136,14 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
     _sub?.cancel();
     _sub = null;
     setState(() {
-      _rows = initialDepsRows(widget.currentMode);
+      _rows = initialDepsRows();
       _streaming = true;
       _engineDown = false;
       _depsError = null;
       _activeCenter = DepsCenter.resource;
       _userPicked = false;
     });
-    _sub = widget.onCheckDeps(widget.currentMode).listen(
+    _sub = widget.onCheckDeps().listen(
       (frame) {
         if (!mounted) return;
         setState(() => _applyFrame(frame));
@@ -198,7 +190,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
 
   /// 完成后自动聚焦:首个含 fail 的中心 → 首个含 degraded → 资源中心。
   DepsCenter _focusCenter() {
-    final groups = depsGroupsFor(widget.currentMode);
+    final groups = depsGroupsFor();
     for (final status in [DepsStatus.fail, DepsStatus.degraded]) {
       for (final entry in groups.entries) {
         final hit = entry.value.any(
@@ -218,7 +210,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
   }
 
   List<DepsRow> _centerRows(DepsCenter center) {
-    final ids = depsGroupsFor(widget.currentMode)[center]!;
+    final ids = depsGroupsFor()[center]!;
     return [
       for (final id in ids) _rows.firstWhere((row) => row.id == id),
     ];
@@ -257,7 +249,7 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _DepsHeader(mode: widget.currentMode, rows: _rows),
+              _DepsHeader(rows: _rows),
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                 child: _DepsCenterTabs(
@@ -315,9 +307,8 @@ class _DepsCheckDialogState extends State<_DepsCheckDialog> {
 }
 
 class _DepsHeader extends StatelessWidget {
-  final WorkMode mode;
   final List<DepsRow> rows;
-  const _DepsHeader({required this.mode, required this.rows});
+  const _DepsHeader({required this.rows});
 
   @override
   Widget build(BuildContext context) {
@@ -325,7 +316,7 @@ class _DepsHeader extends StatelessWidget {
     final passed = rows.where((row) => row.status == DepsStatus.pass).length;
     final degraded = rows.where((row) => row.status == DepsStatus.degraded).length;
     final failed = rows.where((row) => row.status == DepsStatus.fail).length;
-    final summary = StringBuffer('${mode.label} · $passed/${rows.length} 通过');
+    final summary = StringBuffer('切片模式 · $passed/${rows.length} 通过');
     if (degraded > 0) summary.write(' · $degraded 降级');
     if (failed > 0) summary.write(' · $failed 缺失');
     return SizedBox(

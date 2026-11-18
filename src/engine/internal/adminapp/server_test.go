@@ -118,21 +118,15 @@ func TestAllAdminRoutesForwardThroughEngine(t *testing.T) {
 		{http.MethodGet, "/admin/cards/key"},
 		{http.MethodPost, "/admin/cards/generate"},
 		{http.MethodPost, "/admin/cards/key/ban"},
-		{http.MethodGet, "/admin/params?track=v2"},
-		{http.MethodPut, "/admin/params?track=v3"},
-		{http.MethodGet, "/admin/params/system?track=v3"},
-		{http.MethodPut, "/admin/params/system?track=v3"},
-		{http.MethodPut, "/admin/params/provider-key?track=v3"},
-		{http.MethodGet, "/admin/params/templates?track=v3&page=1"},
-		{http.MethodPut, "/admin/params/templates/id?track=v3"},
-		{http.MethodPost, "/admin/params/templates/id/delete?track=v3"},
-		{http.MethodGet, "/admin/params/history?track=v3"},
-		{http.MethodGet, "/admin/params/history/2?track=v2"},
-		{http.MethodPost, "/admin/params/rollback?track=v3"},
-		{http.MethodGet, "/admin/params/locks?track=v3"},
-		{http.MethodPost, "/admin/params/locks?track=v3"},
-		{http.MethodGet, "/admin/params/locks/1?track=v3"},
-		{http.MethodPost, "/admin/params/locks/1/delete?track=v3"},
+		{http.MethodGet, "/admin/params"},
+		{http.MethodPut, "/admin/params"},
+		{http.MethodGet, "/admin/params/history"},
+		{http.MethodGet, "/admin/params/history/2"},
+		{http.MethodPost, "/admin/params/rollback"},
+		{http.MethodGet, "/admin/params/locks"},
+		{http.MethodPost, "/admin/params/locks"},
+		{http.MethodGet, "/admin/params/locks/1"},
+		{http.MethodPost, "/admin/params/locks/1/delete"},
 		{http.MethodGet, "/admin/audit?card_key=key"},
 		{http.MethodGet, "/admin/me"},
 		{http.MethodPost, "/admin/password"},
@@ -272,9 +266,9 @@ func TestConfigConflictReturnsLatestSnapshotWithoutFlutterRecovery(t *testing.T)
 		_, _ = fmt.Fprintf(w, `{"ok":true,"message":"{\"marker\":\"latest\"}","param_version":%d}`, upstreamCalls+4)
 	}))
 	localSession := loginLocal(t, s, local)
-	res := localRequest(t, s, local, http.MethodGet, "/admin/params?track=v3", localSession, nil)
+	res := localRequest(t, s, local, http.MethodGet, "/admin/params", localSession, nil)
 	res.Body.Close()
-	res = localRequest(t, s, local, http.MethodPut, "/admin/params?track=v3", localSession, map[string]any{"payload": map[string]any{}, "base_version": 1})
+	res = localRequest(t, s, local, http.MethodPut, "/admin/params", localSession, map[string]any{"payload": map[string]any{}, "base_version": 1})
 	defer res.Body.Close()
 	body, _ := io.ReadAll(res.Body)
 	var conflict struct {

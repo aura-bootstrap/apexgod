@@ -65,7 +65,7 @@ void main() {
           )),
     );
     try {
-      await api.putParams({}, track: ConfigTrack.v2, baseVersion: 8);
+      await api.putParams({}, baseVersion: 8);
       fail('应抛出冲突');
     } on ApiException catch (e) {
       expect(e.conflict, isTrue);
