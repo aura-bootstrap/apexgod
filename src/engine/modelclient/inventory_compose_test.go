@@ -82,6 +82,21 @@ func TestDependenciesInventoryRevisionMismatchSurfaces(t *testing.T) {
 	}
 }
 
+func TestDependenciesRegistryRevisionBeyondInt64(t *testing.T) {
+	// 中心 revision 是随机 uint64,约半数取值超 int64 上限;解析必须覆盖全域,
+	// 否则 RegistryRevision 留 0 与盘点 revision 不等,权重检查恒判失效。
+	const rev = "13306725039242732729"
+	inv := strings.Replace(testInventoryDoc, `"registry_revision":9`, `"registry_revision":`+rev, 1)
+	c := inventoryTestServer(t, `{"registry":{"revision":`+rev+`},"last_complete_inventory":"0123456789abcdef0123456789abcdef"}`, inv)
+	snap, err := c.Dependencies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.RegistryRevision != 13306725039242732729 || snap.InventoryRevision != 13306725039242732729 {
+		t.Fatalf("%+v", snap)
+	}
+}
+
 func TestStartupBuildBoundBinding(t *testing.T) {
 	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	base := ComponentRecord{

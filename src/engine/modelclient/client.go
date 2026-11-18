@@ -254,8 +254,9 @@ func (c *Client) Dependencies(ctx context.Context) (DependencySnapshot, error) {
 	for _, record := range records {
 		snapshot.Components = append(snapshot.Components, record.evidence())
 	}
-	if rev, err := state.Registry.Revision.Int64(); err == nil {
-		snapshot.RegistryRevision = uint64(rev)
+	// revision 是全域 uint64;Int64() 超上限会静默失败留 0,导致盘点恒判失效。
+	if rev, err := strconv.ParseUint(state.Registry.Revision.String(), 10, 64); err == nil {
+		snapshot.RegistryRevision = rev
 	}
 	var inv inventoryDoc
 	if id := state.LastCompleteInventory; id != "" && safeInventoryID(id) {
