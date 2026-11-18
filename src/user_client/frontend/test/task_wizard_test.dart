@@ -211,6 +211,37 @@ void main() {
     expect(box.last, isNull);
   });
 
+  testWidgets('向导:中心未交付(center_missing)映射专用文案,不落兜底', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      throw const ApiException(503, 'center_binary_missing 原始路径', 'center_missing');
+    })();
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.textContaining('模型中心二进制未交付'), findsOneWidget);
+    expect(find.textContaining('输入已保留'), findsOneWidget);
+    expect(find.textContaining('高光操作失败'), findsNothing);
+    expect(find.textContaining('原始路径'), findsNothing);
+  });
+
   testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第四步仅创建', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;

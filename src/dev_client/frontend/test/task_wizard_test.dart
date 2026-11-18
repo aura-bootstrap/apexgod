@@ -530,6 +530,28 @@ void main() {
     expect(find.textContaining('原始细节'), findsNothing);
   });
 
+  testWidgets('向导:中心未交付(center_missing)映射专用文案,不落兜底', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-center-missing-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      throw const ApiException(503, 'center_binary_missing 原始路径', 'center_missing');
+    })();
+    await toHighlightInfo(t, dir.path);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.textContaining('模型中心二进制未交付'), findsOneWidget);
+    expect(find.textContaining('输入已保留'), findsOneWidget);
+    expect(find.textContaining('高光操作失败'), findsNothing);
+    expect(find.textContaining('原始路径'), findsNothing);
+  });
+
   testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;

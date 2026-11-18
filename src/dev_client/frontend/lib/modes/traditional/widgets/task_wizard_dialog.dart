@@ -355,6 +355,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       final hint = switch (error.code) {
         'highlight_export_policy_missing' => '本机导出策略不可用，请重试加载策略',
         'highlight_export_duration_invalid' => '本机导出策略范围不合法，请刷新策略后重试',
+        'center_missing' => '模型中心二进制未交付，请检查本机模型中心安装后重试',
         'center_binding_missing' || 'center_binding_stale' => '中心模型绑定缺失或已变化，请检查本机模型中心绑定',
         'center_component_missing' || 'center_protocol_unsupported' => '中心运行组件缺失或协议不支持，请检查组件交付',
         'center_model_incompatible' => '中心模型与组件不兼容，请检查本机绑定',
