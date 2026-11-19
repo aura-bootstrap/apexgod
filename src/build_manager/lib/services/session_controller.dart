@@ -138,6 +138,10 @@ class SessionController extends ChangeNotifier {
     return null;
   }
 
+  /// 会话实时日志流(进程启动后可用);页面据此渲染 LogViewer。
+  Stream<LogLine>? linesOf(String sessionId) =>
+      _live[sessionId]?.launch?.process.lines;
+
   /// 重启只恢复历史;旧 PID 不自动接管。
   Future<void> init() async {
     final loaded = await repository.loadAll();

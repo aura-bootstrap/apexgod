@@ -1,16 +1,38 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fengshen_build_manager/app_shell.dart';
+import 'package:fengshen_build_manager/app_state.dart';
 import 'package:fengshen_build_manager/main.dart';
 import 'package:fengshen_build_manager/theme.dart';
 
+import 'helpers/fake_process.dart';
+
 void main() {
+  late Directory tempDir;
+
+  setUp(() {
+    tempDir = Directory.systemTemp.createTempSync('bm_shell_');
+  });
+
+  tearDown(() {
+    if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+  });
+
   Future<void> pumpApp(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const BuildManagerApp());
+    // 空 repoRoot 避免 init 期间调用真实 git。
+    File('${tempDir.path}${Platform.pathSeparator}settings.json')
+        .writeAsStringSync(jsonEncode({'repoRoot': ''}));
+    final app = AppState(dataRoot: tempDir.path, runner: FakeProcessRunner());
+    // testWidgets 的 FakeAsync  zone 里真实文件 IO 不会完成,须 runAsync。
+    await tester.runAsync(() => app.init());
+    await tester.pumpWidget(BuildManagerApp(app: app));
     await tester.pumpAndSettle();
   }
 
@@ -45,8 +67,9 @@ void main() {
 
     await tester.tap(find.text('服务器').first);
     await tester.pumpAndSettle();
-    // 侧栏与内容区各出现一次。
-    expect(find.text('服务器'), findsNWidgets(2));
+    // 侧栏保留入口,内容区切到服务器页(本地测试沙盒卡片为其独有内容)。
+    expect(find.text('服务器'), findsOneWidget);
+    expect(find.text('本地测试沙盒'), findsOneWidget);
   });
 
   testWidgets('窄屏使用抽屉导航', (tester) async {

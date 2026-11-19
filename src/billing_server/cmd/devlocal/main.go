@@ -49,6 +49,10 @@ func localHandler(srv *core.Server) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/health" {
+			writeLocalHealth(w)
+			return
+		}
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 		path := r.URL.Path
@@ -71,6 +75,13 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// writeLocalHealth 仅供本地沙盒探活;Lambda 入口不经过此分支,线上协议不变。
+func writeLocalHealth(w http.ResponseWriter) {
+	w.Header().Set("content-type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "service": "devlocal"})
 }
 
 func statusOfLocal(code string) int {

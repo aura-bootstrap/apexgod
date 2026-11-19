@@ -173,9 +173,35 @@ class _RunningTask {
   final TaskRecord record;
   final CancellationToken token;
   final LogSink sink;
+  final StreamController<LogLine> live;
   String stage;
 
-  _RunningTask(this.record, this.token, this.sink, this.stage);
+  _RunningTask(this.record, this.token, this.sink, this.live, this.stage);
+}
+
+class _TeeSink implements LogSink {
+  final LogSink _file;
+  final StreamController<LogLine> _live;
+
+  _TeeSink(this._file, this._live);
+
+  @override
+  void add(LogLine line) {
+    _file.add(line);
+    if (!_live.isClosed) _live.add(line);
+  }
+
+  @override
+  bool get storageDegraded => _file.storageDegraded;
+
+  @override
+  String? get filePath => _file.filePath;
+
+  @override
+  Future<void> close() async {
+    await _file.close();
+    if (!_live.isClosed) await _live.close();
+  }
 }
 
 class TaskController extends ChangeNotifier {
@@ -205,6 +231,13 @@ class TaskController extends ChangeNotifier {
       _running.values.map((r) => r.record).toList();
 
   String? stageOf(String taskId) => _running[taskId]?.stage;
+
+  /// 运行中任务的实时日志流;任务结束后为 null(改读 logPath 文件)。
+  Stream<LogLine>? linesOf(String taskId) {
+    final live = _running[taskId]?.live;
+    if (live == null || live.isClosed) return null;
+    return live.stream;
+  }
 
   TaskRecord? taskById(String id) {
     final live = _running[id];
@@ -261,9 +294,10 @@ class TaskController extends ChangeNotifier {
     );
     await repository.append(record);
 
-    final sink = FileLogSink(logPath);
+    final live = StreamController<LogLine>.broadcast();
+    final sink = _TeeSink(FileLogSink(logPath), live);
     final token = CancellationToken();
-    final running = _RunningTask(record, token, sink, '');
+    final running = _RunningTask(record, token, sink, live, '');
     _running[id] = running;
     notifyListeners();
 
@@ -316,6 +350,8 @@ class TaskController extends ChangeNotifier {
       workingDirectory: result.workingDirectory,
       arguments: result.arguments,
     );
+    // 先释放锁再公布完成:否则观察者看到任务已结束却仍无法取锁。
+    locks.releaseAll(id);
     _running.remove(id);
     _history = [finished, ..._history.where((r) => r.id != id)];
     try {
@@ -323,7 +359,6 @@ class TaskController extends ChangeNotifier {
     } catch (_) {
       // 历史落盘失败不改变任务结果,内存历史仍可用。
     }
-    locks.releaseAll(id);
     await running.sink.close();
     notifyListeners();
   }

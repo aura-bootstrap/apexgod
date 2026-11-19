@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app_state.dart';
 import 'theme.dart';
 import 'widgets/themed_logo.dart';
 
@@ -29,12 +30,14 @@ const kNavItems = [
 /// 主框架:自定义标题栏 + 左侧导航(窄屏 Drawer) + 内容区。
 /// 免登录:启动即此壳,无授权/卡密分支(需求 1.1)。
 class AppShell extends StatelessWidget {
-  final String currentNav;
-  final ValueChanged<String> onNav;
+  final AppState app;
+  final int navIndex;
+  final ValueChanged<int> onNav;
   final Widget child;
   const AppShell({
     super.key,
-    required this.currentNav,
+    required this.app,
+    required this.navIndex,
     required this.onNav,
     required this.child,
   });
@@ -42,14 +45,12 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
-    final current = kNavItems.firstWhere(
-      (item) => item.id == currentNav,
-      orElse: () => kNavItems.first,
-    );
+    final index = navIndex.clamp(0, kNavItems.length - 1).toInt();
+    final current = kNavItems[index];
     final content = wide
         ? Row(
             children: [
-              _Sidebar(current: currentNav, onNav: onNav),
+              _Sidebar(current: index, onNav: onNav),
               Expanded(child: child),
             ],
           )
@@ -65,9 +66,9 @@ class AppShell extends StatelessWidget {
               child: SafeArea(
                 child: Builder(
                   builder: (drawerContext) => _Sidebar(
-                    current: currentNav,
-                    onNav: (id) {
-                      onNav(id);
+                    current: index,
+                    onNav: (i) {
+                      onNav(i);
                       Navigator.pop(drawerContext);
                     },
                   ),
@@ -79,7 +80,7 @@ class AppShell extends StatelessWidget {
     return Scaffold(
       body: Column(
         children: [
-          const _TitleBar(),
+          _TitleBar(app: app),
           Expanded(child: content),
         ],
       ),
@@ -87,9 +88,10 @@ class AppShell extends StatelessWidget {
   }
 }
 
-/// 自定义标题栏:品牌 + 版本徽标 + 窗口按钮,可拖拽/双击最大化。
+/// 自定义标题栏:品牌 + 版本徽标 + 仓库/分支提示 + 窗口按钮,可拖拽/双击最大化。
 class _TitleBar extends StatelessWidget {
-  const _TitleBar();
+  final AppState app;
+  const _TitleBar({required this.app});
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +141,48 @@ class _TitleBar extends StatelessWidget {
                           color: t.primaryInk,
                         ),
                       ),
+                    ),
+                    ListenableBuilder(
+                      listenable: app,
+                      builder: (context, _) {
+                        final git = app.gitInfo;
+                        if (git == null) return const SizedBox.shrink();
+                        final head = git.head.length > 8
+                            ? git.head.substring(0, 8)
+                            : git.head;
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: git.dirty ? t.warnSoft : t.successSoft,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 11,
+                                  color: git.dirty ? t.warn : t.success,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${git.branch.isEmpty ? '(detached)' : git.branch} @ $head',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: git.dirty ? t.warn : t.success,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -220,8 +264,8 @@ class _WinBtnState extends State<_WinBtn> {
 }
 
 class _Sidebar extends StatelessWidget {
-  final String current;
-  final ValueChanged<String> onNav;
+  final int current;
+  final ValueChanged<int> onNav;
   const _Sidebar({required this.current, required this.onNav});
 
   @override
@@ -236,11 +280,11 @@ class _Sidebar extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
         children: [
-          for (final item in kNavItems)
+          for (var i = 0; i < kNavItems.length; i++)
             _NavTile(
-              item: item,
-              selected: item.id == current,
-              onTap: () => onNav(item.id),
+              item: kNavItems[i],
+              selected: i == current,
+              onTap: () => onNav(i),
             ),
         ],
       ),

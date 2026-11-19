@@ -80,6 +80,9 @@ class ManagedProcess {
   final Stream<LogLine> lines;
   final Future<int> exitCode;
   final Future<ProcessDescriptor?> descriptor;
+
+  /// 进程标准输入(如 flutter --machine 协议写入);无则为 null。
+  final StreamSink<List<int>>? stdin;
   final Future<void> Function() _cancel;
   bool _cancelRequested = false;
 
@@ -90,6 +93,7 @@ class ManagedProcess {
     required this.exitCode,
     required this.descriptor,
     required Future<void> Function() cancel,
+    this.stdin,
   }) : _cancel = cancel;
 
   bool get cancelRequested => _cancelRequested;
@@ -237,6 +241,7 @@ class RealProcessRunner implements ProcessRunner {
       lines: controller.stream,
       exitCode: exitFuture,
       descriptor: descriptor,
+      stdin: process.stdin,
       cancel: () async {
         final desc = await descriptor;
         if (desc != null) {
