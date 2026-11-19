@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('UI 设置写入用户目录配置根', () {
-    const exe = r'C:\Users\test\Programs\FengshenSlicerV3\fengshen-slicer-ui.exe';
+    const exe = r'C:\Users\test\Programs\FengshenSlicerUser\fengshen-slicer-ui.exe';
     // 配置根约定:USERPROFILE + .fengshen/slicer/user;FENGSHEN_DATA_DIR 优先。
     expect(
       UiSettings.configRootFromEnv({'USERPROFILE': r'C:\Users\test'}, exe),

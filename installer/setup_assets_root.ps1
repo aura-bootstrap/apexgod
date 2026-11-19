@@ -22,8 +22,11 @@ if ([string]::IsNullOrEmpty($Manifest)) {
   # The asset index is config: write it to the user-dir config root ~/.fengshen/slicer/<channel>
   # (matching the engine's dataroot.ConfigRoot), not beside the engine exe.
   $channelByClient = [ordered]@{
+    'FengshenSlicerUser'     = 'user'
     'FengshenSlicerV3'       = 'user'
+    'FengShenSlicerDev'      = 'dev'
     'FengshenSlicerInternal' = 'dev'
+    'FengShenSlicerAdmin'    = 'admin'
     'FengshenCardAdmin'      = 'admin'
   }
   $manifests = @()

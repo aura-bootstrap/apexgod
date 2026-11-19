@@ -99,9 +99,72 @@ func copyTree(src, dst string) error {
 	})
 }
 
+func migrateV2UserCredentials(root, legacyDir string) error {
+	currentKey := filepath.Join(root, "cardkey.json")
+	if _, err := os.Stat(currentKey); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	key, err := os.ReadFile(filepath.Join(legacyDir, "cardkey.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	identity, err := os.ReadFile(filepath.Join(legacyDir, "device_identity.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+
+	currentIdentity := filepath.Join(root, "device_identity.json")
+	if previous, err := os.ReadFile(currentIdentity); err == nil {
+		backup := currentIdentity + ".v2-migration-backup"
+		if err := writeMigrationFile(backup, previous); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := writeMigrationFile(currentIdentity, identity); err != nil {
+		return err
+	}
+	return writeMigrationFile(currentKey, key)
+}
+
+func writeMigrationFile(path string, data []byte) error {
+	tmp := path + ".v2-migration.tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
 // Migrate 启动期把旧落点的配置/日志搬进新根(best-effort,逐项忽略错误)。
 // exeDir=安装目录;v3Root=该渠道 V3 数据根(user: exeDir\v3-data,dev: exeDir\v3,admin: "")。
-// 三源:① exeDir/v3Root 当前落点 ② ~/.fengshen 顶层遗留 ③ admin %APPDATA%\FengshenCardAdmin。
+// 来源:① exeDir/v3Root 当前落点 ② ~/.fengshen 顶层遗留 ③ admin %APPDATA%\FengshenCardAdmin
+// ④ user %LOCALAPPDATA%\Programs\FengshenSlicer(V2 独立安装目录,只复制授权双文件)。
 // 注意 ~/.fengshen 既是遗留源又是新根父目录——只搬文件,绝不删父目录。
 func Migrate(ch channel.ID, exeDir, v3Root string) {
 	root, err := ConfigRoot(ch)
@@ -150,6 +213,13 @@ func Migrate(ch channel.ID, exeDir, v3Root string) {
 	if home, err := os.UserHomeDir(); err == nil {
 		legacy := filepath.Join(home, ".fengshen")
 		move(filepath.Join(legacy, "assets_manifest.json"), "assets_manifest.json")
+	}
+
+	if ch == channel.User {
+		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+			legacyDir := filepath.Join(local, "Programs", "FengshenSlicer")
+			_ = migrateV2UserCredentials(root, legacyDir)
+		}
 	}
 
 	// ③ admin %APPDATA%\FengshenCardAdmin 遗留 remember。

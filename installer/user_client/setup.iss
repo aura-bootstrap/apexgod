@@ -22,7 +22,7 @@ VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到 V3 独立用户目录,与 V2 共存且卸载互不影响
-DefaultDirName={localappdata}\Programs\FengshenSlicerV3
+DefaultDirName={localappdata}\Programs\FengshenSlicerUser
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -49,12 +49,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 排除运行时产物(锁/配置/批次库/缓存/日志/已生成视频)与本地授权文件
-; (cardkey.json/device_identity.json/license.json 是本机身份与激活态,DPAPI 绑定机器;打进安装包会污染全体用户)
+; (cardkey.json/device_identity.json及其迁移备份/license.json 是本机身份与激活态,DPAPI 绑定机器;打进安装包会污染全体用户)
 ; Inno 的 Excludes 裸文件名与 dir\* 模式匹配任意深度,故通配项只放运行期产物。
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,models,models\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,models,models\*"
 
 ; 模型权重走独立条目:主条目的裸名 config.json 会匹配任意深度,误杀 HF snapshot 内
 ; 实存的 config.json。权重树已核实仅根级 manifest.json/manifest.json.bak 是死清单

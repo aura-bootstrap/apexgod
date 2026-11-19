@@ -132,6 +132,122 @@ func TestMoveIfAbsentDir(t *testing.T) {
 	}
 }
 
+func writeV2CredentialPair(t *testing.T, dir, key, identity string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cardkey.json"), []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "device_identity.json"), []byte(identity), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertFileContent(t *testing.T, path, want string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != want {
+		t.Fatalf("%s=%q want %q", path, raw, want)
+	}
+}
+
+func TestMigrateV2UserCredentialsCopiesPairAndPreservesSource(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "user")
+	legacy := t.TempDir()
+	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
+
+	if err := migrateV2UserCredentials(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, filepath.Join(root, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(root, "device_identity.json"), "v2-identity")
+	assertFileContent(t, filepath.Join(legacy, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(legacy, "device_identity.json"), "v2-identity")
+
+	writeV2CredentialPair(t, legacy, "changed-key", "changed-identity")
+	if err := migrateV2UserCredentials(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, filepath.Join(root, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(root, "device_identity.json"), "v2-identity")
+}
+
+func TestMigrateV2UserCredentialsPreservesCurrentKey(t *testing.T) {
+	root := t.TempDir()
+	legacy := t.TempDir()
+	writeV2CredentialPair(t, root, "current-key", "current-identity")
+	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
+
+	if err := migrateV2UserCredentials(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, filepath.Join(root, "cardkey.json"), "current-key")
+	assertFileContent(t, filepath.Join(root, "device_identity.json"), "current-identity")
+	if _, err := os.Stat(filepath.Join(root, "device_identity.json.v2-migration-backup")); !os.IsNotExist(err) {
+		t.Fatal("当前授权存在时不得生成迁移备份")
+	}
+}
+
+func TestMigrateV2UserCredentialsRequiresCompletePair(t *testing.T) {
+	for _, missing := range []string{"cardkey.json", "device_identity.json"} {
+		t.Run(missing, func(t *testing.T) {
+			root := t.TempDir()
+			legacy := t.TempDir()
+			writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
+			if err := os.Remove(filepath.Join(legacy, missing)); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := migrateV2UserCredentials(root, legacy); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"cardkey.json", "device_identity.json"} {
+				if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+					t.Fatalf("不完整 V2 授权不得迁移 %s", name)
+				}
+			}
+		})
+	}
+}
+
+func TestMigrateV2UserCredentialsBacksUpCurrentIdentity(t *testing.T) {
+	root := t.TempDir()
+	legacy := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "device_identity.json"), []byte("current-identity"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
+
+	if err := migrateV2UserCredentials(root, legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, filepath.Join(root, "device_identity.json.v2-migration-backup"), "current-identity")
+	assertFileContent(t, filepath.Join(root, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(root, "device_identity.json"), "v2-identity")
+}
+
+func TestMigrateUserReadsV2InstallDirAndHonorsDataRoot(t *testing.T) {
+	setHome(t, t.TempDir())
+	localAppData := t.TempDir()
+	root := filepath.Join(t.TempDir(), "sandbox-root")
+	t.Setenv(DataDirEnv, root)
+	t.Setenv("LOCALAPPDATA", localAppData)
+	legacy := filepath.Join(localAppData, "Programs", "FengshenSlicer")
+	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
+
+	Migrate(channel.User, t.TempDir(), "")
+
+	assertFileContent(t, filepath.Join(root, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(root, "device_identity.json"), "v2-identity")
+	assertFileContent(t, filepath.Join(legacy, "cardkey.json"), "v2-key")
+	assertFileContent(t, filepath.Join(legacy, "device_identity.json"), "v2-identity")
+}
+
 func TestMigratePreservesFengshenParent(t *testing.T) {
 	home := t.TempDir()
 	setHome(t, home)

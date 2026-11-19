@@ -23,7 +23,7 @@ VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到用户目录(与用户版不同目录,可并存)
-DefaultDirName={localappdata}\Programs\FengshenCardAdmin
+DefaultDirName={localappdata}\Programs\FengShenSlicerAdmin
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

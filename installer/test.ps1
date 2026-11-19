@@ -990,7 +990,9 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
   Assert-True ($setup.Contains('#define MyAppName "挂载生成器(用户版)"')) 'User installer display name drifted.'
   Assert-True ($setup.Contains('AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}')) 'V3 AppId drifted.'
   Assert-True (-not $setup.Contains('AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}')) 'V3 reuses the V2 AppId.'
-  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\FengshenSlicerV3')) 'V3 install directory is not independent.'
+  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\FengshenSlicerUser')) 'V3 install directory is not independent.'
+  Assert-True ($setup.Contains('device_identity.json.v2-migration-backup')) 'Installer can include a V2 identity migration backup.'
+  Assert-True ($setup.Contains('*.v2-migration.tmp')) 'Installer can include a partial V2 credential migration.'
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
   Assert-True ($setup.Contains('Type: files; Name: "{app}\v3-data\app.lock"')) 'Uninstall lock cleanup escaped the V3 data root.'
   Assert-True ($packaging.Contains("'v3-data'")) 'Packaging cleanup omits V3 runtime data.'
@@ -998,10 +1000,14 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
 }
 
 Invoke-Test 'mount generator names preserve internal identities and install directories' {
+  $assetsSetup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/setup_assets_root.ps1'))
+  foreach ($dir in @('FengshenSlicerUser', 'FengshenSlicerV3', 'FengShenSlicerDev', 'FengshenSlicerInternal', 'FengShenSlicerAdmin', 'FengshenCardAdmin')) {
+    Assert-True ($assetsSetup.Contains("'$dir'")) "Asset manifest mapping omits $dir."
+  }
   $cases = @(
-    @{ Channel = 'user'; Edition = '用户版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerV3'; Original = 'fengshen_ui.exe' },
-    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerInternal'; Original = 'fengshen_ui.exe' },
-    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'fengshen_card_admin.exe'; InstallDir = 'FengshenCardAdmin'; Original = 'fengshen_card_admin.exe' }
+    @{ Channel = 'user'; Edition = '用户版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerUser'; Original = 'fengshen_ui.exe' },
+    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengShenSlicerDev'; Original = 'fengshen_ui.exe' },
+    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'fengshen_card_admin.exe'; InstallDir = 'FengShenSlicerAdmin'; Original = 'fengshen_card_admin.exe' }
   )
   foreach ($case in $cases) {
     $channel = $case.Channel
