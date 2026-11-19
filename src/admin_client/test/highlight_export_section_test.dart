@@ -104,7 +104,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('数字框越界输入钳制到 3–60，不再触发保存拒绝', (tester) async {
+  testWidgets('数字框越界输入钳制到 3–900，不再触发保存拒绝', (tester) async {
     final api = HighlightParamsApi();
     api.value = (
       2,
@@ -119,13 +119,13 @@ void main() {
     await _pumpExport(tester, state.paramsV2);
 
     await tester.enterText(_exportBox('min'), '2');
-    await tester.enterText(_exportBox('max'), '99');
+    await tester.enterText(_exportBox('max'), '901');
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     final payload = api.putRequests.last.payload;
     expect(getPath(payload, highlightExportPath('min')), 3);
-    expect(getPath(payload, highlightExportPath('max')), 60);
-    expect(getPath(payload, highlightExportPath('default')), 60);
+    expect(getPath(payload, highlightExportPath('max')), 900);
+    expect(getPath(payload, highlightExportPath('default')), 900);
     expect(state.paramsV2.savePhase, SavePhase.saved);
     expect(tester.takeException(), isNull);
   });

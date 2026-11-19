@@ -44,7 +44,7 @@ void main() {
     });
   }
 
-  for (final seconds in [null, 3, 37, 60]) {
+  for (final seconds in [null, 3, 37, 60, 900]) {
     test('中心高光契约发送 duration=$seconds,不做策略预检也不回落云端', () async {
       final requests = <http.Request>[];
       final client = EngineClient(httpClient: MockClient((request) async {
@@ -93,7 +93,7 @@ void main() {
       () => client.createTask(srcDir: 's', taskMode: 'highlight',
           modelExecution: 'center', exportDurationSec: 2, exportPolicyRef: ref),
       () => client.createTask(srcDir: 's', taskMode: 'highlight',
-          modelExecution: 'center', exportDurationSec: 61, exportPolicyRef: ref),
+          modelExecution: 'center', exportDurationSec: 901, exportPolicyRef: ref),
     ];
     for (final call in bad) {
       await expectLater(call(), throwsArgumentError);

@@ -23,9 +23,9 @@ const _exportDef = FieldDef(
   '成片时长区间',
   FieldKind.range,
   sliderMin: 3,
-  sliderMax: 60,
+  sliderMax: 900,
   hardMin: 3,
-  hardMax: 60,
+  hardMax: 900,
   unit: '秒',
   rangeInteger: true,
 );
@@ -80,7 +80,7 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
         asDouble(getPath(state.config, highlightExportPath('max')));
     final serverExport = state.highlightServer?.export ?? const {};
     final value = {
-      // 3/60 是协议边界,仅服务端视图缺失时兜底,非本地初始值。
+      // 3/60 仅作服务端视图缺失时的缺省回显,非本地初始值。
       'min': overrideMin ??
           asDouble(getPath(serverExport, 'export_duration_seconds.min')) ??
           3,
@@ -106,7 +106,7 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
           child: Opacity(opacity: disabled ? 0.45 : 1, child: control),
         ),
         const SizedBox(height: 8),
-        Text('整数秒：3 ≤ 最小 ≤ 最大 ≤ 60；按内容自动选长，每条仅取单集连续区间',
+        Text('整数秒：3 ≤ 最小 ≤ 最大 ≤ 900；按内容自动选长，每条仅取单集连续区间',
             style: TextStyle(color: t.dim, fontSize: 12)),
       ]),
     );

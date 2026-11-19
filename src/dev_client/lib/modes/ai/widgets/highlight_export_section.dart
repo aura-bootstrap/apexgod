@@ -20,9 +20,9 @@ const _exportDef = FieldDef(
   '成片时长区间',
   FieldKind.range,
   sliderMin: 3,
-  sliderMax: 60,
+  sliderMax: 900,
   hardMin: 3,
-  hardMax: 60,
+  hardMax: 900,
   unit: '秒',
   rangeInteger: true,
 );
@@ -102,7 +102,7 @@ class _HighlightExportSectionState extends State<HighlightExportSection> {
           child: Opacity(opacity: disabled ? 0.45 : 1, child: control),
         ),
         const SizedBox(height: 8),
-        Text('整数秒：3 ≤ 最小 ≤ 最大 ≤ 60；按内容自动选长，每条仅取单集连续区间',
+        Text('整数秒：3 ≤ 最小 ≤ 最大 ≤ 900；按内容自动选长，每条仅取单集连续区间',
             style: TextStyle(color: t.dim, fontSize: 12)),
       ]),
     );

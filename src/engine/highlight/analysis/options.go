@@ -60,8 +60,8 @@ func (o Options) Validate() error {
 	o = o.WithDefaults()
 	if !domain.Finite(o.CandidateMinSec) || !domain.Finite(o.CandidateTargetSec) || !domain.Finite(o.CandidateMaxSec) ||
 		o.CandidateMinSec <= 0 || o.CandidateMinSec > o.CandidateTargetSec ||
-		o.CandidateTargetSec > o.CandidateMaxSec || o.CandidateMaxSec > 600 {
-		return fmt.Errorf("candidate_min_sec/candidate_target_sec/candidate_max_sec 须满足 0 < min <= target <= max <= 600")
+		o.CandidateTargetSec > o.CandidateMaxSec || o.CandidateMaxSec > 900 {
+		return fmt.Errorf("candidate_min_sec/candidate_target_sec/candidate_max_sec 须满足 0 < min <= target <= max <= 900")
 	}
 	if err := validateOptionRange("long_shot_step_sec", o.LongShotStepSec, 1, o.CandidateMaxSec); err != nil {
 		return err
@@ -75,7 +75,7 @@ func (o Options) Validate() error {
 	if err := validateOptionRange("max_context_expansion_sec", o.MaxContextExpansionSec, 0, 60); err != nil {
 		return err
 	}
-	if err := validateOptionRange("max_event_duration_sec", o.MaxEventDurationSec, o.CandidateMaxSec, 600); err != nil {
+	if err := validateOptionRange("max_event_duration_sec", o.MaxEventDurationSec, o.CandidateMaxSec, 900); err != nil {
 		return err
 	}
 	if err := validateOptionRange("max_lead_sec", o.MaxLeadSec, 0, 5); err != nil {

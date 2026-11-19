@@ -568,14 +568,14 @@ func TestExportDurationCandidateFailureContinuesAnalysis(t *testing.T) {
 	}
 }
 
-func TestVariableExportOptionsRejectOutsideThreeToSixty(t *testing.T) {
+func TestVariableExportOptionsRejectOutsideThreeToNineHundred(t *testing.T) {
 	for _, tc := range []struct {
 		min, max, fixed int
 		fps             duration.FrameRate
 	}{
 		{min: 0, max: 60, fps: duration.FrameRate{Num: 25, Den: 1}},
 		{min: 2, max: 60, fps: duration.FrameRate{Num: 25, Den: 1}},
-		{min: 3, max: 61, fps: duration.FrameRate{Num: 25, Den: 1}},
+		{min: 3, max: 901, fps: duration.FrameRate{Num: 25, Den: 1}},
 		{min: 4, max: 3, fps: duration.FrameRate{Num: 25, Den: 1}},
 		{min: 3, max: 60, fixed: 20, fps: duration.FrameRate{Num: 25, Den: 1}},
 		{min: 3, max: 60},

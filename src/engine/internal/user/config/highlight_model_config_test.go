@@ -222,7 +222,7 @@ func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
 	}
 
 	override := base
-	override.Export = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}}
+	override.Export = &HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 900, Default: 900}}
 	if err := override.Validate(); err != nil {
 		t.Fatalf("合法本地覆盖被拒绝: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestHighlightExportOverrideValidationAndRefExclusion(t *testing.T) {
 		{Min: 2, Max: 15, Default: 15},
 		{Min: 3, Max: 15, Default: 2},
 		{Min: 3, Max: 15, Default: 16},
-		{Min: 3, Max: 61, Default: 15},
+		{Min: 3, Max: 901, Default: 15},
 		{Min: 20, Max: 15, Default: 15},
 	} {
 		invalid := base

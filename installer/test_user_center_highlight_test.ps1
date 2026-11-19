@@ -72,7 +72,7 @@ try {
     foreach ($bad in @('60',60.0,$true,$null,0,601)) { Reject { HC-Integer $bad 1 600 } 'integer_no_coercion' }
     Check ((HC-Integer 60 1 600) -eq 60) 'integer_accepts'
     $policy=PolicyFixture; Check ((HC-Policy $policy).policy.export_duration_seconds.default -eq 60) 'published_policy_hash'
-    $changed=PolicyFixture 25 75 150; Check ((HC-Policy $changed).policy.export_duration_seconds.default -eq 75) 'published_default_not_hardcoded'
+    $changed=PolicyFixture 25 900 900; Check ((HC-Policy $changed).policy.export_duration_seconds.default -eq 900) 'published_default_not_hardcoded'
     $policy.policy_ref.sha256='0'*64; Reject { HC-Policy $policy } 'policy_hash_mismatch'
     $policy=PolicyFixture; $policy.policy.export_duration_seconds.default='60'; Reject { HC-Policy $policy } 'policy_string_default'
     $policy=PolicyFixture; $policy.policy_ref.kind='other'; Reject { HC-Policy $policy } 'policy_ref_kind'

@@ -181,9 +181,11 @@ void main() {
   test('导出策略 DTO 拒绝非整数、非法引用与摘要不一致', () {
     expect(HighlightExportPolicyResponse.fromJson(policyJson()).policy.defaultSeconds,
         60);
+    expect(HighlightExportPolicyResponse.fromJson(policyJson(max: 900, def: 900))
+        .policy.defaultSeconds, 900);
     for (final invalid in [
       policyJson(min: 2),
-      policyJson(max: 61),
+      policyJson(max: 901),
       policyJson(min: 61),
       policyJson(max: 59),
       policyJson(def: 61),
@@ -237,6 +239,7 @@ void main() {
     validateHighlightCreateRoute('highlight', 'center', null, ref);
     validateHighlightCreateRoute('highlight', 'center', 3, ref);
     validateHighlightCreateRoute('highlight', 'center', 60, ref);
+    validateHighlightCreateRoute('highlight', 'center', 900, ref);
 
     expect(() => validateHighlightCreateRoute('other', '', null, null),
         throwsArgumentError);
@@ -254,7 +257,7 @@ void main() {
         throwsArgumentError);
     expect(() => validateHighlightCreateRoute('', 'center', null, ref),
         throwsArgumentError);
-    for (final seconds in [2, 61, 0, -1]) {
+    for (final seconds in [2, 901, 0, -1]) {
       expect(() => validateHighlightCreateRoute('highlight', 'center', seconds, ref),
           throwsArgumentError, reason: 'seconds=$seconds');
     }

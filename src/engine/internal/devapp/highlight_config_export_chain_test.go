@@ -87,7 +87,7 @@ func TestHighlightPutExportEditNormalizesDefault(t *testing.T) {
 	}
 	for _, patch := range []string{
 		`{"config":{"export":{"export_duration_seconds":{"min":2,"max":30,"default":30}}}}`,
-		`{"config":{"export":{"export_duration_seconds":{"min":5,"max":61,"default":61}}}}`,
+		`{"config":{"export":{"export_duration_seconds":{"min":5,"max":901,"default":901}}}}`,
 	} {
 		w := putHighlightConfigForTest(t, s, patch)
 		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "export.export_duration_seconds") {

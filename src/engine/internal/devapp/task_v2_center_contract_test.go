@@ -72,7 +72,7 @@ func TestDevCenterCreatePolicyStageRejectsUnsavedConfig(t *testing.T) {
 		{"valid duration", `{` + base + `,"export_duration_sec":37,"export_policy_ref":` + devCenterPolicyRef + `}`},
 		{"run now still rejected", `{` + base + `,"run_now":true,"export_policy_ref":` + devCenterPolicyRef + `}`},
 		{"minimum duration", `{` + base + `,"export_duration_sec":1,"export_policy_ref":` + devCenterPolicyRef + `}`},
-		{"maximum duration", `{` + base + `,"export_duration_sec":600,"export_policy_ref":` + devCenterPolicyRef + `}`},
+		{"maximum duration", `{` + base + `,"export_duration_sec":900,"export_policy_ref":` + devCenterPolicyRef + `}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newHighlightTestServer(t)
@@ -112,7 +112,7 @@ func assertDevCreateNoEffects(t *testing.T, s *server) {
 
 func TestDevCenterCreateInvalidTypes(t *testing.T) {
 	for _, field := range []string{"export_duration_sec", "model_execution", "export_policy_ref"} {
-		values := []string{`null`, `true`, `[]`, `{}`, `"37"`, `0`, `-1`, `601`, `37.5`, `37.0`, `1e1`}
+		values := []string{`null`, `true`, `[]`, `{}`, `"37"`, `0`, `-1`, `901`, `37.5`, `37.0`, `1e1`}
 		for _, value := range values {
 			if field == "model_execution" && value == `"37"` {
 				continue

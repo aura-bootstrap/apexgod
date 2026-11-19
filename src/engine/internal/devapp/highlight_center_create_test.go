@@ -470,7 +470,7 @@ func TestCenterCreatePolicyConflictAndDurationBounds(t *testing.T) {
 		{`,"export_duration_sec":2`, 422, "highlight_export_duration_invalid"},
 		{`,"export_duration_sec":61`, 422, "highlight_export_duration_invalid"},
 		{`,"export_duration_sec":0`, 422, "highlight_export_duration_invalid"},
-		{`,"export_duration_sec":601`, 422, "highlight_export_duration_invalid"},
+		{`,"export_duration_sec":901`, 422, "highlight_export_duration_invalid"},
 		{`,"export_duration_sec":37.5`, 422, "highlight_export_duration_invalid"},
 		{`,"export_duration_sec":"37"`, 422, "highlight_export_duration_invalid"},
 		{`,"export_duration_sec":null`, 400, "request_invalid"},
@@ -484,12 +484,12 @@ func TestCenterCreatePolicyConflictAndDurationBounds(t *testing.T) {
 	}
 	// 改区间再保存:旧 ref 409,新 ref 放行。
 	s, p, _ = centerCreateFixture(t)
-	saveCenterPolicyConfig(t, s, &highlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}})
+	saveCenterPolicyConfig(t, s, &highlight.ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 900, Default: 900}})
 	if w := centerCreateRequest(s, p.PolicyRef, ""); w.Code != 409 {
 		t.Fatalf("stale ref admitted: %d %s", w.Code, w.Body.String())
 	}
 	fresh, _ := getCenterExportPolicy(t, s)
-	if w := centerCreateRequest(s, fresh.PolicyRef, `,"export_duration_sec":15`); w.Code != 201 {
+	if w := centerCreateRequest(s, fresh.PolicyRef, `,"export_duration_sec":900`); w.Code != 201 {
 		t.Fatalf("fresh ref rejected: %d %s", w.Code, w.Body.String())
 	}
 }

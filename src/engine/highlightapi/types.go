@@ -225,7 +225,7 @@ func (c PublicConfig) Validate() error {
 		}
 	}
 	if !finite(c.Window.CandidateMinSec) || !finite(c.Window.CandidateTargetSec) || !finite(c.Window.CandidateMaxSec) ||
-		c.Window.CandidateMinSec <= 0 || c.Window.CandidateMinSec > c.Window.CandidateTargetSec || c.Window.CandidateTargetSec > c.Window.CandidateMaxSec || c.Window.CandidateMaxSec > 600 {
+		c.Window.CandidateMinSec <= 0 || c.Window.CandidateMinSec > c.Window.CandidateTargetSec || c.Window.CandidateTargetSec > c.Window.CandidateMaxSec || c.Window.CandidateMaxSec > 900 {
 		return errors.New("highlight candidate duration limits are invalid")
 	}
 	for name, limits := range map[string][3]float64{
@@ -233,7 +233,7 @@ func (c PublicConfig) Validate() error {
 		"min_candidate_start_gap_sec": {c.Window.MinCandidateStartGapSec, 0, c.Window.CandidateMaxSec},
 		"statement_pause_sec":         {c.Window.StatementPauseSec, 0, 10},
 		"max_context_expansion_sec":   {c.Window.MaxContextExpansionSec, 0, 60},
-		"max_event_duration_sec":      {c.Window.MaxEventDurationSec, c.Window.CandidateMaxSec, 600},
+		"max_event_duration_sec":      {c.Window.MaxEventDurationSec, c.Window.CandidateMaxSec, 900},
 		"max_lead_sec":                {c.Window.MaxLeadSec, 0, 5}, "max_trail_sec": {c.Window.MaxTrailSec, 0, 5},
 	} {
 		if !inRange(limits[0], limits[1], limits[2]) {

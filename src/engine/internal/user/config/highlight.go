@@ -334,8 +334,8 @@ func (c *Config) validateHighlight() []FieldError {
 				add(item.field, "须为 0..1 的有限数")
 			}
 		}
-		if !finite(a.Window.CandidateMinSec) || !finite(a.Window.CandidateTargetSec) || !finite(a.Window.CandidateMaxSec) || a.Window.CandidateMinSec <= 0 || a.Window.CandidateMinSec > a.Window.CandidateTargetSec || a.Window.CandidateTargetSec > a.Window.CandidateMaxSec || a.Window.CandidateMaxSec > 600 {
-			add("highlight.window.candidate_target_sec", "候选时长须满足 0<min<=target<=max<=600")
+		if !finite(a.Window.CandidateMinSec) || !finite(a.Window.CandidateTargetSec) || !finite(a.Window.CandidateMaxSec) || a.Window.CandidateMinSec <= 0 || a.Window.CandidateMinSec > a.Window.CandidateTargetSec || a.Window.CandidateTargetSec > a.Window.CandidateMaxSec || a.Window.CandidateMaxSec > 900 {
+			add("highlight.window.candidate_target_sec", "候选时长须满足 0<min<=target<=max<=900")
 		}
 		if !finite(a.Window.LongShotStepSec) || a.Window.LongShotStepSec < 1 || a.Window.LongShotStepSec > a.Window.CandidateMaxSec {
 			add("highlight.window.long_shot_step_sec", "须为 1..candidate_max_sec 的有限秒数")
@@ -349,8 +349,8 @@ func (c *Config) validateHighlight() []FieldError {
 		if !finite(a.Window.MaxContextExpansionSec) || a.Window.MaxContextExpansionSec < 0 || a.Window.MaxContextExpansionSec > 60 {
 			add("highlight.window.max_context_expansion_sec", "须为 0..60 的有限秒数")
 		}
-		if !finite(a.Window.MaxEventDurationSec) || a.Window.MaxEventDurationSec < a.Window.CandidateMaxSec || a.Window.MaxEventDurationSec > 600 {
-			add("highlight.window.max_event_duration_sec", "须为 candidate_max_sec..600 的有限秒数")
+		if !finite(a.Window.MaxEventDurationSec) || a.Window.MaxEventDurationSec < a.Window.CandidateMaxSec || a.Window.MaxEventDurationSec > 900 {
+			add("highlight.window.max_event_duration_sec", "须为 candidate_max_sec..900 的有限秒数")
 		}
 		if !finite(a.Window.MaxLeadSec) || a.Window.MaxLeadSec < 0 || a.Window.MaxLeadSec > 5 {
 			add("highlight.window.max_lead_sec", "须为 0..5 的有限秒数")
@@ -392,8 +392,8 @@ func (c *Config) validateHighlightOverride() []FieldError {
 		{"highlight.window.candidate_target_sec", o.Window.CandidateTargetSec},
 		{"highlight.window.candidate_max_sec", o.Window.CandidateMaxSec},
 	} {
-		if item.value != 0 && (!finite(item.value) || item.value <= 0 || item.value > 600) {
-			add(item.field, "须为 0..600 的正有限秒数")
+		if item.value != 0 && (!finite(item.value) || item.value <= 0 || item.value > 900) {
+			add(item.field, "须为 0..900 的正有限秒数")
 		}
 	}
 	if o.Window.CandidateMinSec != 0 && o.Window.CandidateTargetSec != 0 && o.Window.CandidateMinSec > o.Window.CandidateTargetSec {

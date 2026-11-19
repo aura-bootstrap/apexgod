@@ -104,8 +104,8 @@ func Plan(r Request) ([]Candidate, error) {
 	impossible := func(why string) ([]Candidate, error) { return nil, fmt.Errorf("%w: %s", ErrUnachievable, why) }
 	variable := r.MinSeconds != 0 || r.MaxSeconds != 0
 	if variable {
-		if r.TargetSeconds != 0 || r.MinSeconds < 3 || r.MinSeconds > r.MaxSeconds || r.MaxSeconds > 60 || !r.FPS.valid() {
-			return invalid("variable duration requires 3..60 integer bounds, no fixed target and positive fps")
+		if r.TargetSeconds != 0 || r.MinSeconds < 3 || r.MinSeconds > r.MaxSeconds || r.MaxSeconds > 900 || !r.FPS.valid() {
+			return invalid("variable duration requires 3..900 integer bounds, no fixed target and positive fps")
 		}
 	} else if r.TargetSeconds < 1 || r.TargetSeconds > 600 || !r.FPS.valid() {
 		return invalid("target must be 1..600 integer seconds and fps positive")

@@ -356,8 +356,8 @@ func (c HighlightConfig) validateCommon() error {
 			return fmt.Errorf("%s 须为有限数字", path)
 		}
 	}
-	if c.Window.CandidateMinSec <= 0 || c.Window.CandidateMinSec > c.Window.CandidateTargetSec || c.Window.CandidateTargetSec > c.Window.CandidateMaxSec || c.Window.CandidateMaxSec > 600 {
-		return fmt.Errorf("candidate_min_sec/candidate_target_sec/candidate_max_sec 须满足 0 < min <= target <= max <= 600")
+	if c.Window.CandidateMinSec <= 0 || c.Window.CandidateMinSec > c.Window.CandidateTargetSec || c.Window.CandidateTargetSec > c.Window.CandidateMaxSec || c.Window.CandidateMaxSec > 900 {
+		return fmt.Errorf("candidate_min_sec/candidate_target_sec/candidate_max_sec 须满足 0 < min <= target <= max <= 900")
 	}
 	if err := highlightFiniteRange("long_shot_step_sec", c.Window.LongShotStepSec, 1, c.Window.CandidateMaxSec); err != nil {
 		return err
@@ -371,8 +371,8 @@ func (c HighlightConfig) validateCommon() error {
 	if err := highlightFiniteRange("max_context_expansion_sec", c.Window.MaxContextExpansionSec, 0, 60); err != nil {
 		return err
 	}
-	if c.Window.MaxEventDurationSec < c.Window.CandidateMaxSec || c.Window.MaxEventDurationSec > 600 {
-		return fmt.Errorf("max_event_duration_sec 须在 candidate_max_sec..600 之间")
+	if c.Window.MaxEventDurationSec < c.Window.CandidateMaxSec || c.Window.MaxEventDurationSec > 900 {
+		return fmt.Errorf("max_event_duration_sec 须在 candidate_max_sec..900 之间")
 	}
 	if err := highlightFiniteRange("max_lead_sec", c.Window.MaxLeadSec, 0, 5); err != nil {
 		return err

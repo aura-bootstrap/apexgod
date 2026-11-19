@@ -163,14 +163,14 @@ void main() {
     expect(getPath(cfg, 'highlight.local.whisper_threads'), 4);
     expect(getPath(cfg, 'highlight.local.scene_threshold'), 0.3);
     expect(getPath(cfg, 'highlight.local.subtitle_enabled'), true);
-    // 数字框越界输入钳制到 3–60:引擎下限 3,输入 2 不再触发保存拒绝。
+    // 数字框越界输入钳制到 3–900:引擎下限 3,输入 2 不再触发保存拒绝。
     await t.enterText(find.byKey(const Key('range-highlight-export-min')), '2');
-    await t.enterText(find.byKey(const Key('range-highlight-export-max')), '99');
+    await t.enterText(find.byKey(const Key('range-highlight-export-max')), '901');
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
     expect(
         getPath(client.lastConfig!, 'highlight.export.export_duration_seconds'),
-        {'min': 3, 'max': 60, 'default': 60});
+        {'min': 3, 'max': 900, 'default': 900});
     expect(t.takeException(), isNull);
   });
 

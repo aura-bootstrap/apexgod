@@ -24,8 +24,8 @@ func validateExportOptions(o Options) error {
 	if o.ExportDurationSec < 0 || o.ExportDurationSec > 600 || (o.ExportDurationSec > 0 && invalidFPS) {
 		return fmt.Errorf("%w: fixed export requires 1..600 seconds and positive output fps", duration.ErrInvalidInput)
 	}
-	if variable && (o.ExportDurationSec != 0 || o.ExportMinDurationSec < 3 || o.ExportMinDurationSec > o.ExportMaxDurationSec || o.ExportMaxDurationSec > 60 || invalidFPS) {
-		return fmt.Errorf("%w: variable export requires 3..60 second bounds and positive output fps", duration.ErrInvalidInput)
+	if variable && (o.ExportDurationSec != 0 || o.ExportMinDurationSec < 3 || o.ExportMinDurationSec > o.ExportMaxDurationSec || o.ExportMaxDurationSec > 900 || invalidFPS) {
+		return fmt.Errorf("%w: variable export requires 3..900 second bounds and positive output fps", duration.ErrInvalidInput)
 	}
 	if (o.ExportDurationSec > 0 || variable) && !domain.IsAudioTextAnalysis(o.AnalysisChain) {
 		return fmt.Errorf("%w: export planning requires audio-text evidence", duration.ErrInvalidInput)

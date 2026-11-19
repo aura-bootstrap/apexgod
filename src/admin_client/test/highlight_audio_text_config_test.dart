@@ -785,8 +785,8 @@ class _FakeBilling {
     if (min is! int || max is! int || fallback is! int) {
       return '成片时长须为整数秒';
     }
-    if (min < 3 || max > 60 || min > max || fallback < min || fallback > max) {
-      return '成片时长须满足 3 <= min <= default <= max <= 60';
+    if (min < 3 || max > 900 || min > max || fallback < min || fallback > max) {
+      return '成片时长须满足 3 <= min <= default <= max <= 900';
     }
     return null;
   }

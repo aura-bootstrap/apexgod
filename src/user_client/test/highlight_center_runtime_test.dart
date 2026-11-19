@@ -117,7 +117,8 @@ void main() {
   test('policy DTO rejects noninteger fields, invalid refs and mismatched hashes', () {
     expect(HighlightExportPolicyResponse.fromJson(policyJson()).policy.defaultSeconds, 60);
     expect(HighlightExportPolicyResponse.fromJson(policyJson(min: 3, max: 60, def: 60)).policy.maxSeconds, 60);
-    for (final invalid in [policyJson(min: 2), policyJson(max: 61), policyJson(min: 61), policyJson(max: 59)]) {
+    expect(HighlightExportPolicyResponse.fromJson(policyJson(min: 3, max: 900, def: 900)).policy.maxSeconds, 900);
+    for (final invalid in [policyJson(min: 2), policyJson(max: 901), policyJson(min: 61), policyJson(max: 59)]) {
       expect(() => HighlightExportPolicyResponse.fromJson(invalid), throwsFormatException);
     }
     final schema = policyJson();
@@ -179,7 +180,7 @@ void main() {
       ('unknown', '', null, null), ('unknown', 'center', null, null),
       ('standard', 'unknown', null, null), ('highlight', 'local', null, null),
       ('highlight', 'cloud', null, null), ('highlight', 'center', 60, null),
-      ('highlight', 'center', 0, ref), ('highlight', 'center', 61, ref),
+      ('highlight', 'center', 0, ref), ('highlight', 'center', 901, ref),
       for (final mode in ['', 'standard']) ...[
         (mode, 'center', 60, null), (mode, 'center', null, ref),
         (mode, 'center', 60, ref), (mode, '', 60, null), (mode, '', null, ref),

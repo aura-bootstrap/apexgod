@@ -110,8 +110,8 @@ func DefaultExportConfig() ExportConfig {
 
 func (e ExportConfig) Validate() error {
 	d := e.ExportDurationSeconds
-	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
-		return fieldError("export.export_duration_seconds", "整数秒须满足 3 <= min <= default <= max <= 60")
+	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 900 {
+		return fieldError("export.export_duration_seconds", "整数秒须满足 3 <= min <= default <= max <= 900")
 	}
 	return nil
 }
@@ -343,8 +343,8 @@ func (c Config) Validate() error {
 			return fieldError(field, "不能大于 1")
 		}
 	}
-	if !finite(w.CandidateMinSec) || !finite(w.CandidateTargetSec) || !finite(w.CandidateMaxSec) || w.CandidateMinSec <= 0 || w.CandidateMinSec > w.CandidateTargetSec || w.CandidateTargetSec > w.CandidateMaxSec || w.CandidateMaxSec > 600 {
-		return fieldError("window.candidate_target_sec", "候选窗口须满足 0 < min <= target <= max <= 600")
+	if !finite(w.CandidateMinSec) || !finite(w.CandidateTargetSec) || !finite(w.CandidateMaxSec) || w.CandidateMinSec <= 0 || w.CandidateMinSec > w.CandidateTargetSec || w.CandidateTargetSec > w.CandidateMaxSec || w.CandidateMaxSec > 900 {
+		return fieldError("window.candidate_target_sec", "候选窗口须满足 0 < min <= target <= max <= 900")
 	}
 	if !finite(w.LongShotStepSec) || w.LongShotStepSec < 1 || w.LongShotStepSec > w.CandidateMaxSec {
 		return fieldError("window.long_shot_step_sec", "须为 1..candidate_max_sec")
@@ -358,8 +358,8 @@ func (c Config) Validate() error {
 	if !finite(w.MaxContextExpansionSec) || w.MaxContextExpansionSec > 60 {
 		return fieldError("window.max_context_expansion_sec", "须为 0..60")
 	}
-	if !finite(w.MaxEventDurationSec) || w.MaxEventDurationSec < w.CandidateMaxSec || w.MaxEventDurationSec > 600 {
-		return fieldError("window.max_event_duration_sec", "须为 candidate_max_sec..600")
+	if !finite(w.MaxEventDurationSec) || w.MaxEventDurationSec < w.CandidateMaxSec || w.MaxEventDurationSec > 900 {
+		return fieldError("window.max_event_duration_sec", "须为 candidate_max_sec..900")
 	}
 	if !finite(w.MaxLeadSec) || w.MaxLeadSec > 5 || !finite(w.MaxTrailSec) || w.MaxTrailSec > 5 {
 		return fieldError("window.max_lead_sec", "前后余量须为 0..5")

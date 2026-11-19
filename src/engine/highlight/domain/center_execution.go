@@ -102,7 +102,7 @@ func (s FrozenCenterExecution[A, B]) Validate(analysis func(A) error, binding fu
 	}
 	if s.ExportOverride != nil {
 		d := *s.ExportOverride
-		if d.Min < 3 || d.Min > d.Max || d.Max > 60 {
+		if d.Min < 3 || d.Min > d.Max || d.Max > 900 {
 			return ErrCenterExecutionInvalid
 		}
 	}

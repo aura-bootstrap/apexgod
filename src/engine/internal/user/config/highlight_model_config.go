@@ -25,8 +25,8 @@ func DefaultHighlightExport() HighlightExportCfg {
 
 func (e HighlightExportCfg) Validate() error {
 	d := e.ExportDurationSeconds
-	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
-		return FieldError{Field: "export.export_duration_seconds", Msg: "整数秒须满足 3 <= min <= default <= max <= 60"}
+	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 900 {
+		return FieldError{Field: "export.export_duration_seconds", Msg: "整数秒须满足 3 <= min <= default <= max <= 900"}
 	}
 	return nil
 }

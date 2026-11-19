@@ -25,7 +25,7 @@ class HighlightExportPolicy {
     final min = _integer(d['min'], 'min');
     final max = _integer(d['max'], 'max');
     final def = _integer(d['default'], 'default');
-    if (min < 3 || min > def || def > max || max > 60) {
+    if (min < 3 || min > def || def > max || max > 900) {
       throw const FormatException('导出策略范围无效');
     }
     return HighlightExportPolicy._(min, max, def);
@@ -111,7 +111,7 @@ void validateHighlightCreateRoute(String taskMode, String modelExecution,
   if (taskMode != 'highlight' || modelExecution != 'center' || ref == null) {
     throw ArgumentError('导出策略仅适用于显式中心高光任务，且需要策略引用');
   }
-  if (seconds != null && (seconds < 3 || seconds > 60)) {
-    throw ArgumentError('导出时长须为 3..60 的整数秒');
+  if (seconds != null && (seconds < 3 || seconds > 900)) {
+    throw ArgumentError('导出时长须为 3..900 的整数秒');
   }
 }

@@ -156,7 +156,7 @@ function HC-Policy($Value) {
     HC-Fields $Value.policy.export_duration_seconds @('min','max','default'); HC-Fields $Value.policy_ref @('kind','version','sha256')
     $null = HC-Integer $Value.policy.schema 1 1
     $d = $Value.policy.export_duration_seconds
-    $min = HC-Integer $d.min 1 600; $max = HC-Integer $d.max $min 600; $def = HC-Integer $d.default $min $max
+    $min = HC-Integer $d.min 1 900; $max = HC-Integer $d.max $min 900; $def = HC-Integer $d.default $min $max
     $null = HC-Integer $Value.policy_ref.version 1 ([long]::MaxValue)
     if ($Value.policy_ref.kind -cne 'highlight_export' -or $Value.policy_ref.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'policy_ref_invalid' }
     $canonical = '{"schema":1,"export_duration_seconds":{"min":' + $min + ',"max":' + $max + ',"default":' + $def + '}}'

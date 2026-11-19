@@ -385,6 +385,7 @@ func TestNormalizeOptionsDerivesCandidateWindowFromExportBounds(t *testing.T) {
 		{name: "窄区间连带钳步长", analysis: streamLike, disabled: false, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 5, wantEvent: 136},
 		{name: "默认分析参数窄区间钳步长与间隔", analysis: analysis.DefaultOptions(), disabled: false, min: 3, max: 8, wantMin: 3, wantTarget: 8, wantMax: 8, wantStep: 8, wantGap: 8, wantEvent: 136},
 		{name: "事件上限抬到导出上限", analysis: shortEvent, disabled: false, min: 3, max: 60, wantMin: 3, wantTarget: 60, wantMax: 60, wantStep: 30, wantGap: 20, wantEvent: 60},
+		{name: "900 秒导出上限联动候选与事件", analysis: shortEvent, disabled: false, min: 3, max: 900, wantMin: 3, wantTarget: 900, wantMax: 900, wantStep: 30, wantGap: 20, wantEvent: 900},
 		{name: "无导出区间保持配置值", analysis: streamLike, disabled: false, min: 0, max: 0, wantMin: 10, wantTarget: 12, wantMax: 15, wantStep: 10, wantGap: 5, wantEvent: 136},
 	}
 	for _, tc := range cases {

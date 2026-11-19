@@ -93,7 +93,7 @@ func decodeTaskCreate(w http.ResponseWriter, r *http.Request, req *taskCreateReq
 	if center {
 		if len(req.ExportDurationSec) > 0 {
 			var seconds int
-			if bytes.Equal(bytes.TrimSpace(req.ExportDurationSec), []byte("null")) || json.Unmarshal(req.ExportDurationSec, &seconds) != nil || seconds < 1 || seconds > 600 {
+			if bytes.Equal(bytes.TrimSpace(req.ExportDurationSec), []byte("null")) || json.Unmarshal(req.ExportDurationSec, &seconds) != nil || seconds < 1 || seconds > 900 {
 				modelCenterError(w, 422, "highlight_export_duration_invalid", "导出时长须为策略范围内的整数秒")
 				return false
 			}

@@ -114,6 +114,28 @@ func TestCenterCreateFreeze(t *testing.T) {
 	}
 }
 
+func TestCenterCreateAcceptsNineHundredSeconds(t *testing.T) {
+	s, resolved, _ := centerCreateFixture(t)
+	resolved.Policy.ExportDurationSeconds = domain.ExportDurationSeconds{Min: 3, Max: 900, Default: 900}
+	_, hash, err := domain.CanonicalExportPolicy(resolved.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved.PolicyRef.SHA256 = hash
+	s.highlightExportPolicyResolver = func(context.Context, string, json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error) {
+		return resolved, nil
+	}
+	w := centerCreateRequest(s, resolved.PolicyRef, `,"export_duration_sec":900`)
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	tasks, _ := s.taskDB.ListTasks(0)
+	frozen, err := config.CenterHighlightExecutionFromTask(tasks[0].ParamsJSON)
+	if err != nil || frozen == nil || frozen.Export.DurationSec != 900 || frozen.Export.Policy.ExportDurationSeconds.Max != 900 {
+		t.Fatalf("frozen=%+v err=%v", frozen, err)
+	}
+}
+
 func TestCenterCreatedTaskStartReachesRuntimeGates(t *testing.T) {
 	s, policy, _ := centerCreateFixture(t)
 	if w := centerCreateRequest(s, policy.PolicyRef, ""); w.Code != 201 {
@@ -230,7 +252,7 @@ func TestCenterCreateTimbreAuthorizationFailsClosed(t *testing.T) {
 }
 
 func TestCenterCreateInvalidDurationAndStrictJSON(t *testing.T) {
-	for _, extra := range []string{`,"export_duration_sec":null`, `,"export_duration_sec":0`, `,"export_duration_sec":37.0`, `,"export_duration_sec":"37"`, `,"export_duration_sec":121`, `,"export_duration_sec":-1`, `,"export_duration_sec":true`, `,"target":1`, `,"unknown":1`, `,"name":null`} {
+	for _, extra := range []string{`,"export_duration_sec":null`, `,"export_duration_sec":0`, `,"export_duration_sec":37.0`, `,"export_duration_sec":"37"`, `,"export_duration_sec":121`, `,"export_duration_sec":901`, `,"export_duration_sec":-1`, `,"export_duration_sec":true`, `,"target":1`, `,"unknown":1`, `,"name":null`} {
 		t.Run(extra, func(t *testing.T) {
 			s, p, _ := centerCreateFixture(t)
 			w := centerCreateRequest(s, p.PolicyRef, extra)

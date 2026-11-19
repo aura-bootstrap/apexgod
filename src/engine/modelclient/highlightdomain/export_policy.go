@@ -30,7 +30,7 @@ func DraftExportPolicy() ExportPolicy {
 }
 func (p ExportPolicy) Validate() error {
 	d := p.ExportDurationSeconds
-	if p.Schema != 1 || d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 60 {
+	if p.Schema != 1 || d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 900 {
 		return errors.New("highlight_export_duration_invalid")
 	}
 	return nil

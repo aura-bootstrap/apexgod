@@ -151,8 +151,8 @@ func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCre
 	}
 	if len(req.ExportDurationSec) > 0 {
 		var seconds int
-		if json.Unmarshal(req.ExportDurationSec, &seconds) != nil || seconds < 1 || seconds > 600 {
-			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_export_duration_invalid", "导出时长须为 1..600 的整数秒；策略范围尚未校验")
+		if json.Unmarshal(req.ExportDurationSec, &seconds) != nil || seconds < 1 || seconds > 900 {
+			modelCenterError(w, http.StatusUnprocessableEntity, "highlight_export_duration_invalid", "导出时长须为 1..900 的整数秒；策略范围尚未校验")
 			return false
 		}
 	}

@@ -237,10 +237,10 @@ void main() {
     }
     // schema/范围门禁是契约的一部分,不得只比键名。
     expect(model.contains("if (_integer(j['schema'], 'schema') != 1)"), isTrue);
-    expect(model.contains('min < 3 || min > def || def > max || max > 60'), isTrue);
+    expect(model.contains('min < 3 || min > def || def > max || max > 900'), isTrue);
     expect(model.contains("j['kind'] != 'highlight_export'"), isTrue);
     expect(model.contains(r"RegExp(r'^[0-9a-f]{64}$')"), isTrue);
-    expect(model.contains('seconds < 3 || seconds > 60'), isTrue);
+    expect(model.contains('seconds < 3 || seconds > 900'), isTrue);
 
     final userModel = _readRepoFile(
         '../user_client/lib/modes/traditional/highlight_export_models.dart');

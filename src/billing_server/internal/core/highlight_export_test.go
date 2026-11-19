@@ -79,7 +79,7 @@ func TestHighlightExportStore(t *testing.T) {
 	if _, err := s.PutParams(ctx, exportPayload(exportDraft), "root", 0); err == nil || !strings.Contains(err.Error(), core.CodeConflict) {
 		t.Fatalf("stale base accepted: %v", err)
 	}
-	boundary := `{"schema":1,"export_duration_seconds":{"min":3,"max":60,"default":3}}`
+	boundary := `{"schema":1,"export_duration_seconds":{"min":3,"max":900,"default":3}}`
 	updated := putExportPolicy(t, s, boundary, 1)
 	v2, err := s.GetHighlightExportPolicy(ctx, updated)
 	if err != nil || v2.Version != 2 || v2.SHA256 == v1.SHA256 {
@@ -106,6 +106,7 @@ func TestHighlightExportInvalidJSON(t *testing.T) {
 		invalid = append(invalid, strings.Replace(exportDraft, `"min":3`, `"min":`+value, 1))
 	}
 	invalid = append(invalid,
+		strings.Replace(exportDraft, `"max":60`, `"max":901`, 1),
 		strings.Replace(exportDraft, `"default":60`, `"default":61`, 1),
 		strings.Replace(exportDraft, `"schema":1`, `"Schema":1`, 1),
 		strings.Replace(exportDraft, `"schema":1`, `"schema":2`, 1),

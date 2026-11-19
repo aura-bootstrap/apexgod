@@ -28,7 +28,7 @@ func TestExportDefaultsAndValidation(t *testing.T) {
 		{"min below floor", func(e *ExportConfig) { e.ExportDurationSeconds.Min = 2 }, "export.export_duration_seconds"},
 		{"min above default", func(e *ExportConfig) { e.ExportDurationSeconds.Min = 40; e.ExportDurationSeconds.Default = 30 }, "export.export_duration_seconds"},
 		{"default above max", func(e *ExportConfig) { e.ExportDurationSeconds.Default = 61 }, "export.export_duration_seconds"},
-		{"max above ceiling", func(e *ExportConfig) { e.ExportDurationSeconds.Max = 61; e.ExportDurationSeconds.Default = 61 }, "export.export_duration_seconds"},
+		{"max above ceiling", func(e *ExportConfig) { e.ExportDurationSeconds.Max = 901; e.ExportDurationSeconds.Default = 901 }, "export.export_duration_seconds"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			candidate := DefaultConfig()
@@ -43,6 +43,10 @@ func TestExportDefaultsAndValidation(t *testing.T) {
 	edge.Export = &ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 3, Default: 3}}
 	if err := edge.Validate(); err != nil {
 		t.Fatalf("合法导出边界值被拒绝: %v", err)
+	}
+	edge.Export = &ExportConfig{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 900, Default: 900}}
+	if err := edge.Validate(); err != nil {
+		t.Fatalf("900 秒导出上限被拒绝: %v", err)
 	}
 	// 旧配置（无导出域）仍然合法：指针为空时跳过校验。
 	old := DefaultConfig()

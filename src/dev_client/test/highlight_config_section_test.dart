@@ -180,7 +180,7 @@ void main() {
     expect(fake.puts.last['config']['quality']['candidate_workers'], 4);
   });
 
-  testWidgets('成片时长编辑联动 default=max,硬限位 3–60', (t) async {
+  testWidgets('成片时长编辑联动 default=max,硬限位 3–900', (t) async {
     final fake = await _pumpPage(t);
     await editExport(t, 'min', '5');
     await _flushSave(t);
@@ -192,11 +192,11 @@ void main() {
     expect(fake.puts.last['config']['export'], {
       'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
     });
-    // 超硬限位输入钳回 3–60(管理版同口径,不再放行 0–600)。
-    await editExport(t, 'max', '600');
+    // 超硬限位输入钳回 3–900(管理版同口径)。
+    await editExport(t, 'max', '901');
     await _flushSave(t);
     expect(
-        fake.puts.last['config']['export']['export_duration_seconds']['max'], 60);
+        fake.puts.last['config']['export']['export_duration_seconds']['max'], 900);
     await editExport(t, 'min', '0');
     await _flushSave(t);
     expect(

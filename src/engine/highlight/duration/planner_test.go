@@ -72,7 +72,7 @@ func TestPlanVariableDurationRejectsLongEventsAndInvalidBounds(t *testing.T) {
 		func(r *Request) { r.MinSeconds = 0 },
 		func(r *Request) { r.MinSeconds = 2 },
 		func(r *Request) { r.MinSeconds = 61 },
-		func(r *Request) { r.MaxSeconds = 61 },
+		func(r *Request) { r.MaxSeconds = 901 },
 	} {
 		r = request(0)
 		r.MinSeconds, r.MaxSeconds = 3, 60
@@ -80,6 +80,19 @@ func TestPlanVariableDurationRejectsLongEventsAndInvalidBounds(t *testing.T) {
 		if plans, err := Plan(r); !errors.Is(err, ErrInvalidInput) || len(plans) != 0 {
 			t.Fatalf("plans=%+v err=%v", plans, err)
 		}
+	}
+}
+
+func TestPlanVariableDurationAcceptsNineHundredSecondCeiling(t *testing.T) {
+	r := request(0)
+	r.Episode = span(0, 1000)
+	r.ScoredWindow = span(0, 1000)
+	r.SafeCuts = []Interval{span(0, 1000)}
+	r.Events = []Event{{Interval: span(5, 905), Verified: true}}
+	r.MinSeconds, r.MaxSeconds = 3, 900
+	plans, err := Plan(r)
+	if err != nil || len(plans) == 0 || plans[0].TargetSeconds != 900 {
+		t.Fatalf("plans=%+v err=%v", plans, err)
 	}
 }
 
