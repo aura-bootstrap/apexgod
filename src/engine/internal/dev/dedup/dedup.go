@@ -210,12 +210,8 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		p.CtTemperature = ri(rng, dc.ColorAdjustment.TemperatureKelvin)
 		p.CtMix = round(rf(rng, dc.ColorAdjustment.TemperatureMixRatio), 2)
 	}
-	if rng.Float64() < dc.NoiseDisturbance.Probability {
-		ns := dc.NoiseDisturbance.Strength
-		if ns.Max <= 0 && ns.Min <= 0 {
-			// 升级窗口兜底:旧 payload 无 noise_strength 键时按旧行为 alls=1;全网迁移后可删
-			ns = config.RangeF{Min: 1, Max: 1}
-		}
+	ns := dc.NoiseDisturbance.Strength
+	if rng.Float64() < dc.NoiseDisturbance.Probability && (ns.Min > 0 || ns.Max > 0) {
 		p.NoiseStrength = ri(rng, ns)
 		// 三成分模型参数:上下限均 0(旧 payload 无键)时落回内置默认
 		ntb := dc.NoiseDisturbance.TemporalBucketFrames
@@ -491,7 +487,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	// 注入增益、其余为零,保证频点选择本身也逐版本漂移
 	p.StereoWidth = round(rf(rng, dc.AudioAdjustment.StereoWidth), 3)
 	p.EqBands = dc.AudioAdjustment.EqBands
-	if len(p.EqBands) == 0 {
+	if p.EqBands == nil {
 		p.EqBands = []int{80, 250, 800, 2500, 8000}
 	}
 	p.EqGains = make([]float64, len(p.EqBands))

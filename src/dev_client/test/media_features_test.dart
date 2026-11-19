@@ -194,6 +194,50 @@ void main() {
     expect(path, r'E:\another.mov');
   });
 
+  testWidgets('bounded integer controls clamp writes to 1–64', (t) async {
+    const def = FieldDef('concurrency.task_scheduling.worker_count', '任务并发数',
+        FieldKind.integer, hardMin: 1, hardMax: 64);
+    Object? emitted;
+    await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
+      body: buildFieldControl(def: def, value: 1,
+          onChanged: (_, value) => emitted = value),
+    )));
+    await t.enterText(find.byType(TextField), '65');
+    expect(emitted, 64);
+    await t.enterText(find.byType(TextField), '0');
+    expect(emitted, 1);
+    await t.enterText(find.byType(TextField), '12');
+    expect(emitted, 12);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('numeric chips write Go-compatible integer arrays', (t) async {
+    for (final item in [
+      (key: 'dedup.encoding_variation.crf_candidates', initial: [26], tap: '27', want: [26, 27]),
+      (key: 'dedup.audio_adjustment.eq_bands', initial: [80], tap: '250', want: [80, 250]),
+    ]) {
+      Object? emitted;
+      await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
+        body: buildFieldControl(
+          def: FieldDef(item.key, item.key, FieldKind.chips,
+              options: item.key.endsWith('crf_candidates')
+                  ? ['26', '27', '28']
+                  : ['80', '250', '800']),
+          value: item.initial,
+          onChanged: (key, value) {
+            expect(key, item.key);
+            emitted = value;
+          },
+        ),
+      )));
+      await t.tap(find.text(item.tap));
+      await t.pump();
+      expect(emitted, item.want);
+      expect((emitted as List).every((value) => value is int), isTrue);
+    }
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('clip and fusion groups render toggles and preserve selected paths', (t) async {
     t.view.physicalSize = const Size(1100, 1000);
     t.view.devicePixelRatio = 1;

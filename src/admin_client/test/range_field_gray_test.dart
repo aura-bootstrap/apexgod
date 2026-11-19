@@ -8,6 +8,7 @@ import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/pages/config_form_page.dart';
 import 'package:fengshen_admin_client/state.dart';
 import 'package:fengshen_admin_client/theme.dart';
+import 'package:fengshen_admin_client/widgets/param_field.dart';
 
 /// 去重页「色温温度」RangeField 灰块(ErrorWidget)回归 fuzz:
 /// 值形态 / 焦点竞态 / 远端接管 / 回流 / 卸载 全组合下不得抛异常或装 ErrorWidget。
@@ -363,6 +364,32 @@ void main() {
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
     _checkClean(t);
+  });
+  testWidgets('数值 chips 回写整数数组', (t) async {
+    for (final item in [
+      (key: 'dedup.encoding_variation.crf_candidates', initial: [26], tap: '27', want: [26, 27]),
+      (key: 'dedup.audio_adjustment.eq_bands', initial: [80], tap: '250', want: [80, 250]),
+    ]) {
+      Object? emitted;
+      await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
+        body: buildFieldControl(
+          def: FieldDef(item.key, item.key, FieldKind.chips,
+              options: item.key.endsWith('crf_candidates')
+                  ? ['26', '27', '28']
+                  : ['80', '250', '800']),
+          value: item.initial,
+          onChanged: (key, value) {
+            expect(key, item.key);
+            emitted = value;
+          },
+        ),
+      )));
+      await t.tap(find.text(item.tap));
+      await t.pump();
+      expect(emitted, item.want);
+      expect((emitted as List).every((value) => value is int), isTrue);
+    }
+    expect(t.takeException(), isNull);
   });
 }
 

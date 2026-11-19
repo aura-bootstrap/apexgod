@@ -242,6 +242,12 @@ func TestGenParamsStereoEq(t *testing.T) {
 	if !reflect.DeepEqual(off, on) {
 		t.Fatalf("tail stereo/eq draw changed existing params:\noff=%+v\non=%+v", off, on)
 	}
+	explicitEmptyCfg := *base
+	explicitEmptyCfg.Dedup.AudioAdjustment.EqBands = []int{}
+	explicitEmpty := GenParams(rand.New(rand.NewSource(42)), &explicitEmptyCfg, 981.4, nil, nil, nil)
+	if explicitEmpty.EqBands == nil || len(explicitEmpty.EqBands) != 0 || len(explicitEmpty.EqGains) != 0 {
+		t.Fatalf("显式空 eq_bands 不得回落默认五点: %v/%v", explicitEmpty.EqBands, explicitEmpty.EqGains)
+	}
 	// 不同版本频点选择漂移:多种子下非零频点集合不恒定
 	seen := map[string]bool{}
 	for seed := int64(0); seed < 40; seed++ {
@@ -747,18 +753,18 @@ func TestGenParamsBounds(t *testing.T) {
 	}
 }
 
-func TestGenParamsNoiseLegacyFallback(t *testing.T) {
+func TestGenParamsNoiseComponentsAndZeroStrength(t *testing.T) {
 	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
 	cfg.Dedup.NoiseDisturbance.Probability = 1
-	cfg.Dedup.NoiseDisturbance.Strength = config.RangeF{}             // 旧 payload 无此键
-	cfg.Dedup.NoiseDisturbance.TemporalBucketFrames = config.RangeF{} // 三成分参数同样无键
+	cfg.Dedup.NoiseDisturbance.Strength = config.RangeF{Min: 1, Max: 1}
+	cfg.Dedup.NoiseDisturbance.TemporalBucketFrames = config.RangeF{} // 三成分缺省时落内置默认
 	cfg.Dedup.NoiseDisturbance.LowFrequencyShare = config.RangeF{}
 	cfg.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{}
 	rng := rand.New(rand.NewSource(5))
 	for i := 0; i < 20; i++ {
 		p := GenParams(rng, cfg, 1000, nil, nil, nil)
 		if p.NoiseStrength != 1 {
-			t.Fatalf("旧 payload 兜底应为强度 1: %d", p.NoiseStrength)
+			t.Fatalf("固定强度区间应抽取 1: %d", p.NoiseStrength)
 		}
 		if p.NoiseTemporalBucket != 2 || p.NoiseLowfreqShare != 0.13 || p.NoiseHotDensity != 2e-4 {
 			t.Fatalf("三成分兜底应为 2/0.13/2e-4: %d/%v/%v",
@@ -781,11 +787,20 @@ func TestGenParamsNoiseLegacyFallback(t *testing.T) {
 			t.Fatalf("热像素密度 %v 超出 [1e-4,3e-4]", p.NoiseHotDensity)
 		}
 	}
-	// Max=0 显式关闭:概率再高也不启用
-	cfg.Dedup.NoiseDisturbance.Probability = 0
-	if p := GenParams(rng, cfg, 1000, nil, nil, nil); p.NoiseStrength != 0 ||
-		p.NoiseTemporalBucket != 0 || p.NoiseLowfreqShare != 0 || p.NoiseHotDensity != 0 {
-		t.Fatalf("noise_prob=0 不应启用噪点: %+v", p)
+	for _, tc := range []struct {
+		name        string
+		probability float64
+		strength    config.RangeF
+	}{
+		{name: "概率为零", probability: 0, strength: config.RangeF{Min: 1, Max: 1}},
+		{name: "强度区间显式为零", probability: 1, strength: config.RangeF{}},
+	} {
+		cfg.Dedup.NoiseDisturbance.Probability = tc.probability
+		cfg.Dedup.NoiseDisturbance.Strength = tc.strength
+		if p := GenParams(rng, cfg, 1000, nil, nil, nil); p.NoiseStrength != 0 ||
+			p.NoiseTemporalBucket != 0 || p.NoiseLowfreqShare != 0 || p.NoiseHotDensity != 0 {
+			t.Fatalf("%s不应启用噪点: %+v", tc.name, p)
+		}
 	}
 }
 

@@ -376,7 +376,7 @@ func (c *Config) CoreEmpty() bool {
 	clip.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
 		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
-		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+		Encoding: c.Encoding, Spec: c.Spec,
 	}).IsZero()
 }
 
@@ -387,7 +387,7 @@ func (c *Config) SecretEmpty() bool {
 	}).SecretEmpty()
 }
 
-// SecretEmpty 报告秘方域是否全零(overlay/clip 可见件是本地域,不参与判定)。
+// SecretEmpty 报告秘方域是否全零(overlay/clip 可见件与并发安全默认值不参与判定)。
 // 出厂默认已清空秘方,空参数库回退 Default() 时本谓词为真,运行门禁据此拒跑。
 func (c *CoreProfile) SecretEmpty() bool {
 	clip := c.Clip
@@ -396,20 +396,28 @@ func (c *CoreProfile) SecretEmpty() bool {
 	clip.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
 		Master: c.Master, Clip: clip, Dedup: c.Dedup,
-		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+		Encoding: c.Encoding, Spec: c.Spec,
 	}).IsZero()
 }
+
+func DefaultConcurrency() ConcurrencyCfg {
+	return ConcurrencyCfg{TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
+}
+
 // DefaultCoreProfile 出厂默认按「用户版 UI 可见集」划分(2026-11-17 拍板):
 // 用户版界面有的字段保留默认(任务级标量/clip.cropping.mode 与 window/bookends/
 // overlay 整组)——用户版用户本就能看到这些值,保留不泄露额外信息;
-// 用户版界面没有的秘方域(master/dedup/encoding/spec/concurrency 与 clip 其余
-// 子字段)一律清零,即便二进制被破解也拿不到出厂调参。运行参数只来自本地参数库
+// 用户版界面没有的秘方域(master/dedup/encoding/spec 与 clip 其余子字段)一律清零,
+// 即便二进制被破解也拿不到出厂调参;并发仅使用公开的安全默认值,不参与秘方空核判定。
+// 运行参数只来自本地参数库
 // (tasks.db config_history),空库回退本默认时由 startTaskRun 的秘方空核门禁拒跑。
 // 旧完整配方只存测试夹具包 configfixture(仅 _test.go 引用,不进二进制)。
+
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
-		Clip:    ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}},
-		Overlay: OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
+		Clip:        ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}},
+		Concurrency: DefaultConcurrency(),
+		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: false, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 	}
 }
 func bandColors() []string {

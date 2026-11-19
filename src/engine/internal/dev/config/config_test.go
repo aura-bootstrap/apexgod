@@ -56,8 +56,14 @@ func TestProductionDefaultKeepsUIVisibleAndClearsSecret(t *testing.T) {
 		t.Fatal("用户版任务向导可见的任务级标量应保留")
 	}
 	core := config.DefaultCoreProfile()
-	if !core.SecretEmpty() {
-		t.Fatalf("生产默认秘方域必须全零: %+v", core)
+	if core.Concurrency != config.DefaultConcurrency() {
+		t.Fatalf("并发应使用 1..64 内的安全默认值: %+v", core.Concurrency)
+	}
+	if core.Overlay.TemplateFusion.Enabled {
+		t.Fatal("出厂模板融合默认必须关闭")
+	}
+	if !core.SecretEmpty() || !cfg.CoreEmpty() {
+		t.Fatalf("安全并发默认值不得绕过空参数库门禁: %+v", core)
 	}
 	if cfg.Env.Font != "" {
 		t.Fatalf("env 不进用户版界面,默认应清空: %+v", cfg.Env)

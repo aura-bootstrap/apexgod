@@ -186,7 +186,8 @@ void main() {
       'spec.output_spec.minimum_file_size_mb',
     ]);
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
-    expect(concurrency.groups.expand((g) => g.fields).map((f) => f.key), [
+    final concurrencyFields = concurrency.groups.expand((g) => g.fields).toList();
+    expect(concurrencyFields.map((f) => f.key), [
       'concurrency.automatic_concurrency.enabled',
       'concurrency.task_scheduling.worker_count',
       'concurrency.task_scheduling.versions_per_task',
@@ -195,6 +196,10 @@ void main() {
       'concurrency.ffmpeg_threads.complex_filter_threads',
       'concurrency.ffmpeg_threads.encoder_threads',
     ]);
+    for (final field in concurrencyFields.where((f) => f.kind == FieldKind.integer)) {
+      expect(field.hardMin, 1, reason: field.key);
+      expect(field.hardMax, 64, reason: field.key);
+    }
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

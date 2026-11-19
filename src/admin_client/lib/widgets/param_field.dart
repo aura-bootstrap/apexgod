@@ -882,8 +882,9 @@ Widget buildFieldControl({
           def: def,
           selected: sel,
           onChanged: (next) {
-            // crf_choices 是 []int,其余 choices 是 []string
-            if (def.key.contains('crf_choices')) {
+            // Go 侧这两个字段是 []int,必须回写整数数组而非字符串数组。
+            if (def.key == 'dedup.encoding_variation.crf_candidates' ||
+                def.key == 'dedup.audio_adjustment.eq_bands') {
               onChanged(def.key,
                   next.map((e) => int.tryParse(e) ?? 0).toList());
             } else {
@@ -958,7 +959,16 @@ Widget buildFieldControl({
           value: value,
           onChanged: (s) {
             if (def.kind == FieldKind.integer) {
-              onChanged(def.key, int.tryParse(s) ?? s);
+              var parsed = int.tryParse(s);
+              if (parsed != null) {
+                if (def.hardMin != null && parsed < def.hardMin!) {
+                  parsed = def.hardMin!.ceil();
+                }
+                if (def.hardMax != null && parsed > def.hardMax!) {
+                  parsed = def.hardMax!.floor();
+                }
+              }
+              onChanged(def.key, parsed ?? s);
             } else if (def.kind == FieldKind.decimal) {
               onChanged(def.key, double.tryParse(s) ?? s);
             } else {
