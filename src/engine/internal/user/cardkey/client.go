@@ -10,12 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
 
 // Client 授权码服务端(Function URL)客户端信封:activate/verify/verify-task。
-// 所有请求带 auth{card_key,machine_hash,ts,nonce};网络层错误指数退避重试(1s/2s/4s)。
+// 普通网络错误按 1s/2s/4s 退避；verify-task 单次 10 秒，超时最多重试 100 次。
 // 安全不变量:每次尝试(含重试)都重新生成 ts+nonce——nonce 是一次性的,
 // 服务端见后即焚;复用已发出的 nonce 只会吃到 REPLAY(审计发现:重试烧 nonce)。
 type Client struct {
@@ -90,6 +91,11 @@ var retryableCodes = map[string]bool{
 // backoff 重试间隔(失败后等待):1s/2s/4s,共重试 3 次(总尝试 4 次)。
 var backoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
 
+const (
+	verifyTaskTimeout    = 10 * time.Second
+	verifyTaskMaxRetries = 100
+)
+
 func (c *Client) httpClient() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
@@ -112,39 +118,61 @@ func (c *Client) now() time.Time {
 	return time.Now()
 }
 
-// call 发信封请求,网络错误/5xx/可重试错误码按 1s/2s/4s 退避重试 3 次。
+// call 发信封请求；verify-task 超时最多重试 100 次，其他重试仍限 3 次。
 // mk 每次尝试调用一次,产出全新 ts+nonce(及 proof 等派生字段)——
 // 上一次尝试的 nonce 可能已被服务端焚烧,绝不可复用。
 // 返回成功那次实际使用的 auth(AAD 重组/封装解封要锚定其 nonce)。
 func (c *Client) call(ctx context.Context, action string, taskInfo json.RawMessage, mk func() (auth, error)) (*Resp, auth, error) {
 	var lastErr error
 	var lastAuth auth
-	for attempt := 0; attempt <= len(backoff); attempt++ {
-		if attempt > 0 {
-			c.sleep(backoff[attempt-1])
-		}
+	retries := 0
+	timeoutRetries := 0
+	for {
 		a, err := mk()
 		if err != nil {
 			return nil, auth{}, err
 		}
 		lastAuth = a
-		resp, retry, err := c.callOnce(ctx, action, taskInfo, a)
+		requestCtx := ctx
+		cancel := context.CancelFunc(func() {})
+		if action == "verify-task" {
+			requestCtx, cancel = context.WithTimeout(ctx, verifyTaskTimeout)
+		}
+		resp, retry, err := c.callOnce(requestCtx, action, taskInfo, a)
+		timedOut := action == "verify-task" && err != nil && ctx.Err() == nil && isTimeoutError(err)
+		cancel()
 		if err != nil {
 			lastErr = err
 			if !retry {
 				return nil, auth{}, err
 			}
-			continue
+			if timedOut {
+				if timeoutRetries >= verifyTaskMaxRetries {
+					return nil, lastAuth, fmt.Errorf("授权参数下发请求重试 %d 次后仍超时: %w", verifyTaskMaxRetries, lastErr)
+				}
+				timeoutRetries++
+				continue
+			}
+		} else {
+			if resp.OK || !retryableCodes[resp.Code] {
+				return resp, a, nil
+			}
+			lastErr = &CodedError{Code: resp.Code, Message: resp.Message}
 		}
-		if resp.OK || !retryableCodes[resp.Code] {
-			return resp, a, nil
+		if retries >= len(backoff) {
+			return nil, lastAuth, fmt.Errorf("重试 %d 次后仍失败: %w", len(backoff), lastErr)
 		}
-		lastErr = &CodedError{Code: resp.Code, Message: resp.Message}
+		c.sleep(backoff[retries])
+		retries++
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("请求失败")
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
 	}
-	return nil, lastAuth, fmt.Errorf("重试 %d 次后仍失败: %w", len(backoff), lastErr)
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func (c *Client) callOnce(ctx context.Context, action string, taskInfo json.RawMessage, a auth) (resp *Resp, retry bool, err error) {
@@ -159,7 +187,7 @@ func (c *Client) callOnce(ctx context.Context, action string, taskInfo json.RawM
 	req.Header.Set("Content-Type", "application/json")
 	hr, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, true, fmt.Errorf("网络连接失败: %v", err) // 网络错误可重试
+		return nil, true, fmt.Errorf("网络连接失败: %w", err) // 网络错误可重试
 	}
 	defer hr.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(hr.Body, 1<<20))

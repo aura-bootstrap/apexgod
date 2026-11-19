@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -287,6 +288,109 @@ func TestRetryBackoff(t *testing.T) {
 	}
 	if len(*got3) != 1 {
 		t.Fatalf("业务错误不应重试: %d 次", len(*got3))
+	}
+}
+
+type verifyTaskTimeoutTransport struct {
+	t         *testing.T
+	timeouts  int
+	calls     int
+	nonces    map[string]bool
+	lastNonce string
+}
+
+func (tr *verifyTaskTimeoutTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	tr.calls++
+	deadline, ok := req.Context().Deadline()
+	if !ok {
+		tr.t.Error("verify-task 请求缺少超时 deadline")
+	} else if remaining := time.Until(deadline); remaining < 9*time.Second || remaining > 10*time.Second {
+		tr.t.Errorf("verify-task 单次超时应为 10 秒，实际剩余 %v", remaining)
+	}
+	var env envelope
+	if err := json.NewDecoder(req.Body).Decode(&env); err != nil {
+		tr.t.Errorf("解码请求信封: %v", err)
+	}
+	if env.Action != "verify-task" {
+		tr.t.Errorf("action = %q，应为 verify-task", env.Action)
+	}
+	if tr.nonces[env.Auth.Nonce] {
+		tr.t.Errorf("第 %d 次请求复用了 nonce %q", tr.calls, env.Auth.Nonce)
+	}
+	tr.nonces[env.Auth.Nonce] = true
+	tr.lastNonce = env.Auth.Nonce
+	if tr.calls <= tr.timeouts {
+		return nil, context.DeadlineExceeded
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body: io.NopCloser(strings.NewReader(
+			`{"ok":true,"param_pack":{"v":3,"iv":"x","ct":"y","tag":"z"},"param_version":1}`)),
+		Request: req,
+	}, nil
+}
+
+func TestVerifyTaskTimeoutRetries(t *testing.T) {
+	t.Run("第100次重试成功", func(t *testing.T) {
+		transport := &verifyTaskTimeoutTransport{t: t, timeouts: 100, nonces: map[string]bool{}}
+		var sleeps []time.Duration
+		client := &Client{
+			BaseURL: "https://verify-task.test",
+			HTTP:    &http.Client{Transport: transport},
+			Sleep:   func(d time.Duration) { sleeps = append(sleeps, d) },
+		}
+		pack, nonce, version, err := client.FetchParams(context.Background(), "k", "m", json.RawMessage(`{"band":true}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pack == nil || version != 1 {
+			t.Fatalf("成功响应解析错误: pack=%+v version=%d", pack, version)
+		}
+		if transport.calls != 101 || len(transport.nonces) != 101 {
+			t.Fatalf("初次请求加 100 次重试应共 101 次，且 nonce 全唯一: calls=%d nonces=%d", transport.calls, len(transport.nonces))
+		}
+		if nonce != transport.lastNonce {
+			t.Fatalf("AAD 应使用成功请求的 nonce: got=%q want=%q", nonce, transport.lastNonce)
+		}
+		if len(sleeps) != 0 {
+			t.Fatalf("超时重试不应叠加普通退避: %v", sleeps)
+		}
+	})
+
+	t.Run("重试100次后仍超时则失败", func(t *testing.T) {
+		transport := &verifyTaskTimeoutTransport{t: t, timeouts: 101, nonces: map[string]bool{}}
+		client := &Client{
+			BaseURL: "https://verify-task.test",
+			HTTP:    &http.Client{Transport: transport},
+			Sleep:   func(time.Duration) { t.Error("超时重试不应调用普通退避") },
+		}
+		_, _, _, err := client.FetchParams(context.Background(), "k", "m", nil)
+		if err == nil || !strings.Contains(err.Error(), "授权参数下发请求重试 100 次后仍超时") {
+			t.Fatalf("重试耗尽应返回明确超时错误: %v", err)
+		}
+		if transport.calls != 101 || len(transport.nonces) != 101 {
+			t.Fatalf("失败后不得进行第 101 次重试: calls=%d nonces=%d", transport.calls, len(transport.nonces))
+		}
+	})
+}
+
+func TestVerifyTaskNonTimeoutRetryLimitUnchanged(t *testing.T) {
+	srv, got := captureServer(t, func(int, map[string]any) (int, any) {
+		return http.StatusInternalServerError, map[string]any{"ok": false}
+	})
+	var sleeps []time.Duration
+	client := &Client{BaseURL: srv.URL, HTTP: srv.Client(), Sleep: func(d time.Duration) { sleeps = append(sleeps, d) }}
+	_, _, _, err := client.FetchParams(context.Background(), "k", "m", nil)
+	if err == nil || !strings.Contains(err.Error(), "重试 3 次后仍失败") {
+		t.Fatalf("非超时错误应沿用三次重试后失败: %v", err)
+	}
+	if len(*got) != 4 {
+		t.Fatalf("非超时错误应共尝试 4 次: %d", len(*got))
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+	if !reflect.DeepEqual(sleeps, want) {
+		t.Fatalf("非超时错误退避应为 1s/2s/4s: %v", sleeps)
 	}
 }
 
