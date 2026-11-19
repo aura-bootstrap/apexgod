@@ -166,7 +166,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.text('期望成片总数'), findsOneWidget);
     expect(find.text('总切片数'), findsNothing);
     await t.enterText(find.widgetWithText(TextField, '1'), '12');
     for (var i = 0; i < 2; i++) {

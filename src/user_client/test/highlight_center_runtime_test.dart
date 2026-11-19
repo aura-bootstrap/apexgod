@@ -359,7 +359,7 @@ void main() {
     await openWizard(t, state);
     await t.pumpAndSettle();
     await toInfo(t);
-    await t.ensureVisible(find.text('最多高光成片数'));
+    await t.ensureVisible(find.text('期望成片总数'));
     expect(t.takeException(), isNull);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();

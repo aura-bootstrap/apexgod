@@ -339,11 +339,11 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.text('期望成片总数'), findsOneWidget);
     expect(find.text('总切片数'), findsNothing);
     await t.enterText(find.byType(TextField).at(2), '0');
     await t.pumpAndSettle();
-    expect(find.text('最多高光成片数至少为 1'), findsOneWidget);
+    expect(find.text('期望成片总数至少为 1'), findsOneWidget);
     await t.enterText(find.byType(TextField).at(2), '2');
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
@@ -392,7 +392,7 @@ void main() {
 
     await toHighlightInfo(t, dir.path);
     expect(client.policyCalls, 1);
-    expect(find.text('最多高光成片数'), findsOneWidget);
+    expect(find.text('期望成片总数'), findsOneWidget);
     final next = t.widget<FilledButton>(find.ancestor(
         of: find.text('下一步'), matching: find.byType(FilledButton)));
     expect(next.onPressed, isNull, reason: '策略缺失不得进入确认步');

@@ -704,12 +704,12 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         ),
       ]),
       const SizedBox(height: 14),
-      _field(t, _target, _highlight ? '最多高光成片数' : '总切片数',
+      _field(t, _target, _highlight ? '期望成片总数' : '总切片数',
           hint: _highlight ? '默认 1' : '默认 30',
           digitsOnly: true,
           error: targetOk
               ? null
-              : (_highlight ? '最多高光成片数至少为 1' : '总切片数至少为 1')),
+              : (_highlight ? '期望成片总数至少为 1' : '总切片数至少为 1')),
     ]);
   }
 

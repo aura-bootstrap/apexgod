@@ -209,7 +209,7 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Target < 1 || req.Target > 9999 {
-			writeErr(w, http.StatusUnprocessableEntity, "最多高光成片数须为 1..9999")
+			writeErr(w, http.StatusUnprocessableEntity, "期望成片总数须为 1..9999")
 			return
 		}
 		if strings.TrimSpace(req.SrcDir) == "" {
