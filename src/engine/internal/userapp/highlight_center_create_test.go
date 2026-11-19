@@ -437,7 +437,7 @@ func TestCenterFreezeVADProjection(t *testing.T) {
 }
 
 func TestCenterFreezeBatchVADVersion(t *testing.T) {
-	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "unknown", "4979e04-batch-v2-extra"} {
+	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3-vulkan", "unknown", "4979e04-batch-v2-extra"} {
 		for _, projection := range []string{"nil", "false", "true"} {
 			s, policy, caps := centerCreateFixture(t)
 			public, err := s.highlightManager().LoadPublic()
@@ -453,7 +453,7 @@ func TestCenterFreezeBatchVADVersion(t *testing.T) {
 			want := ""
 			if projection == "nil" {
 				want = "center_protocol_unsupported"
-			} else if projection == "true" && version != "4979e04-batch-v2" {
+			} else if projection == "true" && version != "4979e04-batch-v2" && version != "4979e04-batch-v3-vulkan" {
 				want = "center_whisper_vad_unsupported"
 			}
 			frozen, code := freezeCenterHighlight(public, policy, 37, caps, domain.CenterTimbreConfig{})

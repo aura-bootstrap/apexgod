@@ -105,7 +105,7 @@ type ExecutionComponentRef struct {
 // WhisperVADSupported describes component support, not the binding's VAD selection.
 // Callers must validate the component and protocol separately.
 func WhisperVADSupported(component ExecutionComponentRef) bool {
-	return component.ID == "whisper-stream" || component.ID == "whisper-batch" && component.Version == "4979e04-batch-v2"
+	return component.ID == "whisper-stream" || component.ID == "whisper-batch" && (component.Version == "4979e04-batch-v2" || component.Version == "4979e04-batch-v3-vulkan")
 }
 
 func componentVersionValid(version string) bool {
