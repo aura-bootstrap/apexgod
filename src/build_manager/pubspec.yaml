@@ -10,6 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   window_manager: ^0.5.1
+  crypto: ^3.0.6
+  http: ^1.2.0
+  archive: ^4.0.7
 
 dev_dependencies:
   flutter_test:

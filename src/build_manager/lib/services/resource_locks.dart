@@ -45,5 +45,31 @@ class ResourceLockManager {
     _holders.removeWhere((_, holder) => holder == owner);
   }
 
+  /// 只释放指定键(不影响同一 owner 的其他锁)。
+  void release(List<String> keys, String owner) {
+    for (final key in keys) {
+      if (_holders[key] == owner) _holders.remove(key);
+    }
+  }
+
+  /// 等待式取得:共享构建(如 engine:build)允许排队而非直接失败。
+  Future<void> acquireWaiting(
+    List<String> keys,
+    String owner, {
+    Duration timeout = const Duration(minutes: 15),
+    Duration pollInterval = const Duration(milliseconds: 250),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      try {
+        acquire(keys, owner);
+        return;
+      } on LockConflictException {
+        if (DateTime.now().isAfter(deadline)) rethrow;
+        await Future<void>.delayed(pollInterval);
+      }
+    }
+  }
+
   bool isHeldBy(String key, String owner) => _holders[key] == owner;
 }
