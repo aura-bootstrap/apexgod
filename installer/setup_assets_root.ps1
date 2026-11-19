@@ -2,11 +2,12 @@
 # manifest into each installed client's user-dir config root (~/.fengshen/slicer/<channel>,
 # matching the engine's dataroot.ConfigRoot), or to the single -Manifest override for sandboxes.
 #
-# Usage: powershell -File installer\setup_assets_root.ps1 [-Root W:\assets_root] [-Manifest <path>]
+# Usage: powershell -File installer\setup_assets_root.ps1 [-Root <path>] [-Manifest <path>]
+# Without -Root, the target is read from the existing user-dir assets manifest.
 [CmdletBinding()]
 param(
   [string]$Source = '',
-  [string]$Root = 'W:\assets_root',
+  [string]$Root = '',
   [string]$Manifest = '',
   [switch]$NoClean
 )
@@ -15,8 +16,15 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $repo = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'components\manifest_roots.ps1')
 if ([string]::IsNullOrEmpty($Source)) { $Source = Join-Path $repo 'assets' }
 $Source = [IO.Path]::GetFullPath($Source)
+if ([string]::IsNullOrWhiteSpace($Root)) {
+  $Root = Get-FengshenManifestRoot -Kind assets -Manifest $Manifest
+  if ([string]::IsNullOrWhiteSpace($Root)) {
+    throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -Root for the first install.'
+  }
+}
 $Root = [IO.Path]::GetFullPath($Root)
 if ([string]::IsNullOrEmpty($Manifest)) {
   # The asset index is config: write it to the user-dir config root ~/.fengshen/slicer/<channel>

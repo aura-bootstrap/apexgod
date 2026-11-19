@@ -4,6 +4,7 @@ import 'dart:io';
 import '../app_state.dart';
 import '../models.dart';
 import '../services/component_manifest.dart';
+import '../services/manifest_roots.dart';
 import '../services/process_runner.dart';
 import '../services/session_controller.dart';
 import '../services/task_controller.dart';
@@ -211,8 +212,11 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
     return TaskResult.failure(
         'model-center commit 必须是 40 位 hex: ${s.centerCommit}');
   }
-  if (s.nativeComponentsRoot.isEmpty) {
-    return TaskResult.failure('native 组件根目录未设置 (NativeComponentsRoot)');
+  final String nativeRoot;
+  try {
+    nativeRoot = resolveNativeComponentsRoot(s);
+  } catch (e) {
+    return TaskResult.failure('原生组件目录解析失败: $e');
   }
   ctx.checkCancelled();
 
@@ -223,7 +227,7 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
       '-Channel', channel,
       '-CenterRepo', s.centerRepo,
       '-CenterCommit', s.centerCommit,
-      '-NativeComponentsRoot', s.nativeComponentsRoot,
+      '-NativeComponentsRoot', nativeRoot,
       '-Output', output,
     ],
     workingDirectory: s.repoRoot,

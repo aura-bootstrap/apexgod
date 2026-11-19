@@ -15,7 +15,7 @@ param(
   [string]$Version = '3.13.3',
   [string]$CenterRepo = 'W:\github.com\aura-bootstrap\fengshen_model_center',
   [string]$CenterCommit = 'e9ec569c0aa62195cc0c04bd887553ba8fe416cd',
-  [string]$NativeComponentsRoot = 'W:\assets_root\runtime_bins\model-center\components'
+  [string]$NativeComponentsRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'component_matrix.ps1')
 . (Join-Path $PSScriptRoot 'component_manifest.ps1')
+. (Join-Path $PSScriptRoot 'manifest_roots.ps1')
 
 $outputRoot = $null
 try {
@@ -31,6 +32,13 @@ try {
 
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_center')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
+  if ([string]::IsNullOrWhiteSpace($NativeComponentsRoot)) {
+    $assetsRoot = Get-FengshenManifestRoot -Kind assets
+    if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
+      throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -NativeComponentsRoot.'
+    }
+    $NativeComponentsRoot = Join-Path $assetsRoot 'runtime_bins\model-center\components'
+  }
   if ($Version -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') { throw "Invalid center version: $Version" }
 
   # --- Pin the center source tree -------------------------------------------

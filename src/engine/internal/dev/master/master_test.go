@@ -10,9 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/assetclient"
+	"fengshen-slicer/engine/internal/channel"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"fengshen-slicer/engine/internal/shared/dataroot"
 )
 
 func TestListEscaping(t *testing.T) {
@@ -228,7 +231,11 @@ func TestAnalyzeBadIntervals(t *testing.T) {
 func TestConcatClampAACPadding(t *testing.T) {
 	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`
 	if _, err := os.Stat(filepath.Join(binDir, "ffmpeg.exe")); err != nil {
-		binDir = `W:\assets_root\runtime_bins`
+		if configRoot, cfgErr := dataroot.ConfigRoot(channel.Dev); cfgErr == nil {
+			if assets, loadErr := assetclient.LoadDefault(configRoot); loadErr == nil {
+				binDir = assets.RuntimeBinDir
+			}
+		}
 	}
 	r := ffmpeg.NewRunner(binDir)
 	if _, err := os.Stat(r.FFmpeg); err != nil {

@@ -352,14 +352,14 @@ class TaskController extends ChangeNotifier {
     );
     // 先释放锁再公布完成:否则观察者看到任务已结束却仍无法取锁。
     locks.releaseAll(id);
-    _running.remove(id);
-    _history = [finished, ..._history.where((r) => r.id != id)];
     try {
       await repository.append(finished);
     } catch (_) {
       // 历史落盘失败不改变任务结果,内存历史仍可用。
     }
     await running.sink.close();
+    _running.remove(id);
+    _history = [finished, ..._history.where((r) => r.id != id)];
     notifyListeners();
   }
 

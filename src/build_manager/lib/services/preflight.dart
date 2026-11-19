@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../operations/catalog.dart';
 import '../settings.dart';
+import 'manifest_roots.dart';
 import 'task_controller.dart';
 
 class ToolProbeResult {
@@ -227,7 +228,7 @@ class DefaultPreflightService implements PreflightService {
         return _checkAssetsSource(base, settings.assetsSource);
       case 'nativeComponentsRoot':
         return _checkNativeComponents(
-            base, settings.nativeComponentsRoot, settings.repoRoot);
+            base, resolveNativeComponentsRoot(settings), settings.repoRoot);
       case 'inno':
         return _checkInno(base);
       default:

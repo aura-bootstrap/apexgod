@@ -12,7 +12,7 @@
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
   [Parameter(Mandatory = $true)][string]$Output,
-  [string]$WeightsRoot = 'W:\model_root',
+  [string]$WeightsRoot = '',
   [string]$Version = ''
 )
 
@@ -22,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'component_matrix.ps1')
 . (Join-Path $PSScriptRoot 'component_manifest.ps1')
+. (Join-Path $PSScriptRoot 'manifest_roots.ps1')
 
 # The delivered model set is fixed; a drifted weights root fails the build
 # instead of silently shipping a different model library.
@@ -34,6 +35,12 @@ try {
 
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_weights')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
+  if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
+    $WeightsRoot = Get-FengshenManifestRoot -Kind model
+    if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
+      throw 'No model_manifest.json found under ~/.fengshen/slicer; specify -WeightsRoot.'
+    }
+  }
   $WeightsRoot = [IO.Path]::GetFullPath($WeightsRoot)
   if (-not (Test-Path -LiteralPath $WeightsRoot -PathType Container)) { throw "Weights root does not exist: $WeightsRoot" }
 

@@ -129,12 +129,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _field(String label, TextEditingController controller,
-      {String? hint}) {
+      {String? hint, String? helper}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: controller,
-        decoration: InputDecoration(labelText: label, hintText: hint),
+        decoration: InputDecoration(
+            labelText: label, hintText: hint, helperText: helper),
         style: const TextStyle(fontSize: 13),
       ),
     );
@@ -234,8 +235,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   _field('model-center Commit', _centerCommit,
                       hint: '40 位 hex,可留空'),
                   _field('assets 源目录', _assetsSource),
-                  _field('assets 安装根目录', _assetsRoot),
-                  _field('原生组件目录', _nativeComponentsRoot),
+                  _field('assets 安装根目录', _assetsRoot,
+                      helper: '留空从 assets_manifest.json 读取'),
+                  _field('原生组件目录', _nativeComponentsRoot,
+                      helper: '留空从 assets_manifest.json 推导'),
                   _groupTitle('本地服务器'),
                   _field('监听地址', _address, hint: 'host:port'),
                   _field('DDB 端点', _ddbEndpoint),

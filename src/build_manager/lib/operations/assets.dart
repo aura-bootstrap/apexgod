@@ -3,6 +3,7 @@ import 'dart:io';
 import '../app_state.dart';
 import '../models.dart';
 import '../services/component_manifest.dart';
+import '../services/manifest_roots.dart';
 import '../services/process_runner.dart';
 import '../services/task_controller.dart';
 
@@ -118,7 +119,8 @@ class AssetsPreview {
     Map<String, String>? environment,
   }) {
     final source = resolveAssetsSource(settings);
-    final root = settings.assetsRoot;
+    final root = resolveAssetsRoot(settings,
+        manifestOverride: manifestOverride, environment: environment);
     final rows = <AssetCategoryPreview>[];
     final targetDirs = <String, String>{};
     for (final category in kAssetCategories) {

@@ -172,7 +172,7 @@ class _AssetsPageState extends State<AssetsPage> {
               TextField(
                 controller: _root,
                 focusNode: _focusNodes[1],
-                decoration: _decoration('目标根目录 (Root)'),
+                decoration: _decoration('目标根目录 (Root,留空从清单读取)'),
                 onSubmitted: (_) => unawaited(_persist()),
               ),
               const SizedBox(height: 10),

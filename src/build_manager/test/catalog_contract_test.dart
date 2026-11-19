@@ -77,7 +77,7 @@ void main() {
       const params = {
         'address': '127.0.0.1:18090',
         'function': 'fengshen-cardkey',
-        'root': r'W:\assets_root',
+        'root': r'C:\fixture\assets',
         'channel': 'user',
       };
       for (final spec in kOperationCatalog) {

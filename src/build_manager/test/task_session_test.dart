@@ -57,8 +57,8 @@ void main() {
       final op = operationById('client.dev.hotReload')!;
       expect(op.locksFor({}), ['client:dev']);
       final install = operationById('assets.install')!;
-      expect(install.locksFor({'root': r'W:\assets_root'}),
-          [r'assets:W:\assets_root']);
+      expect(install.locksFor({'root': r'C:\fixture\assets'}),
+          [r'assets:C:\fixture\assets']);
       expect(install.requiresConfirmation, isTrue);
       expect(operationById('server.prod.deployFirst')!.collapseByDefault,
           isTrue);

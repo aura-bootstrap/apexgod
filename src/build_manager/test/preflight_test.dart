@@ -112,7 +112,12 @@ void main() {
       probe: (_) async => ToolProbeResult.missing,
       innoPathOverride: () => _join(tempDir.path, 'missing-iscc.exe'),
     );
-    await service.checkAll(AppSettings(repoRoot: repo.path)).drain<void>();
+    await service
+        .checkAll(AppSettings(
+          repoRoot: repo.path,
+          nativeComponentsRoot: _join(tempDir.path, 'missing-native'),
+        ))
+        .drain<void>();
     final byId = {for (final r in service.latest) r.id: r};
     for (final id in ['powershell', 'git', 'go', 'flutter']) {
       expect(byId[id]!.status, CheckStatus.failed, reason: id);

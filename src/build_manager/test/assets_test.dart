@@ -7,6 +7,7 @@ import 'package:fengshen_build_manager/models.dart';
 import 'package:fengshen_build_manager/operations/assets.dart';
 import 'package:fengshen_build_manager/operations/catalog.dart';
 import 'package:fengshen_build_manager/pages/assets_page.dart';
+import 'package:fengshen_build_manager/services/manifest_roots.dart';
 import 'package:fengshen_build_manager/services/process_identity.dart';
 import 'package:fengshen_build_manager/services/process_runner.dart';
 import 'package:fengshen_build_manager/settings.dart';
@@ -221,6 +222,46 @@ void main() {
       final preview = AssetsPreview.previewSync(fallback, environment: env);
       expect(preview.sourceRoot, '${tmp.path}\\repo\\assets');
       expect(preview.rows.every((r) => !r.exists), isTrue);
+    });
+
+    test('Root 留空时读取清单,原生组件目录由同一根推导', () {
+      final manifest = File(
+          '${env['USERPROFILE']}\\.fengshen\\slicer\\user\\assets_manifest.json')
+        ..createSync(recursive: true);
+      manifest.writeAsStringSync(jsonEncode({'schema': 1, 'root': root}));
+      final fromManifest = AppSettings(
+          repoRoot: '${tmp.path}\\repo', assetsSource: source);
+      final preview = AssetsPreview.previewSync(fromManifest, environment: env);
+      expect(preview.targetRoot, root);
+      expect(resolveNativeComponentsRoot(fromManifest, environment: env),
+          '$root\\runtime_bins\\model-center\\components');
+    });
+
+    test('清单显式覆盖与环境隔离优先于渠道目录', () {
+      final overrideRoot = '${tmp.path}\\override-root';
+      final override = File('${tmp.path}\\override.json')
+        ..writeAsStringSync(jsonEncode({'schema': 1, 'root': overrideRoot}));
+      final dataRoot = '${tmp.path}\\data-root';
+      File('$dataRoot\\model_manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({'schema': 1, 'root': root}));
+      final isolated = {
+        ...env,
+        'FENGSHEN_ASSETS_MANIFEST': override.path,
+        'FENGSHEN_DATA_DIR': dataRoot,
+      };
+      expect(
+          resolveFengshenManifestRoot(FengshenManifestKind.assets,
+              environment: isolated),
+          overrideRoot);
+      expect(
+          resolveFengshenManifestRoot(FengshenManifestKind.model,
+              environment: isolated),
+          root);
+      expect(
+          fengshenManifestCandidates(FengshenManifestKind.model,
+              manifestOverride: override.path, environment: isolated),
+          [override.path]);
     });
   });
 

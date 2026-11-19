@@ -1096,8 +1096,8 @@ Invoke-Test 'development build credentials are validated and normalized to base6
 
 Invoke-Test 'every installer PowerShell script parses and carries a BOM when non-ASCII' {
   $components = @(Get-ChildItem -LiteralPath $script:ComponentsRoot -Filter '*.ps1' -File -Force)
-  Assert-Equal 12 $components.Count 'Component script count.'
-  foreach ($name in (@($script:ComponentBuildScripts.Values) + @('assemble_channel.ps1', 'build_installer.ps1', 'component_matrix.ps1', 'component_manifest.ps1', 'component_flavor.ps1', 'installer_packaging.ps1'))) {
+  Assert-Equal 13 $components.Count 'Component script count.'
+  foreach ($name in (@($script:ComponentBuildScripts.Values) + @('assemble_channel.ps1', 'build_installer.ps1', 'component_matrix.ps1', 'component_manifest.ps1', 'component_flavor.ps1', 'installer_packaging.ps1', 'manifest_roots.ps1'))) {
     Assert-True (Test-Path -LiteralPath (Join-Path $script:ComponentsRoot $name) -PathType Leaf) "Missing component script: $name"
   }
 
@@ -1585,7 +1585,44 @@ Invoke-Test 'assets installer writes the shared root and user-profile manifest' 
   Assert-True (Test-Path -LiteralPath $script -PathType Leaf) 'Missing installer/setup_assets_root.ps1.'
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
-  Assert-True ($text.Contains('W:\assets_root')) 'setup_assets_root.ps1 no longer installs under W:\assets_root.'
+  Assert-True ($text.Contains('manifest_roots.ps1')) 'setup_assets_root.ps1 no longer resolves the existing user-profile manifest.'
+  Assert-True (-not $text.Contains('W:\assets_root')) 'setup_assets_root.ps1 still hard-codes a machine-specific assets root.'
+}
+
+Invoke-Test 'manifest root resolver honors explicit, data-dir and channel priority' {
+  $helper = Join-Path $script:ComponentsRoot 'manifest_roots.ps1'
+  . $helper
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ('manifest-roots-' + [guid]::NewGuid().ToString('N'))
+  $saved = @{}
+  foreach ($name in @('USERPROFILE', 'FENGSHEN_DATA_DIR', 'FENGSHEN_ASSETS_MANIFEST')) {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+  }
+  try {
+    $profileRoot = Join-Path $temp 'home'
+    $channelDir = Join-Path $profileRoot '.fengshen\slicer\user'
+    New-Item -ItemType Directory -Force -Path $channelDir | Out-Null
+    $channelRoot = Join-Path $temp 'channel-root'
+    [IO.File]::WriteAllText((Join-Path $channelDir 'model_manifest.json'), ('{"schema":1,"root":' + ($channelRoot | ConvertTo-Json) + '}'))
+    $env:USERPROFILE = $profileRoot
+    $env:FENGSHEN_DATA_DIR = $null
+    $env:FENGSHEN_ASSETS_MANIFEST = $null
+    Assert-Equal $channelRoot (Get-FengshenManifestRoot -Kind model) 'Channel manifest root resolution.'
+
+    $dataDir = Join-Path $temp 'isolated'
+    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+    $dataRoot = Join-Path $temp 'data-root'
+    [IO.File]::WriteAllText((Join-Path $dataDir 'model_manifest.json'), ('{"schema":1,"root":' + ($dataRoot | ConvertTo-Json) + '}'))
+    $env:FENGSHEN_DATA_DIR = $dataDir
+    Assert-Equal $dataRoot (Get-FengshenManifestRoot -Kind model) 'FENGSHEN_DATA_DIR manifest root resolution.'
+
+    $explicit = Join-Path $temp 'explicit.json'
+    $explicitRoot = Join-Path $temp 'explicit-root'
+    [IO.File]::WriteAllText($explicit, ('{"schema":1,"root":' + ($explicitRoot | ConvertTo-Json) + '}'))
+    Assert-Equal $explicitRoot (Get-FengshenManifestRoot -Kind model -Manifest $explicit) 'Explicit manifest root resolution.'
+  } finally {
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+    Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 Invoke-Test 'model center native lock pins the three carried components per file' {

@@ -181,7 +181,7 @@ class AppSettings {
     this.centerRepo = '',
     this.centerCommit = '',
     this.assetsSource = '',
-    this.assetsRoot = r'W:\assets_root',
+    this.assetsRoot = '',
     this.nativeComponentsRoot = '',
     this.localBilling = const LocalBillingSettings(),
     this.aws = const AwsSettings(),
@@ -208,7 +208,7 @@ class AppSettings {
         centerRepo: _str(j, 'centerRepo'),
         centerCommit: _str(j, 'centerCommit'),
         assetsSource: _str(j, 'assetsSource'),
-        assetsRoot: _str(j, 'assetsRoot', r'W:\assets_root'),
+        assetsRoot: _str(j, 'assetsRoot'),
         nativeComponentsRoot: _str(j, 'nativeComponentsRoot'),
         localBilling: j['localBilling'] is Map<String, Object?>
             ? LocalBillingSettings.fromJson(
