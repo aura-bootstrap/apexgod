@@ -13,7 +13,7 @@ import 'theme.dart';
 import 'work_mode.dart';
 
 /// 合并单程序的对外版本号(生成授权 ClientVersion 用;Phase 8 收尾统一各端展示版本)。
-const kMergedAppVersion = '3.13.2';
+const kMergedAppVersion = '3.13.3';
 const kAppDisplayName = '峰神引擎-挂载生成器(开发版) v$kMergedAppVersion';
 
 Future<void> main() async {
