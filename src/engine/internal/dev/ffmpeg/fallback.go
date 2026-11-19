@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 const (
@@ -424,18 +425,13 @@ func usesOpenCLFilter(args []string) bool {
 // (编码线程=1,吞吐靠多路 NVENC 并行),运行时梯子回落 CPU 后若原样保留,
 // 单进程单线程磨 4K+ 宽片是小时级(2026-10-18 实测 5076×2160 母带 CPU 仅 4%)。
 // 分段并行路径不在此列(每段进程四类线程全 1 是设计使然);这里只管分段
-// 不可用时的整段软编:滤镜/编码线程放宽到 逻辑核×0.8(夹 [4,24]),解码线程
-// 保持原值。整机 80% CPU 硬上限(Job 对象)不因放宽改变。
+// 不可用时的整段软编:解码/滤镜/编码线程均放宽到全部物理核。
+// 整机 100% CPU 硬上限(Job 对象)不因放宽改变。
 func wholeSegmentCPUThreads(ctx context.Context) ThreadConfig {
 	cfg, _ := ctx.Value(threadConfigKey{}).(ThreadConfig)
 	cfg = normalizeThreadConfig(cfg)
-	n := runtime.NumCPU() * 4 / 5
-	if n < 4 {
-		n = 4
-	}
-	if n > 24 {
-		n = 24
-	}
+	n := cpucount.Physical()
+	cfg.Decoder = n
 	cfg.Filter = n
 	cfg.FilterComplex = n
 	cfg.Encoder = n
@@ -457,7 +453,7 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 		if cpuLimited && requestedHW {
 			tc := wholeSegmentCPUThreads(ctx)
 			if onLog != nil {
-				onLog(fmt.Sprintf("整段软编放宽线程: 滤镜/编码 %d 路(硬编计划回落 CPU,80%% 上限不变)", tc.Encoder))
+				onLog(fmt.Sprintf("整段软编放宽线程: 解码/滤镜/编码 %d 路(硬编计划回落 CPU,100%% 上限不变)", tc.Encoder))
 			}
 			runCtx = WithThreadConfig(ctx, tc)
 		}
@@ -523,7 +519,7 @@ func (r *Runner) RunEncode(ctx context.Context, codec, preset string,
 		args := build(actualCodec, actualPreset, allowGPUColor)
 		var err error
 		if actualCodec == CPUCodec && chunkBuild != nil {
-			// CPU 软编优先分段并行(核数×0.8 路,占用仍受共享 Job 80% 硬上限约束);
+			// CPU 软编优先分段并行(每物理核一路,占用仍受共享 Job 100% 硬上限约束);
 			// 不满足门槛/调用方不支持时静默走整段,分段真失败则日志后整段兜底。
 			err = r.runChunkedCPU(ctx, chunkBuild, actualCodec, actualPreset, totalSec, cb, logPath, outPath, onLog)
 			if err != nil && ctx.Err() == nil {

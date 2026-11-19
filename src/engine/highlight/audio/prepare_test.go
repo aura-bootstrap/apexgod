@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 type fakePreparer struct {
@@ -120,10 +123,11 @@ func TestFFmpegPreparerExtractsFixedAnalysisWAV(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("runner calls = %d, want probe and extraction", len(calls))
 	}
+	threads := strconv.Itoa(cpucount.Physical())
 	want := []string{
-		"ffmpeg-test", "-hide_banner", "-loglevel", "error", "-i", "video file.mp4",
+		"ffmpeg-test", "-hide_banner", "-loglevel", "error", "-threads", threads, "-i", "video file.mp4",
 		"-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
-		"-f", "wav", "-y", AnalysisWAVPath(root, 3),
+		"-filter_threads", threads, "-f", "wav", "-y", AnalysisWAVPath(root, 3),
 	}
 	if !reflect.DeepEqual(calls[1].args, want) {
 		t.Fatalf("ffmpeg arguments:\n got %#v\nwant %#v", calls[1].args, want)

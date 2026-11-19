@@ -5,13 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 type recCall struct {
@@ -824,16 +825,10 @@ func argAfterLast(args []string, flag string) string {
 }
 
 // 整段软编线程放宽(2026-10-18):硬编计划(编码线程=1)运行时梯子落 CPU 后,
-// 滤镜/编码线程必须放宽到 逻辑核×0.8(夹 [4,24]),解码线程保持原值;
+// 解码/滤镜/编码线程必须全部放宽到物理核;
 // 否则分段并行不可用的剪辑模式会在 1 线程 x264 上磨到小时级(5076×2160 实测)。
 func TestRunEncodeCPUFallbackRelaxesWholeSegmentThreads(t *testing.T) {
-	want := runtime.NumCPU() * 4 / 5
-	if want < 4 {
-		want = 4
-	}
-	if want > 24 {
-		want = 24
-	}
+	want := cpucount.Physical()
 	e := newFake(t, map[string]bool{GPUCodec: false, MFCodec: false}, map[string]bool{CPUCodec: true})
 	var captured context.Context
 	e.r.runFn = func(ctx context.Context, args []string, _ float64, _ int64, _ func(float64), _ string, _ bool) error {
@@ -857,8 +852,8 @@ func TestRunEncodeCPUFallbackRelaxesWholeSegmentThreads(t *testing.T) {
 	if got := argAfterLast(out, "-threads"); got != strconv.Itoa(want) {
 		t.Fatalf("编码线程应放宽到 %d: %s", want, got)
 	}
-	if got := argAfter(out, "-threads"); got != "2" {
-		t.Fatalf("解码线程应保持原值 2: %s", got)
+	if got := argAfter(out, "-threads"); got != strconv.Itoa(want) {
+		t.Fatalf("解码线程应放宽到 %d: %s", want, got)
 	}
 }
 

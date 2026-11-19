@@ -109,9 +109,10 @@ func TestSceneBoundariesCommandAndParsing(t *testing.T) {
 	if !reflect.DeepEqual(boundaries, wantBoundaries) {
 		t.Fatalf("SceneBoundaries() = %v, want %v", boundaries, wantBoundaries)
 	}
+	threads := physicalCPUThreads()
 	wantCall := []string{
-		"ffmpeg", "-hide_banner", "-i", "video.mp4",
-		"-vf", "select='gt(scene,0.3)',showinfo",
+		"ffmpeg", "-hide_banner", "-threads", threads, "-i", "video.mp4",
+		"-vf", "select='gt(scene,0.3)',showinfo", "-filter_threads", threads,
 		"-an", "-f", "null", "-",
 	}
 	assertSingleCall(t, runner, wantCall)
@@ -124,7 +125,7 @@ func TestSceneBoundariesCustomThreshold(t *testing.T) {
 	if _, err := client.SceneBoundaries(context.Background(), "video.mp4", 10); err != nil {
 		t.Fatalf("SceneBoundaries() error = %v", err)
 	}
-	if got := runner.calls[0][5]; got != "select='gt(scene,0.45)',showinfo" {
+	if got := runner.calls[0][7]; got != "select='gt(scene,0.45)',showinfo" {
 		t.Fatalf("filter = %q, want custom threshold", got)
 	}
 }
@@ -169,9 +170,10 @@ func TestContactSheetCommand(t *testing.T) {
 	if err := client.ContactSheet(context.Background(), request); err != nil {
 		t.Fatalf("ContactSheet() error = %v", err)
 	}
+	threads := physicalCPUThreads()
 	want := []string{
-		"ffmpeg", "-hide_banner", "-ss", "5.000", "-i", "source video.mp4",
-		"-t", "60.000", "-vf", "fps=1/10.000,scale=320:-1,tile=3x2",
+		"ffmpeg", "-hide_banner", "-threads", threads, "-ss", "5.000", "-i", "source video.mp4",
+		"-t", "60.000", "-vf", "fps=1/10.000,scale=320:-1,tile=3x2", "-filter_threads", threads,
 		"-frames:v", "1", "-q:v", "3", "-y", "candidate-7.jpg",
 	}
 	assertSingleCall(t, runner, want)
@@ -194,10 +196,10 @@ func TestContactSheetClampsShortIntervals(t *testing.T) {
 				t.Fatalf("ContactSheet() error = %v", err)
 			}
 			call := runner.calls[0]
-			if got := call[7]; got != test.wantDuration {
+			if got := call[9]; got != test.wantDuration {
 				t.Fatalf("duration argument = %q, want %q", got, test.wantDuration)
 			}
-			if got := call[9]; got != "fps=1/1.000,scale=320:-1,tile=3x2" {
+			if got := call[11]; got != "fps=1/1.000,scale=320:-1,tile=3x2" {
 				t.Fatalf("filter = %q, want one-second sampling", got)
 			}
 		})
@@ -223,11 +225,12 @@ func TestExportClipCommand(t *testing.T) {
 	if err := client.ExportClip(context.Background(), request); err != nil {
 		t.Fatalf("ExportClip() error = %v", err)
 	}
+	threads := physicalCPUThreads()
 	want := []string{
-		"ffmpeg", "-ss", "10.125", "-i", "source video.mp4", "-t", "10.375",
+		"ffmpeg", "-threads", threads, "-ss", "10.125", "-i", "source video.mp4", "-t", "10.375",
 		"-map", "0:v:0", "-map", "0:a:0?",
-		"-vf", "setpts=PTS-STARTPTS", "-af", "asetpts=PTS-STARTPTS",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+		"-vf", "setpts=PTS-STARTPTS", "-filter_threads", threads, "-af", "asetpts=PTS-STARTPTS",
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", threads,
 		"-c:a", "aac", "-b:a", "160k", "-y", "temporary clip.mp4",
 	}
 	assertSingleCall(t, runner, want)

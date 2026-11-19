@@ -90,8 +90,7 @@ func TestAssignNVENCSessionsCap(t *testing.T) {
 	}
 }
 
-// 线程分配受控:名义线程可适度超订(-threads 是上限而非常驻占用),
-// 但不得超过 threadBudgetRatio×threadOversubscribe 的预算,且每路至少 2 线程。
+// 线程分配受控:不做逻辑核超订,以全部物理核为预算,且每路至少 2 线程。
 func TestAssignThreadBudget(t *testing.T) {
 	for _, threads := range []int{4, 6, 8, 16, 24, 32, 64} {
 		for _, enc := range []string{EncoderNVENC, EncoderMF, EncoderCPU, ""} {
@@ -104,11 +103,10 @@ func TestAssignThreadBudget(t *testing.T) {
 			if perVersion < 2 {
 				t.Fatalf("threads=%d encoder=%q 每路至少 2 线程: %+v", threads, enc, got)
 			}
-			// +2 容差:perVersion 按整数除法取整,末档可能略超
-			budget := int(float64(threads)*threadBudgetRatio*threadOversubscribe) +
-				2*got.TaskScheduling.VersionsPerTask
+			// 总线程量不得超过物理核数。
+			budget := threads
 			if got.TaskScheduling.VersionsPerTask*perVersion > budget {
-				t.Fatalf("threads=%d encoder=%q 超出超订预算: %d×%d > %d",
+				t.Fatalf("threads=%d encoder=%q 超出物理核预算: %d×%d > %d",
 					threads, enc, got.TaskScheduling.VersionsPerTask, perVersion, budget)
 			}
 			if got.FFmpegThreads.DecoderThreads < got.FFmpegThreads.FilterThreads {

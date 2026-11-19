@@ -100,13 +100,10 @@ const (
 	// 证明 GPU 编码不是瓶颈——瓶颈在 CPU 滤镜链。故不让型号表压制并发,
 	// 直接放到全局上限,最终值由 CPU 线程档、内存档与负载收缩决定。
 	nvencThroughputFloor = maxVersionWorkers
-	// threadBudgetRatio 可用逻辑线程预算比例。滤镜链是瓶颈,线程给足才出片快;
-	// 留 5% 给引擎自身与系统调度即可。
-	threadBudgetRatio = 0.95
-	// threadOversubscribe 线程名义超订倍数。
-	// -threads/-filter_threads 只是上限而非常驻占用,且滤镜各阶段不同时满载,
-	// 实测 12 路×每路 2 线程(名义 48 > 32 物理线程)吞吐最高,故允许适度超订。
-	threadOversubscribe = 1.5
+	// threadBudgetRatio 物理核预算全部用于计算。
+	threadBudgetRatio = 1.0
+	// threadOversubscribe 不做逻辑核超订。
+	threadOversubscribe = 1.0
 
 	// maxVersionWorkers 版本并发全局上限。
 	// 目标口径:单条成品约 10-15 分钟,要做到"平均每分钟产出 1 个"约需 10 路并行,
@@ -119,7 +116,7 @@ const (
 // 实测校准(i9-14900T 32 线程 + RTX 4060 Ti,含完整滤镜链的 1080p→720p 转码):
 // 8 路总吞吐 12.8x 实时、10 路 13.8x、12 路 15.5x,单调上升未见拐点——
 // 说明单路实际占用远低于原先"每路饱和 2 个逻辑线程"(200/threads)的估算,
-// 那个高估会让负载收缩过早砍档。按实测取 120/threads(32 线程下约 3.75%/路)。
+// 那个高估会让负载收缩过早砍档。按实测取 120/threads(24 物理核下约 5%/路)。
 func cpuCostPerWorker(threads int) float64 {
 	if threads <= 0 {
 		return 25.0
@@ -254,10 +251,10 @@ func memCostFor(band bool) float64 {
 	return memCostBaseMB
 }
 
-// cpuCapVersion CPU 线程数上限(逻辑线程):与显卡档取更小值。
-// 高核段继续放开(不再封顶 6):滤镜链是 CPU 密集的,32 线程以上的机器
-// 卡在 6 路等于闲置一半算力,达不到"平均每分钟 1 个成品"的吞吐目标。
-// 按每路约 2-4 个逻辑线程折算。
+// cpuCapVersion CPU 物理核上限:与显卡档取更小值。
+// 高核段继续放开(不再封顶 6):滤镜链是 CPU 密集的,高核机器
+// 卡在 6 路等于闲置算力,达不到"平均每分钟 1 个成品"的吞吐目标。
+// 按每路约 2-4 个物理核折算。
 func cpuCapVersion(threads int) int {
 	switch {
 	case threads <= 0:
@@ -352,7 +349,7 @@ const (
 	presetCPU          = "veryfast"
 	// baseTimeoutSec 单版本超时基线;随并发放大,见 planEncode。
 	baseTimeoutSec = 1800
-	// strongCPUThreads 判定"强机"的逻辑线程门槛。
+	// strongCPUThreads 判定"强机"的物理核门槛。
 	strongCPUThreads = 16
 )
 
@@ -442,9 +439,7 @@ func solveThreads(v, encoderThreads, threads int) concRow {
 	// 每版本可分配的解码+滤镜线程配额。缩减时保持档位表固有的 decoder≥filter
 	// (解码更重且更可并行,不该先被砍):砍较大的一项,相等时砍 filter。
 	//
-	// 允许名义超订:-threads/-filter_threads 是上限而非常驻占用,滤镜各阶段也不会
-	// 同时满载。实测 12 路×每路 2 线程(名义 48 > 32 物理线程)取得最高吞吐 15.5x,
-	// 而按"名义不超物理"切分会把高并发下每路压到 1 线程,反而更慢。
+	// 不超订:多路共享全部物理核,每路按预算等分。
 	perVersion := int(float64(budget)*threadOversubscribe) / v
 	if perVersion < 2 {
 		perVersion = 2 // 每路至少给解码 1 + 滤镜 1

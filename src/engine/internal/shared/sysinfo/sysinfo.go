@@ -1,5 +1,5 @@
 // Package sysinfo 任务请求上报的硬件快照:CPU 型号/占用、GPU 型号/占用、剩余内存
-// (另附 mem_total_mb/cpu_threads 两个辅助项,供 80% 余量计算)。
+// (另附 mem_total_mb/cpu_threads 两个辅助项,供物理核预算计算)。
 package sysinfo
 
 import (

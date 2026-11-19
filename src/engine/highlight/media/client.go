@@ -13,7 +13,12 @@ import (
 	"strings"
 
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
+
+func physicalCPUThreads() string {
+	return strconv.Itoa(cpucount.Physical())
+}
 
 var (
 	// ErrInvalidDuration identifies a missing, non-finite, or non-positive
@@ -118,8 +123,10 @@ func (c *FFmpegClient) SceneBoundaries(ctx context.Context, videoPath string, du
 	_, stderr, err := c.commandRunner().Run(ctx,
 		c.ffmpegPath(),
 		"-hide_banner",
+		"-threads", physicalCPUThreads(),
 		"-i", videoPath,
 		"-vf", filter,
+		"-filter_threads", physicalCPUThreads(),
 		"-an",
 		"-f", "null",
 		"-",
@@ -163,10 +170,12 @@ func (c *FFmpegClient) ContactSheet(ctx context.Context, request SheetRequest) e
 	_, _, err := c.commandRunner().Run(ctx,
 		c.ffmpegPath(),
 		"-hide_banner",
+		"-threads", physicalCPUThreads(),
 		"-ss", formatSeconds(request.StartSec),
 		"-i", request.SourcePath,
 		"-t", formatSeconds(duration),
 		"-vf", filter,
+		"-filter_threads", physicalCPUThreads(),
 		"-frames:v", "1",
 		"-q:v", "3",
 		"-y", request.OutputPath,
@@ -189,15 +198,18 @@ func (c *FFmpegClient) ExportClip(ctx context.Context, request ExportRequest) er
 	}
 	_, _, err := c.commandRunner().Run(ctx,
 		c.ffmpegPath(),
+		"-threads", physicalCPUThreads(),
 		"-ss", formatSeconds(request.StartSec),
 		"-i", request.SourcePath,
 		"-t", formatSeconds(request.EndSec-request.StartSec),
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-vf", "setpts=PTS-STARTPTS",
+		"-filter_threads", physicalCPUThreads(),
 		"-af", "asetpts=PTS-STARTPTS",
 		"-c:v", "libx264",
 		"-preset", "veryfast",
 		"-crf", "20",
+		"-threads", physicalCPUThreads(),
 		"-c:a", "aac",
 		"-b:a", "160k",
 		"-y", request.OutputPath,

@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestSharedCPULimitJobUsesEightyPercentHardCap(t *testing.T) {
+func TestSharedCPULimitJobUsesFullHardCap(t *testing.T) {
 	job, err := sharedCPULimitJob()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func TestSharedCPULimitJobUsesEightyPercentHardCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFlags := uint32(jobObjectCPURateControlEnable | jobObjectCPURateControlHardCap)
-	if info.ControlFlags != wantFlags || info.CPURate != cpuRateEightyPercentHundredths {
+	if info.ControlFlags != wantFlags || info.CPURate != 10000 {
 		t.Fatalf("CPU Job 配额异常: flags=%#x rate=%d", info.ControlFlags, info.CPURate)
 	}
 }

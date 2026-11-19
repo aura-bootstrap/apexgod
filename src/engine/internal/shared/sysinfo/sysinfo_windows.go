@@ -10,6 +10,7 @@ import (
 	"time"
 	"unsafe"
 
+	"fengshen-slicer/engine/internal/shared/cpucount"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -18,7 +19,6 @@ var (
 	kernel32           = windows.NewLazySystemDLL("kernel32.dll")
 	procGetSystemTimes = kernel32.NewProc("GetSystemTimes")
 	procGlobalMemStat  = kernel32.NewProc("GlobalMemoryStatusEx")
-	procGetSystemInfo  = kernel32.NewProc("GetSystemInfo")
 )
 
 type memoryStatusEx struct {
@@ -31,20 +31,6 @@ type memoryStatusEx struct {
 	TotalVirtual         uint64
 	AvailVirtual         uint64
 	AvailExtendedVirtual uint64
-}
-
-type systemInfo struct {
-	ProcessorArchitecture     uint16
-	Reserved                  uint16
-	PageSize                  uint32
-	MinimumApplicationAddress uintptr
-	MaximumApplicationAddress uintptr
-	ActiveProcessorMask       uintptr
-	NumberOfProcessors        uint32
-	ProcessorType             uint32
-	AllocationGranularity     uint32
-	ProcessorLevel            uint16
-	ProcessorRevision         uint16
 }
 
 // cpuUsageSamples CPU 占用采样次数(取中位数);每次约 300ms。
@@ -105,11 +91,7 @@ func cpuModel() string {
 	return strings.TrimSpace(name)
 }
 
-func cpuThreads() int {
-	var si systemInfo
-	procGetSystemInfo.Call(uintptr(unsafe.Pointer(&si)))
-	return int(si.NumberOfProcessors)
-}
+func cpuThreads() int { return cpucount.Physical() }
 
 // cpuUsage 两次采样系统时间差(300ms),扣除空闲得整体占用百分比。
 func cpuUsage() float64 {

@@ -8,10 +8,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 // ChunkRange 分段在输出时间轴上的区间(秒)。由 ChunkBuild 的实现方自行
@@ -34,23 +35,18 @@ var errChunkUnsupported = errors.New("分段并行不适用")
 var (
 	chunkMinTotalSec = 90.0 // 输出短于此时长不值得分段(调度/合并开销占比过高)
 	chunkMinSegSec   = 6.0  // 单段最短时长
-	chunkMaxN        = 16   // 段数上限
-	chunkCoresPct    = 0.8  // 段数 = 逻辑核 × 0.8
 	// 合并校验容差:总时长 0.6s(各段视频 -t 帧格舍入累积,±1 帧/段);
 	// 音画时长差 0.2s(分段舍入最坏单向累积 N×1帧,实测随机符号相消远小于此)。
 	chunkMergeTotalTol = 0.6
 	chunkMergeAVTol    = 0.2
 )
 
-// chunkCount 计算分段数:核数×0.8,受段数上限与最短段长约束;<2 返回 0(不分段)。
+// chunkCount 计算分段数:每物理核一路,受最短段长约束;<2 返回 0(不分段)。
 func chunkCount(totalSec float64, cores int) int {
 	if totalSec < chunkMinTotalSec || cores < 4 {
 		return 0
 	}
-	n := int(float64(cores) * chunkCoresPct)
-	if n > chunkMaxN {
-		n = chunkMaxN
-	}
+	n := cores
 	if maxByDur := int(totalSec / chunkMinSegSec); n > maxByDur {
 		n = maxByDur
 	}
@@ -62,7 +58,7 @@ func chunkCount(totalSec float64, cores int) int {
 
 // ChunkCount 对外暴露分段数计算( RunEncode 打日志用 )。
 func ChunkCount(totalSec float64) int {
-	return chunkCount(totalSec, runtime.NumCPU())
+	return chunkCount(totalSec, cpucount.Physical())
 }
 
 // SetChunkThresholdsForTest e2e 测试调低分段时长门槛(短视频也能触发分段);
@@ -89,18 +85,18 @@ func removeChunks(outPath string, n int) {
 }
 
 // runChunkedCPU 分段并行软编:N 段并发编码(每段四类线程全 1,进程加入共享
-// Job 对象,整机 CPU 硬上限 80% 不变)→ concat -c copy 无损合并 → ffprobe 校验。
+// Job 对象,整机 CPU 硬上限 100% 不变)→ concat -c copy 无损合并 → ffprobe 校验。
 // 进度按各段平均值聚合。任一步失败清理分段残骸返回错误;ctx 取消不兜底。
 func (r *Runner) runChunkedCPU(ctx context.Context, chunkBuild ChunkBuild, codec, preset string,
 	totalSec float64, cb func(pct float64), stderrFile, outPath string, onLog func(msg string)) error {
 
-	n := chunkCount(totalSec, runtime.NumCPU())
+	n := chunkCount(totalSec, cpucount.Physical())
 	if n < 2 {
 		return errChunkUnsupported
 	}
 	segSec := totalSec / float64(n)
 	if onLog != nil {
-		onLog(fmt.Sprintf("CPU 软编分段并行: %d 路×约 %.1fs(占用上限仍为整机 CPU 80%%)", n, segSec))
+		onLog(fmt.Sprintf("CPU 软编分段并行: %d 路×约 %.1fs(占用上限仍为整机 CPU 100%%)", n, segSec))
 	}
 
 	var mu sync.Mutex

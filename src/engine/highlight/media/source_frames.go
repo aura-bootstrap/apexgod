@@ -88,7 +88,7 @@ func (c *FFmpegClient) SourceFrames(ctx context.Context, path string, lo, hi flo
 	// ffprobe seek may land on an earlier keyframe. Parse all returned frames,
 	// validate continuity, then filter the exact requested episode coordinates.
 	interval := sourceSeconds(math.Max(0, origin+lo-1)) + "%" + sourceSeconds(origin+hi+1)
-	out, _, err = runner.Run(ctx, c.ffprobePath(), "-v", "error", "-select_streams", "v:0", "-read_intervals", interval, "-show_frames", "-show_entries", "frame=pts,duration,pkt_duration", "-of", "json", path)
+	out, _, err = runner.Run(ctx, c.ffprobePath(), "-v", "error", "-select_streams", "v:0", "-threads", physicalCPUThreads(), "-read_intervals", interval, "-show_frames", "-show_entries", "frame=pts,duration,pkt_duration", "-of", "json", path)
 	if err != nil {
 		return w, err
 	}
@@ -165,7 +165,7 @@ func (c *FFmpegClient) exportSourceCut(ctx context.Context, r ExportRequest) err
 	}
 	e := r.SourceCut
 	filter := fmt.Sprintf("settb=expr=%d/%d,trim=start_pts=%s:end_pts=%s,setpts=PTS-STARTPTS", e.TimeBaseNum, e.TimeBaseDen, e.StartPTS, e.EndPTS)
-	_, _, err := c.commandRunner().Run(ctx, c.ffmpegPath(), "-copyts", "-i", r.SourcePath, "-ss", sourceSeconds(r.StartSec), "-t", sourceSeconds(r.EndSec-r.StartSec), "-i", r.SourcePath, "-map", "0:v:0", "-map", "1:a:0", "-vf", filter, "-af", "asetpts=PTS-STARTPTS", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-y", r.OutputPath)
+	_, _, err := c.commandRunner().Run(ctx, c.ffmpegPath(), "-copyts", "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-ss", sourceSeconds(r.StartSec), "-t", sourceSeconds(r.EndSec-r.StartSec), "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-map", "0:v:0", "-map", "1:a:0", "-vf", filter, "-filter_threads", physicalCPUThreads(), "-af", "asetpts=PTS-STARTPTS", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", physicalCPUThreads(), "-c:a", "aac", "-b:a", "160k", "-y", r.OutputPath)
 	if err == nil {
 		err = ctx.Err()
 	}

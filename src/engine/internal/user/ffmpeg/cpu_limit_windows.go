@@ -16,7 +16,7 @@ const (
 	createSuspended                = 0x00000004
 	jobObjectCPURateControlEnable  = 0x00000001
 	jobObjectCPURateControlHardCap = 0x00000004
-	cpuRateEightyPercentHundredths = 8000
+	cpuRateFullHundredths          = 10000
 )
 
 type jobObjectCPURateControlInformation struct {
@@ -39,7 +39,7 @@ func sharedCPULimitJob() (windows.Handle, error) {
 		}
 		info := jobObjectCPURateControlInformation{
 			ControlFlags: jobObjectCPURateControlEnable | jobObjectCPURateControlHardCap,
-			CPURate:      cpuRateEightyPercentHundredths,
+			CPURate:      cpuRateFullHundredths,
 		}
 		if _, err = windows.SetInformationJobObject(
 			job,
@@ -48,7 +48,7 @@ func sharedCPULimitJob() (windows.Handle, error) {
 			uint32(unsafe.Sizeof(info)),
 		); err != nil {
 			windows.CloseHandle(job)
-			cpuLimitJob.err = fmt.Errorf("设置 CPU 80%% 硬上限失败: %w", err)
+			cpuLimitJob.err = fmt.Errorf("设置 CPU 100%% 硬上限失败: %w", err)
 			return
 		}
 		cpuLimitJob.handle = job
@@ -84,7 +84,7 @@ func startCPULimitedCommand(cmd *exec.Cmd) error {
 	assignErr := windows.AssignProcessToJobObject(job, process)
 	windows.CloseHandle(process)
 	if assignErr != nil {
-		return fail(fmt.Errorf("软编进程加入 CPU 80%% 限额失败: %w", assignErr))
+		return fail(fmt.Errorf("软编进程加入 CPU 100%% 限额失败: %w", assignErr))
 	}
 	if err = resumeMainThread(uint32(cmd.Process.Pid)); err != nil {
 		return fail(err)
