@@ -8,14 +8,14 @@ import '../theme.dart';
 import '../work_mode.dart';
 
 Color _centerColor(AppTokens t, DepsCenter center) => switch (center) {
-      DepsCenter.resource => t.info,
-      DepsCenter.model => t.info,
+      DepsCenter.resource => t.primary,
+      DepsCenter.model => t.primary,
       DepsCenter.license => t.primary,
     };
 
 Color _centerSoft(AppTokens t, DepsCenter center) => switch (center) {
-      DepsCenter.resource => t.infoSoft,
-      DepsCenter.model => t.infoSoft,
+      DepsCenter.resource => t.primarySoft,
+      DepsCenter.model => t.primarySoft,
       DepsCenter.license => t.primarySoft,
     };
 
