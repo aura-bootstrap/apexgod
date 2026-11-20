@@ -49,15 +49,21 @@ func (s *server) readCenterTimbre(ctx context.Context, info json.RawMessage) (do
 }
 
 // resolveCenterExportPolicy 就地签发导出策略:开发版没有远端策略签发方,
-// config.json highlight.export 是唯一策略来源。未保存过配置(Version<1)时
-// fail-closed,与 Snapshot() 的「高光模型配置尚未保存」门禁同口径。
+// config.json highlight.export 是唯一策略来源。创建向导首次读取时自动保存
+// 出厂默认配置;已有旧配置仍须显式迁移,创建请求本身不产生配置写副作用。
 func (s *server) resolveCenterExportPolicy(ctx context.Context, taskID string, taskInfo json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error) {
 	public, err := s.highlightManager().LoadPublic()
 	if err != nil {
 		return highlightapi.ExportPolicyResolveResponse{}, err
 	}
 	if public.Version < 1 {
-		return highlightapi.ExportPolicyResolveResponse{}, errors.New("highlight_export_policy_missing")
+		if taskID != "highlight-export-policy-preview" || public.Ref() != (highlight.DefaultConfig().Ref()) {
+			return highlightapi.ExportPolicyResolveResponse{}, errors.New("highlight_export_policy_missing")
+		}
+		public, _, err = s.highlightManager().Save(ctx, highlight.DefaultConfig(), "")
+		if err != nil {
+			return highlightapi.ExportPolicyResolveResponse{}, err
+		}
 	}
 	policy := domain.DraftExportPolicy()
 	if public.Export != nil {

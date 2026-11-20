@@ -1,7 +1,7 @@
 package devapp
 
 // 中心高光导出策略端点回归(tasks 2.5-2.10):策略唯一来源是本机 config.json
-// highlight.export;版本单调、哈希稳定、未保存 fail-closed、全程零远端。
+// highlight.export;首用自动初始化、版本单调、哈希稳定、全程零远端。
 
 import (
 	"context"
@@ -47,19 +47,17 @@ func getCenterExportPolicy(t *testing.T, s *server) (highlightapi.ExportPolicyRe
 
 func TestCenterExportPolicyLocalBounds(t *testing.T) {
 	s := newHighlightTestServer(t)
-	// 未保存配置:fail-closed,错误码与文案同用户版 fallback。
-	_, w := getCenterExportPolicy(t, s)
-	if w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unsaved config: %d %s", w.Code, w.Body.String())
+	// 首次读取自动保存出厂默认配置,同时解除后续 Snapshot 的未保存门禁。
+	initialized, w := getCenterExportPolicy(t, s)
+	if w.Code != http.StatusOK || initialized.PolicyRef.Version != 1 || initialized.Policy != domain.DraftExportPolicy() {
+		t.Fatalf("first use initialization: %d %+v %s", w.Code, initialized, w.Body.String())
 	}
-	var envelope struct {
-		Error struct{ Code, Message string } `json:"error"`
+	if _, err := s.highlightManager().Snapshot(context.Background()); err != nil {
+		t.Fatalf("initialized snapshot: %v", err)
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
-	if envelope.Error.Code != "highlight_export_policy_missing" || envelope.Error.Message != "高光导出策略不可用或授权未完成" {
-		t.Fatalf("unsaved error envelope: %+v", envelope)
+	initializedAgain, _ := getCenterExportPolicy(t, s)
+	if initializedAgain.PolicyRef != initialized.PolicyRef {
+		t.Fatalf("repeated read must not create a version: %+v vs %+v", initializedAgain.PolicyRef, initialized.PolicyRef)
 	}
 
 	bounds := domain.ExportDurationSeconds{Min: 3, Max: 15, Default: 15}
@@ -86,6 +84,24 @@ func TestCenterExportPolicyLocalBounds(t *testing.T) {
 	draft, w2 := getCenterExportPolicy(t, s2)
 	if w2.Code != http.StatusOK || draft.Policy != domain.DraftExportPolicy() || draft.Validate() != nil {
 		t.Fatalf("nil export draft: %d %+v", w2.Code, draft)
+	}
+}
+
+func TestCenterExportPolicyKeepsLegacyConfigFailClosed(t *testing.T) {
+	s := newHighlightTestServer(t)
+	legacy := highlight.DefaultConfig()
+	legacy.Local.SceneThreshold = 0.42
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedHighlightConfigJSON(t, s, raw)
+	if _, w := getCenterExportPolicy(t, s); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("legacy config must not be overwritten: %d %s", w.Code, w.Body.String())
+	}
+	got, err := s.highlightManager().LoadPublic()
+	if err != nil || got.Version != 0 || got.Local.SceneThreshold != 0.42 {
+		t.Fatalf("legacy config changed: %+v err=%v", got, err)
 	}
 }
 
