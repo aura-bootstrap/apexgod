@@ -32,11 +32,11 @@ const navWorkspace = [
 /// 配置:参数页 + 版本管理。
 const navConfig = [
   NavItem('master', '前段', Icons.link),
+  NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
   NavItem('spec', '规格', Icons.straighten),
-  NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('concurrency', '并发', Icons.account_tree_outlined),
   NavItem('versions', '版本管理', Icons.history),
 ];

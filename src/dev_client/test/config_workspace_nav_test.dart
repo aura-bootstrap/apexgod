@@ -42,7 +42,7 @@ void main() {
   test('配置导航仅含当前原始 id,不再提供旧剪辑重定向', () {
     final ids = navConfig.map((item) => item.id).toList();
     expect(ids, [
-      'master', 'dedup', 'overlay', 'encoding', 'spec', 'highlight', 'concurrency', 'versions',
+      'master', 'highlight', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency', 'versions',
     ]);
     expect(ids, isNot(contains('clip')));
     expect(ids, isNot(contains('v2:clip')));
