@@ -127,13 +127,13 @@ void _expectTabSelected(WidgetTester tester, DepsCenter center, bool selected) {
   final t = tester.element(find.byKey(const Key('deps-check-dialog'))).tokens;
   final color = switch (center) {
     DepsCenter.resource => t.primary,
-    DepsCenter.model => t.primary,
-    DepsCenter.license => t.primary,
+    DepsCenter.model => t.accent1,
+    DepsCenter.license => t.accent2,
   };
   final soft = switch (center) {
     DepsCenter.resource => t.primarySoft,
-    DepsCenter.model => t.primarySoft,
-    DepsCenter.license => t.primarySoft,
+    DepsCenter.model => t.accent1Soft,
+    DepsCenter.license => t.accent2Soft,
   };
   final material =
       tester.widget<Material>(find.byKey(Key('deps-tab-${center.name}')));

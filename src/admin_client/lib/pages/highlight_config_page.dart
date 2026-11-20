@@ -31,7 +31,7 @@ class HighlightConfigPage extends StatelessWidget {
             title: '导出时长策略',
             caption: '成片时长区间同时决定候选窗口上下限',
             icon: Icons.timer_outlined,
-            accent: AppAccent.info,
+            accent: AppAccent.slot0,
             child: HighlightExportSection(store: store),
           ),
           ConfigWorkspaceSection(
@@ -39,7 +39,7 @@ class HighlightConfigPage extends StatelessWidget {
             title: '质量与选取',
             caption: '评分门槛与每集高光 / 候选数量',
             icon: Icons.tune,
-            accent: AppAccent.primary,
+            accent: AppAccent.slot1,
             child: HighlightConfigSection(
               store: store,
               group: HighlightConfigGroup.quality,
@@ -50,7 +50,7 @@ class HighlightConfigPage extends StatelessWidget {
             title: '音频候选窗口与安全边界',
             caption: '停顿切分、上下文外扩与安全边界；候选窗口上下限由导出区间推算',
             icon: Icons.straighten,
-            accent: AppAccent.info,
+            accent: AppAccent.slot2,
             child: HighlightConfigSection(
               store: store,
               group: HighlightConfigGroup.window,
@@ -61,7 +61,7 @@ class HighlightConfigPage extends StatelessWidget {
             title: '流式 ASR 稳定提交',
             caption: '稳定语句满足连续轮数、时间戳容差与后续音频延迟后才提交',
             icon: Icons.stream,
-            accent: AppAccent.warning,
+            accent: AppAccent.slot0,
             child: HighlightConfigSection(
               store: store,
               group: HighlightConfigGroup.stream,
@@ -72,7 +72,7 @@ class HighlightConfigPage extends StatelessWidget {
             title: '本地音频检测',
             caption: 'VAD、音高与重叠说话阈值仅进入公开流式指标，不包含本机路径、原始音频或秘密',
             icon: Icons.graphic_eq,
-            accent: AppAccent.violet,
+            accent: AppAccent.slot1,
             child: HighlightConfigSection(
               store: store,
               group: HighlightConfigGroup.localAudio,

@@ -269,7 +269,7 @@ class _RunPageState extends State<RunPage> {
                     style: TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
-                        color: highlight ? t.success : t.ink),
+                        color: highlight ? t.accent1 : t.ink),
                   ),
                   TextSpan(
                     text: suffix,
@@ -406,9 +406,9 @@ class _RunPageState extends State<RunPage> {
     return Builder(builder: (context) {
       final t = context.tokens;
       final (label, color, bg) = switch (t2.status) {
-        'done' => ('✓ 完成', t.success, t.successSoft),
+        'done' => ('✓ 完成', t.accent1, t.accent1Soft),
         'failed' => ('失败', t.danger, t.dangerSoft),
-        'stopped' => ('已暂停', t.warn, t.primarySoft),
+        'stopped' => ('已暂停', t.accent2, t.primarySoft),
         _ => ('进行中', t.primaryInk, t.primarySoft),
       };
       // 运行中且带相位文本 = 无进度静默段(预处理中/后处理中/等槽位等):
@@ -439,7 +439,7 @@ class _RunPageState extends State<RunPage> {
                 value: phasing ? null : t2.pct,
                 minHeight: 6,
                 valueColor: AlwaysStoppedAnimation(
-                    t2.status == 'done' ? t.success : t.primary),
+                    t2.status == 'done' ? t.accent1 : t.primary),
               ),
             ),
             const SizedBox(height: 8),

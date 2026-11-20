@@ -163,9 +163,9 @@ void main() {
         (t.widget<Container>(find.byKey(ValueKey('usage-bulb-$prefix')))
                 .decoration! as BoxDecoration)
             .color!;
-    expect(bulb('CPU'), usageBadgeColor(27.4));
-    expect(bulb('GPU'), usageBadgeColor(63.6));
-    expect(bulb('MEM'), usageBadgeColor(18.2));
+    expect(bulb('CPU'), usageBadgeColor(27.4, AppTokens.light));
+    expect(bulb('GPU'), usageBadgeColor(63.6, AppTokens.light));
+    expect(bulb('MEM'), usageBadgeColor(18.2, AppTokens.light));
     expect(bulb('CPU'), isNot(bulb('GPU')));
     expect(bulb('MEM'), isNot(bulb('GPU')));
     expect(t.takeException(), isNull);
@@ -217,18 +217,16 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  test('资源徽章颜色为固定蓝黄红渐变,与主题无关', () {
-    const blue = Color(0xFF3B82F6);
-    const yellow = Color(0xFFFACC15);
-    const red = Color(0xFFEF4444);
-    expect(usageBadgeColor(0), blue);
-    expect(usageBadgeColor(49), blue);
-    expect(usageBadgeColor(50), yellow);
-    expect(usageBadgeColor(85), red);
-    expect(usageBadgeColor(100), red);
-    expect(usageBadgeColor(70), isNot(blue));
-    expect(usageBadgeColor(-1), usageBadgeColor(0));
-    expect(usageBadgeColor(101), usageBadgeColor(100));
+  test('资源徽章颜色跟随主色、副2与错误红', () {
+    const t = AppTokens.light;
+    expect(usageBadgeColor(0, t), t.primary);
+    expect(usageBadgeColor(49, t), t.primary);
+    expect(usageBadgeColor(50, t), t.accent2);
+    expect(usageBadgeColor(85, t), t.danger);
+    expect(usageBadgeColor(100, t), t.danger);
+    expect(usageBadgeColor(70, t), isNot(t.primary));
+    expect(usageBadgeColor(-1, t), usageBadgeColor(0, t));
+    expect(usageBadgeColor(101, t), usageBadgeColor(100, t));
   });
 
   testWidgets('高载汞柱末端冒泡,回落低载后停止', (t) async {

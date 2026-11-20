@@ -790,9 +790,9 @@ void main() {
         (t.widget<Container>(find.byKey(ValueKey('usage-bulb-$prefix')).first)
                 .decoration! as BoxDecoration)
             .color!;
-    expect(bulb('CPU'), usageBadgeColor(13));
-    expect(bulb('GPU'), usageBadgeColor(6));
-    expect(bulb('MEM'), usageBadgeColor(68));
+    expect(bulb('CPU'), usageBadgeColor(13, AppTokens.light));
+    expect(bulb('GPU'), usageBadgeColor(6, AppTokens.light));
+    expect(bulb('MEM'), usageBadgeColor(68, AppTokens.light));
     expect(t.takeException(), isNull);
 
     st.stopUsagePolling();

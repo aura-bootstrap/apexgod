@@ -177,7 +177,7 @@ class _GroupFields extends StatelessWidget {
                           if (needsPath) ...[
                             const SizedBox(height: 6),
                             Text(pathPrompt,
-                                style: TextStyle(fontSize: 12, color: t.warn)),
+                                style: TextStyle(fontSize: 12, color: t.accent2)),
                           ],
                         ],
                       ),

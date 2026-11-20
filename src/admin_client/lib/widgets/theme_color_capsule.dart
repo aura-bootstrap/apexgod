@@ -163,6 +163,19 @@ class _ThemePreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final previewTheme = buildAppTheme(color);
+    final previewTokens = previewTheme.extension<AppTokens>()!;
+
+    Widget slotSwatch(String slot, Color swatchColor) => Expanded(
+          child: Container(
+            key: Key('theme-color-swatch-${color.wire}-$slot'),
+            height: 7,
+            decoration: BoxDecoration(
+              color: swatchColor,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        );
+
     return Material(
       color: selected ? t.primarySoft : t.surface,
       shape: RoundedRectangleBorder(
@@ -200,7 +213,17 @@ class _ThemePreviewCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 9),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  slotSwatch('0', previewTokens.primary),
+                  const SizedBox(width: 5),
+                  slotSwatch('1', previewTokens.accent1),
+                  const SizedBox(width: 5),
+                  slotSwatch('2', previewTokens.accent2),
+                ],
+              ),
+              const SizedBox(height: 8),
               SizedBox(
                 key: Key('theme-color-preview-${color.wire}'),
                 height: 126,
@@ -279,7 +302,7 @@ class _MiniAppPreview extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.check_circle, size: 14, color: t.success),
+                        Icon(Icons.check_circle, size: 14, color: t.accent1),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Container(height: 6, color: t.primarySoft),

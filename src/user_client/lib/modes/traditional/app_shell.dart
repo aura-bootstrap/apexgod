@@ -197,7 +197,7 @@ class _TitleBar extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: state.cardkeyError.isNotEmpty
                             ? t.dangerSoft
-                            : (ck.isActive ? t.successSoft : t.dangerSoft),
+                            : (ck.isActive ? t.accent1Soft : t.dangerSoft),
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text(
@@ -213,7 +213,7 @@ class _TitleBar extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           color: state.cardkeyError.isNotEmpty
                               ? t.danger
-                              : (ck.isActive ? t.success : t.danger),
+                              : (ck.isActive ? t.accent1 : t.danger),
                         ),
                       ),
                     ),
@@ -294,7 +294,7 @@ class _WinBtnState extends State<_WinBtn> {
       width: 46,
       height: 44,
       color: dangerHover
-          ? const Color(0xFFE81123)
+          ? t.danger
           : (_hover ? t.primarySoft : Colors.transparent),
       child: Icon(
         widget.icon,
@@ -543,7 +543,7 @@ class _StatusBar extends StatelessWidget {
           ],
           if (st.savePhase == SavePhase.saving) ...[
             const SizedBox(width: 18),
-            Text('● 自动保存中…', style: TextStyle(fontSize: 11.5, color: t.warn)),
+            Text('● 自动保存中…', style: TextStyle(fontSize: 11.5, color: t.accent2)),
           ] else if (st.savePhase == SavePhase.failed) ...[
             const SizedBox(width: 18),
             Flexible(
@@ -593,18 +593,15 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
-Color usageBadgeColor(double value) {
+Color usageBadgeColor(double value, AppTokens t) {
   final v = value.clamp(0, 100).toDouble();
-  const blue = Color(0xFF3B82F6);
-  const yellow = Color(0xFFFACC15);
-  const red = Color(0xFFEF4444);
-  if (v < 50) return blue;
-  if (v <= 85) return Color.lerp(yellow, red, (v - 50) / 35)!;
-  return red;
+  if (v < 50) return t.primary;
+  if (v <= 85) return Color.lerp(t.accent2, t.danger, (v - 50) / 35)!;
+  return t.danger;
 }
 
 /// 水银温度计监控(设计方案9):球泡+汞柱,柱长=百分比;
-/// 固定蓝→黄→红(与主题无关):<50% 蓝,50% 起黄→红,85%+ 红,>=85% 柱末端冒泡。
+/// 低负载用主色,中负载由副 2 过渡到错误红,85%+ 直接判为错误红。
 class _UsageBadge extends StatefulWidget {
   final String label;
   final double value;
@@ -663,7 +660,7 @@ class _UsageBadgeState extends State<_UsageBadge>
       duration: const Duration(milliseconds: 900),
       curve: Curves.easeOut,
       builder: (context, v, _) {
-        final load = usageBadgeColor(v);
+        final load = usageBadgeColor(v, widget.t);
         final valueInk = Color.lerp(load, t.ink, 0.28)!;
         return Row(
           key: ValueKey('usage-$prefix'),

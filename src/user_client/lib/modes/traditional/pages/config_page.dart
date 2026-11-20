@@ -147,10 +147,10 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 
   AppAccent _groupAccent(String title) {
-    // 高光分区沿用管理版配色(导出=info/质量=primary),其余按序轮转。
+    // 高光分区固定按 0/1 号槽，其余子栏目按 0→1→2 顺序轮转。
     const highlightAccents = <String, AppAccent>{
-      '导出时长策略': AppAccent.info,
-      '质量与选取': AppAccent.primary,
+      '导出时长策略': AppAccent.slot0,
+      '质量与选取': AppAccent.slot1,
     };
     if (highlightAccents.containsKey(title)) return highlightAccents[title]!;
     final index = widget.page.groups.indexWhere((group) => group.title == title);
@@ -528,7 +528,7 @@ class _GroupCard extends StatelessWidget {
                               ctl,
                               if (needsPath) ...[
                                 const SizedBox(height: 6),
-                                Text(pathPrompt, style: TextStyle(fontSize: 12, color: t.warn)),
+                                Text(pathPrompt, style: TextStyle(fontSize: 12, color: t.accent2)),
                               ],
                             ]),
                     );
@@ -666,18 +666,18 @@ class _FFmpegStatus extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: ok ? t.successSoft : t.dangerSoft,
+              color: ok ? t.accent1Soft : t.dangerSoft,
               borderRadius: BorderRadius.circular(99),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(ok ? Icons.check_circle : Icons.error_outline,
-                  size: 13, color: ok ? t.success : t.danger),
+                  size: 13, color: ok ? t.accent1 : t.danger),
               const SizedBox(width: 5),
               Text(ok ? 'ffmpeg 内置就绪' : 'ffmpeg 未就绪',
                   style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
-                      color: ok ? t.success : t.danger)),
+                      color: ok ? t.accent1 : t.danger)),
             ]),
           ),
           const SizedBox(width: 10),

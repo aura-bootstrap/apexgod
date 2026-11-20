@@ -61,7 +61,7 @@ class _GenerationPageState extends State<GenerationPage> {
             title: '模板自动下载',
             caption: '按模板保存并在创建任务时冻结；不改变生成允许范围',
             icon: Icons.download_outlined,
-            accent: AppAccent.info,
+            accent: AppAccent.slot0,
             child: TemplateDeliverySection(state: widget.state),
           ),
         ],

@@ -195,14 +195,14 @@ void main() {
         of: firstNav,
         matching: find.byIcon(kGroupIcons[page.groups[0].title]!),
       )).color,
-      context.tokens.accent(AppAccent.primary).ink,
+      context.tokens.accent(AppAccent.slot0).ink,
     );
     expect(
       t.widget<Icon>(find.descendant(
         of: secondNav,
         matching: find.byIcon(kGroupIcons[page.groups[1].title]!),
       )).color,
-      context.tokens.accent(AppAccent.info).ink,
+      context.tokens.accent(AppAccent.slot1).ink,
     );
 
     final input = find.descendant(

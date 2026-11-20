@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'settings.dart';
+import 'theme.dart';
 
 /// release 下 build 抛异常的默认表现是无字灰盒(RenderErrorBox:无界约束下高度取
 /// 10 万 px,会把整页撑爆),且不留任何线索供事后追因。这里统一接管:异常+堆栈
@@ -25,12 +26,12 @@ class ErrorPlaceholder extends StatelessWidget {
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFFDECEC),
+          color: AppTokens.light.dangerSoft,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Text(
+        child: Text(
           '控件渲染异常,日志见 logs/ui_error_widget.log',
-          style: TextStyle(fontSize: 12, color: Color(0xFFC03535)),
+          style: TextStyle(fontSize: 12, color: AppTokens.light.danger),
         ),
       );
 }
