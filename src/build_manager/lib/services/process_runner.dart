@@ -160,6 +160,32 @@ OutcomeVerdict judgeOutcome(
   return OutcomeVerdict(reasons.isEmpty, reasons);
 }
 
+/// Windows 批处理(.bat/.cmd,如 flutter.bat)不能由 CreateProcess 直接执行,
+/// 必须经 cmd shell;真实 exe 保持 runInShell=false 以保留进程树身份。
+bool commandNeedsShell(CommandSpec command, Map<String, String> parentEnv) {
+  if (!Platform.isWindows) return false;
+  final exe = command.executable;
+  final lower = exe.toLowerCase();
+  if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return true;
+  if (exe.contains('\\') || exe.contains('/') || exe.contains('.')) {
+    return false;
+  }
+  final pathValue = parentEnv['PATH'] ?? parentEnv['Path'] ?? '';
+  final exts = (parentEnv['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD')
+      .split(';')
+      .map((e) => e.trim().toLowerCase())
+      .where((e) => e.isNotEmpty)
+      .toList();
+  for (final dir in pathValue.split(';').where((d) => d.isNotEmpty)) {
+    for (final ext in exts) {
+      if (File('$dir${Platform.pathSeparator}$exe$ext').existsSync()) {
+        return ext == '.bat' || ext == '.cmd';
+      }
+    }
+  }
+  return false;
+}
+
 abstract interface class ProcessRunner {
   Future<ManagedProcess> start(CommandSpec command);
   Future<ProcessOutcome> run(CommandSpec command);
@@ -187,7 +213,7 @@ class RealProcessRunner implements ProcessRunner {
           command.workingDirectory.isEmpty ? null : command.workingDirectory,
       environment: env,
       includeParentEnvironment: false,
-      runInShell: false,
+      runInShell: commandNeedsShell(command, parentEnvironment),
     );
 
     final controller = StreamController<LogLine>.broadcast();
