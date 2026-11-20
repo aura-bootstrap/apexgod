@@ -168,14 +168,15 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 
   List<Widget> _navEntries(ConfigPage page) => [
         for (final g in page.groups)
-          _NavTile(
-            key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
-            label: g.title,
-            icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
-            active: g.title == _activeGroup,
-            accent: _groupAccent(g.title),
-            onTap: () => _go(g.title),
-          ),
+          if (g.title != '拼接' && g.title != '重叠检测')
+            _NavTile(
+              key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
+              label: g.title,
+              icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
+              active: g.title == _activeGroup,
+              accent: _groupAccent(g.title),
+              onTap: () => _go(g.title),
+            ),
       ];
 
   @override

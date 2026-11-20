@@ -117,7 +117,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('用户版导航卡只列当前页分块且点击可定位', (t) async {
+  testWidgets('用户版导航卡只列可编辑分块且点击可定位', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -132,10 +132,19 @@ void main() {
     await t.pump();
 
     expect(find.text('导航'), findsOneWidget);
-    for (final group in page.groups) {
+    final visibleGroups = page.groups
+        .where((group) => group.title != '拼接' && group.title != '重叠检测')
+        .toList();
+    for (final group in visibleGroups) {
       expect(
         find.byKey(ValueKey('config-group-nav-${page.navId}-${group.title}')),
         findsOneWidget,
+      );
+    }
+    for (final title in ['拼接', '重叠检测']) {
+      expect(
+        find.byKey(ValueKey('config-group-nav-${page.navId}-$title')),
+        findsNothing,
       );
     }
     expect(find.text('蒙版'), findsNothing);
@@ -146,7 +155,7 @@ void main() {
     expect(t.getSize(navCard.first).height, lessThan(220));
 
     await t.tap(find.byKey(
-      ValueKey('config-group-nav-${page.navId}-${page.groups[1].title}'),
+      ValueKey('config-group-nav-${page.navId}-${visibleGroups[1].title}'),
     ));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
@@ -167,7 +176,7 @@ void main() {
     await t.pump();
 
     final groupNav = find.byKey(
-      ValueKey('config-group-nav-${page.navId}-${page.groups[1].title}'),
+      const ValueKey('config-group-nav-master-裁剪'),
     );
     await t.tap(find.byKey(const Key('config-navigation-toggle')));
     await t.pump();
