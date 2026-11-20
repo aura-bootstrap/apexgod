@@ -7,6 +7,27 @@ import (
 	"testing"
 )
 
+func TestMasterAssemblyAndOverlapAreServerOnly(t *testing.T) {
+	local := DefaultLocal()
+	local.Master.Assembly = MasterAssemblyCfg{TargetDurationSec: 12, MinimumOverlapSec: 34}
+	local.Master.OverlapDetection = OverlapDetectionCfg{WindowSec: 1, SampleFPS: 1, HashSize: 1, MaxHammingDistance: 1}
+	server := DefaultCoreProfile()
+	server.Master.Assembly = MasterAssemblyCfg{TargetDurationSec: 56, MinimumOverlapSec: 78}
+	server.Master.OverlapDetection = OverlapDetectionCfg{WindowSec: 90, SampleFPS: 3, HashSize: 16, MaxHammingDistance: 7}
+
+	merged := MergeCore(local, server)
+	if merged.Master.Assembly != server.Master.Assembly || merged.Master.OverlapDetection != server.Master.OverlapDetection {
+		t.Fatal("local assembly/overlap_detection must not override server values")
+	}
+	raw, err := MarshalLocal(merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"assembly"`) || strings.Contains(string(raw), `"overlap_detection"`) {
+		t.Fatalf("server-only master fields leaked into local config: %s", raw)
+	}
+}
+
 func TestLocalMediaProjectionAndRemoteMatrix(t *testing.T) {
 	local, remote := Default(), DefaultCoreProfile()
 	local.Master.Bookends = BookendsCfg{IntroEnabled: true, IntroPath: "intro.mp4"}

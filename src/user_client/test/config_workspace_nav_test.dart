@@ -80,7 +80,7 @@ void main() {
     });
   }
 
-  testWidgets('前段组级托管不被页级提前返回阻断,六叶仍可编辑', (t) async {
+  testWidgets('用户版前段只显示可编辑分组', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -96,24 +96,20 @@ void main() {
 
     expect(page.serverManaged, isFalse);
     expect(find.textContaining('核心参数为只读'), findsNothing);
-    final assembly = find.byKey(const Key('config-group-body-拼接'));
-    final overlap = find.byKey(const Key('config-group-body-重叠检测'));
+    for (final title in ['拼接', '重叠检测']) {
+      expect(find.byKey(Key('config-group-toggle-$title')), findsNothing);
+      expect(find.byKey(Key('config-group-body-$title')), findsNothing);
+    }
     final cropping = find.byKey(const Key('config-group-body-裁剪'));
     final bookends = find.byKey(const Key('config-group-body-片头片尾拼接'));
-    for (final managed in [assembly, overlap]) {
-      expect(find.descendant(of: managed, matching: find.byType(TextField)),
-          findsNothing);
-      expect(find.descendant(of: managed, matching: find.byType(Switch)),
-          findsNothing);
-    }
     expect(find.descendant(of: cropping, matching: find.byType(Switch)),
         findsOneWidget);
     expect(find.descendant(of: cropping, matching: find.byType(RangeSlider)),
         findsOneWidget);
     expect(find.descendant(of: bookends, matching: find.byType(Switch)),
         findsNWidgets(2));
-    expect(find.text('拼接目标长度(秒)'), findsOneWidget);
-    expect(find.text('检测窗口(秒)'), findsOneWidget);
+    expect(find.text('拼接目标长度(秒)'), findsNothing);
+    expect(find.text('检测窗口(秒)'), findsNothing);
     expect(t.takeException(), isNull);
   });
 
@@ -132,9 +128,7 @@ void main() {
     await t.pump();
 
     expect(find.text('导航'), findsOneWidget);
-    final visibleGroups = page.groups
-        .where((group) => group.title != '拼接' && group.title != '重叠检测')
-        .toList();
+    final visibleGroups = page.groups;
     for (final group in visibleGroups) {
       expect(
         find.byKey(ValueKey('config-group-nav-${page.navId}-${group.title}')),
@@ -200,8 +194,8 @@ void main() {
     ));
     await t.pump();
 
-    final first = page.groups[2];
-    final second = page.groups[3];
+    final first = page.groups[0];
+    final second = page.groups[1];
     final firstBody = find.byKey(Key('config-group-body-${first.title}'));
     final secondBody = find.byKey(Key('config-group-body-${second.title}'));
     final firstToggle = find.byKey(Key('config-group-toggle-${first.title}'));
@@ -218,14 +212,14 @@ void main() {
         of: firstNav,
         matching: find.byIcon(kGroupIcons[first.title]!),
       )).color,
-      context.tokens.accent(AppAccent.slot2).ink,
+      context.tokens.accent(AppAccent.values[0]).ink,
     );
     expect(
       t.widget<Icon>(find.descendant(
         of: secondNav,
         matching: find.byIcon(kGroupIcons[second.title]!),
       )).color,
-      context.tokens.accent(AppAccent.slot0).ink,
+      context.tokens.accent(AppAccent.values[1]).ink,
     );
 
     final input = find.descendant(
@@ -282,7 +276,7 @@ void main() {
     expect(find.text('前段'), findsOneWidget);
     expect(find.text('剪辑'), findsNothing);
     // 声明层保留分栏语义,渲染层始终平铺。
-    expect(page.groups.map((g) => g.section), ['', '', '取段', '拼接']);
+    expect(page.groups.map((g) => g.section), ['取段', '拼接']);
     expect(
         find.byKey(const ValueKey('config-nav-cluster-master-取段')), findsNothing);
     expect(

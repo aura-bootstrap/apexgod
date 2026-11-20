@@ -64,10 +64,10 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:前段合并六叶并保持混合所有权', () {
+  test('字段定义覆盖:前段仅声明六个本地叶', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 53);
+    expect(total, 47);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'highlight', 'overlay', 'encoding', 'spec']);
@@ -85,22 +85,11 @@ void main() {
     ]);
     final master = configPages.singleWhere((p) => p.navId == 'master');
     expect(master.serverManaged, isFalse);
-    expect(master.groups.map((g) => g.title),
-        ['拼接', '重叠检测', '裁剪', '片头片尾拼接']);
-    expect(master.groups.map((g) => g.section), ['', '', '取段', '拼接']);
-    expect(master.groups.map((g) => g.serverManaged),
-        [true, true, false, false]);
+    expect(master.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
+    expect(master.groups.map((g) => g.section), ['取段', '拼接']);
     final masterKeys =
         master.groups.expand((g) => g.fields).map((f) => f.key);
-    expect(masterKeys, [
-      'master.assembly.target_duration_sec',
-      'master.assembly.minimum_overlap_sec',
-      'master.overlap_detection.window_sec',
-      'master.overlap_detection.sample_fps',
-      'master.overlap_detection.hash_size',
-      'master.overlap_detection.max_hamming_distance',
-      ...localMasterFieldPaths,
-    ]);
+    expect(masterKeys, localMasterFieldPaths);
     expect(masterKeys, isNot(contains('master.cropping.max_head_trim_sec')));
     expect(masterKeys, isNot(contains('master.transition.probability')));
     expect(masterKeys, isNot(contains('master.avoid_bad_frames')));

@@ -460,7 +460,7 @@ void main() {
     expect(box.single, isNotNull);
   });
 
-  testWidgets('配置页:前段混合所有权,裁剪区间与蒙版页开放', (t) async {
+  testWidgets('配置页:前段只显示本地配置,裁剪区间与蒙版页开放', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -488,9 +488,9 @@ void main() {
         expect(p.groups.expand((g) => g.fields).map((f) => f.key),
             containsAll(localMasterFieldPaths));
         expect(p.serverManaged, isFalse);
-        expect(p.groups.take(2).every((g) => g.serverManaged), isTrue);
-        expect(p.groups.skip(2).every((g) => !g.serverManaged), isTrue);
-        // 两个服务器托管组不阻断同页裁剪与片头片尾编辑。
+        expect(p.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
+        expect(find.byKey(const Key('config-group-toggle-拼接')), findsNothing);
+        expect(find.byKey(const Key('config-group-toggle-重叠检测')), findsNothing);
         expect(find.byType(RangeSlider), findsOneWidget);
         expect(find.text('转场启用概率'), findsNothing);
         expect(find.text('裁剪模式', findRichText: true), findsOneWidget);

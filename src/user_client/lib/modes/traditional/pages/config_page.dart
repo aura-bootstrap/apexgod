@@ -13,8 +13,6 @@ import '../widgets/param_field.dart';
 
 /// 配置区块图标:按分组标题映射(用户版/开发版逐字一致)。
 const Map<String, IconData> kGroupIcons = {
-  '拼接': Icons.call_merge,
-  '重叠检测': Icons.layers,
   '裁剪': Icons.content_cut,
   '片头片尾拼接': Icons.movie_creation,
   '段间转场': Icons.gradient,
@@ -168,15 +166,14 @@ class _ConfigPageViewState extends State<ConfigPageView> {
 
   List<Widget> _navEntries(ConfigPage page) => [
         for (final g in page.groups)
-          if (g.title != '拼接' && g.title != '重叠检测')
-            _NavTile(
-              key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
-              label: g.title,
-              icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
-              active: g.title == _activeGroup,
-              accent: _groupAccent(g.title),
-              onTap: () => _go(g.title),
-            ),
+          _NavTile(
+            key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
+            label: g.title,
+            icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
+            active: g.title == _activeGroup,
+            accent: _groupAccent(g.title),
+            onTap: () => _go(g.title),
+          ),
       ];
 
   @override
@@ -460,26 +457,6 @@ class _GroupCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
         const Divider(indent: 0),
-        // 托管组只读:纯徽章列出字段名,不渲染编辑控件(与 _ServerManagedPage 同视觉)
-        if (group.serverManaged)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-            child: Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final f in group.fields)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: t.bg,
-                    border: Border.all(color: t.border),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(f.label,
-                      style: TextStyle(fontSize: 11.5, color: t.dim)),
-                ),
-            ]),
-          )
-        else
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
           child: body ?? LayoutBuilder(builder: (context, c) {

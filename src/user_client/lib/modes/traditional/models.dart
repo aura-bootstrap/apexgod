@@ -105,12 +105,9 @@ class FieldGroup {
   final String title;
   final String caption;
   final List<FieldDef> fields;
-  // serverManaged=true:该组字段由服务器按任务下发,页内以只读徽章展示,不渲染编辑控件
-  final bool serverManaged;
   /// 导航簇名:相邻同簇分组共用一个簇头,留空则不归簇。
   final String section;
-  const FieldGroup(this.title, this.caption, this.fields,
-      {this.serverManaged = false, this.section = ''});
+  const FieldGroup(this.title, this.caption, this.fields, {this.section = ''});
 }
 
 class ConfigPage {
@@ -217,18 +214,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 const kEnabledConfigNavIds = <String>{'master', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('master', '前段', '裁剪与片头片尾本地可编辑;拼接和重叠检测由服务器托管', [
-    FieldGroup('拼接', '按序拼接为目标长度的母带', [
-      FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
-          hint: '≤0 拼全剧'),
-      FieldDef('master.assembly.minimum_overlap_sec', '最小重叠(秒)', FieldKind.decimal),
-    ], serverManaged: true),
-    FieldGroup('重叠检测', '抽帧 aHash + 后缀=前缀对齐', [
-      FieldDef('master.overlap_detection.window_sec', '检测窗口(秒)', FieldKind.integer),
-      FieldDef('master.overlap_detection.sample_fps', '采样帧率', FieldKind.integer),
-      FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
-      FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
-    ], serverManaged: true),
+  ConfigPage('master', '前段', '裁剪与片头片尾本地可编辑', [
     FieldGroup('裁剪', '完整视频 / 连续窗口 / 随机分段', [
       FieldDef('master.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
