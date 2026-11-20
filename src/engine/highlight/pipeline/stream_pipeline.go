@@ -613,13 +613,13 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 		throughValid = true
 		if deferVariableReview && !commit.Final {
 			pendingReviews = append(pendingReviews, ready...)
-			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中（已转写 %.1f/%.1f 秒）", episodeNumber, lastThrough, episodeAudio.DurationSec), basePercent)
+			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中", episodeNumber), basePercent)
 			return nil
 		}
 		ready = append(pendingReviews, ready...)
 		pendingReviews = nil
 		if len(ready) == 0 {
-			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中（已转写 %.1f/%.1f 秒）", episodeNumber, lastThrough, episodeAudio.DurationSec), basePercent)
+			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中", episodeNumber), basePercent)
 		}
 		return submit(ready)
 	}

@@ -1307,15 +1307,10 @@ func TestAnalyzeStreamingReportsOnlyExistingStageStrings(t *testing.T) {
 	if seen[StageRecall] {
 		t.Fatal("streaming transcription must not keep reporting recall while decoding")
 	}
-	stableProgress := false
 	for _, message := range h.recordedStageMessages() {
-		if strings.Contains(message, "流式转写中（已转写 ") {
-			stableProgress = true
-			break
+		if strings.Contains(message, "已转写 ") {
+			t.Fatalf("streaming exposed a stable commit point as transcription progress: %q", message)
 		}
-	}
-	if !stableProgress {
-		t.Fatalf("streaming never exposed stable transcript progress: %v", h.recordedStageMessages())
 	}
 	if StagePrepare != "highlight_prepare" || StageTranscribe != "highlight_transcribe" ||
 		StageRecall != "highlight_recall" || StageScore != "highlight_score" ||
