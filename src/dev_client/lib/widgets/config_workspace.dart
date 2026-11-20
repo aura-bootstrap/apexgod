@@ -165,59 +165,9 @@ class _ConfigWorkspaceState extends State<ConfigWorkspace> {
     );
   }
 
-  List<Widget> _navEntries(bool compact) {
-    final out = <Widget>[];
-    var cluster = '';
-    for (var i = 0; i < widget.sections.length; i++) {
-      final section = widget.sections[i];
-      if (section.navSection.isNotEmpty && section.navSection != cluster) {
-        cluster = section.navSection;
-        // 簇内只有一项时簇头凭空多一层层级,退化为与未分簇页相同的平铺形态。
-        var size = 0;
-        while (i + size < widget.sections.length &&
-            widget.sections[i + size].navSection == cluster) {
-          size++;
-        }
-        if (size > 1) {
-          final label = _navClusterLabel(cluster, out.isEmpty);
-          out.add(compact
-              ? SizedBox(width: double.infinity, child: label)
-              : label);
-        }
-      }
-      out.add(_navItem(section, compact));
-    }
-    return out;
-  }
-
-  /// 导航簇头:把同一页内的区块按语义分簇(如剪辑页的取段/拼接)。
-  Widget _navClusterLabel(String label, bool first) {
-    final t = context.tokens;
-    return Padding(
-      key: Key('config-nav-cluster-$label'),
-      padding: EdgeInsets.fromLTRB(4, first ? 0 : 12, 4, 6),
-      child: Row(children: [
-        Container(
-          width: 3,
-          height: 10,
-          decoration: BoxDecoration(
-            color: t.primary.withValues(alpha: .55),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-              color: t.faint,
-            )),
-        const SizedBox(width: 8),
-        Expanded(child: Container(height: 1, color: t.border)),
-      ]),
-    );
-  }
+  List<Widget> _navEntries(bool compact) => [
+        for (final section in widget.sections) _navItem(section, compact),
+      ];
 
   Widget _navItem(ConfigWorkspaceSection section, bool compact) {
     final t = context.tokens;

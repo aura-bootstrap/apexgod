@@ -324,7 +324,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('前段页导航保留取段/拼接两簇,七组按迁移顺序排布', (tester) async {
+  testWidgets('前段页导航不渲染取段/拼接分栏,七组按迁移顺序排布', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _ConfigApi();
     final state = await _loggedState(api);
@@ -337,25 +337,18 @@ void main() {
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
     expect(find.byKey(const Key('nav-item-v2:clip')), findsNothing);
 
-    final take = find.byKey(const Key('config-nav-cluster-取段'));
-    final join = find.byKey(const Key('config-nav-cluster-拼接'));
-    expect(take, findsOneWidget);
-    expect(join, findsOneWidget);
+    expect(find.byKey(const Key('config-nav-cluster-取段')), findsNothing);
+    expect(find.byKey(const Key('config-nav-cluster-拼接')), findsNothing);
     double top(int index) => tester
         .getTopLeft(find.byKey(Key('config-section-nav-master-$index')))
         .dy;
-    expect(top(0), lessThan(top(1)));
-    expect(top(1), lessThan(tester.getTopLeft(take).dy));
-    expect(tester.getTopLeft(take).dy, lessThan(top(2)));
-    expect(top(2), lessThan(top(3)));
-    expect(top(3), lessThan(top(4)));
-    expect(top(4), lessThan(tester.getTopLeft(join).dy));
-    expect(tester.getTopLeft(join).dy, lessThan(top(5)));
-    expect(top(5), lessThan(top(6)));
+    for (var i = 0; i < 6; i++) {
+      expect(top(i), lessThan(top(i + 1)));
+    }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('窄屏紧凑导航:簇头独占一行,胶囊仍按簇先后排布', (tester) async {
+  testWidgets('窄屏紧凑导航不渲染取段/拼接分栏', (tester) async {
     _viewport(tester, const Size(520, 900));
     final master = configPages.singleWhere((p) => p.navId == 'master');
     await tester.pumpWidget(MaterialApp(
@@ -385,20 +378,15 @@ void main() {
     final navCard =
         find.ancestor(of: find.text('导航'), matching: find.byType(Card));
     expect(tester.getSize(navCard.first).width, greaterThan(300));
-    final take = find.byKey(const Key('config-nav-cluster-取段'));
-    final join = find.byKey(const Key('config-nav-cluster-拼接'));
-    expect(take, findsOneWidget);
-    expect(join, findsOneWidget);
-    double top(int index) => tester
-        .getTopLeft(find.byKey(Key('config-section-nav-master-$index')))
-        .dy;
-    expect(tester.getTopLeft(take).dy, lessThan(top(2)));
-    expect(top(4), lessThan(tester.getTopLeft(join).dy));
-    expect(tester.getTopLeft(join).dy, lessThan(top(5)));
+    expect(find.byKey(const Key('config-nav-cluster-取段')), findsNothing);
+    expect(find.byKey(const Key('config-nav-cluster-拼接')), findsNothing);
+    for (var i = 0; i < master.groups.length; i++) {
+      expect(find.byKey(Key('config-section-nav-master-$i')), findsOneWidget);
+    }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('单项簇不出簇头:宽屏列表与窄屏胶囊两分支一致', (tester) async {
+  testWidgets('声明取段/拼接分栏时宽屏与窄屏都只渲染功能入口', (tester) async {
     for (final size in [const Size(1440, 1000), const Size(520, 900)]) {
       _viewport(tester, size);
       await tester.pumpWidget(MaterialApp(
@@ -408,7 +396,7 @@ void main() {
             icon: Icons.content_cut,
             title: '混排',
             sectionLabel: '用户配置',
-            subtitle: '单项簇与多项簇混排',
+            subtitle: '带分栏声明的混排',
             sections: const [
               ConfigWorkspaceSection(
                   id: 'm-0',
@@ -437,9 +425,9 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('config-nav-cluster-取段')), findsNothing,
-          reason: '$size 单项簇不应出簇头');
-      expect(find.byKey(const Key('config-nav-cluster-拼接')), findsOneWidget,
-          reason: '$size 多项簇应出簇头');
+          reason: '$size 不应渲染取段分栏');
+      expect(find.byKey(const Key('config-nav-cluster-拼接')), findsNothing,
+          reason: '$size 不应渲染拼接分栏');
       expect(tester.takeException(), isNull);
     }
   });

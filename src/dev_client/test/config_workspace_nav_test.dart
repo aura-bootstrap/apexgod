@@ -197,52 +197,52 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('前段页导航保留取段/拼接两簇,七组按迁移顺序排布', (t) async {
+  testWidgets('前段页导航不渲染取段/拼接分栏,七组按迁移顺序排布', (t) async {
     final page = configPages.singleWhere((p) => p.navId == 'master');
     await pumpWide(t, page: page);
     expect(find.text('前段'), findsOneWidget);
+    expect(page.groups, hasLength(7));
 
-    final take = find.byKey(const ValueKey('config-nav-cluster-取段'));
-    final join = find.byKey(const ValueKey('config-nav-cluster-拼接'));
-    expect(take, findsOneWidget);
-    expect(join, findsOneWidget);
-    expect(_clusterLabels(), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('config-nav-cluster-取段')), findsNothing);
+    expect(find.byKey(const ValueKey('config-nav-cluster-拼接')), findsNothing);
+    expect(_clusterLabels(), findsNothing);
 
     double top(String title) {
       final i = page.groups.indexWhere((g) => g.title == title);
       return t.getTopLeft(_nav(_id(page, i))).dy;
     }
 
-    expect(t.getTopLeft(take).dy, lessThan(top('裁剪')));
+    expect(top('拼接'), lessThan(top('重叠检测')));
+    expect(top('重叠检测'), lessThan(top('裁剪')));
     expect(top('裁剪'), lessThan(top('镜头吸附')));
     expect(top('镜头吸附'), lessThan(top('帧缺陷避开')));
-    expect(top('帧缺陷避开'), lessThan(t.getTopLeft(join).dy));
-    expect(t.getTopLeft(join).dy, lessThan(top('片头片尾拼接')));
+    expect(top('帧缺陷避开'), lessThan(top('片头片尾拼接')));
     expect(top('片头片尾拼接'), lessThan(top('段间转场')));
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('未声明簇的配置页不渲染簇头', (t) async {
+  testWidgets('未声明分栏的配置页不渲染分栏头', (t) async {
     final page = configPages.singleWhere((p) => p.navId == 'dedup');
     await pumpWide(t, page: page);
     expect(page.groups.every((g) => g.section.isEmpty), isTrue);
     expect(_clusterLabels(), findsNothing);
   });
 
-  testWidgets('单项簇不出簇头,多项簇照常出', (t) async {
+  testWidgets('声明取段/拼接分栏也只渲染功能入口', (t) async {
     await pumpWide(
       t,
-      page: const ConfigPage('mixed', '混排', '单项簇与多项簇混排', [
+      page: const ConfigPage('mixed', '混排', '带分栏声明的混排', [
         FieldGroup('裁剪', '', [], section: '取段'),
         FieldGroup('片头片尾拼接', '', [], section: '拼接'),
         FieldGroup('段间转场', '', [], section: '拼接'),
       ]),
     );
-    expect(
-        find.byKey(const ValueKey('config-nav-cluster-取段')), findsNothing);
-    expect(
-        find.byKey(const ValueKey('config-nav-cluster-拼接')), findsOneWidget);
-    expect(_clusterLabels(), findsOneWidget);
+    expect(find.byKey(const ValueKey('config-nav-cluster-取段')), findsNothing);
+    expect(find.byKey(const ValueKey('config-nav-cluster-拼接')), findsNothing);
+    expect(_clusterLabels(), findsNothing);
+    expect(_nav('mixed-0'), findsOneWidget);
+    expect(_nav('mixed-1'), findsOneWidget);
+    expect(_nav('mixed-2'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 

@@ -166,38 +166,17 @@ class _ConfigPageViewState extends State<ConfigPageView> {
     };
   }
 
-  List<Widget> _navEntries(ConfigPage page) {
-    final out = <Widget>[];
-    var cluster = '';
-    for (var i = 0; i < page.groups.length; i++) {
-      final g = page.groups[i];
-      if (g.section.isNotEmpty && g.section != cluster) {
-        cluster = g.section;
-        // 簇内只有一项时簇头凭空多一层层级,退化为与未分簇页相同的平铺形态。
-        var size = 0;
-        while (i + size < page.groups.length &&
-            page.groups[i + size].section == cluster) {
-          size++;
-        }
-        if (size > 1) {
-          out.add(_NavClusterLabel(
-            key: ValueKey('config-nav-cluster-${page.navId}-$cluster'),
-            label: cluster,
-            first: out.isEmpty,
-          ));
-        }
-      }
-      out.add(_NavTile(
-        key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
-        label: g.title,
-        icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
-        active: g.title == _activeGroup,
-        accent: _groupAccent(g.title),
-        onTap: () => _go(g.title),
-      ));
-    }
-    return out;
-  }
+  List<Widget> _navEntries(ConfigPage page) => [
+        for (final g in page.groups)
+          _NavTile(
+            key: ValueKey('config-group-nav-${page.navId}-${g.title}'),
+            label: g.title,
+            icon: kGroupIcons[g.title] ?? _navIcon(page.navId),
+            active: g.title == _activeGroup,
+            accent: _groupAccent(g.title),
+            onTap: () => _go(g.title),
+          ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -312,45 +291,6 @@ class _ConfigPageViewState extends State<ConfigPageView> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 导航簇头:把同一页内的分组按语义分簇(如前段的取段/拼接)。
-class _NavClusterLabel extends StatelessWidget {
-  final String label;
-  final bool first;
-  const _NavClusterLabel({
-    super.key,
-    required this.label,
-    required this.first,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(4, first ? 0 : 12, 4, 6),
-      child: Row(children: [
-        Container(
-          width: 3,
-          height: 10,
-          decoration: BoxDecoration(
-            color: t.primary.withValues(alpha: .55),
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-              color: t.faint,
-            )),
-        const SizedBox(width: 8),
-        Expanded(child: Container(height: 1, color: t.border)),
-      ]),
     );
   }
 }

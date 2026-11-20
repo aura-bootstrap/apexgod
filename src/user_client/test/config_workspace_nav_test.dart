@@ -256,7 +256,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('用户版前段保留取段/拼接簇,导航平铺不出簇头', (t) async {
+  testWidgets('用户版前段导航不渲染取段/拼接分栏', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -272,7 +272,7 @@ void main() {
 
     expect(find.text('前段'), findsOneWidget);
     expect(find.text('剪辑'), findsNothing);
-    // 声明层保留两簇语义,渲染层因每簇仅一项而退化为平铺。
+    // 声明层保留分栏语义,渲染层始终平铺。
     expect(page.groups.map((g) => g.section), ['', '', '取段', '拼接']);
     expect(
         find.byKey(const ValueKey('config-nav-cluster-master-取段')), findsNothing);
