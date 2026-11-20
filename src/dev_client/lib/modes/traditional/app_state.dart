@@ -910,8 +910,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 引擎只保存活动任务的运行态;空闲重连时用选中的持久化任务恢复展示。
+  TaskInfo? get persistedIdleTask =>
+      !running && runningTaskId == 0 ? selectedTask : null;
+  int get displayDoneCount => persistedIdleTask?.done ?? doneCount;
+  int get displayFailCount => persistedIdleTask?.failed ?? failCount;
+  int get displayTargetTotal => persistedIdleTask?.displayTotal ?? targetTotal;
+
   /// 总进度:出片阶段按完成数,其余阶段按 stagePct;stagePct<0 为无度量相位(数值按 0 处理)。
   double get totalProgress {
+    final persisted = persistedIdleTask;
+    if (persisted != null) return persisted.progress;
     final overall = overallPct;
     if (overall != null) return overall;
     if (!running && doneCount == 0) return stagePct < 0 ? 0 : stagePct;

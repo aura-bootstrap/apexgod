@@ -234,9 +234,9 @@ class _RunPageState extends State<RunPage> {
       }
 
       return Wrap(spacing: 14, runSpacing: 14, children: [
-        _stat(w, '已出片', '${st.doneCount}', ' / ${st.targetTotal}',
+        _stat(w, '已出片', '${st.displayDoneCount}', ' / ${st.displayTargetTotal}',
             highlight: true),
-        _stat(w, '失败', '${st.failCount}', ''),
+        _stat(w, '失败', '${st.displayFailCount}', ''),
         _stat(w, '平均单版本耗时', fmtSec(avg), avg != null && avg >= 60 ? ' min' : ''),
         _stat(w, '预计剩余', eta != null ? '${(eta / 60).ceil()}' : '—', ' min'),
       ]);
@@ -335,12 +335,12 @@ class _RunPageState extends State<RunPage> {
               Text(
                   st.running
                       ? '运行中'
-                      : (st.doneCount > 0 ? '上次出片 ${st.doneCount} 个' : '未开始'),
+                      : (st.displayDoneCount > 0 ? '上次出片 ${st.displayDoneCount} 个' : '未开始'),
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
               const Spacer(),
               Text(
-                  st.targetTotal > 0
-                      ? '出片 ${st.doneCount} / ${st.targetTotal}'
+                  st.displayTargetTotal > 0
+                      ? '出片 ${st.displayDoneCount} / ${st.displayTargetTotal}'
                       : '',
                   style: TextStyle(fontSize: 11.5, color: t.faint)),
             ]),

@@ -80,6 +80,65 @@ void main() {
     expect(start.onPressed, isNull);
   });
 
+  testWidgets('运行页:重连后从已完成任务恢复统计和总进度', (t) async {
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson({
+      'id': 6,
+      'name': '历史任务',
+      'status': 'done',
+      'target': 2,
+      'done': 2,
+      'failed': 0,
+      'task_mode': 'highlight',
+      'planned_total': 2,
+    })];
+    state.selectedTaskId = 6;
+    state.ffmpegReady = true;
+    state.running = false;
+    state.doneCount = 0;
+    state.failCount = 0;
+    state.targetTotal = 0;
+    await pump(t, state);
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText() == '2 / 2'),
+        findsOneWidget);
+    final failedCard = find.ancestor(
+        of: find.text('失败'), matching: find.byType(Card));
+    expect(
+        find.descendant(
+            of: failedCard,
+            matching: find.byWidgetPredicate(
+                (w) => w is RichText && w.text.toPlainText() == '0')),
+        findsOneWidget);
+    expect(find.text('100.0%'), findsOneWidget);
+    expect(find.text('上次出片 2 个'), findsOneWidget);
+    expect(find.text('出片 2 / 2'), findsOneWidget);
+    expect(find.text('未开始'), findsNothing);
+  });
+
+  test('运行页状态:活动任务不被持久化快照覆盖', () {
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson({
+      'id': 6,
+      'status': 'running',
+      'target': 4,
+      'done': 2,
+      'failed': 0,
+    })];
+    state.selectedTaskId = 6;
+    state.running = true;
+    state.runningTaskId = 6;
+    state.doneCount = 1;
+    state.failCount = 1;
+    state.targetTotal = 4;
+    state.stage = '出片';
+    expect(state.displayDoneCount, 1);
+    expect(state.displayFailCount, 1);
+    expect(state.displayTargetTotal, 4);
+    expect(state.totalProgress, 0.25);
+  });
+
   testWidgets('运行页头部:高光文字标识与实际零计划', (t) async {
     final state = makeState();
     state.taskList = [
