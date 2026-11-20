@@ -12,9 +12,9 @@
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
   [Parameter(Mandatory = $true)][string]$Output,
-  [string]$Version = '3.13.3',
+  [string]$Version = '3.13.4',
   [string]$CenterRepo = 'W:\github.com\aura-bootstrap\fengshen_model_center',
-  [string]$CenterCommit = 'e9ec569c0aa62195cc0c04bd887553ba8fe416cd',
+  [string]$CenterCommit = 'ab0f04cb278520e9b3eb13dca6c19d35ec0b6b4e',
   [string]$NativeComponentsRoot = ''
 )
 
