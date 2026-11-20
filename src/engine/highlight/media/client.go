@@ -196,33 +196,59 @@ func (c *FFmpegClient) ExportClip(ctx context.Context, request ExportRequest) er
 	if request.SourceCut != nil {
 		return c.exportSourceCut(ctx, request)
 	}
-	_, _, err := c.commandRunner().Run(ctx,
-		c.ffmpegPath(),
-		"-threads", physicalCPUThreads(),
-		"-ss", formatSeconds(request.StartSec),
-		"-i", request.SourcePath,
-		"-t", formatSeconds(request.EndSec-request.StartSec),
-		"-map", "0:v:0", "-map", "0:a:0?",
-		"-vf", "setpts=PTS-STARTPTS",
-		"-filter_threads", physicalCPUThreads(),
-		"-af", "asetpts=PTS-STARTPTS",
-		"-c:v", "libx264",
-		"-preset", "veryfast",
-		"-crf", "20",
-		"-threads", physicalCPUThreads(),
-		"-c:a", "aac",
-		"-b:a", "160k",
-		"-y", request.OutputPath,
-	)
-	if err == nil {
-		err = ctx.Err()
+	err := c.exportWithEncoderFallback(ctx, request.OutputPath, func(codec string) []string {
+		args := []string{
+			"-threads", physicalCPUThreads(),
+			"-ss", formatSeconds(request.StartSec),
+			"-i", request.SourcePath,
+			"-t", formatSeconds(request.EndSec-request.StartSec),
+			"-map", "0:v:0", "-map", "0:a:0?",
+			"-vf", "setpts=PTS-STARTPTS",
+			"-filter_threads", physicalCPUThreads(),
+			"-af", "asetpts=PTS-STARTPTS",
+		}
+		args = append(args, clipEncoderArgs(codec)...)
+		return append(args,
+			"-c:a", "aac",
+			"-b:a", "160k",
+			"-y", request.OutputPath,
+		)
+	})
+	if err != nil {
+		return fmt.Errorf("export clip: %w", err)
 	}
-	if err == nil {
-		return nil
-	}
+	return nil
+}
 
-	exportErr := fmt.Errorf("export clip: %w", err)
-	if removeErr := os.Remove(request.OutputPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+func clipEncoderArgs(codec string) []string {
+	switch codec {
+	case "h264_nvenc":
+		return []string{"-c:v", codec, "-preset", "p6", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p"}
+	case "h264_mf":
+		return []string{"-c:v", codec, "-hw_encoding", "1", "-rate_control", "quality", "-quality", "80", "-pix_fmt", "nv12"}
+	default:
+		return []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", physicalCPUThreads(), "-pix_fmt", "yuv420p"}
+	}
+}
+
+func (c *FFmpegClient) exportWithEncoderFallback(ctx context.Context, outputPath string, build func(codec string) []string) error {
+	failures := []error{}
+	for _, codec := range []string{"h264_nvenc", "h264_mf", "libx264"} {
+		args := append([]string{c.ffmpegPath()}, build(codec)...)
+		_, _, err := c.commandRunner().Run(ctx, args...)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			return nil
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", codec, err))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	exportErr := errors.Join(failures...)
+	if removeErr := os.Remove(outputPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 		return errors.Join(exportErr, fmt.Errorf("remove partial clip: %w", removeErr))
 	}
 	return exportErr

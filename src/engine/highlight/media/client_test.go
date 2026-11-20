@@ -230,10 +230,46 @@ func TestExportClipCommand(t *testing.T) {
 		"ffmpeg", "-threads", threads, "-ss", "10.125", "-i", "source video.mp4", "-t", "10.375",
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-vf", "setpts=PTS-STARTPTS", "-filter_threads", threads, "-af", "asetpts=PTS-STARTPTS",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", threads,
+		"-c:v", "h264_nvenc", "-preset", "p6", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p",
 		"-c:a", "aac", "-b:a", "160k", "-y", "temporary clip.mp4",
 	}
 	assertSingleCall(t, runner, want)
+}
+
+func TestExportClipFallsBackThroughHardwareEncoders(t *testing.T) {
+	runner := &fakeRunner{}
+	codecs := []string{}
+	runner.runHook = func(_ context.Context, args ...string) (string, string, error) {
+		codec := ""
+		for i, arg := range args {
+			if arg == "-c:v" && i+1 < len(args) {
+				codec = args[i+1]
+			}
+		}
+		codecs = append(codecs, codec)
+		if codec != "libx264" {
+			return "", "", errRunner
+		}
+		return "", "", nil
+	}
+	client := NewClient("ffmpeg", "ffprobe", runner)
+	request := ExportRequest{SourcePath: "source.mp4", OutputPath: "clip.mp4", EndSec: 10}
+	if err := client.ExportClip(context.Background(), request); err != nil {
+		t.Fatalf("ExportClip() error = %v", err)
+	}
+	if !reflect.DeepEqual(codecs, []string{"h264_nvenc", "h264_mf", "libx264"}) {
+		t.Fatalf("encoder attempts = %v", codecs)
+	}
+	mf := strings.Join(runner.calls[1], " ")
+	if !strings.Contains(mf, "-c:v h264_mf -hw_encoding 1 -rate_control quality -quality 80 -pix_fmt nv12") {
+		t.Fatalf("Media Foundation arguments = %s", mf)
+	}
+	for i, call := range runner.calls {
+		joined := strings.Join(call, " ")
+		if !strings.Contains(joined, "setpts=PTS-STARTPTS") || !strings.Contains(joined, "asetpts=PTS-STARTPTS") {
+			t.Fatalf("attempt %d lost timestamp reset: %s", i, joined)
+		}
+	}
 }
 
 func TestExportClipFailureRemovesPartialOutput(t *testing.T) {

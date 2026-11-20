@@ -165,12 +165,12 @@ func (c *FFmpegClient) exportSourceCut(ctx context.Context, r ExportRequest) err
 	}
 	e := r.SourceCut
 	filter := fmt.Sprintf("settb=expr=%d/%d,trim=start_pts=%s:end_pts=%s,setpts=PTS-STARTPTS", e.TimeBaseNum, e.TimeBaseDen, e.StartPTS, e.EndPTS)
-	_, _, err := c.commandRunner().Run(ctx, c.ffmpegPath(), "-copyts", "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-ss", sourceSeconds(r.StartSec), "-t", sourceSeconds(r.EndSec-r.StartSec), "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-map", "0:v:0", "-map", "1:a:0", "-vf", filter, "-filter_threads", physicalCPUThreads(), "-af", "asetpts=PTS-STARTPTS", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", physicalCPUThreads(), "-c:a", "aac", "-b:a", "160k", "-y", r.OutputPath)
-	if err == nil {
-		err = ctx.Err()
-	}
+	err := c.exportWithEncoderFallback(ctx, r.OutputPath, func(codec string) []string {
+		args := []string{"-copyts", "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-ss", sourceSeconds(r.StartSec), "-t", sourceSeconds(r.EndSec-r.StartSec), "-threads", physicalCPUThreads(), "-i", r.SourcePath, "-map", "0:v:0", "-map", "1:a:0", "-vf", filter, "-filter_threads", physicalCPUThreads(), "-af", "asetpts=PTS-STARTPTS", "-fps_mode", "passthrough"}
+		args = append(args, clipEncoderArgs(codec)...)
+		return append(args, "-c:a", "aac", "-b:a", "160k", "-y", r.OutputPath)
+	})
 	if err != nil {
-		_ = os.Remove(r.OutputPath)
 		return fmt.Errorf("export source frames: %w", err)
 	}
 	return nil
