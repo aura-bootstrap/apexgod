@@ -224,12 +224,17 @@ func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, "历史版本不存在")
 		return
 	}
+	raw, _, err := config.MigrateLegacyClipJSON([]byte(payload))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
+		return
+	}
 	var historical config.Config
-	if err := config.RequireFullSchema([]byte(payload)); err != nil {
+	if err := config.RequireFullSchema(raw); err != nil {
 		writeErr(w, http.StatusInternalServerError, "历史配置不符合当前 Schema: "+err.Error())
 		return
 	}
-	if err := config.DecodeStrict([]byte(payload), &historical); err != nil {
+	if err := config.DecodeStrict(raw, &historical); err != nil {
 		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
 		return
 	}

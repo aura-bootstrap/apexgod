@@ -114,6 +114,35 @@ func TestConfigLocksCRUD(t *testing.T) {
 	}
 }
 
+func TestConfigLockLegacyClipDetailUsesCopy(t *testing.T) {
+	s := newLockTestServer(t)
+	legacy := legacyClipParamsPayload(t, 900)
+	version, err := s.taskDB.AddConfigHistory(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := s.lockReq(t, "POST", "/api/config/locks", `{"version":`+itoa(version)+`,"max_client_version":"2.12.16"}`); rec.Code != 200 {
+		t.Fatalf("锁定旧版本: %d %s", rec.Code, rec.Body)
+	}
+	rec := s.lockReq(t, "GET", "/api/config/locks/1", "")
+	if rec.Code != 200 {
+		t.Fatalf("旧锁详情: %d %s", rec.Code, rec.Body)
+	}
+	var detail struct {
+		Payload map[string]json.RawMessage `json:"payload"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := detail.Payload["clip"]; exists || detail.Payload["master"] == nil {
+		t.Fatalf("旧锁详情应返回 master 副本: %s", rec.Body)
+	}
+	_, stored, found, err := s.taskDB.GetParamLock(1)
+	if err != nil || !found || stored != legacy {
+		t.Fatal("锁详情读取不得改写物理快照")
+	}
+}
+
 func TestConfigLockCreateRules(t *testing.T) {
 	s := newLockTestServer(t)
 	v1, err := s.taskDB.AddConfigHistory(`{}`)

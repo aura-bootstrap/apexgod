@@ -601,6 +601,23 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	}
 }
 
+func TestLegacyClipTaskSnapshotsRestoreInMemory(t *testing.T) {
+	legacy := string(legacyFullConfigBytes(t))
+	for _, mode := range []store.TaskMode{store.TaskModeStandard, store.TaskModeHighlight} {
+		tk := &store.Task{ID: 10, Mode: mode, ParamsJSON: legacy}
+		cfg, err := cfgFromTask(tk)
+		if err != nil {
+			t.Fatalf("mode=%s 旧快照应恢复: %v", mode, err)
+		}
+		if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.WindowDurationSec.Max != 720 {
+			t.Fatalf("mode=%s 剪辑值未迁入 master: %+v", mode, cfg.Master.Cropping)
+		}
+		if tk.ParamsJSON != legacy {
+			t.Fatal("旧任务快照不得原地改写")
+		}
+	}
+}
+
 // 快照版本印记:创建任务记创建时最新配置历史版本;配置再保存后续跑,
 // 运行日志提示「快照 v旧→当前 v新,仍按快照出片」(防续跑按钮误导);
 // 无历史印记 0 不比对;印记追平现行版本不提示。

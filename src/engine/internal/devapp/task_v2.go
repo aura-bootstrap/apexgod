@@ -456,7 +456,10 @@ func (s *server) handleV2TaskRun(w http.ResponseWriter, r *http.Request) {
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg := config.DefaultLocal()
 	if tk.ParamsJSON != "" {
-		raw := []byte(tk.ParamsJSON)
+		raw, _, err := config.MigrateLegacyClipJSON(config.StripRemovedEnvFields([]byte(tk.ParamsJSON)))
+		if err != nil {
+			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
+		}
 		if config.LooksLikeLegacyFull(raw) {
 			cfg = config.Default()
 			if err := config.RequireFullSchema(raw); err != nil {
@@ -602,7 +605,14 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	// → 校验 → 取并发。旧全量快照自带参数,跳过本段以保持旧任务行为逐字不变。
 	var vf engine.Verifier
 	var taskInfo json.RawMessage
-	legacySnapshot := tk.ParamsJSON != "" && config.LooksLikeLegacyFull([]byte(tk.ParamsJSON))
+	legacySnapshot := false
+	if tk.ParamsJSON != "" {
+		snapshot, _, merr := config.MigrateLegacyClipJSON([]byte(tk.ParamsJSON))
+		if merr != nil {
+			return fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, merr)
+		}
+		legacySnapshot = config.LooksLikeLegacyFull(snapshot)
+	}
 	if !legacySnapshot {
 		if err := s.localAuthReady(context.Background()); err != nil {
 			return fmt.Errorf("本地授权校验未通过: %v", err)

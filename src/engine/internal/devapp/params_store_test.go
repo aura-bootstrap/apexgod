@@ -29,6 +29,26 @@ func paramsPayload(t *testing.T, targetSec float64) string {
 	return string(raw)
 }
 
+func legacyClipParamsPayload(t *testing.T, targetSec float64) string {
+	t.Helper()
+	var object map[string]any
+	if err := json.Unmarshal([]byte(paramsPayload(t, targetSec)), &object); err != nil {
+		t.Fatal(err)
+	}
+	master := object["master"].(map[string]any)
+	clip := map[string]any{}
+	for _, key := range []string{"cropping", "bookends", "transition", "shuffle_align_shot", "scene_threshold", "avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget"} {
+		clip[key] = master[key]
+		delete(master, key)
+	}
+	object["clip"] = clip
+	raw, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 func newParamsTestServer(t *testing.T) *server {
 	t.Helper()
 	root := t.TempDir()
@@ -80,6 +100,37 @@ func TestCurrentParamsReadsLatestVersion(t *testing.T) {
 	}
 }
 
+func TestCurrentParamsMigratesLegacyClipCopy(t *testing.T) {
+	s := newParamsTestServer(t)
+	legacy := legacyClipParamsPayload(t, 900)
+	if _, err := s.taskDB.AddConfigHistory(legacy); err != nil {
+		t.Fatal(err)
+	}
+	c, v, err := s.currentParams()
+	if err != nil || v != 1 || c.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("旧 clip 当前值应迁移到 master: v=%d mode=%q err=%v", v, c.Master.Cropping.Mode, err)
+	}
+	stored, ok, err := s.taskDB.GetConfigHistory(1)
+	if err != nil || !ok || stored != legacy {
+		t.Fatalf("读取不得改写物理历史: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestSaveParamsLegacyEquivalentDoesNotAppend(t *testing.T) {
+	s := newParamsTestServer(t)
+	if _, err := s.taskDB.AddConfigHistory(legacyClipParamsPayload(t, 900)); err != nil {
+		t.Fatal(err)
+	}
+	latestPayload := paramsPayload(t, 900)
+	v, err := s.saveParams([]byte(latestPayload))
+	if err != nil || v != 1 {
+		t.Fatalf("迁移后等值配置应复用 v1: v=%d err=%v", v, err)
+	}
+	if latest, _ := s.taskDB.LatestConfigVersion(); latest != 1 {
+		t.Fatalf("等值配置不得追加版本: %d", latest)
+	}
+}
+
 // 损坏 payload 必须如实报错,不静默降级到默认(否则出片参数悄悄变了)。
 func TestCurrentParamsRejectsCorruptPayload(t *testing.T) {
 	s := newParamsTestServer(t)
@@ -106,7 +157,7 @@ func TestCurrentParamsRejectsCorruptPayload(t *testing.T) {
 	for _, tc := range []struct{ name, payload, want string }{
 		{"形状不符", `{"master":1}`, "不符合当前 Schema"},
 		{"域不完整", `{}`, "不符合当前 Schema"},
-		{"非法 JSON", `{"master":`, "不符合当前 Schema"},
+		{"非法 JSON", `{"master":`, "解析失败"},
 		{"标量类型错", string(badType), "解析失败"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

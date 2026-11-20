@@ -12,6 +12,49 @@ import (
 	"fengshen-slicer/engine/internal/dev/config/configfixture"
 )
 
+func TestLegacyClipHistoryReadAndCopyUseLatestSchema(t *testing.T) {
+	s := newParamsTestServer(t)
+	legacy := legacyClipParamsPayload(t, 900)
+	version, err := s.taskDB.AddConfigHistory(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/config/history/"+strconv.FormatInt(version, 10), nil))
+	if rec.Code != 200 {
+		t.Fatalf("旧历史详情: %d %s", rec.Code, rec.Body)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &object); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := object["clip"]; exists {
+		t.Fatal("历史详情响应不得包含 clip")
+	}
+	var historical config.Config
+	if err := config.DecodeStrict(rec.Body.Bytes(), &historical); err != nil || historical.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("旧历史应返回等价 master: %+v err=%v", historical.Master.Cropping, err)
+	}
+	stored, ok, err := s.taskDB.GetConfigHistory(version)
+	if err != nil || !ok || stored != legacy {
+		t.Fatal("历史详情读取不得改写物理存储")
+	}
+	historyResponse := rec.Body.String()
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", strings.NewReader(historyResponse)))
+	if rec.Code != 200 {
+		t.Fatalf("复制旧历史为最新版本: %d %s", rec.Code, rec.Body)
+	}
+	latest, err := s.taskDB.LatestConfigVersion()
+	if err != nil || latest != version {
+		t.Fatalf("等值复制应复用原版本且不改写旧存储: %d err=%v", latest, err)
+	}
+	current, currentVersion, err := s.currentParams()
+	if err != nil || currentVersion != version || current.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("复制后的当前读取副本应为最新 Schema: v=%d mode=%q err=%v", currentVersion, current.Master.Cropping.Mode, err)
+	}
+}
+
 func TestOldSnapshotRestoreDisablesNewMediaFeatures(t *testing.T) {
 	root := t.TempDir()
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}

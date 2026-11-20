@@ -7,7 +7,10 @@ package devapp
 // 全程零远端。
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/paramlock"
@@ -20,8 +23,12 @@ func coreFromConfig(c *config.Config) *config.CoreProfile {
 	}
 }
 
-// coreFromPayload 参数库 payload → CoreProfile(严格 schema,损坏即报错不静默降级)。
+// coreFromPayload 参数库 payload → CoreProfile；本地旧快照先迁移读取副本，物理存储不变。
 func coreFromPayload(payload []byte) (*config.CoreProfile, error) {
+	payload, _, err := config.MigrateLegacyClipJSON(payload)
+	if err != nil {
+		return nil, err
+	}
 	if err := config.RequireFullSchema(payload); err != nil {
 		return nil, err
 	}
@@ -51,11 +58,15 @@ func (s *server) currentParams() (*config.Config, int64, error) {
 	if !ok {
 		return config.Default(), 0, nil
 	}
-	if err := config.RequireFullSchema([]byte(payload)); err != nil {
+	raw, _, err := config.MigrateLegacyClipJSON([]byte(payload))
+	if err != nil {
+		return nil, v, fmt.Errorf("参数库 v%d 解析失败: %v", v, err)
+	}
+	if err := config.RequireFullSchema(raw); err != nil {
 		return nil, v, fmt.Errorf("参数库 v%d 不符合当前 Schema: %v", v, err)
 	}
 	var c config.Config
-	if err := config.DecodeStrict([]byte(payload), &c); err != nil {
+	if err := config.DecodeStrict(raw, &c); err != nil {
 		return nil, v, fmt.Errorf("参数库 v%d 解析失败: %v", v, err)
 	}
 	return &c, v, nil
@@ -91,10 +102,32 @@ func (s *server) paramsForClient(clientVer string) (*config.CoreProfile, int64, 
 	return coreFromConfig(c), v, nil
 }
 
-// saveParams 追加参数版本;与最新版本逐字节相同则不追加(仅本地字段变化不产生新版本)。
+func normalizedParamsJSON(payload []byte) ([]byte, error) {
+	payload, _, err := config.MigrateLegacyClipJSON(payload)
+	if err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("参数 JSON 含多余内容")
+	}
+	return json.Marshal(value)
+}
+
+// saveParams 追加参数版本;旧 Schema 当前值先迁移读取副本再比较，避免等值配置重复追加。
 func (s *server) saveParams(payload []byte) (int64, error) {
 	if s.taskDB == nil {
 		return 0, fmt.Errorf("任务库不可用,无法保存参数版本")
+	}
+	normalizedPayload, err := normalizedParamsJSON(payload)
+	if err != nil {
+		return 0, err
 	}
 	latest, err := s.taskDB.LatestConfigVersion()
 	if err != nil {
@@ -105,8 +138,14 @@ func (s *server) saveParams(payload []byte) (int64, error) {
 		if gerr != nil {
 			return 0, gerr
 		}
-		if ok && prev == string(payload) {
-			return latest, nil
+		if ok {
+			prevNormalized, merr := normalizedParamsJSON([]byte(prev))
+			if merr != nil {
+				return 0, merr
+			}
+			if bytes.Equal(prevNormalized, normalizedPayload) {
+				return latest, nil
+			}
 		}
 	}
 	return s.taskDB.AddConfigHistory(string(payload))
