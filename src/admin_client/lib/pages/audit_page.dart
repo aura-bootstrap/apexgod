@@ -197,9 +197,9 @@ class _AuditPageState extends State<AuditPage> {
 
   /// 动作徽标文案走共享实现(util.auditActionLabel),配色与详情弹窗审计条目色则一致。
   (Color, Color) _actionStyle(AppTokens t, String action) => switch (action) {
-    'activate' || 'verify' || 'unban' => (t.success, t.successSoft),
+    'activate' || 'verify' || 'unban' => (t.accent1, t.accent1Soft),
     'ban' => (t.danger, t.dangerSoft),
-    'unbind' => (t.warn, t.warnSoft),
+    'unbind' => (t.accent2, t.accent2Soft),
     _ => (t.dim, t.bg),
   };
 
@@ -298,14 +298,14 @@ class _AuditPageState extends State<AuditPage> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.check_circle, size: 13, color: t.success),
+                Icon(Icons.check_circle, size: 13, color: t.accent1),
                 const SizedBox(width: 4),
                 Text(
                   '已自动查询',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: t.success,
+                    color: t.accent1,
                   ),
                 ),
               ],
@@ -436,8 +436,8 @@ class _AuditPageState extends State<AuditPage> {
           child: _stat(
             t,
             icon: Icons.bolt,
-            accent: t.violet,
-            soft: t.violetSoft,
+            accent: t.accent2,
+            soft: t.accent2Soft,
             label: '最近活动',
             value: fmtDay(latest.ts),
             sub: '${auditActionLabel(latest.action)} · ${_ago(latest.ts)}',
@@ -448,8 +448,8 @@ class _AuditPageState extends State<AuditPage> {
           child: _stat(
             t,
             icon: Icons.verified_outlined,
-            accent: t.success,
-            soft: t.successSoft,
+            accent: t.accent1,
+            soft: t.accent1Soft,
             label: '验证次数',
             value: '$verify 次',
             sub: '占比 $pct%',
@@ -460,8 +460,8 @@ class _AuditPageState extends State<AuditPage> {
           child: _stat(
             t,
             icon: Icons.admin_panel_settings_outlined,
-            accent: t.warn,
-            soft: t.warnSoft,
+            accent: t.accent2,
+            soft: t.accent2Soft,
             label: '管理操作',
             value: '$ops 次',
             sub: _opBreakdown(rows),
@@ -785,7 +785,7 @@ class _AuditPageState extends State<AuditPage> {
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
-          color: t.infoSoft,
+          color: t.accent1Soft,
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(
@@ -793,7 +793,7 @@ class _AuditPageState extends State<AuditPage> {
           style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
-            color: t.info,
+            color: t.accent1,
           ),
         ),
       ),

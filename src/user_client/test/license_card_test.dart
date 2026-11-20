@@ -222,7 +222,7 @@ void main() {
         final tokens = Theme.of(t.element(finder)).extension<AppTokens>()!;
         expect(gradient.colors, [
           Color.lerp(tokens.surface, tokens.primarySoft, .60)!,
-          Color.lerp(tokens.surface, tokens.successSoft, .90)!,
+          Color.lerp(tokens.surface, tokens.accent1Soft, .90)!,
         ]);
         expect(t.widget<Text>(find.textContaining('机器码 ')).style?.color, tokens.dim);
         palettes.add(gradient.colors.join('|'));

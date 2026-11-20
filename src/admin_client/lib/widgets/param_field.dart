@@ -538,7 +538,6 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
       onTap: onTap,
@@ -550,7 +549,7 @@ class _Chip extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppConst.radiusCtrl),
           border: Border.all(
               color: on
-                  ? (isDark ? t.primary : const Color(0xFFC3CFFB))
+                  ? t.primary
                   : t.border),
         ),
         child: Text(label,

@@ -31,7 +31,7 @@ class LicenseCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             Color.lerp(t.surface, t.primarySoft, .60)!,
-            Color.lerp(t.surface, t.successSoft, .90)!,
+            Color.lerp(t.surface, t.accent1Soft, .90)!,
           ],
         ),
         border: Border.all(color: t.primary.withValues(alpha: .55), width: 1.4),
@@ -51,7 +51,7 @@ class LicenseCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: hasError
                   ? t.danger
-                  : (ck.isActive ? t.success : t.primarySoft),
+                  : (ck.isActive ? t.accent1 : t.primarySoft),
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(hasError ? '查询失败' : (ck.isActive ? '已激活' : '未激活'),

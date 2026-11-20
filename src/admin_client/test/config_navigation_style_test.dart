@@ -23,18 +23,18 @@ void main() {
     }
   });
 
-  test('传统配置子栏目按四种识别色循环', () {
+  test('传统配置子栏目按三种识别色循环', () {
     expect(
       [for (var index = 0; index < 8; index++) configGroupAccent(index)],
       const [
-        AppAccent.primary,
-        AppAccent.info,
-        AppAccent.warning,
-        AppAccent.violet,
-        AppAccent.primary,
-        AppAccent.info,
-        AppAccent.warning,
-        AppAccent.violet,
+        AppAccent.slot0,
+        AppAccent.slot1,
+        AppAccent.slot2,
+        AppAccent.slot0,
+        AppAccent.slot1,
+        AppAccent.slot2,
+        AppAccent.slot0,
+        AppAccent.slot1,
       ],
     );
   });

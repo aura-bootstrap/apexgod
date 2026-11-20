@@ -257,9 +257,9 @@ class _TaskCard extends StatelessWidget {
     final t = context.tokens;
     final tk = task;
     final (statusColor, statusBg) = switch (tk.status) {
-      'succeeded' => (t.success, t.successSoft),
+      'succeeded' => (t.accent1, t.accent1Soft),
       'failed' => (t.danger, t.dangerSoft),
-      'needs_review' => (t.warn, t.primarySoft),
+      'needs_review' => (t.accent2, t.primarySoft),
       'cancelled' => (t.dim, t.bg),
       _ => (t.primaryInk, t.primarySoft),
     };
@@ -288,9 +288,9 @@ class _TaskCard extends StatelessWidget {
               _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
               _badge('阶段：${tk.stageLabel}', t.primaryInk, t.primarySoft),
               if (active) _badge('引擎活动中', t.primary, t.primarySoft),
-              if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
+              if (recovered) _badge('重启恢复', t.accent2, t.primarySoft),
               if (tk.allArtifactsDelivered)
-                _badge('文件已交付', t.success, t.successSoft),
+                _badge('文件已交付', t.accent1, t.accent1Soft),
             ]),
             const SizedBox(height: 11),
             Text(
@@ -337,7 +337,7 @@ class _TaskCard extends StatelessWidget {
                 tk.createUnknown
                     ? '创建结果未知：正在依靠持久化幂等记录恢复核查，不会盲目重复创建。'
                     : '任务需要人工核查：已停止自动重试，不会自动重新提交。',
-                tk.createUnknown ? t.primaryInk : t.warn,
+                tk.createUnknown ? t.primaryInk : t.accent2,
               ),
             ],
             if (tk.lastError?.label.isNotEmpty == true) ...[
@@ -366,7 +366,7 @@ class _TaskCard extends StatelessWidget {
                   onPressed: onStop,
                   icon: const Icon(Icons.cancel_outlined, size: 16),
                   label: const Text('取消任务'),
-                  style: OutlinedButton.styleFrom(foregroundColor: t.warn),
+                  style: OutlinedButton.styleFrom(foregroundColor: t.accent2),
                 ),
               if (tk.canDownload)
                 OutlinedButton.icon(

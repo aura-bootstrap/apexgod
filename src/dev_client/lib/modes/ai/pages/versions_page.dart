@@ -675,7 +675,7 @@ class _VersionsPageState extends State<VersionsPage> {
     final t = context.tokens;
     if (!_picked.contains(version)) return Colors.transparent;
     if (!_comparing) return t.primarySoft;
-    return version == _base ? t.dangerSoft : t.successSoft;
+    return version == _base ? t.dangerSoft : t.accent1Soft;
   }
 
   Widget _currentVersionChip(int version) {
@@ -703,7 +703,7 @@ class _VersionsPageState extends State<VersionsPage> {
       height: 14,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: isBase ? t.danger : t.success,
+        color: isBase ? t.danger : t.accent1,
         borderRadius: BorderRadius.circular(3),
       ),
       child: Text(
@@ -921,17 +921,17 @@ class _DiffLines extends StatelessWidget {
                   final row = rows[index];
                   final background = switch (row.kind) {
                     DiffKind.removed => t.dangerSoft,
-                    DiffKind.added => t.successSoft,
+                    DiffKind.added => t.accent1Soft,
                     DiffKind.context => Colors.transparent,
                   };
                   final foreground = switch (row.kind) {
                     DiffKind.removed => t.danger,
-                    DiffKind.added => t.success,
+                    DiffKind.added => t.accent1,
                     DiffKind.context => t.ink,
                   };
                   final bar = switch (row.kind) {
                     DiffKind.removed => t.danger,
-                    DiffKind.added => t.success,
+                    DiffKind.added => t.accent1,
                     DiffKind.context => Colors.transparent,
                   };
                   return Container(

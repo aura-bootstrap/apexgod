@@ -9,14 +9,14 @@ import '../work_mode.dart';
 
 Color _centerColor(AppTokens t, DepsCenter center) => switch (center) {
       DepsCenter.resource => t.primary,
-      DepsCenter.model => t.primary,
-      DepsCenter.license => t.primary,
+      DepsCenter.model => t.accent1,
+      DepsCenter.license => t.accent2,
     };
 
 Color _centerSoft(AppTokens t, DepsCenter center) => switch (center) {
       DepsCenter.resource => t.primarySoft,
-      DepsCenter.model => t.primarySoft,
-      DepsCenter.license => t.primarySoft,
+      DepsCenter.model => t.accent1Soft,
+      DepsCenter.license => t.accent2Soft,
     };
 
 IconData _centerIcon(DepsCenter center) => switch (center) {
@@ -436,10 +436,10 @@ class _DepsCenterTab extends StatelessWidget {
     final badgeColor = failed > 0
         ? t.danger
         : degraded > 0
-            ? t.warn
+            ? t.accent2
             : waiting > 0
                 ? t.faint
-                : t.success;
+                : t.accent1;
     return Material(
       key: Key('deps-tab-${center.name}'),
       color: selected
@@ -538,10 +538,10 @@ class _DepsCenterOverview extends StatelessWidget {
     final stateColor = failed > 0
         ? t.danger
         : degraded > 0
-            ? t.warn
+            ? t.accent2
             : streaming || waiting > 0
                 ? t.faint
-                : t.success;
+                : t.accent1;
     return Row(
       children: [
         SizedBox(
@@ -558,8 +558,8 @@ class _DepsCenterOverview extends StatelessWidget {
                     passed: passed,
                     degraded: degraded,
                     failed: failed,
-                    passColor: t.success,
-                    warnColor: t.warn,
+                    passColor: t.accent1,
+                    warnColor: t.accent2,
                     failColor: t.danger,
                     idleColor: idle,
                     stroke: 12,
@@ -652,7 +652,7 @@ class _DepsCenterOverview extends StatelessWidget {
               const SizedBox(height: 10),
               _DepsLegendRow(
                 key: const Key('deps-legend-pass'),
-                dot: t.success,
+                dot: t.accent1,
                 count: passed,
                 label: '通过',
                 note: '核心能力就绪',
@@ -660,7 +660,7 @@ class _DepsCenterOverview extends StatelessWidget {
               const SizedBox(height: 6),
               _DepsLegendRow(
                 key: const Key('deps-legend-degraded'),
-                dot: t.warn,
+                dot: t.accent2,
                 count: degraded,
                 label: '降级可用',
                 note: degradedNames.isEmpty ? '无降级项' : degradedNames,
@@ -958,20 +958,20 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
     final t = context.tokens;
     final status = widget.row.status;
     final accent = switch (status) {
-      DepsStatus.pass => t.success,
-      DepsStatus.degraded => t.warn,
+      DepsStatus.pass => t.accent1,
+      DepsStatus.degraded => t.accent2,
       DepsStatus.fail => t.danger,
       DepsStatus.checking => t.faint,
     };
     final background = switch (status) {
       DepsStatus.pass => t.surface,
-      DepsStatus.degraded => Color.lerp(t.surface, t.warnSoft, .20)!,
+      DepsStatus.degraded => Color.lerp(t.surface, t.accent2Soft, .20)!,
       DepsStatus.fail => Color.lerp(t.surface, t.dangerSoft, .22)!,
       DepsStatus.checking => t.faint.withValues(alpha: .025),
     };
     final border = switch (status) {
-      DepsStatus.pass => Color.lerp(t.border, t.success, .14)!,
-      DepsStatus.degraded => Color.lerp(t.border, t.warn, .22)!,
+      DepsStatus.pass => Color.lerp(t.border, t.accent1, .14)!,
+      DepsStatus.degraded => Color.lerp(t.border, t.accent2, .22)!,
       DepsStatus.fail => Color.lerp(t.border, t.danger, .26)!,
       DepsStatus.checking => t.border,
     };
@@ -1058,9 +1058,9 @@ class _DepsRowWidgetState extends State<_DepsRowWidget>
                         color: status == DepsStatus.fail
                             ? t.danger
                             : status == DepsStatus.degraded
-                                ? t.warn
+                                ? t.accent2
                                 : status == DepsStatus.pass
-                                    ? Color.lerp(t.dim, t.success, .35)
+                                    ? Color.lerp(t.dim, t.accent1, .35)
                                     : t.dim,
                       ),
                     ),
@@ -1122,8 +1122,8 @@ class _StatusBadge extends StatelessWidget {
       DepsStatus.checking => depsLoading ? '检查中' : '待检查',
     };
     final background = switch (status) {
-      DepsStatus.pass => t.successSoft,
-      DepsStatus.degraded => t.warnSoft,
+      DepsStatus.pass => t.accent1Soft,
+      DepsStatus.degraded => t.accent2Soft,
       DepsStatus.fail => t.dangerSoft,
       DepsStatus.checking => t.faint.withValues(alpha: .10),
     };

@@ -707,13 +707,13 @@ class _VersionsPageState extends State<VersionsPage> {
       key: Key('lock-chip-${l.version}'),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: t.warn.withValues(alpha: 0.12),
+        color: t.accent2.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(99),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.lock_outline, size: 11, color: t.warn),
+          Icon(Icons.lock_outline, size: 11, color: t.accent2),
           const SizedBox(width: 3),
           ConstrainedBox(
             // 阈值最长 4 组点分(如 ≤ 2.12.16.9)约 58px;限宽防行溢出,超出省略
@@ -725,7 +725,7 @@ class _VersionsPageState extends State<VersionsPage> {
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: t.warn,
+                color: t.accent2,
               ),
             ),
           ),
@@ -737,7 +737,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Color? _rowBg(AppTokens t, int v) {
     if (!_picked.contains(v)) return Colors.transparent;
     if (!_comparing) return t.primarySoft;
-    return v == _base ? t.dangerSoft : t.successSoft;
+    return v == _base ? t.dangerSoft : t.accent1Soft;
   }
 
   /// 对比模式下基线行红 −、目标行绿 + 的小标记。
@@ -749,7 +749,7 @@ class _VersionsPageState extends State<VersionsPage> {
       height: 14,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: isBase ? t.danger : t.success,
+        color: isBase ? t.danger : t.accent1,
         borderRadius: BorderRadius.circular(3),
       ),
       child: Text(
@@ -790,7 +790,7 @@ class _VersionsPageState extends State<VersionsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_lockOf(e.version) != null) ...[
-                      Icon(Icons.lock_outline, size: 12, color: t.warn),
+                      Icon(Icons.lock_outline, size: 12, color: t.accent2),
                       const SizedBox(width: 4),
                     ],
                     Text(
@@ -880,12 +880,12 @@ class _VersionsPageState extends State<VersionsPage> {
                 final r = rows[i];
                 final bg = switch (r.kind) {
                   DiffKind.removed => t.dangerSoft,
-                  DiffKind.added => t.successSoft,
+                  DiffKind.added => t.accent1Soft,
                   DiffKind.context => null,
                 };
                 final bar = switch (r.kind) {
                   DiffKind.removed => t.danger,
-                  DiffKind.added => t.success,
+                  DiffKind.added => t.accent1,
                   DiffKind.context => Colors.transparent,
                 };
                 final sign = switch (r.kind) {
@@ -913,7 +913,7 @@ class _VersionsPageState extends State<VersionsPage> {
                             color: r.kind == DiffKind.removed
                                 ? t.danger
                                 : r.kind == DiffKind.added
-                                ? t.success
+                                ? t.accent1
                                 : Colors.transparent,
                           ),
                         ),

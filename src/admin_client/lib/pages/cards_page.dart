@@ -453,10 +453,10 @@ class _CardsPageState extends State<CardsPage> {
 /// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
 /// 解绑回未激活但已过期的卡与 bound 过期同色系(warn),提醒客服该卡须续期才能再用。
 (Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
-      'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
-      'bound' => (t.success, t.successSoft),
+      'bound' when c.expired => (t.accent2, t.accent2.withValues(alpha: .12)),
+      'bound' => (t.accent1, t.accent1Soft),
       'banned' => (t.danger, t.dangerSoft),
-      _ when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
+      _ when c.expired => (t.accent2, t.accent2.withValues(alpha: .12)),
       _ => (t.dim, t.bg),
     };
 
@@ -587,10 +587,10 @@ class _CardsPageState extends State<CardsPage> {
 /// 状态徽标配色:列表行与详情弹窗共用,文案取 statusLabel。
 /// 解绑回未激活但已过期的卡与 bound 过期同色系(warn),提醒客服该卡须续期才能再用。
 (Color, Color) _statusStyle(AppTokens t, AdminCard c) => switch (c.status) {
-      'bound' when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
-      'bound' => (t.success, t.successSoft),
+      'bound' when c.expired => (t.accent2, t.accent2.withValues(alpha: .12)),
+      'bound' => (t.accent1, t.accent1Soft),
       'banned' => (t.danger, t.dangerSoft),
-      _ when c.expired => (t.warn, t.warn.withValues(alpha: .12)),
+      _ when c.expired => (t.accent2, t.accent2.withValues(alpha: .12)),
       _ => (t.dim, t.bg),
     };
 
@@ -652,7 +652,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
-          color: t.warn.withValues(alpha: .12),
+          color: t.accent2.withValues(alpha: .12),
           borderRadius: BorderRadius.circular(99),
         ),
         child: Text(
@@ -660,7 +660,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: t.warn,
+            color: t.accent2,
           ),
         ),
       ),
@@ -808,9 +808,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
   );
 
   Color _auditDot(AppTokens t, String action) => switch (action) {
-    'activate' || 'verify' || 'unban' => t.success,
+    'activate' || 'verify' || 'unban' => t.accent1,
     'ban' => t.danger,
-    'unbind' => t.warn,
+    'unbind' => t.accent2,
     _ => t.faint,
   };
 
@@ -836,7 +836,7 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
 
   Widget _nodeDot(AppTokens t, _NodeState state) {
     final (Color color, bool hollow) = switch (state) {
-      _NodeState.done => (t.success, false),
+      _NodeState.done => (t.accent1, false),
       _NodeState.current => (t.primary, false),
       _NodeState.danger => (t.danger, false),
       _NodeState.pending => (Color.lerp(t.border, t.dim, .35)!, true),
@@ -1366,9 +1366,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                         Icons.schedule,
                         '${c.validDays} 天',
                         '有效天数',
-                        accent: t.success,
-                        soft: t.successSoft,
-                        text: _shade(t, t.success, .24),
+                        accent: t.accent1,
+                        soft: t.accent1Soft,
+                        text: _shade(t, t.accent1, .24),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1378,9 +1378,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                         Icons.verified_outlined,
                         '${c.verifyCount} 次',
                         '验证',
-                        accent: t.violet,
-                        soft: t.violetSoft,
-                        text: t.violet,
+                        accent: t.accent2,
+                        soft: t.accent2Soft,
+                        text: t.accent2,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1390,9 +1390,9 @@ class _CardDetailDialogState extends State<CardDetailDialog> {
                         Icons.link_off,
                         '${c.unbindCount} 次',
                         '解绑',
-                        accent: t.warn,
-                        soft: t.warnSoft,
-                        text: t.warn,
+                        accent: t.accent2,
+                        soft: t.accent2Soft,
+                        text: t.accent2,
                       ),
                     ),
                   ],
@@ -1503,12 +1503,12 @@ class _ReasonConfirmDialogState extends State<ReasonConfirmDialog> {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: t.warn.withValues(alpha: .12),
+                  color: t.accent2.withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   widget.hint!,
-                  style: TextStyle(fontSize: 12, color: t.warn),
+                  style: TextStyle(fontSize: 12, color: t.accent2),
                 ),
               ),
             ],
@@ -1708,12 +1708,12 @@ class GenerateResultDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
-                color: t.warn.withValues(alpha: .12),
+                color: t.accent2.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 '明文仅此一次展示,请立即复制或导出保存',
-                style: TextStyle(fontSize: 12, color: t.warn),
+                style: TextStyle(fontSize: 12, color: t.accent2),
               ),
             ),
             const SizedBox(height: 10),

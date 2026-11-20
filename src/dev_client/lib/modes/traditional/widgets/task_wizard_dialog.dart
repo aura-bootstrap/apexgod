@@ -631,16 +631,16 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: t.successSoft,
+        color: t.accent1Soft,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(children: [
-        Icon(Icons.check_circle, size: 15, color: t.success),
+        Icon(Icons.check_circle, size: 15, color: t.accent1),
         const SizedBox(width: 8),
         Expanded(
           child: Text(text,
               style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.success)),
+                  fontSize: 12.5, fontWeight: FontWeight.w600, color: t.accent1)),
         ),
       ]),
     );
@@ -769,7 +769,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
                     ? Icons.error_outline
                     : Icons.hourglass_top,
                 size: 14,
-                color: st.ffmpegPhase == 'failed' ? t.danger : t.warn,
+                color: st.ffmpegPhase == 'failed' ? t.danger : t.accent2,
               ),
               const SizedBox(width: 6),
               Flexible(

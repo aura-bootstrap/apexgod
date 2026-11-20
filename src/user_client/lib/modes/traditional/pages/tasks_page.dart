@@ -298,9 +298,9 @@ class _TaskCard extends StatelessWidget {
     final (label, color, bg) = switch (tk.status) {
       'queued' => ('排队中', t.primaryInk, t.primarySoft),
       'running' => ('运行中', t.primary, t.primarySoft),
-      'done' => ('已完成', t.success, t.successSoft),
+      'done' => ('已完成', t.accent1, t.accent1Soft),
       'failed' => ('失败', t.danger, t.dangerSoft),
-      'stopped' => ('已暂停', t.warn, t.primarySoft),
+      'stopped' => ('已暂停', t.accent2, t.primarySoft),
       _ => ('待启动', t.dim, t.bg),
     };
     return HoverCard(
@@ -353,7 +353,7 @@ class _TaskCard extends StatelessWidget {
                   onPressed: onStop,
                   icon: const Icon(Icons.pause, size: 16),
                   label: const Text('暂停'),
-                  style: OutlinedButton.styleFrom(foregroundColor: t.warn),
+                  style: OutlinedButton.styleFrom(foregroundColor: t.accent2),
                 ),
                 const SizedBox(width: 8),
               ] else if (tk.status != 'done') ...[

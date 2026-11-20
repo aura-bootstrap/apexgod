@@ -13,16 +13,23 @@ abstract final class AppConst {
   static const fontMono = 'Cascadia Code';
 }
 
-enum AppAccent { primary, info, warning, violet }
+enum AppAccent { slot0, slot1, slot2 }
 
 /// 主题色板(ThemeExtension):浅色/深色两套,组件经 context.tokens 取色。
 class AppTokens extends ThemeExtension<AppTokens> {
   final Color bg, surface, border, ink, dim, faint;
+
+  // 0 号槽：主操作、选中态、焦点与主进度
   final Color primary, primaryInk, primarySoft;
   final Color primaryAction, onPrimaryAction;
-  final Color success, successSoft, warn, warnSoft, danger, dangerSoft;
-  final Color info, infoSoft;
-  final Color violet, violetSoft;
+
+  // 1 号槽：成功、完成、通过、许可有效与版本进度
+  final Color accent1, accent1Ink, accent1Soft;
+
+  // 2 号槽：警告、性能提示、次要数据与小面积重点
+  final Color accent2, accent2Ink, accent2Soft;
+
+  final Color danger, dangerSoft;
   final Color consoleBg;
   final Color brandA, brandB; // 品牌 logo 渐变起止
 
@@ -38,16 +45,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.primarySoft,
     required this.primaryAction,
     required this.onPrimaryAction,
-    required this.success,
-    required this.successSoft,
-    required this.warn,
-    required this.warnSoft,
+    required this.accent1,
+    required this.accent1Ink,
+    required this.accent1Soft,
+    required this.accent2,
+    required this.accent2Ink,
+    required this.accent2Soft,
     required this.danger,
     required this.dangerSoft,
-    required this.info,
-    required this.infoSoft,
-    required this.violet,
-    required this.violetSoft,
     required this.consoleBg,
     required this.brandA,
     required this.brandB,
@@ -61,24 +66,22 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFF191C24),
     dim: Color(0xFF58616F),
     faint: Color(0xFF6A7381),
-    primary: Color(0xFF16A249),
-    primaryInk: Color(0xFF147638),
-    primarySoft: Color(0xFFDEF2E2),
-    primaryAction: Color(0xFF157E3C),
+    primary: Color(0xFF3657C7),
+    primaryInk: Color(0xFF2842A0),
+    primarySoft: Color(0xFFE2E7F9),
+    primaryAction: Color(0xFF2842A0),
     onPrimaryAction: Color(0xFFFFFFFF),
-    success: Color(0xFF1E9E62),
-    successSoft: Color(0xFFE4F6EC),
-    warn: Color(0xFF9A6700),
-    warnSoft: Color(0xFFFFF4D6),
+    accent1: Color(0xFF178A97),
+    accent1Ink: Color(0xFF0C6771),
+    accent1Soft: Color(0xFFDFF2F4),
+    accent2: Color(0xFFB77A17),
+    accent2Ink: Color(0xFF7F5307),
+    accent2Soft: Color(0xFFFFF0D5),
     danger: Color(0xFFC03535),
     dangerSoft: Color(0xFFFBEAEA),
-    info: Color(0xFF2563EB),
-    infoSoft: Color(0xFFE8F0FE),
-    violet: Color(0xFF6D28D9),
-    violetSoft: Color(0xFFF0EBFF),
     consoleBg: Color(0xFF101623),
-    brandA: Color(0xFF16A249),
-    brandB: Color(0xFF147638),
+    brandA: Color(0xFF3657C7),
+    brandB: Color(0xFF2842A0),
   );
 
   /// 深色(跟随系统)。
@@ -89,24 +92,22 @@ class AppTokens extends ThemeExtension<AppTokens> {
     ink: Color(0xFFE9EDF5),
     dim: Color(0xFFB4BDCC),
     faint: Color(0xFF98A2B6),
-    primary: Color(0xFF38C276),
-    primaryInk: Color(0xFFA2E6BB),
-    primarySoft: Color(0xFF173626),
-    primaryAction: Color(0xFF38C276),
+    primary: Color(0xFF7892F8),
+    primaryInk: Color(0xFFC7D3FF),
+    primarySoft: Color(0xFF1E2B57),
+    primaryAction: Color(0xFF7892F8),
     onPrimaryAction: Color(0xFF0E1219),
-    success: Color(0xFF3FBF7F),
-    successSoft: Color(0xFF15362B),
-    warn: Color(0xFFE0A83C),
-    warnSoft: Color(0xFF3A2E15),
+    accent1: Color(0xFF4FC5CD),
+    accent1Ink: Color(0xFFACEBEF),
+    accent1Soft: Color(0xFF123B40),
+    accent2: Color(0xFFE3B158),
+    accent2Ink: Color(0xFFF3D89A),
+    accent2Soft: Color(0xFF3A2B10),
     danger: Color(0xFFE26868),
     dangerSoft: Color(0xFF3D2020),
-    info: Color(0xFF7DD3FC),
-    infoSoft: Color(0xFF172D44),
-    violet: Color(0xFF9E8CFC),
-    violetSoft: Color(0xFF2B2547),
     consoleBg: Color(0xFF0A0F17),
-    brandA: Color(0xFF38C276),
-    brandB: Color(0xFF147638),
+    brandA: Color(0xFF7892F8),
+    brandB: Color(0xFF4A68D8),
   );
 
   @override
@@ -116,6 +117,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
     Color? primarySoft,
     Color? primaryAction,
     Color? onPrimaryAction,
+    Color? accent1,
+    Color? accent1Ink,
+    Color? accent1Soft,
+    Color? accent2,
+    Color? accent2Ink,
+    Color? accent2Soft,
     Color? brandA,
     Color? brandB,
   }) =>
@@ -131,16 +138,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
         primarySoft: primarySoft ?? this.primarySoft,
         primaryAction: primaryAction ?? this.primaryAction,
         onPrimaryAction: onPrimaryAction ?? this.onPrimaryAction,
-        success: success,
-        successSoft: successSoft,
-        warn: warn,
-        warnSoft: warnSoft,
+        accent1: accent1 ?? this.accent1,
+        accent1Ink: accent1Ink ?? this.accent1Ink,
+        accent1Soft: accent1Soft ?? this.accent1Soft,
+        accent2: accent2 ?? this.accent2,
+        accent2Ink: accent2Ink ?? this.accent2Ink,
+        accent2Soft: accent2Soft ?? this.accent2Soft,
         danger: danger,
         dangerSoft: dangerSoft,
-        info: info,
-        infoSoft: infoSoft,
-        violet: violet,
-        violetSoft: violetSoft,
         consoleBg: consoleBg,
         brandA: brandA ?? this.brandA,
         brandB: brandB ?? this.brandB,
@@ -152,10 +157,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
 extension AppAccentX on AppTokens {
   ({Color ink, Color soft}) accent(AppAccent accent) => switch (accent) {
-    AppAccent.primary => (ink: primaryInk, soft: primarySoft),
-    AppAccent.info => (ink: info, soft: infoSoft),
-    AppAccent.warning => (ink: warn, soft: warnSoft),
-    AppAccent.violet => (ink: violet, soft: violetSoft),
+    AppAccent.slot0 => (ink: primaryInk, soft: primarySoft),
+    AppAccent.slot1 => (ink: accent1Ink, soft: accent1Soft),
+    AppAccent.slot2 => (ink: accent2Ink, soft: accent2Soft),
   };
 }
 
@@ -296,6 +300,12 @@ AppTokens appTokensFor(ThemeColor color, Brightness brightness) {
     primarySoft: palette.primarySoft,
     primaryAction: palette.primaryAction,
     onPrimaryAction: palette.onPrimaryAction,
+    accent1: palette.accent1,
+    accent1Ink: palette.accent1Ink,
+    accent1Soft: palette.accent1Soft,
+    accent2: palette.accent2,
+    accent2Ink: palette.accent2Ink,
+    accent2Soft: palette.accent2Soft,
     brandA: palette.brandA,
     brandB: palette.brandB,
   );

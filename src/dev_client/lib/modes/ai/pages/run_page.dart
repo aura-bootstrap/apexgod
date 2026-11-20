@@ -196,9 +196,9 @@ class _RunPageState extends State<RunPage> {
             Wrap(spacing: 7, runSpacing: 7, children: [
               _badge('本地：${tk.statusLabel}', t.primaryInk, t.primarySoft),
               _badge('远端：${tk.remoteStatusLabel}', t.primaryInk, t.primarySoft),
-              if (recovered) _badge('重启恢复', t.warn, t.primarySoft),
+              if (recovered) _badge('重启恢复', t.accent2, t.primarySoft),
               if (tk.allArtifactsDelivered)
-                _badge('全部文件已交付', t.success, t.successSoft),
+                _badge('全部文件已交付', t.accent1, t.accent1Soft),
             ]),
             const SizedBox(height: 16),
             _stageProgress(tk, t),
@@ -242,7 +242,7 @@ class _RunPageState extends State<RunPage> {
                   tk.createUnknown
                       ? '创建结果未知，需要按幂等记录核查；不会盲目重复创建。'
                       : '需要人工核查：自动重试已停止，不会自动重新提交。',
-                  t.warn),
+                  t.accent2),
             ],
             if (tk.lastError?.label.isNotEmpty == true) ...[
               const SizedBox(height: 10),
@@ -271,7 +271,7 @@ class _RunPageState extends State<RunPage> {
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
             decoration: BoxDecoration(
               color: i < tk.stageIndex || tk.status == 'succeeded'
-                  ? t.successSoft
+                  ? t.accent1Soft
                   : i == tk.stageIndex
                       ? t.primarySoft
                       : t.bg,
@@ -282,7 +282,7 @@ class _RunPageState extends State<RunPage> {
                 style: TextStyle(
                     fontSize: 11.5,
                     color: i < tk.stageIndex || tk.status == 'succeeded'
-                        ? t.success
+                        ? t.accent1
                         : i == tk.stageIndex
                             ? t.primaryInk
                             : t.faint)),
@@ -368,7 +368,7 @@ class _RunPageState extends State<RunPage> {
     return Builder(builder: (context) {
       final t = context.tokens;
       final color = artifact.delivered
-          ? t.success
+          ? t.accent1
           : artifact.state == 'failed'
               ? t.danger
               : t.primaryInk;
@@ -393,7 +393,7 @@ class _RunPageState extends State<RunPage> {
             ),
             const SizedBox(width: 8),
             _badge(artifact.stateLabel, color,
-                artifact.delivered ? t.successSoft : t.primarySoft),
+                artifact.delivered ? t.accent1Soft : t.primarySoft),
           ]),
           if (artifact.deliveryPath.isNotEmpty) ...[
             const SizedBox(height: 8),

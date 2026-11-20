@@ -57,7 +57,7 @@ class _TopToastState extends State<_TopToast> with SingleTickerProviderStateMixi
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final color = widget.error ? t.danger : t.success;
+    final color = widget.error ? t.danger : t.accent1;
     return Positioned(
       top: 58,
       left: 0,

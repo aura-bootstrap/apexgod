@@ -273,8 +273,8 @@ class _UsersPageState extends State<UsersPage> {
               child: Center(
                   child: _badge(
                       u.disabled ? '已禁用' : '启用中',
-                      u.disabled ? t.danger : t.success,
-                      u.disabled ? t.dangerSoft : t.successSoft))),
+                      u.disabled ? t.danger : t.accent1,
+                      u.disabled ? t.dangerSoft : t.accent1Soft))),
           const SizedBox(width: 8),
           Expanded(
             child: Center(
@@ -308,7 +308,7 @@ class _UsersPageState extends State<UsersPage> {
                       OutlinedButton(
                         onPressed: _busy ? null : () => _toggleStatus(u),
                         style: OutlinedButton.styleFrom(
-                            foregroundColor: u.disabled ? t.success : t.danger),
+                            foregroundColor: u.disabled ? t.accent1 : t.danger),
                         child: Text(u.disabled ? '启用' : '禁用'),
                       ),
                       const SizedBox(width: 8),

@@ -20,7 +20,7 @@ class ConfigSectionCard extends StatelessWidget {
     required this.title,
     required this.caption,
     required this.icon,
-    this.accent = AppAccent.primary,
+    this.accent = AppAccent.slot0,
     required this.collapsed,
     required this.collapseDuration,
     required this.onToggle,

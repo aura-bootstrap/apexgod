@@ -479,7 +479,7 @@ class _VersionsPageState extends State<VersionsPage> {
   Color? _rowBg(AppTokens t, int v) {
     if (!_picked.contains(v)) return Colors.transparent;
     if (!_comparing) return t.primarySoft;
-    return v == _base ? t.dangerSoft : t.successSoft;
+    return v == _base ? t.dangerSoft : t.accent1Soft;
   }
 
   /// 对比模式下基线行红 −、目标行绿 + 的小标记。
@@ -491,7 +491,7 @@ class _VersionsPageState extends State<VersionsPage> {
       height: 14,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: isBase ? t.danger : t.success,
+        color: isBase ? t.danger : t.accent1,
         borderRadius: BorderRadius.circular(3),
       ),
       child: Text(
@@ -607,12 +607,12 @@ class _VersionsPageState extends State<VersionsPage> {
                 final r = rows[i];
                 final bg = switch (r.kind) {
                   DiffKind.removed => t.dangerSoft,
-                  DiffKind.added => t.successSoft,
+                  DiffKind.added => t.accent1Soft,
                   DiffKind.context => null,
                 };
                 final bar = switch (r.kind) {
                   DiffKind.removed => t.danger,
-                  DiffKind.added => t.success,
+                  DiffKind.added => t.accent1,
                   DiffKind.context => Colors.transparent,
                 };
                 final sign = switch (r.kind) {
@@ -640,7 +640,7 @@ class _VersionsPageState extends State<VersionsPage> {
                             color: r.kind == DiffKind.removed
                                 ? t.danger
                                 : r.kind == DiffKind.added
-                                    ? t.success
+                                    ? t.accent1
                                     : Colors.transparent,
                           ),
                         ),

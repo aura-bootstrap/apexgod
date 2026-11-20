@@ -161,7 +161,7 @@ class _WindowButtonState extends State<_WindowButton> {
       width: 46,
       height: 44,
       color: dangerHover
-          ? const Color(0xFFE81123)
+          ? t.danger
           : (_hover ? t.primarySoft : Colors.transparent),
       child: Icon(
         widget.icon,

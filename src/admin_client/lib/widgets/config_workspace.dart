@@ -24,7 +24,7 @@ class ConfigWorkspaceSection {
     this.navTitle,
     required this.caption,
     required this.icon,
-    this.accent = AppAccent.primary,
+    this.accent = AppAccent.slot0,
     required this.child,
     this.action,
     this.navSection = '',
