@@ -9,13 +9,13 @@ import '../work_mode.dart';
 
 Color _centerColor(AppTokens t, DepsCenter center) => switch (center) {
       DepsCenter.resource => t.info,
-      DepsCenter.model => t.violet,
+      DepsCenter.model => t.info,
       DepsCenter.license => t.primary,
     };
 
 Color _centerSoft(AppTokens t, DepsCenter center) => switch (center) {
       DepsCenter.resource => t.infoSoft,
-      DepsCenter.model => t.violetSoft,
+      DepsCenter.model => t.infoSoft,
       DepsCenter.license => t.primarySoft,
     };
 
