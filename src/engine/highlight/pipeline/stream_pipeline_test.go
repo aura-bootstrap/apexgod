@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +32,9 @@ type fakeStreamingTranscriber struct {
 	onEmit       func(episodeNumber, commitIndex int)
 	emitted      int
 	calls        []int
+	optionsByEp  map[int]transcript.StreamOptions
+	active       int
+	maxActive    int
 }
 
 func (f *fakeStreamingTranscriber) Identity() string { return f.identity }
@@ -37,9 +42,22 @@ func (f *fakeStreamingTranscriber) Identity() string { return f.identity }
 func (f *fakeStreamingTranscriber) TranscribeStream(ctx context.Context, episode domain.Episode, prepared audio.PreparedAudio, options transcript.StreamOptions, emit func(transcript.StreamCommit) error) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, episode.EpisodeNumber)
+	if f.optionsByEp == nil {
+		f.optionsByEp = map[int]transcript.StreamOptions{}
+	}
+	f.optionsByEp[episode.EpisodeNumber] = options
+	f.active++
+	if f.active > f.maxActive {
+		f.maxActive = f.active
+	}
 	startErr := f.startErrByEp[episode.EpisodeNumber]
 	commits := f.commitsByEp[episode.EpisodeNumber]
 	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.active--
+		f.mu.Unlock()
+	}()
 	if startErr != nil {
 		return startErr
 	}
@@ -68,6 +86,12 @@ func (f *fakeStreamingTranscriber) emittedCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.emitted
+}
+
+func (f *fakeStreamingTranscriber) maxActiveCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.maxActive
 }
 
 func (f *fakeStreamingTranscriber) callCount() int {
@@ -112,6 +136,8 @@ type streamHarnessConfig struct {
 	workers  int
 	duration float64
 	starts   []float64
+	min      int
+	max      int
 }
 
 type streamHarness struct {
@@ -230,6 +256,8 @@ func newStreamHarness(t *testing.T, config streamHarnessConfig) *streamHarness {
 	options := audioTextOptions(t, config.workers)
 	options.AnalysisChain = domain.AnalysisChainAudioTextStreamV1
 	options.Target = config.target
+	options.MinHighlightsPerEpisode = config.min
+	options.MaxHighlightsPerEpisode = config.max
 	options.SourceFolder = h.root
 	options.OutputFolder = h.workDir
 	options.MinHighlightScore = 0.5
@@ -253,9 +281,12 @@ func newStreamHarness(t *testing.T, config streamHarnessConfig) *streamHarness {
 	seed := domain.NewAnalysisSummary(len(h.episodes), h.options.MinHighlightScore, h.options.MinCompletenessScore)
 	seed.Target = config.target
 	h.coordinator, err = NewTargetCoordinator(h.store, TargetCoordinatorOptions{
-		Target:   config.target,
-		Analysis: h.options.Analysis,
-		Summary:  seed,
+		Target:                  config.target,
+		EpisodeCount:            len(h.episodes),
+		MinHighlightsPerEpisode: config.min,
+		MaxHighlightsPerEpisode: config.max,
+		Analysis:                h.options.Analysis,
+		Summary:                 seed,
 		OnSelected: func(ctx context.Context, item catalog.Selected) error {
 			persisted, loadErr := h.store.Load()
 			if loadErr != nil {
@@ -552,18 +583,73 @@ func TestAnalyzeStreamingTargetReachedStopsOnlyAnalysis(t *testing.T) {
 	if persisted.Analysis.State != catalog.StreamStateRunning || len(persisted.Selected) != 1 {
 		t.Fatalf("target stop corrupted the catalog: %+v", persisted.Analysis)
 	}
-	// 达标取消与假转写器之间没有同步点：假转写器瞬间发完全部提交，而
-	// coordinator.Commit 需要真实的目录写入才能触发 OnTargetReached，因此当前
-	// 剧集在本次取消生效前发完多少条提交是不确定的。设计只要求取消 analysisCtx
-	// 且不再开始后续剧集，不要求当前剧集必须在某一具体提交处被截断。
-	if h.transcriber.callCount() > 1 {
-		t.Fatalf("transcription continued into a new episode after target: episodes=%d",
-			h.transcriber.callCount())
+	// 达标前允许后集已完成预取或转写；取消后不得公开后集评分、选片或出片。
+	for _, item := range h.selectedItems() {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("target stop selected a later episode: %+v", item)
+		}
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
-func TestAnalyzeStreamingWaitsForEpisodeReviewsBeforeNextEpisode(t *testing.T) {
+func TestAnalyzeStreamingPrefetchesNextPreparationDuringFirstTranscription(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	secondPrepared := make(chan struct{})
+	var firstOnce, releaseOnce, preparedOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	t.Cleanup(unblock)
+	h.transcriber.onEmit = func(episode, index int) {
+		if episode == 1 && index == 0 {
+			firstOnce.Do(func() { close(firstStarted) })
+			select {
+			case <-releaseFirst:
+			case <-h.analysisCtx.Done():
+			}
+		}
+	}
+	h.preparer.onPrepare = func(_ context.Context, request audio.AudioPrepareRequest) error {
+		if request.EpisodeNumber == 2 {
+			preparedOnce.Do(func() { close(secondPrepared) })
+		}
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := h.run()
+		done <- runErr
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first transcription did not start")
+	}
+	select {
+	case <-secondPrepared:
+	case <-time.After(5 * time.Second):
+		t.Fatal("next preparation did not overlap first transcription")
+	}
+	if calls := h.transcriber.callCount(); calls != 1 {
+		t.Fatalf("next transcription started while first was blocked: calls=%d", calls)
+	}
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pipeline did not finish after releasing transcription")
+	}
+	if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
+		t.Fatalf("concurrent streaming transcribers = %d, want 1", maxActive)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingStartsNextEpisodeBeforePriorReviewDrain(t *testing.T) {
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, workers: 1})
 	h.sequencer.CloseAndWait()
 	release := make(chan struct{})
@@ -571,8 +657,12 @@ func TestAnalyzeStreamingWaitsForEpisodeReviewsBeforeNextEpisode(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	review := AudioTextReviewFunc(h.options, h.deps)
+	var secondReviewCalls atomic.Int32
 	var err error
 	h.sequencer, err = NewReviewSequencer(h.analysisCtx, 1, 8, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		if request.Order.EpisodeNumber == 2 {
+			secondReviewCalls.Add(1)
+		}
 		select {
 		case <-release:
 		case <-ctx.Done():
@@ -612,8 +702,9 @@ func TestAnalyzeStreamingWaitsForEpisodeReviewsBeforeNextEpisode(t *testing.T) {
 	select {
 	case <-secondStarted:
 		startedEarly = true
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(150 * time.Millisecond):
 	}
+	earlyReviews := secondReviewCalls.Load()
 	unblock()
 	select {
 	case err := <-done:
@@ -623,9 +714,148 @@ func TestAnalyzeStreamingWaitsForEpisodeReviewsBeforeNextEpisode(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("review release did not finish analysis")
 	}
-	if startedEarly || h.transcriber.callCount() != 1 || !h.targetFlag.Load() {
-		t.Fatalf("next episode started before prior reviews settled: early=%v calls=%d target=%v", startedEarly, h.transcriber.callCount(), h.targetFlag.Load())
+	if !startedEarly {
+		t.Fatal("next episode did not start before prior reviews settled")
 	}
+	if earlyReviews != 0 || secondReviewCalls.Load() != 0 {
+		t.Fatalf("next episode reviewed before prior target settled: early=%d total=%d", earlyReviews, secondReviewCalls.Load())
+	}
+	if !h.targetFlag.Load() {
+		t.Fatal("first episode target was not reached")
+	}
+	for _, item := range h.selectedItems() {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("next episode selected after prior target: %+v", item)
+		}
+	}
+}
+
+func TestAnalyzeStreamingTargetSuppressesUnpublishedLaterFailure(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, workers: 1})
+	h.transcriber.startErrByEp = map[int]error{2: errors.New("later episode failed before frontier")}
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.TargetReached || outcome.EpisodeFailures != 0 || len(outcome.EpisodeErrors) != 0 {
+		t.Fatalf("later unpublished failure changed target outcome: %+v", outcome)
+	}
+	if h.transcriber.callCount() != 2 {
+		t.Fatalf("later transcription was not prefetched: calls=%d", h.transcriber.callCount())
+	}
+	checkpoint, err := h.store.LoadCheckpoint(streamIdentitySHA256(streamTestIdentity), h.executionSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !checkpoint.Complete || checkpoint.TerminalReason != "eof" || checkpoint.CommittedThroughSec != 150 {
+		t.Fatalf("later checkpoint overrode frontier EOF: %+v", checkpoint)
+	}
+	for _, item := range h.selectedItems() {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("later failed episode produced output: %+v", item)
+		}
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingLaterFatalWaitsForPriorFrontier(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})
+	h.sequencer.CloseAndWait()
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	review := AudioTextReviewFunc(h.options, h.deps)
+	var err error
+	h.sequencer, err = NewReviewSequencer(h.analysisCtx, 1, 8, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return domain.CandidateEvaluation{}, nil
+		}
+		return review(ctx, request)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.sequencer.CloseAndWait)
+	h.transcriber.startErrByEp = map[int]error{2: transcript.ErrStreamingBackendUnavailable}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := h.run()
+		done <- runErr
+	}()
+	deadline := time.After(5 * time.Second)
+	for h.transcriber.callCount() < 2 {
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-deadline:
+			t.Fatal("later fatal was not computed while prior review was blocked")
+		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("later fatal bypassed prior frontier: %v", err)
+	default:
+	}
+	unblock()
+	select {
+	case err := <-done:
+		if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+			t.Fatalf("later fatal error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("later fatal did not return after prior frontier settled")
+	}
+	selected := h.selectedItems()
+	if len(selected) != 4 {
+		t.Fatalf("prior frontier results were lost: %+v", selected)
+	}
+	for _, item := range selected {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("fatal later episode produced output: %+v", item)
+		}
+	}
+	if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
+		t.Fatalf("concurrent streaming transcribers = %d, want 1", maxActive)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingRawTopUpStopsBeforeLaterReview(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, min: 1, workers: 2})
+	h.sequencer.CloseAndWait()
+	review := AudioTextReviewFunc(h.options, h.deps)
+	var laterReviews atomic.Int32
+	var err error
+	h.sequencer, err = NewReviewSequencer(h.analysisCtx, 2, 8, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		if request.Order.EpisodeNumber == 2 {
+			laterReviews.Add(1)
+		}
+		if request.Order.EpisodeNumber == 1 {
+			return domain.CandidateEvaluation{}, nil
+		}
+		return review(ctx, request)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.sequencer.CloseAndWait)
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.TargetReached || laterReviews.Load() != 0 {
+		t.Fatalf("later review ran before raw TopUp target stop: %+v reviews=%d", outcome, laterReviews.Load())
+	}
+	selected := h.selectedItems()
+	if len(selected) != 1 || selected[0].EpisodeNumber != 1 || !selected[0].CandidateFallback {
+		t.Fatalf("raw TopUp selection mismatch: %+v", selected)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
 }
 
 func TestAnalyzeStreamingUserCancelUnwindsCleanly(t *testing.T) {
@@ -839,6 +1069,172 @@ func TestAnalyzeStreamingScorerUnavailableReportsPreparationFailure(t *testing.T
 		t.Fatal("ai_unavailable started media or transcription work")
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingConcurrentScheduleMatchesSerialOracle(t *testing.T) {
+	for episodeCount := 1; episodeCount <= 5; episodeCount++ {
+		for candidateCount := 0; candidateCount <= 5; candidateCount++ {
+			t.Run(fmt.Sprintf("episodes_%d_candidates_%d", episodeCount, candidateCount), func(t *testing.T) {
+				baseline := runtime.NumGoroutine()
+				starts := []float64{}
+				if candidateCount > 0 {
+					starts = longStreamStarts(candidateCount)
+				}
+				duration := math.Max(150, float64(candidateCount)*40+30)
+				workers := 1 + (episodeCount+candidateCount)%4
+				h := newStreamHarness(t, streamHarnessConfig{
+					episodes: episodeCount, workers: workers, duration: duration, starts: starts,
+				})
+				random := rand.New(rand.NewSource(int64(episodeCount*100 + candidateCount)))
+				prepareDelays := map[int]time.Duration{}
+				reviewDelays := map[CandidateOrder]time.Duration{}
+				for episode := 1; episode <= episodeCount; episode++ {
+					prepareDelays[episode] = time.Duration(random.Intn(800)) * time.Microsecond
+					for candidate := 0; candidate < candidateCount; candidate++ {
+						reviewDelays[CandidateOrder{EpisodeNumber: episode, CandidateIndex: candidate}] = time.Duration(random.Intn(1200)) * time.Microsecond
+					}
+				}
+				h.preparer.onPrepare = func(ctx context.Context, request audio.AudioPrepareRequest) error {
+					select {
+					case <-time.After(prepareDelays[request.EpisodeNumber]):
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				h.transcriber.onEmit = func(episode, index int) {
+					delay := time.Duration((episode*13+index*7+candidateCount)%5) * 150 * time.Microsecond
+					select {
+					case <-time.After(delay):
+					case <-h.analysisCtx.Done():
+					}
+				}
+				h.sequencer.CloseAndWait()
+				review := AudioTextReviewFunc(h.options, h.deps)
+				var requestMu sync.Mutex
+				requests := []ReviewRequest{}
+				var err error
+				h.sequencer, err = NewReviewSequencer(h.analysisCtx, workers, workers*2, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+					requestMu.Lock()
+					requests = append(requests, request)
+					requestMu.Unlock()
+					select {
+					case <-time.After(reviewDelays[request.Order]):
+					case <-ctx.Done():
+						return domain.CandidateEvaluation{}, nil
+					}
+					return review(ctx, request)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(h.sequencer.CloseAndWait)
+
+				outcome, err := h.run()
+				if err != nil {
+					t.Fatal(err)
+				}
+				expectedOrders := []CandidateOrder{}
+				for episode := 1; episode <= episodeCount; episode++ {
+					for candidate := 0; candidate < candidateCount; candidate++ {
+						expectedOrders = append(expectedOrders, CandidateOrder{EpisodeNumber: episode, CandidateIndex: candidate})
+					}
+				}
+				requestMu.Lock()
+				captured := append([]ReviewRequest{}, requests...)
+				requestMu.Unlock()
+				sort.Slice(captured, func(i, j int) bool { return captured[i].sequence < captured[j].sequence })
+				if len(captured) != len(expectedOrders) {
+					t.Fatalf("review count=%d, serial oracle=%d", len(captured), len(expectedOrders))
+				}
+				for index, expected := range expectedOrders {
+					request := captured[index]
+					if request.sequence != uint64(index) || request.Order != expected {
+						t.Fatalf("review order changed at %d: sequence=%d order=%+v want=%+v", index, request.sequence, request.Order, expected)
+					}
+					if request.Episode.EpisodeNumber != expected.EpisodeNumber || request.Candidate.Segment.EpisodeNumber != expected.EpisodeNumber ||
+						request.Transcript.Source != streamTestIdentity || request.DurationSec != duration || request.Audio.DurationSec != duration {
+						t.Fatalf("review input changed at %d: %+v", index, request)
+					}
+				}
+				selected := h.selectedItems()
+				if len(selected) != len(expectedOrders) {
+					t.Fatalf("selected count=%d, serial oracle=%d", len(selected), len(expectedOrders))
+				}
+				for index, expected := range expectedOrders {
+					item := selected[index]
+					wantStart := float64(expected.CandidateIndex*40 + 5)
+					if item.Seq != index+1 || item.EpisodeNumber != expected.EpisodeNumber || item.StartSec != wantStart || item.EndSec != wantStart+10 {
+						t.Fatalf("selection differs from serial oracle at %d: %+v", index, item)
+					}
+				}
+				if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != episodeCount ||
+					outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 {
+					t.Fatalf("outcome differs from serial oracle: %+v", outcome)
+				}
+				summary := h.coordinator.Summary(true)
+				if summary.Candidates != len(expectedOrders) || summary.AcceptedEvents != len(expectedOrders) ||
+					summary.SelectedEvents != len(expectedOrders) || len(summary.CandidateAudits) != len(expectedOrders) {
+					t.Fatalf("summary differs from serial oracle: %+v", summary)
+				}
+				for episode := 1; episode <= episodeCount; episode++ {
+					if got := h.transcriber.optionsByEp[episode]; got != h.options.Stream {
+						t.Fatalf("episode %d stream options changed: %+v want %+v", episode, got, h.options.Stream)
+					}
+				}
+				if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
+					t.Fatalf("concurrent streaming transcribers=%d, want 1", maxActive)
+				}
+				assertNoStreamGoroutineLeak(t, baseline)
+			})
+		}
+	}
+}
+
+func TestAnalyzeStreamingEpisodeLimitsKeepSerialOrder(t *testing.T) {
+	t.Run("每集上限", func(t *testing.T) {
+		h := newStreamHarness(t, streamHarnessConfig{episodes: 3, max: 1, workers: 4})
+		if _, err := h.run(); err != nil {
+			t.Fatal(err)
+		}
+		selected := h.selectedItems()
+		if len(selected) != 3 {
+			t.Fatalf("max per episode selected=%d, want 3", len(selected))
+		}
+		for index, item := range selected {
+			if item.EpisodeNumber != index+1 || item.StartSec != 5 {
+				t.Fatalf("max per episode order changed: %+v", selected)
+			}
+		}
+	})
+	t.Run("全局目标为后集保留保底", func(t *testing.T) {
+		h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 2, min: 1, workers: 4})
+		outcome, err := h.run()
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected := h.selectedItems()
+		if !outcome.TargetReached || len(selected) != 2 || selected[0].EpisodeNumber != 1 || selected[1].EpisodeNumber != 2 {
+			t.Fatalf("target reservation changed: outcome=%+v selected=%+v", outcome, selected)
+		}
+	})
+	t.Run("关闭评分选择仍按集直裁", func(t *testing.T) {
+		h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 3, workers: 4})
+		h.options.ScoringSelectionDisabled = true
+		outcome, err := h.run()
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected := h.selectedItems()
+		if !outcome.TargetReached || len(selected) != 3 || len(h.scorer.orderedRequests()) != 0 {
+			t.Fatalf("disabled selection changed: outcome=%+v selected=%+v", outcome, selected)
+		}
+		for _, item := range selected {
+			if item.EpisodeNumber != 1 || !item.CandidateFallback {
+				t.Fatalf("later direct cut bypassed target: %+v", selected)
+			}
+		}
+	})
 }
 
 func TestAnalyzeStreamingRejectsInvalidRoutes(t *testing.T) {

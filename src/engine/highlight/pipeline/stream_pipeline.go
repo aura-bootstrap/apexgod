@@ -180,13 +180,75 @@ func AnalyzeStreaming(
 	}()
 
 	runner := &streamEpisodeRunner{
-		taskCtx: taskCtx, analysisCtx: analysisCtx, analysisCancel: analysisCancel,
+		taskCtx: taskCtx, analysisCtx: analysisCtx,
 		targetFlag: targetFlag, options: options, dependencies: dependencies,
-		preparer: preparer, configurable: configurable, store: store,
-		executionSHA256: executionSHA256, sequencer: sequencer,
-		progress: progress, outcome: &outcome,
+		preparer: preparer, configurable: configurable,
+		executionSHA256: executionSHA256, progress: progress,
 	}
 	total := len(episodes)
+	preparedEpisodes := make(chan streamPreparedEpisode, 1)
+	states := make(chan *streamEpisodeState, 1)
+	var pipelineWait sync.WaitGroup
+	pipelineWait.Add(2)
+	go func() {
+		defer pipelineWait.Done()
+		defer close(preparedEpisodes)
+		for index, currentEpisode := range episodes {
+			basePercent := 0
+			if total > 0 {
+				basePercent = index * 90 / total
+			}
+			episodeDir := filepath.Join(task.Dir(), fmt.Sprintf("E%03d", currentEpisode.EpisodeNumber))
+			prepared := runner.prepareEpisode(currentEpisode, episodeDir, basePercent)
+			prepared.initialFrontier = index == 0
+			select {
+			case preparedEpisodes <- prepared:
+			case <-analysisCtx.Done():
+				return
+			case <-taskCtx.Done():
+				return
+			}
+			if prepared.result != nil && prepared.result.status == streamEpisodeFatal {
+				return
+			}
+		}
+	}()
+	go func() {
+		defer pipelineWait.Done()
+		defer close(states)
+		for prepared := range preparedEpisodes {
+			episodeCtx, cancel := context.WithCancel(analysisCtx)
+			state := &streamEpisodeState{
+				streamPreparedEpisode: prepared, events: make(chan streamReviewEvent, 8),
+				done: make(chan struct{}), cancel: cancel,
+			}
+			state.frontier.Store(prepared.initialFrontier)
+			select {
+			case states <- state:
+			case <-analysisCtx.Done():
+				cancel()
+				return
+			case <-taskCtx.Done():
+				cancel()
+				return
+			}
+			if prepared.result != nil {
+				state.result = *prepared.result
+			} else {
+				state.result = runner.transcribeEpisode(episodeCtx, state)
+			}
+			close(state.events)
+			close(state.done)
+			cancel()
+			if state.result.status == streamEpisodeFatal || state.result.status == streamEpisodeStopped {
+				return
+			}
+		}
+	}()
+	defer pipelineWait.Wait()
+
+	var submitted uint64
+episodeLoop:
 	for index, currentEpisode := range episodes {
 		if err := analysisCtx.Err(); err != nil {
 			outcome.UnprocessedEpisodes = total - index
@@ -204,13 +266,82 @@ func AnalyzeStreaming(
 			basePercent = index * 90 / total
 		}
 		progress.report(StagePrepare, fmt.Sprintf("正在准备第 %d 集", currentEpisode.EpisodeNumber), basePercent)
-		episodeDir := filepath.Join(task.Dir(), fmt.Sprintf("E%03d", currentEpisode.EpisodeNumber))
-		if err := os.MkdirAll(episodeDir, 0o700); err != nil {
-			analysisCancel()
+		var state *streamEpisodeState
+		select {
+		case state = <-states:
+		case <-analysisCtx.Done():
 			outcome.UnprocessedEpisodes = total - index
-			return outcome, err
+			loopStopped = true
+			break episodeLoop
+		case <-taskCtx.Done():
+			outcome.UnprocessedEpisodes = total - index
+			loopStopped = true
+			break episodeLoop
 		}
-		result := runner.run(currentEpisode, episodeDir, basePercent)
+		if state == nil {
+			outcome.UnprocessedEpisodes = total - index
+			loopStopped = true
+			break
+		}
+		state.frontier.Store(true)
+
+		var submitErr error
+	consumeEvents:
+		for {
+			select {
+			case event, ok := <-state.events:
+				if !ok {
+					break consumeEvents
+				}
+				request := event.request
+				candidateIndex := request.Order.CandidateIndex + 1
+				if options.ScoringSelectionDisabled {
+					state.candidates = append(state.candidates, request.Candidate.Segment)
+					progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 直裁待出片", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
+					if event.acknowledged != nil {
+						close(event.acknowledged)
+					}
+					continue
+				}
+				if _, err := sequencer.Submit(analysisCtx, request); err != nil {
+					submitErr = err
+					state.cancel()
+					break consumeEvents
+				}
+				submitted++
+				state.candidates = append(state.candidates, request.Candidate.Segment)
+				progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
+				if event.acknowledged != nil {
+					close(event.acknowledged)
+				}
+			case <-analysisCtx.Done():
+				state.cancel()
+				break consumeEvents
+			case <-taskCtx.Done():
+				state.cancel()
+				break consumeEvents
+			}
+		}
+		<-state.done
+		result := state.result
+		if submitErr != nil {
+			if runner.isContextStop(submitErr) {
+				result.status = streamEpisodeStopped
+				result.err = nil
+			} else {
+				result.status = streamEpisodeFailed
+				result.err = sanitizeStreamEpisodeError(submitErr)
+			}
+		}
+		outcome.Warnings = append(outcome.Warnings, result.warnings...)
+		if result.throughValid {
+			outcome.CommittedThroughSec = result.through
+		}
+		if result.checkpoint != nil {
+			if saveErr := store.SaveCheckpoint(result.checkpoint.checkpoint); saveErr != nil {
+				outcome.Warnings = append(outcome.Warnings, result.checkpoint.warning)
+			}
+		}
 		switch result.status {
 		case streamEpisodeProcessed:
 			outcome.ProcessedEpisodes++
@@ -233,14 +364,14 @@ func AnalyzeStreaming(
 		if result.status == streamEpisodeProcessed && !loopStopped {
 			if options.ScoringSelectionDisabled {
 				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
-					if _, admitErr := coordinator.AdmitAllCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); admitErr != nil {
+					if _, admitErr := coordinator.AdmitAllCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); admitErr != nil {
 						analysisCancel()
 						outcome.UnprocessedEpisodes = total - index
 						return outcome, admitErr
 					}
 				}
 			} else {
-				for drained.Load() < runner.submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				for drained.Load() < submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
 					select {
 					case <-drainProgress:
 					case <-analysisCtx.Done():
@@ -248,7 +379,7 @@ func AnalyzeStreaming(
 					}
 				}
 				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
-					if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, runner.candidates); topErr != nil {
+					if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); topErr != nil {
 						analysisCancel()
 						outcome.UnprocessedEpisodes = total - index
 						return outcome, topErr
@@ -298,36 +429,69 @@ const (
 	streamEpisodeFatal
 )
 
+type streamCheckpointIntent struct {
+	checkpoint catalog.StreamCheckpoint
+	warning    string
+}
+
 type streamEpisodeResult struct {
-	status  streamEpisodeStatus
-	through float64
-	err     error
+	status       streamEpisodeStatus
+	through      float64
+	throughValid bool
+	err          error
+	warnings     []string
+	checkpoint   *streamCheckpointIntent
+}
+
+type streamPreparedEpisode struct {
+	episode         domain.Episode
+	episodeDir      string
+	basePercent     int
+	initialFrontier bool
+	prepared        audio.PreparedAudio
+	episodeAudio    audio.AudioAnalysis
+	duration        float64
+	result          *streamEpisodeResult
+}
+
+type streamReviewEvent struct {
+	request      ReviewRequest
+	acknowledged chan struct{}
+}
+
+type streamEpisodeState struct {
+	streamPreparedEpisode
+	events     chan streamReviewEvent
+	done       chan struct{}
+	cancel     context.CancelFunc
+	frontier   atomic.Bool
+	result     streamEpisodeResult
+	candidates []domain.CandidateSegment
 }
 
 type streamEpisodeRunner struct {
 	taskCtx         context.Context
 	analysisCtx     context.Context
-	analysisCancel  context.CancelFunc
 	targetFlag      *atomic.Bool
 	options         Options
 	dependencies    Dependencies
 	preparer        audio.AudioPreparer
 	configurable    audio.ConfigurableAnalyzer
-	store           *catalog.StreamStore
 	executionSHA256 string
-	sequencer       *ReviewSequencer
-	submitted       uint64
-	candidates      []domain.CandidateSegment
 	progress        *progressTracker
-	outcome         *StreamOutcome
 }
 
-func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir string, basePercent int) streamEpisodeResult {
-	fail := func(err error) streamEpisodeResult {
-		return streamEpisodeResult{status: streamEpisodeFailed, err: err}
+func (r *streamEpisodeRunner) prepareEpisode(currentEpisode domain.Episode, episodeDir string, basePercent int) streamPreparedEpisode {
+	preparedEpisode := streamPreparedEpisode{episode: currentEpisode, episodeDir: episodeDir, basePercent: basePercent}
+	fail := func(err error) streamPreparedEpisode {
+		preparedEpisode.result = &streamEpisodeResult{status: streamEpisodeFailed, err: err}
+		return preparedEpisode
 	}
 	episodeNumber := currentEpisode.EpisodeNumber
-	r.candidates = nil
+	if err := os.MkdirAll(episodeDir, 0o700); err != nil {
+		preparedEpisode.result = &streamEpisodeResult{status: streamEpisodeFatal, err: err}
+		return preparedEpisode
+	}
 	duration, err := r.dependencies.Media.Duration(r.analysisCtx, currentEpisode.VideoPath)
 	if err != nil || !domain.Finite(duration) || duration <= 0 {
 		if err == nil {
@@ -353,6 +517,32 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		math.Abs(episodeAudio.DurationSec-prepared.DurationSec) > audio.DefaultMaxTimelineDriftSec {
 		return fail(audio.WrapPreparationError(episodeNumber, audio.FailureTimeline, audio.ErrTimeline))
 	}
+	preparedEpisode.prepared = prepared
+	preparedEpisode.episodeAudio = episodeAudio
+	preparedEpisode.duration = duration
+	return preparedEpisode
+}
+
+func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *streamEpisodeState) (result streamEpisodeResult) {
+	currentEpisode := state.episode
+	episodeDir := state.episodeDir
+	basePercent := state.basePercent
+	episodeAudio := state.episodeAudio
+	duration := state.duration
+	episodeNumber := currentEpisode.EpisodeNumber
+	warnings := []string{}
+	throughValid := false
+	var lastThrough float64
+	defer func() {
+		result.warnings = append(result.warnings, warnings...)
+		if !result.throughValid && throughValid {
+			result.through = lastThrough
+			result.throughValid = true
+		}
+	}()
+	fail := func(err error) streamEpisodeResult {
+		return streamEpisodeResult{status: streamEpisodeFailed, err: err}
+	}
 	streamer := r.dependencies.StreamingTranscriberFactory(episodeDir)
 	if streamer == nil {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: fmt.Errorf("%w: 第 %d 集流式转写器未配置", ErrStreamingRouteInvalid, episodeNumber)}
@@ -363,26 +553,19 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 	}
 	identitySHA256 := streamIdentitySHA256(identity)
 
-	builder, err := r.newCandidateBuilder(episodeNumber, episodeAudio, identity, duration)
+	builder, err := r.newCandidateBuilder(episodeNumber, episodeAudio, identity, duration, func(diagnostic domain.Diagnostic) {
+		warnings = append(warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
+	})
 	if err != nil {
 		return fail(err)
 	}
 
 	var stableItems []domain.TranscriptItem
-	var lastThrough float64
 	candidateIndex := 0
 	deferVariableReview := r.options.ExportDurationSec == 0 && (r.options.ExportMinDurationSec > 0 || r.options.ExportMaxDurationSec > 0)
 	var pendingReviews []analysis.AudioCandidate
 	submit := func(candidates []analysis.AudioCandidate) error {
 		for _, candidate := range candidates {
-			if r.options.ScoringSelectionDisabled {
-				// Scoring selection is off: keep the candidate window for direct
-				// cutting at episode end, but never submit it for llama review.
-				candidateIndex++
-				r.candidates = append(r.candidates, candidate.Segment)
-				r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 直裁待出片", episodeNumber, candidateIndex), basePercent)
-				continue
-			}
 			reviewAudio := episodeAudio
 			if hasExportDurationPlan(r.options) {
 				reviewAudio = exportCoveredAudio(episodeAudio, lastThrough)
@@ -397,18 +580,28 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 				DurationSec: duration,
 			}
 			candidateIndex++
-			if _, submitErr := r.sequencer.Submit(r.analysisCtx, request); submitErr != nil {
-				return submitErr
+			event := streamReviewEvent{request: request}
+			if state.frontier.Load() {
+				event.acknowledged = make(chan struct{})
 			}
-			r.submitted++
-			r.candidates = append(r.candidates, candidate.Segment)
-			r.progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", episodeNumber, candidateIndex), basePercent)
+			select {
+			case state.events <- event:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if event.acknowledged != nil {
+				select {
+				case <-event.acknowledged:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
 		}
 		return nil
 	}
 	r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中", episodeNumber), basePercent)
 	emit := func(commit transcript.StreamCommit) error {
-		if err := r.analysisCtx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		ready, pushErr := builder.Push(commit)
@@ -417,7 +610,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		}
 		stableItems = append(stableItems, commit.Items...)
 		lastThrough = commit.CommittedThroughSec
-		r.outcome.CommittedThroughSec = lastThrough
+		throughValid = true
 		if deferVariableReview && !commit.Final {
 			pendingReviews = append(pendingReviews, ready...)
 			r.progress.report(StageTranscribe, fmt.Sprintf("第 %d 集流式转写中（已转写 %.1f/%.1f 秒）", episodeNumber, lastThrough, episodeAudio.DurationSec), basePercent)
@@ -431,7 +624,7 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		return submit(ready)
 	}
 
-	streamErr := streamer.TranscribeStream(r.analysisCtx, currentEpisode, prepared, r.options.Stream, emit)
+	streamErr := streamer.TranscribeStream(ctx, currentEpisode, state.prepared, r.options.Stream, emit)
 	if streamErr == nil {
 		tail, flushErr := builder.Flush()
 		if flushErr != nil {
@@ -439,48 +632,49 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		}
 		if deferVariableReview {
 			lastThrough = math.Max(lastThrough, episodeAudio.DurationSec)
-			r.outcome.CommittedThroughSec = lastThrough
+			throughValid = true
 			tail = append(pendingReviews, tail...)
 			pendingReviews = nil
 		}
 		if submitErr := submit(tail); submitErr != nil {
 			if r.isContextStop(submitErr) {
-				r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-				return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+				return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough, throughValid: true,
+					checkpoint: r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)}
 			}
 			return fail(sanitizeStreamEpisodeError(submitErr))
 		}
 		completeThrough := math.Max(lastThrough, episodeAudio.DurationSec)
-		if saveErr := r.store.SaveCheckpoint(catalog.StreamCheckpoint{
-			SourceIdentity: identitySHA256, ExecutionSHA256: r.executionSHA256,
-			CommittedThroughSec: completeThrough, StableItems: stableItems,
-			Complete: true, TerminalReason: "eof",
-		}); saveErr != nil {
-			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：流式检查点保存失败", episodeNumber))
-		}
-		r.outcome.CommittedThroughSec = completeThrough
-		return streamEpisodeResult{status: streamEpisodeProcessed, through: completeThrough}
+		return streamEpisodeResult{status: streamEpisodeProcessed, through: completeThrough, throughValid: true,
+			checkpoint: &streamCheckpointIntent{checkpoint: catalog.StreamCheckpoint{
+				SourceIdentity: identitySHA256, ExecutionSHA256: r.executionSHA256,
+				CommittedThroughSec: completeThrough, StableItems: stableItems,
+				Complete: true, TerminalReason: "eof",
+			}, warning: fmt.Sprintf("第 %d 集：流式检查点保存失败", episodeNumber)}}
 	}
 	if errors.Is(streamErr, transcript.ErrStreamWindowUnstable) {
 		if r.isContextStop(streamErr) {
-			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-			return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+			return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough, throughValid: true,
+				checkpoint: r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)}
 		}
-		transcribed, fallbackErr := r.transcribeEpisodeFallback(r.analysisCtx, currentEpisode, episodeDir, prepared, basePercent)
+		transcribed, fallbackErr := r.transcribeEpisodeFallback(ctx, currentEpisode, episodeDir, state.prepared, basePercent)
 		if fallbackErr != nil {
-			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集流式窗口不稳定且整段转写回退失败", episodeNumber))
-			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-			return fail(errors.Join(transcript.ErrStreamWindowUnstable, fallbackErr))
+			warnings = append(warnings, fmt.Sprintf("第 %d 集流式窗口不稳定且整段转写回退失败", episodeNumber))
+			result := fail(errors.Join(transcript.ErrStreamWindowUnstable, fallbackErr))
+			result.checkpoint = r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+			return result
 		}
 		pendingReviews = nil
-		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source, duration)
+		fallbackBuilder, buildErr := r.newCandidateBuilder(episodeNumber, episodeAudio, transcribed.Source, duration, func(diagnostic domain.Diagnostic) {
+			warnings = append(warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
+		})
 		if buildErr != nil {
-			r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-			return fail(errors.Join(transcript.ErrStreamWindowUnstable, buildErr))
+			result := fail(errors.Join(transcript.ErrStreamWindowUnstable, buildErr))
+			result.checkpoint = r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+			return result
 		}
 		stableItems = transcribed.Items
 		lastThrough = episodeAudio.DurationSec
-		r.outcome.CommittedThroughSec = lastThrough
+		throughValid = true
 		ready, pushErr := fallbackBuilder.Push(transcript.StreamCommit{
 			EpisodeNumber: episodeNumber, Revision: 1, CommittedThroughSec: lastThrough,
 			Items: transcribed.Items, Final: true,
@@ -490,41 +684,38 @@ func (r *streamEpisodeRunner) run(currentEpisode domain.Episode, episodeDir stri
 		}
 		if submitErr := submit(ready); submitErr != nil {
 			if r.isContextStop(submitErr) {
-				r.savePartialCheckpoint(episodeNumber, streamIdentitySHA256(transcribed.Source), lastThrough, stableItems)
-				return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+				return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough, throughValid: true,
+					checkpoint: r.partialCheckpoint(episodeNumber, streamIdentitySHA256(transcribed.Source), lastThrough, stableItems)}
 			}
 			return fail(submitErr)
 		}
-		if saveErr := r.store.SaveCheckpoint(catalog.StreamCheckpoint{
-			SourceIdentity: streamIdentitySHA256(transcribed.Source), ExecutionSHA256: r.executionSHA256,
-			CommittedThroughSec: lastThrough, StableItems: stableItems,
-			Complete: true, TerminalReason: "eof",
-		}); saveErr != nil {
-			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：整段转写回退检查点保存失败", episodeNumber))
-		}
-		return streamEpisodeResult{status: streamEpisodeProcessed, through: lastThrough}
+		return streamEpisodeResult{status: streamEpisodeProcessed, through: lastThrough, throughValid: true,
+			checkpoint: &streamCheckpointIntent{checkpoint: catalog.StreamCheckpoint{
+				SourceIdentity: streamIdentitySHA256(transcribed.Source), ExecutionSHA256: r.executionSHA256,
+				CommittedThroughSec: lastThrough, StableItems: stableItems,
+				Complete: true, TerminalReason: "eof",
+			}, warning: fmt.Sprintf("第 %d 集：整段转写回退检查点保存失败", episodeNumber)}}
 	}
 	if errors.Is(streamErr, transcript.ErrStreamingBackendUnavailable) {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: streamErr}
 	}
 	if r.isContextStop(streamErr) {
-		r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-		return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough}
+		return streamEpisodeResult{status: streamEpisodeStopped, through: lastThrough, throughValid: true,
+			checkpoint: r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)}
 	}
-	r.savePartialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
-	return fail(sanitizeStreamEpisodeError(streamErr))
+	result = fail(sanitizeStreamEpisodeError(streamErr))
+	result.checkpoint = r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
+	return result
 }
 
-func (r *streamEpisodeRunner) newCandidateBuilder(episodeNumber int, episodeAudio audio.AudioAnalysis, source string, mediaDuration float64) (*analysis.IncrementalAudioCandidates, error) {
+func (r *streamEpisodeRunner) newCandidateBuilder(episodeNumber int, episodeAudio audio.AudioAnalysis, source string, mediaDuration float64, diagnostics func(domain.Diagnostic)) (*analysis.IncrementalAudioCandidates, error) {
 	return analysis.NewIncrementalAudioCandidates(analysis.AudioCandidateInput{
 		EpisodeNumber:    episodeNumber,
 		Transcript:       domain.Transcript{Source: source},
 		Audio:            episodeAudio,
 		MediaDurationSec: mediaDuration,
 		Pauses:           episodeAudio.Pauses, Overlaps: episodeAudio.Overlaps, SoundEvents: episodeAudio.SoundEvents,
-		Diagnostics: func(diagnostic domain.Diagnostic) {
-			r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：%s：%s", episodeNumber, diagnostic.Code, diagnostic.Message))
-		},
+		Diagnostics: diagnostics,
 	}, analysis.AudioCandidateOptions{
 		Analysis: r.options.Analysis, MaxCandidatesPerEpisode: r.options.MaxCandidatesPerEpisode,
 		CandidateWorkers: r.options.CandidateWorkers, LocalVisionAvailable: r.options.LocalVisionAvailable,
@@ -564,7 +755,7 @@ func (r *streamEpisodeRunner) isContextStop(err error) bool {
 		r.analysisCtx.Err() != nil || r.taskCtx.Err() != nil
 }
 
-func (r *streamEpisodeRunner) savePartialCheckpoint(episodeNumber int, identitySHA256 string, through float64, stableItems []domain.TranscriptItem) {
+func (r *streamEpisodeRunner) partialCheckpoint(episodeNumber int, identitySHA256 string, through float64, stableItems []domain.TranscriptItem) *streamCheckpointIntent {
 	reason := "error"
 	switch {
 	case r.targetFlag.Load():
@@ -572,14 +763,11 @@ func (r *streamEpisodeRunner) savePartialCheckpoint(episodeNumber int, identityS
 	case r.taskCtx.Err() != nil:
 		reason = "canceled"
 	}
-	err := r.store.SaveCheckpoint(catalog.StreamCheckpoint{
+	return &streamCheckpointIntent{checkpoint: catalog.StreamCheckpoint{
 		SourceIdentity: identitySHA256, ExecutionSHA256: r.executionSHA256,
 		CommittedThroughSec: through, StableItems: stableItems,
 		Complete: false, TerminalReason: reason,
-	})
-	if err != nil {
-		r.outcome.Warnings = append(r.outcome.Warnings, fmt.Sprintf("第 %d 集：流式检查点保存失败", episodeNumber))
-	}
+	}, warning: fmt.Sprintf("第 %d 集：流式检查点保存失败", episodeNumber)}
 }
 
 // streamSourceIdentity resolves the model identity used as transcript source.
