@@ -543,7 +543,7 @@ func TestUnpackAndZeroize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.Master.Assembly.TargetDurationSec != 900 || cp.Clip.Cropping.Mode != "full" {
+	if cp.Master.Assembly.TargetDurationSec != 900 || cp.Master.Cropping.Mode != "full" {
 		t.Fatalf("解包内容错: %+v", cp)
 	}
 	if cp.Dedup.TemporalProcessing.InterpolationProbability != 0.6 || cp.Dedup.TemporalProcessing.InterpolationMode != "linear" {
@@ -572,7 +572,7 @@ func TestUnpackAndZeroize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("动态/旧字段不应被协议层拒绝: %v", err)
 	}
-	if dynamicCP.Master.Assembly.TargetDurationSec != 1234 || dynamicCP.Clip.Cropping.Mode != "full" {
+	if dynamicCP.Master.Assembly.TargetDurationSec != 1234 || dynamicCP.Master.Cropping.Mode != "full" {
 		t.Fatalf("已知字段应覆盖、缺失字段应保留默认值: %+v", dynamicCP)
 	}
 	for _, invalid := range []any{[]any{"not-object"}, nil} {

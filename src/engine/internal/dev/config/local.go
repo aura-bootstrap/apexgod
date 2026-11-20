@@ -26,7 +26,7 @@ var localShape = map[string]any{
 	"master_file":          nil,
 	"out_name":             nil,
 	"versions_per_process": nil,
-	"clip": map[string]any{
+	"master": map[string]any{
 		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
@@ -45,7 +45,7 @@ var devHighlightShape = map[string]any{
 	"version": nil, "local": nil, "export": nil,
 	"quality": nil, "window": nil, "stream": nil, "local_audio": nil,
 	"secret_revision": nil,
-	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
+	"analysis_chain":  nil, "audio_feature_schema": nil, "prompt_version": nil,
 	"model_execution": nil, "score_route": nil, "center_execution": nil,
 }
 
@@ -58,13 +58,13 @@ type localProjection struct {
 	MasterFile         string   `json:"master_file"`
 	OutName            string   `json:"out_name"`
 	VersionsPerProcess int      `json:"versions_per_process"`
-	Clip               struct {
+	Master             struct {
 		Bookends BookendsCfg `json:"bookends"`
 		Cropping struct {
 			Mode              string `json:"mode"`
 			WindowDurationSec RangeF `json:"window_duration_sec"`
 		} `json:"cropping"`
-	} `json:"clip"`
+	} `json:"master"`
 	Overlay OverlayCfg `json:"overlay"`
 	Env     EnvCfg     `json:"env"`
 	// Highlight 是可选高光执行档原始 JSON,由 dev/highlight 管理器严格解码与改写。
@@ -73,9 +73,9 @@ type localProjection struct {
 
 func makeLocalProjection(c *Config) localProjection {
 	p := localProjection{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Overlay: c.Overlay, Env: c.Env}
-	p.Clip.Bookends = c.Clip.Bookends
-	p.Clip.Cropping.Mode = c.Clip.Cropping.Mode
-	p.Clip.Cropping.WindowDurationSec = c.Clip.Cropping.WindowDurationSec
+	p.Master.Bookends = c.Master.Bookends
+	p.Master.Cropping.Mode = c.Master.Cropping.Mode
+	p.Master.Cropping.WindowDurationSec = c.Master.Cropping.WindowDurationSec
 	p.Highlight = c.Highlight
 	return p
 }
@@ -109,6 +109,10 @@ func DecodeLocal(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	data, _, err = MigrateLegacyClipJSON(data)
+	if err != nil {
+		return nil, err
+	}
 	data, err = normalizeOptionalFeatures(data)
 	if err != nil {
 		return nil, err
@@ -128,9 +132,9 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Project, c.SrcDir, c.OutDir = p.Project, p.SrcDir, p.OutDir
 	c.EpisodeRegex, c.EpisodeFiles = p.EpisodeRegex, p.EpisodeFiles
 	c.MasterFile, c.OutName, c.VersionsPerProcess = p.MasterFile, p.OutName, p.VersionsPerProcess
-	c.Clip.Bookends = p.Clip.Bookends
-	c.Clip.Cropping.Mode = p.Clip.Cropping.Mode
-	c.Clip.Cropping.WindowDurationSec = p.Clip.Cropping.WindowDurationSec
+	c.Master.Bookends = p.Master.Bookends
+	c.Master.Cropping.Mode = p.Master.Cropping.Mode
+	c.Master.Cropping.WindowDurationSec = p.Master.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
 	c.Env = p.Env
 	c.Highlight = p.Highlight

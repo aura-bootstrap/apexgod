@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/shared/fusion"
+	"fengshen-slicer/engine/internal/user/config"
 )
 
 func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {
@@ -48,8 +48,8 @@ func TestPrepareFinishingDisabledAndMissingFiles(t *testing.T) {
 	if err != nil || got != ctx {
 		t.Fatalf("disabled: %v", err)
 	}
-	cfg.Clip.Bookends.IntroEnabled = true
-	cfg.Clip.Bookends.IntroPath = filepath.Join(t.TempDir(), "missing.mp4")
+	cfg.Master.Bookends.IntroEnabled = true
+	cfg.Master.Bookends.IntroPath = filepath.Join(t.TempDir(), "missing.mp4")
 	if _, err := PrepareFinishing(ctx, cfg); err == nil {
 		t.Fatal("missing intro accepted")
 	}
@@ -66,8 +66,8 @@ func TestFinishRejectsSourceOutputCollisionBeforeOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.Clip.Bookends.IntroEnabled = true
-	cfg.Clip.Bookends.IntroPath = path
+	cfg.Master.Bookends.IntroEnabled = true
+	cfg.Master.Bookends.IntroPath = path
 	_, err := prepareFinishPlan(context.Background(), nil, cfg, 1, "master.mp4", path)
 	if err == nil || !IsFinishingError(err) || !strings.Contains(err.Error(), "相同") {
 		t.Fatalf("collision: %v", err)

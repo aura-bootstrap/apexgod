@@ -1,7 +1,7 @@
 // 镜像守护:开发版执行链与用户版在「合并语义 + 归零保留集 + 域字段表」上同构。
 // 刻意不对称(不得当成漂移去"修"):
 //   - 默认值按渠道分化:2026-11-17 起开发版出厂默认按「用户版 UI 可见集」划分,
-//     秘方域(master/dedup/encoding/spec/concurrency 与 clip 非 UI 子字段)全零,
+//     秘方域(master 非 UI 子字段/dedup/encoding/spec/concurrency)全零,
 //     完整配方只存测试夹具 configfixture;用户版出厂仍是服务端下发前的保守默认
 //     (full/音色关),两侧默认值不可互比,本守护只比语义与字段表;
 //   - highlight 域为用户版独有;
@@ -13,6 +13,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"sort"
 	"testing"
@@ -21,7 +22,7 @@ import (
 )
 
 // coreFields 是两渠道必须同构的秘方/可见域(highlight 为用户版独有,刻意排除)。
-var coreFields = []string{"Master", "Clip", "Dedup", "Overlay", "Encoding", "Spec", "Concurrency"}
+var coreFields = []string{"Master", "Dedup", "Overlay", "Encoding", "Spec", "Concurrency"}
 
 // localFields 是归零后仍保留的本地可见域。Env 因 ffmpeg_url 不对称,单列不入镜像。
 var localFields = []string{"Project", "SrcDir", "OutDir", "EpisodeRegex", "EpisodeFiles", "MasterFile", "OutName", "VersionsPerProcess"}
@@ -147,6 +148,20 @@ func sameInputs(t *testing.T) (*Config, *userconfig.Config, *CoreProfile, *userc
 	return devLocal, userLocal, devCore, userCore
 }
 
+func TestLegacyClipJSONMigrationMirrorUser(t *testing.T) {
+	for _, input := range []string{
+		`{"clip":{"cropping":{"mode":"shuffle","window_duration_sec":{"min":0,"max":37.5}},"bookends":{"intro_enabled":false},"future":[1,false]}}`,
+		`{"master":{"cropping":{"mode":"full"}},"clip":{"cropping":{"mode":"shuffle"}}}`,
+		`{"master":{"assembly":{"target_duration_sec":900}}}`,
+	} {
+		devRaw, devChanged, devErr := MigrateLegacyClipJSON([]byte(input))
+		userRaw, userChanged, userErr := userconfig.MigrateLegacyClipJSON([]byte(input))
+		if devChanged != userChanged || fmt.Sprint(devErr) != fmt.Sprint(userErr) || string(devRaw) != string(userRaw) {
+			t.Fatalf("迁移镜像漂移: dev=(%s,%v,%v) user=(%s,%v,%v)", devRaw, devChanged, devErr, userRaw, userChanged, userErr)
+		}
+	}
+}
+
 func TestSharedDomainSchemaMirrorUser(t *testing.T) {
 	// 只比字段表,不比默认值(默认值按渠道刻意分化);基线同 sameInputs
 	dev, user := Default(), userconfig.Default()
@@ -186,7 +201,7 @@ func TestSharedDomainSchemaMirrorUser(t *testing.T) {
 func TestMergeCoreMirrorUser(t *testing.T) {
 	// 参数库窗口刻意区别于本地默认(600..720),否则"谁胜"不可观测
 	coreWindow := map[string]any{
-		"clip": map[string]any{"cropping": map[string]any{
+		"master": map[string]any{"cropping": map[string]any{
 			"window_duration_sec": map[string]any{"min": 100, "max": 200},
 		}},
 	}
@@ -197,12 +212,12 @@ func TestMergeCoreMirrorUser(t *testing.T) {
 	}{
 		{"本地窗口有效→本地胜", nil, RangeF{600, 720}},
 		{"本地无覆盖(min=0)→参数库胜", map[string]any{
-			"clip": map[string]any{"cropping": map[string]any{
+			"master": map[string]any{"cropping": map[string]any{
 				"window_duration_sec": map[string]any{"min": 0, "max": 0},
 			}},
 		}, RangeF{100, 200}},
 		{"本地非法覆盖(max<min)→参数库胜", map[string]any{
-			"clip": map[string]any{"cropping": map[string]any{
+			"master": map[string]any{"cropping": map[string]any{
 				"window_duration_sec": map[string]any{"min": 500, "max": 400},
 			}},
 		}, RangeF{100, 200}},
@@ -220,8 +235,8 @@ func TestMergeCoreMirrorUser(t *testing.T) {
 			devMerged := MergeCore(devLocal, devCore)
 			userMerged := userconfig.MergeCore(userLocal, userCore)
 			assertDomainsEqual(t, c.name, *devMerged, *userMerged)
-			if devMerged.Clip.Cropping.WindowDurationSec != c.wantWindow {
-				t.Errorf("窗口优先级: got %v, want %v", devMerged.Clip.Cropping.WindowDurationSec, c.wantWindow)
+			if devMerged.Master.Cropping.WindowDurationSec != c.wantWindow {
+				t.Errorf("窗口优先级: got %v, want %v", devMerged.Master.Cropping.WindowDurationSec, c.wantWindow)
 			}
 		})
 	}
@@ -231,20 +246,20 @@ func TestMergeCoreLocalVisibleDomainsWinMirrorUser(t *testing.T) {
 	// 本地可见域全改 + 秘方域改脏:overlay/bookends/mode 恒取本地,秘方域恒取参数库
 	localPatch := map[string]any{
 		"overlay": map[string]any{"template_fusion": map[string]any{"enabled": false}},
-		"clip": map[string]any{
+		"master": map[string]any{
+			"assembly": map[string]any{"target_duration_sec": 111},
 			"bookends": map[string]any{"intro_enabled": true, "intro_path": `W:\片头.mp4`},
 			"cropping": map[string]any{"mode": "window"},
 		},
-		"master":      map[string]any{"assembly": map[string]any{"target_duration_sec": 111}},
 		"concurrency": map[string]any{"task_scheduling": map[string]any{"worker_count": 99}},
 	}
 	corePatch := map[string]any{
 		"overlay": map[string]any{"template_fusion": map[string]any{"enabled": true}},
-		"clip": map[string]any{
+		"master": map[string]any{
+			"assembly": map[string]any{"target_duration_sec": 1234},
 			"bookends": map[string]any{"intro_enabled": false, "intro_path": ""},
 			"cropping": map[string]any{"mode": "full"},
 		},
-		"master":      map[string]any{"assembly": map[string]any{"target_duration_sec": 1234}},
 		"concurrency": map[string]any{"task_scheduling": map[string]any{"worker_count": 4}},
 	}
 	devLocal, userLocal, devCore, userCore := sameInputs(t)
@@ -260,11 +275,11 @@ func TestMergeCoreLocalVisibleDomainsWinMirrorUser(t *testing.T) {
 	if devMerged.Overlay.TemplateFusion.Enabled {
 		t.Error("overlay 须恒取本地(参数库 overlay 被丢弃)")
 	}
-	if !devMerged.Clip.Bookends.IntroEnabled || devMerged.Clip.Bookends.IntroPath != `W:\片头.mp4` {
-		t.Errorf("clip.bookends 须恒取本地: %+v", devMerged.Clip.Bookends)
+	if !devMerged.Master.Bookends.IntroEnabled || devMerged.Master.Bookends.IntroPath != `W:\片头.mp4` {
+		t.Errorf("master.bookends 须恒取本地: %+v", devMerged.Master.Bookends)
 	}
-	if devMerged.Clip.Cropping.Mode != "window" {
-		t.Errorf("clip.cropping.mode 须恒取本地: %q", devMerged.Clip.Cropping.Mode)
+	if devMerged.Master.Cropping.Mode != "window" {
+		t.Errorf("master.cropping.mode 须恒取本地: %q", devMerged.Master.Cropping.Mode)
 	}
 	if devMerged.Master.Assembly.TargetDurationSec != 1234 {
 		t.Errorf("master 秘方域须恒取参数库: %v", devMerged.Master.Assembly.TargetDurationSec)
@@ -280,7 +295,7 @@ func TestZeroizeCoreRetentionMirrorUser(t *testing.T) {
 		"project":  "镜像守护",
 		"out_name": "mirror-{task}.mp4",
 		"out_dir":  `W:\out`,
-		"clip": map[string]any{
+		"master": map[string]any{
 			"bookends": map[string]any{"intro_enabled": true, "intro_path": `W:\片头.mp4`},
 		},
 	}
@@ -309,27 +324,30 @@ func TestZeroizeCoreRetentionMirrorUser(t *testing.T) {
 		}
 	}
 
-	// 保留集:秘方域全零,本地可见域与 clip 三件/overlay/env 仍在
+	// 保留集:秘方域全零,本地可见域与 master 六字段/overlay/env 仍在
 	for _, c := range []struct {
 		name string
 		v    any
 	}{{"dev", *devMerged}, {"user", *userMerged}} {
 		rv := reflect.ValueOf(c.v)
-		for _, f := range []string{"Master", "Dedup", "Encoding", "Spec", "Concurrency"} {
+		for _, f := range []string{"Dedup", "Encoding", "Spec", "Concurrency"} {
 			if !rv.FieldByName(f).IsZero() {
 				t.Errorf("%s: 归零后 %s 应为零值", c.name, f)
 			}
 		}
-		clip := rv.FieldByName("Clip")
+		master := rv.FieldByName("Master")
+		if !master.FieldByName("Assembly").IsZero() || !master.FieldByName("OverlapDetection").IsZero() {
+			t.Errorf("%s: 归零后 master 秘方组应为零值", c.name)
+		}
 		for _, f := range []string{"Transition", "ShuffleAlignShot", "SceneThreshold", "AvoidBadFrames", "BlackMinDur", "BlackPixTh", "FreezeMinDur", "SegBlackBudget"} {
-			if !clip.FieldByName(f).IsZero() {
-				t.Errorf("%s: 归零后 clip.%s 应为零值", c.name, f)
+			if !master.FieldByName(f).IsZero() {
+				t.Errorf("%s: 归零后 master.%s 应为零值", c.name, f)
 			}
 		}
-		cropping := clip.FieldByName("Cropping")
+		cropping := master.FieldByName("Cropping")
 		for _, f := range []string{"MaxHeadTrimSec", "ShuffleSegmentCount", "MicroSegmentCount"} {
 			if !cropping.FieldByName(f).IsZero() {
-				t.Errorf("%s: 归零后 clip.cropping.%s 应为零值", c.name, f)
+				t.Errorf("%s: 归零后 master.cropping.%s 应为零值", c.name, f)
 			}
 		}
 		for _, f := range []string{"Project", "SrcDir", "OutDir", "EpisodeRegex", "EpisodeFiles", "MasterFile", "OutName", "VersionsPerProcess", "Overlay", "Env"} {
@@ -337,11 +355,11 @@ func TestZeroizeCoreRetentionMirrorUser(t *testing.T) {
 				t.Errorf("%s: 归零后本地可见域 %s 不应被抹掉", c.name, f)
 			}
 		}
-		if !clip.FieldByName("Bookends").FieldByName("IntroEnabled").Bool() {
-			t.Errorf("%s: 归零后 clip.bookends 应保留", c.name)
+		if !master.FieldByName("Bookends").FieldByName("IntroEnabled").Bool() {
+			t.Errorf("%s: 归零后 master.bookends 应保留", c.name)
 		}
 		if cropping.FieldByName("Mode").String() == "" {
-			t.Errorf("%s: 归零后 clip.cropping.mode 应保留", c.name)
+			t.Errorf("%s: 归零后 master.cropping.mode 应保留", c.name)
 		}
 	}
 	if devMerged.Project != "镜像守护" || userMerged.Project != "镜像守护" {

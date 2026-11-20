@@ -1550,12 +1550,12 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	}
 
 	cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
-	cfg.Clip.ShuffleAlignShot = true
-	cfg.Clip.SceneThreshold = 0.3
-	cfg.Clip.Transition.Probability = 0 // 走 concat demuxer 既有通路
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
+	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.SceneThreshold = 0.3
+	cfg.Master.Transition.Probability = 0 // 走 concat demuxer 既有通路
 
 	onBoundary := func(v float64) bool {
 		for _, s := range an.Shots {
@@ -1607,10 +1607,10 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	}
 	// 同种子关闭档:demuxer 路径基线(既有 B 帧重排尾刷过读,阶段4 实测每段 +3~5 帧已登记)
 	offCfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
-	offCfg.Clip.Cropping.Mode = "shuffle"
-	offCfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
-	offCfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
-	offCfg.Clip.Transition.Probability = 0
+	offCfg.Master.Cropping.Mode = "shuffle"
+	offCfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+	offCfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
+	offCfg.Master.Transition.Probability = 0
 	off := dedup.GenParams(rand.New(rand.NewSource(int64(seed))), offCfg, masterDur, an.Shots, nil, nil)
 
 	outOn, outOff := render(p, "shotalign_on.mp4"), render(off, "shotalign_off.mp4")
@@ -1680,11 +1680,11 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 
 	mkCfg := func(avoid bool) *config.Config {
 		cfg := config.MergeCore(configfixture.FullConfig(), configfixture.FullCoreProfile())
-		cfg.Clip.Cropping.Mode = "shuffle"
-		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
-		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 18, Max: 18}
-		cfg.Clip.AvoidBadFrames = avoid
-		cfg.Clip.Transition.Probability = 0 // 走 concat demuxer 既有通路
+		cfg.Master.Cropping.Mode = "shuffle"
+		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 18, Max: 18}
+		cfg.Master.AvoidBadFrames = avoid
+		cfg.Master.Transition.Probability = 0 // 走 concat demuxer 既有通路
 		return cfg
 	}
 	onCfg := mkCfg(true)

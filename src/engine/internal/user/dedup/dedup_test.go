@@ -50,7 +50,7 @@ func TestGenParamsAudioTimbreColoring(t *testing.T) {
 
 func TestGenParamsFullMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "full"
+	cfg.Master.Cropping.Mode = "full"
 	rng := rand.New(rand.NewSource(42))
 	p := GenParams(rng, cfg, 981.4, nil, nil, nil)
 	if p.HeadCut != 0 {
@@ -704,7 +704,7 @@ func TestGenParamsAutoBarHeight(t *testing.T) {
 
 func TestGenParamsWindowMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "window"
+	cfg.Master.Cropping.Mode = "window"
 	rng := rand.New(rand.NewSource(7))
 	p := GenParams(rng, cfg, 3900, nil, nil, nil)
 	if p.HeadCut < 0 || p.HeadCut > 3900-600 {
@@ -813,7 +813,7 @@ func TestPHashUniqueness(t *testing.T) {
 
 func TestGenParamsShuffleMode(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.Mode = "shuffle"
 	rng := rand.New(rand.NewSource(3))
 	total := 0.0
 	for i := 0; i < 50; i++ {
@@ -832,8 +832,8 @@ func TestGenParamsShuffleMode(t *testing.T) {
 			total += s.Dur
 		}
 		// 段长按 0.01s 量化,允许 ±0.1s 舍入漂移
-		if total < float64(cfg.Clip.Cropping.WindowDurationSec.Min)-0.1 || total > float64(cfg.Clip.Cropping.WindowDurationSec.Max)+0.1 {
-			t.Fatalf("total %v out of [%v,%v]", total, cfg.Clip.Cropping.WindowDurationSec.Min, cfg.Clip.Cropping.WindowDurationSec.Max)
+		if total < float64(cfg.Master.Cropping.WindowDurationSec.Min)-0.1 || total > float64(cfg.Master.Cropping.WindowDurationSec.Max)+0.1 {
+			t.Fatalf("total %v out of [%v,%v]", total, cfg.Master.Cropping.WindowDurationSec.Min, cfg.Master.Cropping.WindowDurationSec.Max)
 		}
 	}
 }
@@ -842,8 +842,8 @@ func TestGenParamsShuffleMode(t *testing.T) {
 func TestGenParamsMicroCuts(t *testing.T) {
 	newCfg := func(mode string) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Clip.Cropping.Mode = mode
-		cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 4}
+		cfg.Master.Cropping.Mode = mode
+		cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 4}
 		return cfg
 	}
 	// window 保留既有微裁行为,仅统计成功样本校验时长与段间隙。
@@ -892,8 +892,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 
 	// full 即使显式开启微裁也必须忽略。
 	cfg := newCfg("full")
-	cfg.Clip.Cropping.MaxHeadTrimSec = 0
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 2}
+	cfg.Master.Cropping.MaxHeadTrimSec = 0
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 2, Max: 2}
 	for i := 0; i < 20; i++ {
 		if p := GenParams(rand.New(rand.NewSource(int64(100+i))), cfg, 3900, nil, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("zero slack master must abandon micro cut")
@@ -901,8 +901,8 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	}
 	// 放弃路径 2:段均值 <6s(TargetDuration 8 拆 4 段)→ 放弃
 	cfg = newCfg("window")
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 8, Max: 8}
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 8, Max: 8}
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
 	for i := 0; i < 20; i++ {
 		if p := GenParams(rand.New(rand.NewSource(int64(200+i))), cfg, 3900.9, nil, nil, nil); len(p.Segments) != 0 {
 			t.Fatal("avg<6s must abandon micro cut")
@@ -912,7 +912,7 @@ func TestGenParamsMicroCuts(t *testing.T) {
 	// 关闭档 {1,1}:full/window 既不填 Segments 也不填 Transitions,零 rng 消耗
 	for _, mode := range []string{"full", "window"} {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Clip.Cropping.Mode = mode
+		cfg.Master.Cropping.Mode = mode
 		p := GenParams(rand.New(rand.NewSource(7)), cfg, 3900.9, nil, nil, nil)
 		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
 			t.Fatalf("%s disabled micro cut must leave Segments/Transitions nil", mode)
@@ -921,9 +921,9 @@ func TestGenParamsMicroCuts(t *testing.T) {
 
 	// 与转场合并(AC7):window 转场概率 1 时每个微裁交界处都抽到转场
 	cfg = newCfg("window")
-	cfg.Clip.Transition.Probability = 1
-	cfg.Clip.Transition.Kind = "fade"
-	cfg.Clip.Transition.Frames = config.RangeF{Min: 3, Max: 3}
+	cfg.Master.Transition.Probability = 1
+	cfg.Master.Transition.Kind = "fade"
+	cfg.Master.Transition.Frames = config.RangeF{Min: 3, Max: 3}
 	rng := rand.New(rand.NewSource(13))
 	merged := 0
 	for i := 0; i < 200; i++ {
@@ -1413,11 +1413,11 @@ func TestStorePendingAndResume(t *testing.T) {
 func TestGenParamsShotAlign(t *testing.T) {
 	mk := func(align bool) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Clip.Cropping.Mode = "shuffle"
-		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
-		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-		cfg.Clip.ShuffleAlignShot = align
-		cfg.Clip.SceneThreshold = 0.3
+		cfg.Master.Cropping.Mode = "shuffle"
+		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
+		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
+		cfg.Master.ShuffleAlignShot = align
+		cfg.Master.SceneThreshold = 0.3
 		return cfg
 	}
 	// 每 10s 一个镜头边界:avg=50 → segMin=35/segMax=65,吸附后 40/50/60s 合法,70s 回退
@@ -1486,8 +1486,8 @@ func TestGenParamsShotAlign(t *testing.T) {
 func TestGenParamsShotAlignFullRevert(t *testing.T) {
 	mk := func(align bool) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Clip.Cropping.Mode = "shuffle"
-		cfg.Clip.ShuffleAlignShot = align
+		cfg.Master.Cropping.Mode = "shuffle"
+		cfg.Master.ShuffleAlignShot = align
 		return cfg
 	}
 	// 所有边界都在母带时长之外 → 每段必回退
@@ -1511,10 +1511,10 @@ func TestGenParamsShotAlignFullRevert(t *testing.T) {
 // 旧实现按计划 t 扣配额,吸附缩段后配额被吞,生产实测 300~330 档产出 291.6s。
 func TestGenSegmentsWindowAttainment(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 11, Max: 11}
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 300, Max: 330}
-	cfg.Clip.ShuffleAlignShot = true
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 11, Max: 11}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 300, Max: 330}
+	cfg.Master.ShuffleAlignShot = true
 	// 类生产的不规则镜头边界(2~9s 间距)铺满母带
 	brng := rand.New(rand.NewSource(99))
 	var shots []ShotBoundary
@@ -1537,8 +1537,8 @@ func TestGenSegmentsWindowAttainment(t *testing.T) {
 func TestStoreReserveShotAlign(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.ShuffleAlignShot = true
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.ShuffleAlignShot = true
 	s, err := OpenStore(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -1573,10 +1573,10 @@ func TestStoreReserveShotAlign(t *testing.T) {
 func TestGenParamsAvoidBadFrames(t *testing.T) {
 	mk := func(avoid bool) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-		cfg.Clip.Cropping.Mode = "shuffle"
-		cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
-		cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-		cfg.Clip.AvoidBadFrames = avoid
+		cfg.Master.Cropping.Mode = "shuffle"
+		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
+		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
+		cfg.Master.AvoidBadFrames = avoid
 		return cfg
 	}
 	bads := []BadInterval{{Start: 400, End: 600, Kind: "black", Dur: 200}}
@@ -1631,10 +1631,10 @@ func TestGenParamsAvoidBadFrames(t *testing.T) {
 // 13.4 回退:整段可用区都是黑帧时,重抽 8 次仍失败 → 按末次候选出片并逐段记日志,不 panic 不死循环。
 func TestGenParamsAvoidBadFramesFallback(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 60, Max: 60}
-	cfg.Clip.AvoidBadFrames = true
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 60, Max: 60}
+	cfg.Master.AvoidBadFrames = true
 	bads := []BadInterval{{Start: 0, End: 200, Kind: "black", Dur: 200}} // 整母带皆黑
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
@@ -1721,10 +1721,10 @@ func TestShiftOffBlack(t *testing.T) {
 
 func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "full"
-	cfg.Clip.Cropping.MaxHeadTrimSec = 12
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
-	cfg.Clip.Transition.Probability = 1
+	cfg.Master.Cropping.Mode = "full"
+	cfg.Master.Cropping.MaxHeadTrimSec = 12
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
+	cfg.Master.Transition.Probability = 1
 	for seed := int64(0); seed < 100; seed++ {
 		p := GenParams(rand.New(rand.NewSource(seed)), cfg, 3900.9, nil, nil, nil)
 		if len(p.Segments) != 0 || len(p.Transitions) != 0 {
@@ -1734,8 +1734,8 @@ func TestGenParamsFullDoesNotMicroCut(t *testing.T) {
 }
 func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "full"
-	cfg.Clip.Cropping.MaxHeadTrimSec = 12
+	cfg.Master.Cropping.Mode = "full"
+	cfg.Master.Cropping.MaxHeadTrimSec = 12
 	for _, duration := range []float64{0.04, 0.48, 1.04, 981.4} {
 		p := GenParams(rand.New(rand.NewSource(42)), cfg, duration, nil, nil, nil)
 		if p.HeadCut != 0 || p.FullDuration != duration || p.Duration() != duration {
@@ -1749,7 +1749,7 @@ func TestGenParamsFullPreservesFractionalDuration(t *testing.T) {
 
 func TestStoreReserveFullBatch(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "full"
+	cfg.Master.Cropping.Mode = "full"
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1769,10 +1769,10 @@ func TestStoreReserveFullBatch(t *testing.T) {
 // 多母版并发预约时，每个版本必须使用自己的 shots/bads/logf 和 masterDur。
 func TestStoreReserveWithScanIsolatesSources(t *testing.T) {
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 12, Max: 12}
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-	cfg.Clip.ShuffleAlignShot = true
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 12, Max: 12}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
+	cfg.Master.ShuffleAlignShot = true
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -18,7 +18,7 @@ func oldFeatureSnapshot(t *testing.T, value any) []byte {
 	if err = json.Unmarshal(raw, &object); err != nil {
 		t.Fatal(err)
 	}
-	delete(object["clip"].(map[string]any), "bookends")
+	delete(object["master"].(map[string]any), "bookends")
 	delete(object["overlay"].(map[string]any), "template_fusion")
 	raw, err = json.Marshal(object)
 	if err != nil {
@@ -36,8 +36,8 @@ func TestOldConfigAndTaskSnapshotsDefaultMediaFeaturesOff(t *testing.T) {
 	if err := DecodeStrict(raw, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Clip.Bookends != (BookendsCfg{}) {
-		t.Fatalf("old snapshot enables bookends: %+v", snapshot.Clip.Bookends)
+	if snapshot.Master.Bookends != (BookendsCfg{}) {
+		t.Fatalf("old snapshot enables bookends: %+v", snapshot.Master.Bookends)
 	}
 	wantFusion := TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: .5}
 	if snapshot.Overlay.TemplateFusion != wantFusion {
@@ -65,7 +65,7 @@ func TestOldConfigAndTaskSnapshotsDefaultMediaFeaturesOff(t *testing.T) {
 
 func TestMediaFeaturesRoundTripPreservesExplicitZeroDelay(t *testing.T) {
 	cfg := Default()
-	cfg.Clip.Bookends = BookendsCfg{true, `E:\素材\片头.mov`, true, `E:\素材\片尾.mp4`}
+	cfg.Master.Bookends = BookendsCfg{true, `E:\素材\片头.mov`, true, `E:\素材\片尾.mp4`}
 	cfg.Overlay.TemplateFusion = TemplateFusionCfg{true, "mode2", 0, 1}
 	p := filepath.Join(t.TempDir(), "config.json")
 	if err := cfg.Save(p); err != nil {
@@ -75,8 +75,8 @@ func TestMediaFeaturesRoundTripPreservesExplicitZeroDelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Clip.Bookends != cfg.Clip.Bookends || got.Overlay.TemplateFusion != cfg.Overlay.TemplateFusion {
-		t.Fatalf("media settings changed during round trip: %+v / %+v", got.Clip.Bookends, got.Overlay.TemplateFusion)
+	if got.Master.Bookends != cfg.Master.Bookends || got.Overlay.TemplateFusion != cfg.Overlay.TemplateFusion {
+		t.Fatalf("media settings changed during round trip: %+v / %+v", got.Master.Bookends, got.Overlay.TemplateFusion)
 	}
 	if errs := got.Validate(); len(errs) != 0 {
 		t.Fatalf("valid settings rejected: %+v", errs)
@@ -99,7 +99,7 @@ func TestFeatureCompatibilityDoesNotAcceptPartialOrUnknownSettings(t *testing.T)
 			if err := json.Unmarshal(oldFeatureSnapshot(t, Default()), &object); err != nil {
 				t.Fatal(err)
 			}
-			domain := "clip"
+			domain := "master"
 			if tc.group == "template_fusion" {
 				domain = "overlay"
 			}
@@ -133,8 +133,8 @@ func TestMediaFeaturesValidation(t *testing.T) {
 		name, field string
 		edit        func(*Config)
 	}{
-		{"missing intro", "clip.bookends.intro_path", func(c *Config) { c.Clip.Bookends.IntroEnabled = true }},
-		{"blank outro", "clip.bookends.outro_path", func(c *Config) { c.Clip.Bookends.OutroEnabled = true; c.Clip.Bookends.OutroPath = "  " }},
+		{"missing intro", "master.bookends.intro_path", func(c *Config) { c.Master.Bookends.IntroEnabled = true }},
+		{"blank outro", "master.bookends.outro_path", func(c *Config) { c.Master.Bookends.OutroEnabled = true; c.Master.Bookends.OutroPath = "  " }},
 		{"invalid template mode", "overlay.template_fusion.mode", func(c *Config) { c.Overlay.TemplateFusion.Mode = "invalid" }},
 		{"negative delay", "overlay.template_fusion.skip_seconds", func(c *Config) { c.Overlay.TemplateFusion.SkipSeconds = -1 }},
 		{"nan delay", "overlay.template_fusion.skip_seconds", func(c *Config) { c.Overlay.TemplateFusion.SkipSeconds = math.NaN() }},

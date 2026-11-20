@@ -226,7 +226,7 @@ func TestDevLegacyCreateSnapshotGolden(t *testing.T) {
 		t.Fatalf("task_mode stamp: %q present=%v err=%v", mode, present, err)
 	}
 	// 2026-11-19 出厂模板融合关闭;并发属秘方投影外字段,不进入该创建快照。
-	const wantSHA256 = "7bdf819d5e75d1e592b48f2964dbe800289192fa2ae46472c4b895619cd51785"
+	const wantSHA256 = "1995e0118c33473f2f6d6e579f5b1785132515d06c35a250fba166f405b18b0a"
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(first.ParamsJSON))); hash != wantSHA256 {
 		t.Fatalf("legacy snapshot hash = %s; want %s\nsnapshot=%s", hash, wantSHA256, first.ParamsJSON)
 	}

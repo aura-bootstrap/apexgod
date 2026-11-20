@@ -15,7 +15,7 @@ import (
 
 func coreFromConfig(c *config.Config) *config.CoreProfile {
 	return &config.CoreProfile{
-		Master: c.Master, Clip: c.Clip, Dedup: c.Dedup, Overlay: c.Overlay,
+		Master: c.Master, Dedup: c.Dedup, Overlay: c.Overlay,
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
 	}
 }

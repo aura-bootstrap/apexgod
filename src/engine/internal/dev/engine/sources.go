@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/workspace"
 	"fengshen-slicer/engine/internal/dev/autoconc"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/config"
@@ -17,8 +19,6 @@ import (
 	"fengshen-slicer/engine/internal/dev/master"
 	"fengshen-slicer/engine/internal/dev/timbre"
 	"fengshen-slicer/engine/internal/shared/sysinfo"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/workspace"
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。
@@ -278,11 +278,11 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 
 	emit(events, Event{Type: EvStage, Msg: "母带校验"})
 	stageProgress(events, -1)
-	minDur := sourceCfg.Clip.Cropping.MaxHeadTrimSec + 1
-	if sourceCfg.Clip.Cropping.Mode == "window" {
+	minDur := sourceCfg.Master.Cropping.MaxHeadTrimSec + 1
+	if sourceCfg.Master.Cropping.Mode == "window" {
 		// window 校验下限取窗口下限:母带不超窗口上限时 dedup 回退片头微裁(等同 full),
 		// 取 max 会把高光导出的 3–20s 短区间全部拦死。
-		minDur = float64(sourceCfg.Clip.Cropping.WindowDurationSec.Min)
+		minDur = float64(sourceCfg.Master.Cropping.WindowDurationSec.Min)
 	}
 	// raw 由目录/重导出钩子管理，传统校验失败时引擎绝不删除它。
 	if err := ops.validateMaster(ctx, r, prepared.source.Path, minDur); err != nil {
@@ -307,19 +307,19 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 func scanSourceVersion(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config, masterPath string, masterDur float64, ops sourceVersionOperations, events chan<- Event) ([]dedup.ShotBoundary, []dedup.BadInterval) {
 	var shots []dedup.ShotBoundary
 	var bads []dedup.BadInterval
-	if cfg.Clip.Cropping.Mode != "shuffle" || (!cfg.Clip.ShuffleAlignShot && !cfg.Clip.AvoidBadFrames) {
+	if cfg.Master.Cropping.Mode != "shuffle" || (!cfg.Master.ShuffleAlignShot && !cfg.Master.AvoidBadFrames) {
 		return shots, bads
 	}
 	emit(events, Event{Type: EvStage, Msg: "母带扫描"})
 	stageProgress(events, -1)
 	t0 := time.Now()
 	bd := master.BadDetect{
-		Enable:       cfg.Clip.AvoidBadFrames,
-		BlackMinDur:  cfg.Clip.BlackMinDur,
-		BlackPixTh:   cfg.Clip.BlackPixTh,
-		FreezeMinDur: cfg.Clip.FreezeMinDur,
+		Enable:       cfg.Master.AvoidBadFrames,
+		BlackMinDur:  cfg.Master.BlackMinDur,
+		BlackPixTh:   cfg.Master.BlackPixTh,
+		FreezeMinDur: cfg.Master.FreezeMinDur,
 	}
-	analysis, err := ops.analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold, bd)
+	analysis, err := ops.analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd)
 	if err != nil {
 		logEv(events, "母带扫描失败,回退段级乱序: %v", err)
 		return shots, bads
@@ -336,12 +336,12 @@ func scanSourceVersion(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 	}
 	logEv(events, "母带扫描: %d 个镜头边界,黑帧区间 %d 处,静帧区间 %d 处,耗时 %.1fs",
 		len(shots), nBlack, nFreeze, time.Since(t0).Seconds())
-	if cfg.Clip.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
-		need := cfg.Clip.Cropping.WindowDurationSec.Min
+	if cfg.Master.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
+		need := cfg.Master.Cropping.WindowDurationSec.Min
 		if !dedup.AvoidFeasible(masterDur, bads, need) {
-			logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Clip.BlackPixTh)
+			logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Master.BlackPixTh)
 			bd.BlackPixTh = 0.06
-			if rescanned, scanErr := ops.analyze(ctx, r, masterPath, cfg.Clip.SceneThreshold, bd); scanErr != nil {
+			if rescanned, scanErr := ops.analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd); scanErr != nil {
 				logEv(events, "L1 重扫失败,沿用原缺陷清单: %v", scanErr)
 			} else {
 				bads = rescanned.Bads
@@ -349,8 +349,8 @@ func scanSourceVersion(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 		}
 		if !dedup.AvoidFeasible(masterDur, bads, need) {
 			var dropped int
-			bads, dropped = dedup.DropShortBlack(bads, cfg.Clip.BlackMinDur)
-			logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Clip.BlackMinDur)
+			bads, dropped = dedup.DropShortBlack(bads, cfg.Master.BlackMinDur)
+			logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Master.BlackMinDur)
 		}
 		if !dedup.AvoidFeasible(masterDur, bads, need) {
 			logEv(events, "帧缺陷避开降级 L3: 仍凑不出目标时长,已放弃避开")

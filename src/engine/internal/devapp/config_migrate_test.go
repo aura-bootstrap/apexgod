@@ -132,7 +132,7 @@ func TestMigrateLegacyFullSeedsParamsAndWritesProjection(t *testing.T) {
 	if err := json.Unmarshal(disk, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
 		if _, exists := top[secret]; exists {
 			t.Fatalf("投影不得含秘方域 %s: %s", secret, disk)
 		}

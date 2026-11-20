@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-var forbiddenTopKeys = []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"}
+var forbiddenTopKeys = []string{"clip", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"}
 
 // PUT 写一条历史(payload=本地投影,无秘方键);history/{v} 回放保留可见值且秘方清零,
 // 并为旧版本缺失的新显示字段补入出厂默认(对齐管理版当前值)。

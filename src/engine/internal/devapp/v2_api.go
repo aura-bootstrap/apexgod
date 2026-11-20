@@ -139,7 +139,7 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	complete := true
-	for _, domain := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
+	for _, domain := range []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency"} {
 		if _, ok := submitted[domain]; !ok {
 			complete = false
 			break

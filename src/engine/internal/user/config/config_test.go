@@ -45,8 +45,8 @@ func TestDefaultAndLocalProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !local.CoreEmpty() || local.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatal("本地投影应保留 clip.cropping.window_duration_sec 并清空服务端核心字段")
+	if !local.CoreEmpty() || local.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatal("本地投影应保留 master.cropping.window_duration_sec 并清空服务端核心字段")
 	}
 	if !reflect.DeepEqual(local.Overlay, overlay) {
 		t.Fatalf("完整 Overlay 往返丢失字段:\nwant=%+v\ngot=%+v", overlay, local.Overlay)
@@ -193,18 +193,18 @@ func TestDecodeLocalRejectsIncompleteAndExtraShape(t *testing.T) {
 		return raw
 	}
 	cases := map[string][]byte{
-		"empty domains": []byte(`{"project":"","src_dir":"","out_dir":"","episode_regex":"","episode_files":[],"master_file":"","out_name":"","versions_per_process":0,"clip":{},"overlay":{},"env":{"font":"","proxy":"","ffmpeg_url":""}}`),
+		"empty domains": []byte(`{"project":"","src_dir":"","out_dir":"","episode_regex":"","episode_files":[],"master_file":"","out_name":"","versions_per_process":0,"master":{},"overlay":{},"env":{"font":"","proxy":"","ffmpeg_url":""}}`),
 		"missing top": mutate(func(v map[string]any) {
 			delete(v, "project")
 		}),
 		"extra top": mutate(func(v map[string]any) {
 			v["extra"] = true
 		}),
-		"missing clip nested": mutate(func(v map[string]any) {
-			delete(v["clip"].(map[string]any)["cropping"].(map[string]any)["window_duration_sec"].(map[string]any), "max")
+		"missing master nested": mutate(func(v map[string]any) {
+			delete(v["master"].(map[string]any)["cropping"].(map[string]any)["window_duration_sec"].(map[string]any), "max")
 		}),
-		"extra clip nested": mutate(func(v map[string]any) {
-			v["clip"].(map[string]any)["cropping"].(map[string]any)["max_head_trim_sec"] = 1
+		"extra master nested": mutate(func(v map[string]any) {
+			v["master"].(map[string]any)["cropping"].(map[string]any)["max_head_trim_sec"] = 1
 		}),
 		"missing overlay nested": mutate(func(v map[string]any) {
 			delete(v["overlay"].(map[string]any)["title"].(map[string]any), "font_file")
@@ -232,8 +232,8 @@ func TestLoadRejectsIncompatibleSchema(t *testing.T) {
 	dir := t.TempDir()
 	// 含 overlay 的损坏/不完整新 schema:不按旧配置迁移,应硬失败(备份+回退默认)
 	for name, body := range map[string]string{
-		"unknown": `{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{},"params":{}}`,
-		"missing": `{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{}}`,
+		"unknown": `{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{},"params":{}}`,
+		"missing": `{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{}}`,
 	} {
 		p := filepath.Join(dir, name+".json")
 		if err := os.WriteFile(p, []byte(body), 0644); err != nil {
@@ -251,14 +251,14 @@ func TestDefaultLocalMatchesAdminDefaults(t *testing.T) {
 		t.Fatal("本地出厂态应为空核(秘方域留空,运行时由服务器下发)")
 	}
 	// 可见域初始值对齐管理版当前默认值(2026-10-22 拍板)
-	if c.Clip.Cropping.Mode != "shuffle" {
-		t.Fatalf("裁剪模式出厂默认应对齐管理版(shuffle), got=%q", c.Clip.Cropping.Mode)
+	if c.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("裁剪模式出厂默认应对齐管理版(shuffle), got=%q", c.Master.Cropping.Mode)
 	}
-	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatalf("裁剪窗口出厂默认应对齐管理版{600,720}, got=%+v", c.Clip.Cropping.WindowDurationSec)
+	if c.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("裁剪窗口出厂默认应对齐管理版{600,720}, got=%+v", c.Master.Cropping.WindowDurationSec)
 	}
-	if c.Clip.Bookends != (BookendsCfg{}) {
-		t.Fatalf("bookends 出厂应全关空路径(管理版默认即全关): %+v", c.Clip.Bookends)
+	if c.Master.Bookends != (BookendsCfg{}) {
+		t.Fatalf("bookends 出厂应全关空路径(管理版默认即全关): %+v", c.Master.Bookends)
 	}
 	// overlay 出厂态与服务端参数库默认同源(色带/上标题/下滚动开,素材库一致)
 	if !reflect.DeepEqual(c.Overlay, DefaultCoreProfile().Overlay) {
@@ -297,11 +297,11 @@ func TestMigrateLegacyMapsFields(t *testing.T) {
 	if !c.CoreEmpty() {
 		t.Fatal("迁移产物应为空核(不含秘方域)")
 	}
-	if c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Clip.Cropping.WindowDurationSec)
+	if c.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Master.Cropping.WindowDurationSec)
 	}
-	if c.Clip.Cropping.Mode != "shuffle" {
-		t.Fatalf("迁移后裁剪模式应随出厂默认(shuffle,对齐管理版当前默认), got=%q", c.Clip.Cropping.Mode)
+	if c.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("迁移后裁剪模式应随出厂默认(shuffle,对齐管理版当前默认), got=%q", c.Master.Cropping.Mode)
 	}
 	if !c.Overlay.TopBand.Enabled || !c.Overlay.BottomBand.Enabled {
 		t.Fatal("band_enable=true 应迁移为两色带启用")
@@ -326,7 +326,7 @@ func TestMigrateLegacyMapsFields(t *testing.T) {
 	if err := json.Unmarshal(out, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"encode", "master", "dedup", "encoding", "spec", "concurrency", "colors", "texts", "params"} {
+	for _, forbidden := range []string{"encode", "clip", "dedup", "encoding", "spec", "concurrency", "colors", "texts", "params"} {
 		if _, exists := top[forbidden]; exists {
 			t.Fatalf("迁移产物出现禁止顶层键 %s", forbidden)
 		}
@@ -356,7 +356,7 @@ func TestLoadMigratesLegacyAndPersists(t *testing.T) {
 	if !rep.Migrated {
 		t.Fatal("应报告 Migrated=true")
 	}
-	if !c.Overlay.TopBand.Enabled || c.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+	if !c.Overlay.TopBand.Enabled || c.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
 		t.Fatalf("迁移后配置应保留旧值: %+v", c)
 	}
 	// 迁移已落盘:磁盘文件现在是新 schema(含 overlay,无 encode)
@@ -417,7 +417,7 @@ func TestSaveLoadNewSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.CoreEmpty() || got.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) || !reflect.DeepEqual(got.Overlay, want.Overlay) {
+	if !got.CoreEmpty() || got.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) || !reflect.DeepEqual(got.Overlay, want.Overlay) {
 		t.Fatalf("本地投影往返错误: %+v", got)
 	}
 	raw, err := os.ReadFile(p)
@@ -428,7 +428,7 @@ func TestSaveLoadNewSchema(t *testing.T) {
 	if err = json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
+	for _, forbidden := range []string{"clip", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
 		if _, ok := top[forbidden]; ok {
 			t.Fatalf("本地投影出现禁止顶层键 %s", forbidden)
 		}
@@ -454,15 +454,15 @@ func TestMergeCorePrecedence(t *testing.T) {
 	if !reflect.DeepEqual(merged.Overlay, local.Overlay) {
 		t.Fatalf("本地 overlay 不应被服务器改: %+v", merged.Overlay)
 	}
-	if merged.Clip.Cropping.Mode != "shuffle" || merged.Clip.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatalf("出厂 cropping 应取本地(对齐管理版当前默认): mode=%q window=%+v", merged.Clip.Cropping.Mode, merged.Clip.Cropping.WindowDurationSec)
+	if merged.Master.Cropping.Mode != "shuffle" || merged.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
+		t.Fatalf("出厂 cropping 应取本地(对齐管理版当前默认): mode=%q window=%+v", merged.Master.Cropping.Mode, merged.Master.Cropping.WindowDurationSec)
 	}
 	if !reflect.DeepEqual(merged.Dedup, server.Dedup) || !reflect.DeepEqual(merged.Encoding, server.Encoding) ||
 		!reflect.DeepEqual(merged.Spec, server.Spec) || !reflect.DeepEqual(merged.Concurrency, server.Concurrency) {
 		t.Fatal("秘方域应取服务器")
 	}
-	if !reflect.DeepEqual(merged.Clip.Bookends, local.Clip.Bookends) {
-		t.Fatal("clip.bookends 属纯本地域,应取本地")
+	if !reflect.DeepEqual(merged.Master.Bookends, local.Master.Bookends) {
+		t.Fatal("master.bookends 属纯本地域,应取本地")
 	}
 	// MergeCore 产新对象,不污染入参
 	if !local.CoreEmpty() {
@@ -471,21 +471,21 @@ func TestMergeCorePrecedence(t *testing.T) {
 
 	// 旧配置遗留形态:本地窗口 min<=0(无覆盖)仍跟随服务器
 	serverAlt := DefaultCoreProfile()
-	serverAlt.Clip.Cropping.WindowDurationSec = RangeF{500, 800}
+	serverAlt.Master.Cropping.WindowDurationSec = RangeF{500, 800}
 	legacy := DefaultLocal()
-	legacy.Clip.Cropping.WindowDurationSec = RangeF{}
-	if w := MergeCore(legacy, serverAlt).Clip.Cropping.WindowDurationSec; w != (RangeF{500, 800}) {
+	legacy.Master.Cropping.WindowDurationSec = RangeF{}
+	if w := MergeCore(legacy, serverAlt).Master.Cropping.WindowDurationSec; w != (RangeF{500, 800}) {
 		t.Fatalf("本地窗口为空应跟随服务器: %+v", w)
 	}
 
 	// 态② 本地非默认:cropping/window/overlay 本地胜,压过服务器
 	local2 := DefaultLocal()
-	local2.Clip.Cropping.Mode = "shuffle"
-	local2.Clip.Cropping.WindowDurationSec = RangeF{100, 200}
+	local2.Master.Cropping.Mode = "shuffle"
+	local2.Master.Cropping.WindowDurationSec = RangeF{100, 200}
 	local2.Overlay.TopBand.Enabled = true
 	merged2 := MergeCore(local2, server)
-	if merged2.Clip.Cropping.Mode != "shuffle" || merged2.Clip.Cropping.WindowDurationSec != (RangeF{100, 200}) {
-		t.Fatalf("本地非默认 cropping 应压过服务器: mode=%q window=%+v", merged2.Clip.Cropping.Mode, merged2.Clip.Cropping.WindowDurationSec)
+	if merged2.Master.Cropping.Mode != "shuffle" || merged2.Master.Cropping.WindowDurationSec != (RangeF{100, 200}) {
+		t.Fatalf("本地非默认 cropping 应压过服务器: mode=%q window=%+v", merged2.Master.Cropping.Mode, merged2.Master.Cropping.WindowDurationSec)
 	}
 	if !merged2.Overlay.TopBand.Enabled {
 		t.Fatal("本地非默认 overlay 开关应保留")
@@ -504,14 +504,14 @@ func TestMergeCorePrecedence(t *testing.T) {
 	if err = json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
+	for _, forbidden := range []string{"clip", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
 		if _, ok := top[forbidden]; ok {
 			t.Fatalf("合并后落盘不得含秘方顶层键 %s", forbidden)
 		}
 	}
 }
 
-// 界面可见可编辑的两个域(clip/overlay)必须完整落在本地投影里,防「可编辑却不持久化」回归。
+// 界面可见可编辑的 master 六字段与 overlay 必须完整落在本地投影里。
 func TestLocalProjectionContainsVisibleDomains(t *testing.T) {
 	raw, err := MarshalLocal(DefaultLocal())
 	if err != nil {
@@ -521,7 +521,7 @@ func TestLocalProjectionContainsVisibleDomains(t *testing.T) {
 	if err = json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, domain := range []string{"clip", "overlay"} {
+	for _, domain := range []string{"master", "overlay"} {
 		if _, ok := top[domain]; !ok {
 			t.Fatalf("本地投影缺少可见配置域 %q: %s", domain, raw)
 		}
@@ -535,13 +535,13 @@ func TestLocalProjectionContainsVisibleDomains(t *testing.T) {
 			t.Fatalf("overlay 缺少可见子域 %q: %s", sub, raw)
 		}
 	}
-	var clip map[string]json.RawMessage
-	if err = json.Unmarshal(top["clip"], &clip); err != nil {
+	var master map[string]json.RawMessage
+	if err = json.Unmarshal(top["master"], &master); err != nil {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"bookends", "cropping"} {
-		if _, ok := clip[sub]; !ok {
-			t.Fatalf("clip 缺少可见子域 %q: %s", sub, raw)
+		if _, ok := master[sub]; !ok {
+			t.Fatalf("master 缺少可见子域 %q: %s", sub, raw)
 		}
 	}
 }

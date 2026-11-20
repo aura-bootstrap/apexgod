@@ -120,11 +120,11 @@ func TestHighlightTaskRealFFmpegFullWindowShuffleIntegration(t *testing.T) {
 
 func configureRealHighlightIntegrationConfig(cfg *config.Config) {
 	cfg.Master.Assembly.TargetDurationSec = 0
-	cfg.Clip.Cropping.WindowDurationSec = config.RangeF{Min: 2, Max: 3}
-	cfg.Clip.Cropping.MaxHeadTrimSec = 0
-	cfg.Clip.Cropping.ShuffleSegmentCount = config.RangeF{Min: 1, Max: 1}
-	cfg.Clip.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
-	cfg.Clip.Transition.Probability = 0
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 2, Max: 3}
+	cfg.Master.Cropping.MaxHeadTrimSec = 0
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 1, Max: 1}
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
+	cfg.Master.Transition.Probability = 0
 	cfg.Encoding.Encoder.Preset = "ultrafast"
 	cfg.Encoding.Encoder.TimeoutSec = 120
 	cfg.Spec.OutputSpec.MinimumFileSizeMB = 0

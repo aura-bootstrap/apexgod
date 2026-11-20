@@ -45,7 +45,7 @@ func (s *finishSession) selectTemplate(seq int) string {
 type finishSessionKey struct{}
 
 func finishingEnabled(cfg *config.Config) bool {
-	return cfg.Clip.Bookends.IntroEnabled || cfg.Clip.Bookends.OutroEnabled || cfg.Overlay.TemplateFusion.Enabled
+	return cfg.Master.Bookends.IntroEnabled || cfg.Master.Bookends.OutroEnabled || cfg.Overlay.TemplateFusion.Enabled
 }
 
 // Finishing errors require repairing local media or resources. Retrying an
@@ -66,8 +66,8 @@ func ValidateBookendMedia(ctx context.Context, r *ffmpeg.Runner, cfg *config.Con
 		enabled    bool
 		path, name string
 	}{
-		{cfg.Clip.Bookends.IntroEnabled, cfg.Clip.Bookends.IntroPath, "片头"},
-		{cfg.Clip.Bookends.OutroEnabled, cfg.Clip.Bookends.OutroPath, "片尾"},
+		{cfg.Master.Bookends.IntroEnabled, cfg.Master.Bookends.IntroPath, "片头"},
+		{cfg.Master.Bookends.OutroEnabled, cfg.Master.Bookends.OutroPath, "片尾"},
 	} {
 		if item.enabled {
 			if _, err := probeFinishMedia(ctx, r, item.path); err != nil {
@@ -95,8 +95,8 @@ func prepareFinishingAt(ctx context.Context, cfg *config.Config, exeDir string) 
 		enabled    bool
 		path, name string
 	}{
-		{cfg.Clip.Bookends.IntroEnabled, cfg.Clip.Bookends.IntroPath, "片头"},
-		{cfg.Clip.Bookends.OutroEnabled, cfg.Clip.Bookends.OutroPath, "片尾"},
+		{cfg.Master.Bookends.IntroEnabled, cfg.Master.Bookends.IntroPath, "片头"},
+		{cfg.Master.Bookends.OutroEnabled, cfg.Master.Bookends.OutroPath, "片尾"},
 	} {
 		if item.enabled {
 			if err := localMediaFile(item.path); err != nil {
@@ -284,8 +284,8 @@ func prepareFinishPlan(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config
 		path, name string
 		dst        **finishMedia
 	}{
-		{cfg.Clip.Bookends.IntroEnabled, cfg.Clip.Bookends.IntroPath, "片头", &p.intro},
-		{cfg.Clip.Bookends.OutroEnabled, cfg.Clip.Bookends.OutroPath, "片尾", &p.outro},
+		{cfg.Master.Bookends.IntroEnabled, cfg.Master.Bookends.IntroPath, "片头", &p.intro},
+		{cfg.Master.Bookends.OutroEnabled, cfg.Master.Bookends.OutroPath, "片尾", &p.outro},
 	} {
 		if !item.enabled {
 			continue

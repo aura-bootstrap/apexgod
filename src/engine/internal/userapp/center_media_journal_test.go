@@ -549,10 +549,10 @@ func TestCenterMediaJournalAnalysisCollisionRejected(t *testing.T) {
 func mediaJournalQueueConfig() *config.Config {
 	c := config.Default()
 	c.Project, c.SrcDir, c.OutDir = "t", ".", "."
-	c.Clip.Cropping.Mode = "full"
-	c.Clip.Cropping.WindowDurationSec.Min = 300
-	c.Clip.Cropping.WindowDurationSec.Max = 330
-	c.Clip.Bookends = config.BookendsCfg{}
+	c.Master.Cropping.Mode = "full"
+	c.Master.Cropping.WindowDurationSec.Min = 300
+	c.Master.Cropping.WindowDurationSec.Max = 330
+	c.Master.Bookends = config.BookendsCfg{}
 	c.Encoding.Encoder.Codec = "libx264"
 	c.Encoding.AutomaticEncoding.Enabled = false
 	c.Encoding.GPUColorPipeline.Enabled = false

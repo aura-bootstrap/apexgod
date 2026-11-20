@@ -38,7 +38,7 @@ func TestOpenTaskDBIdempotent(t *testing.T) {
 func TestTaskCRUD(t *testing.T) {
 	db := openTestDB(t)
 
-	params := map[string]any{"clip": map[string]any{"mode": "full"}, "workers": 3}
+	params := map[string]any{"master": map[string]any{"cropping": map[string]any{"mode": "full"}}, "workers": 3}
 	pj, _ := json.Marshal(params)
 	files, _ := json.Marshal([]string{`W:\src\第1集.mp4`, `W:\src\第2集.mp4`})
 	id, err := db.CreateTask(&Task{

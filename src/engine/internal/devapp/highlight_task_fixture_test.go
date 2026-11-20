@@ -222,7 +222,7 @@ func newFakeTraditionalRunner() *fakeTraditionalRunner {
 func (r *fakeTraditionalRunner) run(ctx context.Context, cfg *config.Config, _ *ffmpeg.Runner, workDir, batch string, _ engine.Verifier, _ json.RawMessage, events chan<- engine.Event, sources []engine.SourceVersion, options engine.SourceOptions) error {
 	r.mu.Lock()
 	r.invocations = append(r.invocations, fakeTraditionalInvocation{
-		batch: batch, mode: cfg.Clip.Cropping.Mode, sourceCount: len(sources),
+		batch: batch, mode: cfg.Master.Cropping.Mode, sourceCount: len(sources),
 		highlightDomain: append([]byte(nil), cfg.Highlight...),
 	})
 	callIndex := len(r.invocations) - 1

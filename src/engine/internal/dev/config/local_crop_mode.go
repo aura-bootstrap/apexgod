@@ -17,21 +17,21 @@ func normalizeLocalCropMode(data []byte) ([]byte, error) {
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
 	}
-	var clip, cropping map[string]json.RawMessage
-	if json.Unmarshal(object["clip"], &clip) != nil || clip == nil {
+	var master, cropping map[string]json.RawMessage
+	if json.Unmarshal(object["master"], &master) != nil || master == nil {
 		return data, nil
 	}
-	if json.Unmarshal(clip["cropping"], &cropping) != nil || cropping == nil {
+	if json.Unmarshal(master["cropping"], &cropping) != nil || cropping == nil {
 		return data, nil
 	}
 	migrate := func(raw json.RawMessage) ([]byte, error) {
 		cropping["mode"] = raw
 		var err error
-		clip["cropping"], err = json.Marshal(cropping)
+		master["cropping"], err = json.Marshal(cropping)
 		if err != nil {
 			return nil, err
 		}
-		object["clip"], err = json.Marshal(clip)
+		object["master"], err = json.Marshal(master)
 		if err != nil {
 			return nil, err
 		}
@@ -40,14 +40,14 @@ func normalizeLocalCropMode(data []byte) ([]byte, error) {
 	if raw, exists := cropping["mode"]; exists {
 		var mode string
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &mode) != nil {
-			return nil, fmt.Errorf("clip.cropping.mode 必须是 full、window 或 shuffle")
+			return nil, fmt.Errorf("master.cropping.mode 必须是 full、window 或 shuffle")
 		}
 		if mode == "" {
 			// 「跟随服务端」遗留值:迁移为完整视频
 			return migrate(json.RawMessage(`"full"`))
 		}
 		if !validLocalCropMode(mode) {
-			return nil, fmt.Errorf("clip.cropping.mode 必须是 full、window 或 shuffle")
+			return nil, fmt.Errorf("master.cropping.mode 必须是 full、window 或 shuffle")
 		}
 		return data, nil
 	}

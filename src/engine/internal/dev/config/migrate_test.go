@@ -18,6 +18,26 @@ func legacyFullBody(t *testing.T) []byte {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		t.Fatal(err)
 	}
+	var master map[string]json.RawMessage
+	if err := json.Unmarshal(object["master"], &master); err != nil {
+		t.Fatal(err)
+	}
+	clip := map[string]json.RawMessage{}
+	for _, key := range []string{
+		"bookends", "cropping", "transition", "shuffle_align_shot", "scene_threshold",
+		"avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget",
+	} {
+		clip[key] = master[key]
+		delete(master, key)
+	}
+	object["master"], err = json.Marshal(master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object["clip"], err = json.Marshal(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
 	object["env"] = json.RawMessage(`{"font":"msyh.ttc","proxy":"","ffmpeg_url":"https://example.invalid/ffmpeg.zip"}`)
 	body, err := json.Marshal(object)
 	if err != nil {
@@ -81,15 +101,18 @@ func TestSplitLegacyFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	if LooksLikeLegacyFull(local) {
-		t.Fatal("拆出的本地投影不应仍含七域")
+		t.Fatal("拆出的本地投影不应仍含完整秘方域")
 	}
 	if !LooksLikeLegacyFull(params) {
-		t.Fatal("拆出的参数 payload 应含完整七域")
+		t.Fatal("拆出的参数 payload 应含最新六域")
 	}
 	for _, body := range [][]byte{local, params} {
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(body, &object); err != nil {
 			t.Fatal(err)
+		}
+		if _, ok := object["clip"]; ok {
+			t.Fatal("拆分产物不得残留 clip")
 		}
 		var env map[string]json.RawMessage
 		if err := json.Unmarshal(object["env"], &env); err != nil {
@@ -115,6 +138,25 @@ func TestSplitLegacyFullRejectsBrokenShape(t *testing.T) {
 	body := []byte(`{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}`)
 	if _, _, err := SplitLegacyFull(body); err == nil {
 		t.Fatal("域内形状残缺应拒绝")
+	}
+}
+
+func TestRequireFullSchemaRejectsRemovedClip(t *testing.T) {
+	_, params, err := SplitLegacyFull(legacyFullBody(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(params, &object); err != nil {
+		t.Fatal(err)
+	}
+	object["clip"] = json.RawMessage(`{}`)
+	raw, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireFullSchema(raw); err == nil {
+		t.Fatal("最新完整 Schema 不得接受 clip")
 	}
 }
 

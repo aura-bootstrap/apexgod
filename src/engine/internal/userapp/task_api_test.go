@@ -547,7 +547,7 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	if err := json.Unmarshal([]byte(snap), &snapshotTop); err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"master", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
+	for _, forbidden := range []string{"clip", "dedup", "encoding", "spec", "concurrency", "concat", "params", "colors", "texts", "encode"} {
 		if _, ok := snapshotTop[forbidden]; ok {
 			t.Fatalf("本地快照不得含服务端或旧顶层键 %q: %s", forbidden, snap)
 		}
@@ -734,7 +734,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 	if cfg.MasterFile != mf {
 		t.Fatalf("cfgFromTask 应回填 MasterFile: %q", cfg.MasterFile)
 	}
-	if !cfg.CoreEmpty() || cfg.Clip.Cropping.Mode != "shuffle" {
+	if !cfg.CoreEmpty() || cfg.Master.Cropping.Mode != "shuffle" {
 		t.Fatalf("自定义母版任务同样不应带服务端核心参数: %+v", cfg)
 	}
 	// 旧任务无母版:仍走拼接流程

@@ -135,7 +135,7 @@ func TestVersionEmitsStageTrace(t *testing.T) {
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	cfg.Spec.OutputSpec.MinimumFileSizeMB = 0
 	cfg.Dedup, cfg.Overlay = config.DedupCfg{}, config.OverlayCfg{}
-	cfg.Clip.Cropping.Mode = "full"
+	cfg.Master.Cropping.Mode = "full"
 	cfg.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"25"}
 	cfg.Dedup.EncodingVariation.CRFCandidates = []int{23}
 	p := dedup.GenParams(rand.New(rand.NewSource(7)), cfg, 1, nil, nil, nil)

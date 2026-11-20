@@ -89,7 +89,7 @@ func TestConfigGetComposedRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(disk, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
 		if _, ok := top[secret]; ok {
 			t.Fatalf("config.json 不得含秘方域 %s: %s", secret, disk)
 		}
@@ -211,7 +211,7 @@ func TestConfigPutPasteMergeSemanticsUnchanged(t *testing.T) {
 	}{
 		{"非对象", `[]`, 400, "配置须为 JSON 对象"},
 		{"未知字段", `{"not_a_field":1}`, 400, "JSON 解析失败"},
-		{"快照不完整", `{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}`, 400, "配置快照不完整"},
+		{"快照不完整", `{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}`, 400, "配置快照不完整"},
 		{"非法档位", `{"concurrency":{"task_scheduling":{"worker_count":99}}}`, 422, "concurrency.task_scheduling.worker_count"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -241,7 +241,7 @@ func TestConfigGetFallsBackToDefaultOnCorruptParams(t *testing.T) {
 	if !got.SecretEmpty() {
 		t.Fatal("应回退内置瘦身默认(秘方域为空)")
 	}
-	if !got.Overlay.TopBand.Enabled || got.Clip.Cropping.Mode != "shuffle" {
+	if !got.Overlay.TopBand.Enabled || got.Master.Cropping.Mode != "shuffle" {
 		t.Fatal("回退默认仍应保留 UI 可见件(overlay/clip 三件)")
 	}
 	logs := strings.Join(drainLogs(events), "\n")

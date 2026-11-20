@@ -46,8 +46,8 @@ func TestFixtureFullRecipe(t *testing.T) {
 // UI 没有的秘方域必须全零——即便二进制被破解也拿不到出厂调参。
 func TestProductionDefaultKeepsUIVisibleAndClearsSecret(t *testing.T) {
 	cfg := config.Default()
-	if cfg.Clip.Cropping.Mode != "shuffle" || cfg.Clip.Cropping.WindowDurationSec != (config.RangeF{600, 720}) {
-		t.Fatalf("用户版 UI 可见的裁剪默认应保留: %+v", cfg.Clip.Cropping)
+	if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.WindowDurationSec != (config.RangeF{600, 720}) {
+		t.Fatalf("用户版 UI 可见的裁剪默认应保留: %+v", cfg.Master.Cropping)
 	}
 	if !cfg.Overlay.TopBand.Enabled || len(cfg.Overlay.Title.Texts) != 15 || len(cfg.Overlay.ScrollingText.Texts) != 15 {
 		t.Fatal("用户版 UI 可见的 overlay 整组默认应保留")
@@ -68,8 +68,8 @@ func TestProductionDefaultKeepsUIVisibleAndClearsSecret(t *testing.T) {
 	if cfg.Env.Font != "" {
 		t.Fatalf("env 不进用户版界面,默认应清空: %+v", cfg.Env)
 	}
-	if cfg.Clip.Transition.Probability != 0 || cfg.Clip.SceneThreshold != 0 || cfg.Clip.AvoidBadFrames ||
-		cfg.Clip.Cropping.MaxHeadTrimSec != 0 || cfg.Clip.Cropping.ShuffleSegmentCount != (config.RangeF{}) {
+	if cfg.Master.Transition.Probability != 0 || cfg.Master.SceneThreshold != 0 || cfg.Master.AvoidBadFrames ||
+		cfg.Master.Cropping.MaxHeadTrimSec != 0 || cfg.Master.Cropping.ShuffleSegmentCount != (config.RangeF{}) {
 		t.Fatal("clip 非 UI 子字段必须清零")
 	}
 }
@@ -86,9 +86,9 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 		{"filter", "concurrency.ffmpeg_threads.filter_threads", func(c *config.Config) { c.Concurrency.FFmpegThreads.FilterThreads = 65 }},
 		{"complex filter", "concurrency.ffmpeg_threads.complex_filter_threads", func(c *config.Config) { c.Concurrency.FFmpegThreads.ComplexFilterThreads = 0 }},
 		{"encoder", "concurrency.ffmpeg_threads.encoder_threads", func(c *config.Config) { c.Concurrency.FFmpegThreads.EncoderThreads = 65 }},
-		{"window range", "clip.cropping.window_duration_sec", func(c *config.Config) { c.Clip.Cropping.WindowDurationSec = config.RangeF{2, 1} }},
-		{"shuffle range", "clip.cropping.shuffle_segment_count", func(c *config.Config) { c.Clip.Cropping.ShuffleSegmentCount = config.RangeF{2, 1} }},
-		{"mode", "clip.cropping.mode", func(c *config.Config) { c.Clip.Cropping.Mode = "legacy" }},
+		{"window range", "master.cropping.window_duration_sec", func(c *config.Config) { c.Master.Cropping.WindowDurationSec = config.RangeF{2, 1} }},
+		{"shuffle range", "master.cropping.shuffle_segment_count", func(c *config.Config) { c.Master.Cropping.ShuffleSegmentCount = config.RangeF{2, 1} }},
+		{"mode", "master.cropping.mode", func(c *config.Config) { c.Master.Cropping.Mode = "legacy" }},
 		{"pixel range", "dedup.geometry_transform.pixel_shift_px", func(c *config.Config) { c.Dedup.GeometryTransform.PixelShiftPX = config.RangeF{2, 1} }},
 		{"rotation probability", "dedup.geometry_transform.rotation_probability", func(c *config.Config) { c.Dedup.GeometryTransform.RotationProbability = 1.01 }},
 		{"fps", "dedup.temporal_processing.frame_rate_candidates_fps", func(c *config.Config) { c.Dedup.TemporalProcessing.FrameRateCandidatesFPS = nil }},
@@ -166,8 +166,8 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 // 本地文件与任务快照解码时由 normalizeLocalCropMode 迁成 full,运行期见不到空值。
 func TestValidateRejectsEmptyCropMode(t *testing.T) {
 	cfg := config.Default()
-	cfg.Clip.Cropping.Mode = ""
-	if !hasField(cfg.Validate(), "clip.cropping.mode") {
+	cfg.Master.Cropping.Mode = ""
+	if !hasField(cfg.Validate(), "master.cropping.mode") {
 		t.Fatalf("空裁剪模式应拒绝: %+v", cfg.Validate())
 	}
 }
@@ -216,15 +216,15 @@ func TestLoadRejectsLegacyUnknownAndNestedIncompleteSchema(t *testing.T) {
 	if err := json.Unmarshal(valid, &nested); err != nil {
 		t.Fatal(err)
 	}
-	delete(nested["clip"].(map[string]any)["cropping"].(map[string]any), "mode")
+	delete(nested["master"].(map[string]any)["cropping"].(map[string]any), "mode")
 	nestedRaw, err := json.Marshal(nested)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string][]byte{
 		"legacy":  []byte(`{"concat":{},"clip":{},"params":{},"colors":{},"texts":{},"encode":{}}`),
-		"unknown": []byte(`{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{},"params":{}}`),
-		"missing": []byte(`{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{}}`),
+		"unknown": []byte(`{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{},"params":{}}`),
+		"missing": []byte(`{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{}}`),
 		"nested":  nestedRaw,
 	} {
 		p := filepath.Join(dir, name+".json")
@@ -247,7 +247,7 @@ func TestSaveLoadNewSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Master.Assembly.TargetDurationSec != 900 || got.Clip.Cropping.WindowDurationSec != (config.RangeF{600, 720}) {
+	if got.Master.Assembly.TargetDurationSec != 900 || got.Master.Cropping.WindowDurationSec != (config.RangeF{600, 720}) {
 		t.Fatalf("往返错误: %+v", got)
 	}
 	raw, err := os.ReadFile(p)

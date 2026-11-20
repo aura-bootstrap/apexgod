@@ -55,7 +55,7 @@ func TestCurrentParamsStartsFromDefault(t *testing.T) {
 			if !c.SecretEmpty() {
 				t.Fatal("默认参数秘方域必须为空")
 			}
-			if !c.Overlay.TopBand.Enabled || c.Clip.Cropping.Mode != "shuffle" {
+			if !c.Overlay.TopBand.Enabled || c.Master.Cropping.Mode != "shuffle" {
 				t.Fatal("默认参数仍应保留 UI 可见件(overlay/clip 三件)")
 			}
 		})

@@ -29,7 +29,7 @@ func TestDisplayMatrixEndToEnd(t *testing.T) {
 			if finishing {
 				intro := filepath.Join(dir, "intro.mp4")
 				makeFinishVideo(t, r, intro, "red", "120x240", .48, 300)
-				cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro, OutroEnabled: true, OutroPath: intro}
+				cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro, OutroEnabled: true, OutroPath: intro}
 				templates := filepath.Join(dir, "templates")
 				if err := os.Mkdir(templates, 0700); err != nil {
 					t.Fatal(err)

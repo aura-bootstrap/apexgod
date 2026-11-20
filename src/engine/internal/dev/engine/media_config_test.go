@@ -16,8 +16,8 @@ func TestRunRejectsIncompleteMediaBeforeStartingWork(t *testing.T) {
 		field string
 		edit  func(*config.Config)
 	}{
-		{"clip.bookends.intro_path", func(c *config.Config) { c.Clip.Bookends.IntroEnabled = true }},
-		{"clip.bookends.outro_path", func(c *config.Config) { c.Clip.Bookends.OutroEnabled = true; c.Clip.Bookends.OutroPath = "  " }},
+		{"master.bookends.intro_path", func(c *config.Config) { c.Master.Bookends.IntroEnabled = true }},
+		{"master.bookends.outro_path", func(c *config.Config) { c.Master.Bookends.OutroEnabled = true; c.Master.Bookends.OutroPath = "  " }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.field, func(t *testing.T) {

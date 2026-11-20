@@ -6,7 +6,7 @@ import (
 )
 
 // TaskMode identifies the traditional task execution path. It is deliberately
-// independent from the AI/V3 work mode and from clip.cropping.mode.
+// independent from the AI/V3 work mode and from master.cropping.mode.
 type TaskMode string
 
 const (

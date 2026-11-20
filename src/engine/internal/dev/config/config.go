@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"reflect"
@@ -24,7 +25,6 @@ type Config struct {
 	OutName            string         `json:"out_name"`
 	VersionsPerProcess int            `json:"versions_per_process"`
 	Master             MasterCfg      `json:"master"`
-	Clip               ClipCfg        `json:"clip"`
 	Dedup              DedupCfg       `json:"dedup"`
 	Overlay            OverlayCfg     `json:"overlay"`
 	Encoding           EncodingCfg    `json:"encoding"`
@@ -42,6 +42,7 @@ type RangeF struct {
 type MasterCfg struct {
 	Assembly         MasterAssemblyCfg   `json:"assembly"`
 	OverlapDetection OverlapDetectionCfg `json:"overlap_detection"`
+	ClipCfg
 }
 type MasterAssemblyCfg struct {
 	TargetDurationSec float64 `json:"target_duration_sec"`
@@ -317,7 +318,6 @@ type EnvCfg struct {
 }
 type CoreProfile struct {
 	Master      MasterCfg      `json:"master"`
-	Clip        ClipCfg        `json:"clip"`
 	Dedup       DedupCfg       `json:"dedup"`
 	Overlay     OverlayCfg     `json:"overlay"`
 	Encoding    EncodingCfg    `json:"encoding"`
@@ -338,29 +338,28 @@ func (c *Config) ZeroizeCore() {
 	for i := range c.Dedup.EncodingVariation.CRFCandidates {
 		c.Dedup.EncodingVariation.CRFCandidates[i] = 0
 	}
-	bookends := c.Clip.Bookends
-	mode := c.Clip.Cropping.Mode
-	windowDuration := c.Clip.Cropping.WindowDurationSec
+	bookends := c.Master.Bookends
+	mode := c.Master.Cropping.Mode
+	windowDuration := c.Master.Cropping.WindowDurationSec
 	overlay := c.Overlay
 	highlightRaw := c.Highlight
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Clip: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{ClipCfg: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
 }
 
 // MergeCore 运行时把本地参数库的 CoreProfile 合并进本地配置(内存态,不落盘)。
 // 字段级优先级与用户版逐条一致 = 本地可见域恒胜 > 参数库秘方域:
-//   - overlay / clip.bookends:纯本地域,恒取本地(参数库 overlay 被丢弃);
-//   - clip.cropping.mode:恒取本地(本地出厂即 shuffle);
-//   - clip.cropping.window_duration_sec:本地 min<=0(无覆盖)时取参数库,否则本地胜;
+//   - overlay / master.bookends:纯本地域,恒取本地(参数库 overlay 被丢弃);
+//   - master.cropping.mode:恒取本地(本地出厂即 shuffle);
+//   - master.cropping.window_duration_sec:本地 min<=0(无覆盖)时取参数库,否则本地胜;
 //   - master/dedup/encoding/spec/concurrency:秘方域,恒取参数库,且只在内存,
 //     运行结束由调用方 ZeroizeCore 清零,绝不写回 config.json。
 func MergeCore(local *Config, core *CoreProfile) *Config {
 	out := *local
 	out.Master = core.Master
-	out.Clip = core.Clip
-	out.Clip.Bookends = local.Clip.Bookends
-	out.Clip.Cropping.Mode = local.Clip.Cropping.Mode
-	if local.Clip.Cropping.WindowDurationSec.Min > 0 && local.Clip.Cropping.WindowDurationSec.Max >= local.Clip.Cropping.WindowDurationSec.Min {
-		out.Clip.Cropping.WindowDurationSec = local.Clip.Cropping.WindowDurationSec
+	out.Master.Bookends = local.Master.Bookends
+	out.Master.Cropping.Mode = local.Master.Cropping.Mode
+	if local.Master.Cropping.WindowDurationSec.Min > 0 && local.Master.Cropping.WindowDurationSec.Max >= local.Master.Cropping.WindowDurationSec.Min {
+		out.Master.Cropping.WindowDurationSec = local.Master.Cropping.WindowDurationSec
 	}
 	out.Dedup = core.Dedup
 	out.Overlay = local.Overlay
@@ -370,19 +369,19 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	return &out
 }
 func (c *Config) CoreEmpty() bool {
-	clip := c.Clip
-	clip.Bookends = BookendsCfg{}
-	clip.Cropping.Mode = ""
-	clip.Cropping.WindowDurationSec = RangeF{}
+	master := c.Master
+	master.Bookends = BookendsCfg{}
+	master.Cropping.Mode = ""
+	master.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
-		Master: c.Master, Clip: clip, Dedup: c.Dedup, Overlay: OverlayCfg{},
+		Master: master, Dedup: c.Dedup, Overlay: OverlayCfg{},
 		Encoding: c.Encoding, Spec: c.Spec,
 	}).IsZero()
 }
 
 func (c *Config) SecretEmpty() bool {
 	return (&CoreProfile{
-		Master: c.Master, Clip: c.Clip, Dedup: c.Dedup,
+		Master: c.Master, Dedup: c.Dedup,
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
 	}).SecretEmpty()
 }
@@ -390,12 +389,12 @@ func (c *Config) SecretEmpty() bool {
 // SecretEmpty 报告秘方域是否全零(overlay/clip 可见件与并发安全默认值不参与判定)。
 // 出厂默认已清空秘方,空参数库回退 Default() 时本谓词为真,运行门禁据此拒跑。
 func (c *CoreProfile) SecretEmpty() bool {
-	clip := c.Clip
-	clip.Bookends = BookendsCfg{}
-	clip.Cropping.Mode = ""
-	clip.Cropping.WindowDurationSec = RangeF{}
+	master := c.Master
+	master.Bookends = BookendsCfg{}
+	master.Cropping.Mode = ""
+	master.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
-		Master: c.Master, Clip: clip, Dedup: c.Dedup,
+		Master: master, Dedup: c.Dedup,
 		Encoding: c.Encoding, Spec: c.Spec,
 	}).IsZero()
 }
@@ -405,7 +404,7 @@ func DefaultConcurrency() ConcurrencyCfg {
 }
 
 // DefaultCoreProfile 出厂默认按「用户版 UI 可见集」划分(2026-11-17 拍板):
-// 用户版界面有的字段保留默认(任务级标量/clip.cropping.mode 与 window/bookends/
+// 用户版界面有的字段保留默认(任务级标量/master.cropping.mode 与 window/bookends/
 // overlay 整组)——用户版用户本就能看到这些值,保留不泄露额外信息;
 // 用户版界面没有的秘方域(master/dedup/encoding/spec 与 clip 其余子字段)一律清零,
 // 即便二进制被破解也拿不到出厂调参;并发仅使用公开的安全默认值,不参与秘方空核判定。
@@ -415,7 +414,7 @@ func DefaultConcurrency() ConcurrencyCfg {
 
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
-		Clip:        ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}},
+		Master:      MasterCfg{ClipCfg: ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}}},
 		Concurrency: DefaultConcurrency(),
 		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: false, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 	}
@@ -449,22 +448,90 @@ func Default() *Config {
 	p := DefaultCoreProfile()
 	// env 不进用户版界面,同属清空集;字体回退由 textimg.FallbackFont 的内置
 	// fonts 目录与系统字体兜底,空值安全。
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Clip: p.Clip, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{}}
 }
 
-var fullDomains = []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"}
+var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency"}
+
+// MigrateLegacyClipJSON 只在旧存储/旧 wire 边界把原始 JSON 副本的 clip 叶字段搬到 master。
+// 现行 Config/CoreProfile 没有 Clip 字段；本函数不充当第二套运行时配置模型。
+func MigrateLegacyClipJSON(data []byte) ([]byte, bool, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var object map[string]any
+	if err := decoder.Decode(&object); err != nil {
+		return nil, false, err
+	}
+	if err := ensureJSONEOF(decoder); err != nil {
+		return nil, false, err
+	}
+	rawClip, exists := object["clip"]
+	if !exists {
+		return data, false, nil
+	}
+	clip, ok := rawClip.(map[string]any)
+	if !ok {
+		return nil, false, fmt.Errorf("clip 须为对象")
+	}
+	master := map[string]any{}
+	if rawMaster, exists := object["master"]; exists {
+		var ok bool
+		master, ok = rawMaster.(map[string]any)
+		if !ok {
+			return nil, false, fmt.Errorf("master 须为对象")
+		}
+	}
+	if err := mergeLegacyClipFields(master, clip, "master"); err != nil {
+		return nil, false, err
+	}
+	delete(object, "clip")
+	object["master"] = master
+	migrated, err := json.Marshal(object)
+	return migrated, err == nil, err
+}
+
+func ensureJSONEOF(decoder *json.Decoder) error {
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("JSON 含多余内容")
+		}
+		return err
+	}
+	return nil
+}
+
+func mergeLegacyClipFields(master, clip map[string]any, path string) error {
+	for key, legacyValue := range clip {
+		currentValue, exists := master[key]
+		if !exists {
+			master[key] = legacyValue
+			continue
+		}
+		legacyObject, legacyIsObject := legacyValue.(map[string]any)
+		currentObject, currentIsObject := currentValue.(map[string]any)
+		if legacyIsObject && currentIsObject {
+			if err := mergeLegacyClipFields(currentObject, legacyObject, path+"."+key); err != nil {
+				return err
+			}
+			continue
+		}
+		return fmt.Errorf("新旧配置路径冲突: %s.%s", path, key)
+	}
+	return nil
+}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var coreShape = map[string]any{
 	"master": map[string]any{
-		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
-		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
-	},
-	"clip": map[string]any{"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
+		"assembly":           map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
+		"overlap_detection":  map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
+		"cropping":           map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
 		"bookends":           map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
 		"transition":         map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
 		"shuffle_align_shot": nil, "scene_threshold": nil,
-		"avoid_bad_frames": nil, "black_min_dur": nil, "black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil},
+		"avoid_bad_frames": nil, "black_min_dur": nil, "black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil,
+	},
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil, "mirror_probability": nil, "crop_offset_jitter_px": rangeShape, "rotation_overscan_ratio": nil},
 		"temporal_processing": map[string]any{"frame_rate_candidates_fps": nil, "interpolation_probability": nil, "interpolation_mode": nil, "black_frame_ratio": rangeShape, "drop_probability": nil, "drop_candidates_fps": nil},
@@ -572,7 +639,7 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 		domain, field string
 		value         any
 	}{
-		{"clip", "bookends", BookendsCfg{}},
+		{"master", "bookends", BookendsCfg{}},
 		{"dedup", "display_matrix", DisplayMatrixCfg{}},
 		{"overlay", "template_fusion", TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}},
 	} {
@@ -629,6 +696,9 @@ func RequireFullSchema(data []byte) error {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return err
+	}
+	if _, exists := m["clip"]; exists {
+		return fmt.Errorf("配置包含已移除的 clip 域")
 	}
 	for _, k := range fullDomains {
 		v, ok := m[k]
@@ -695,14 +765,14 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
-	if requireMediaPaths && c.Clip.Bookends.IntroEnabled && strings.TrimSpace(c.Clip.Bookends.IntroPath) == "" {
-		add("clip.bookends.intro_path", "启用片头拼接时须选择本地视频")
+	if requireMediaPaths && c.Master.Bookends.IntroEnabled && strings.TrimSpace(c.Master.Bookends.IntroPath) == "" {
+		add("master.bookends.intro_path", "启用片头拼接时须选择本地视频")
 	}
-	if requireMediaPaths && c.Clip.Bookends.OutroEnabled && strings.TrimSpace(c.Clip.Bookends.OutroPath) == "" {
-		add("clip.bookends.outro_path", "启用片尾拼接时须选择本地视频")
+	if requireMediaPaths && c.Master.Bookends.OutroEnabled && strings.TrimSpace(c.Master.Bookends.OutroPath) == "" {
+		add("master.bookends.outro_path", "启用片尾拼接时须选择本地视频")
 	}
-	if !validLocalCropMode(c.Clip.Cropping.Mode) {
-		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+	if !validLocalCropMode(c.Master.Cropping.Mode) {
+		add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
 	}
 	fusion := c.Overlay.TemplateFusion
 	if math.IsNaN(fusion.SkipSeconds) || math.IsInf(fusion.SkipSeconds, 0) || fusion.SkipSeconds < 0 {
@@ -743,44 +813,44 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 			add(field, "概率须在 0..1 之间")
 		}
 	}
-	checkRange("clip.cropping.window_duration_sec", c.Clip.Cropping.WindowDurationSec)
+	checkRange("master.cropping.window_duration_sec", c.Master.Cropping.WindowDurationSec)
 	if c.CoreEmpty() {
 		return es
 	}
-	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Clip.Cropping.WindowDurationSec.Max {
+	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Master.Cropping.WindowDurationSec.Max {
 		add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
 	}
-	if c.Clip.Cropping.Mode != "full" && c.Clip.Cropping.Mode != "window" && c.Clip.Cropping.Mode != "shuffle" {
-		add("clip.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+	if c.Master.Cropping.Mode != "full" && c.Master.Cropping.Mode != "window" && c.Master.Cropping.Mode != "shuffle" {
+		add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
 	}
-	checkRange("clip.cropping.shuffle_segment_count", c.Clip.Cropping.ShuffleSegmentCount)
-	checkRange("clip.cropping.micro_segment_count", c.Clip.Cropping.MicroSegmentCount)
-	if r := c.Clip.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
-		add("clip.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
+	checkRange("master.cropping.shuffle_segment_count", c.Master.Cropping.ShuffleSegmentCount)
+	checkRange("master.cropping.micro_segment_count", c.Master.Cropping.MicroSegmentCount)
+	if r := c.Master.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
+		add("master.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
 	}
-	checkProbability("clip.transition.probability", c.Clip.Transition.Probability)
-	if k := c.Clip.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {
-		add("clip.transition.kind", "转场手法只能是 fade、dissolve、slide 或 random")
+	checkProbability("master.transition.probability", c.Master.Transition.Probability)
+	if k := c.Master.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {
+		add("master.transition.kind", "转场手法只能是 fade、dissolve、slide 或 random")
 	}
-	checkRange("clip.transition.frames", c.Clip.Transition.Frames)
-	if r := c.Clip.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
-		add("clip.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
+	checkRange("master.transition.frames", c.Master.Transition.Frames)
+	if r := c.Master.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
+		add("master.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
 	}
-	if t := c.Clip.SceneThreshold; t < 0.05 || t > 0.95 {
-		add("clip.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
+	if t := c.Master.SceneThreshold; t < 0.05 || t > 0.95 {
+		add("master.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
 	}
-	if c.Clip.AvoidBadFrames {
-		if d := c.Clip.BlackMinDur; d < 0.1 || d > 10 {
-			add("clip.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
+	if c.Master.AvoidBadFrames {
+		if d := c.Master.BlackMinDur; d < 0.1 || d > 10 {
+			add("master.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
 		}
-		if p := c.Clip.BlackPixTh; p < 0.01 || p > 0.5 {
-			add("clip.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
+		if p := c.Master.BlackPixTh; p < 0.01 || p > 0.5 {
+			add("master.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
 		}
-		if d := c.Clip.FreezeMinDur; d < 0.2 || d > 30 {
-			add("clip.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
+		if d := c.Master.FreezeMinDur; d < 0.2 || d > 30 {
+			add("master.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
 		}
-		if b := c.Clip.SegBlackBudget; b < 0 || b > 30 {
-			add("clip.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
+		if b := c.Master.SegBlackBudget; b < 0 || b > 30 {
+			add("master.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
 		}
 	}
 

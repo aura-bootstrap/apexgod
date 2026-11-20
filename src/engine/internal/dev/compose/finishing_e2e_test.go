@@ -111,7 +111,7 @@ func TestFinishingEndToEnd(t *testing.T) {
 		"-f", "lavfi", "-i", "color=green@0.5:s=40x60:d=1,format=rgba",
 		"-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-frames:v", "1", filepath.Join(templates, "alpha.png"))
 	cfg, p := finishTestConfig(dir)
-	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro, OutroEnabled: true, OutroPath: outro}
+	cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro, OutroEnabled: true, OutroPath: outro}
 	cfg.Overlay.TemplateFusion = config.TemplateFusionCfg{Enabled: true, Mode: "mode1", SkipSeconds: 0.6, Opacity: 0.5}
 	ctx, err := prepareFinishingAt(context.Background(), cfg, installTestTemplates(t, cfg, templates))
 	if err != nil {
@@ -134,7 +134,7 @@ func TestFinishingEndToEnd(t *testing.T) {
 	}
 	anim := fusion.NewAnimation(1)
 	drift := func(outT float64) float64 {
-		return anim.DriftX * math.Sin(2*math.Pi*(outT-1-cfg.Overlay.TemplateFusion.SkipSeconds)/anim.DriftXSec + anim.Phase2)
+		return anim.DriftX * math.Sin(2*math.Pi*(outT-1-cfg.Overlay.TemplateFusion.SkipSeconds)/anim.DriftXSec+anim.Phase2)
 	}
 	check := func(label string, sec float64, condition func([3]int) bool) {
 		got := finishPixel(t, r, out, sec, 160, 120, 320)
@@ -189,7 +189,7 @@ func TestFinishingPreservesDisplayAspectAndAudioOffset(t *testing.T) {
 		"-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=2",
 		"-map", "0:v", "-map", "1:a", "-map", "2:a", "-vf", "setsar=16/15", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", intro)
 	cfg, p := finishTestConfig(dir)
-	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro}
+	cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: intro}
 	ctx, err := PrepareFinishing(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestFinishingCancellationRemovesIntermediateOutput(t *testing.T) {
 	body := filepath.Join(dir, "body.mp4")
 	makeFinishVideo(t, r, body, "blue", "320x240", 3.24, 600)
 	cfg, p := finishTestConfig(dir)
-	cfg.Clip.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: body}
+	cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: body}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx, err := PrepareFinishing(ctx, cfg)

@@ -251,9 +251,9 @@ func seedHighlightSimClipMode(t *testing.T, s *server, mode string, mutate func(
 	if existing, _, err := config.LoadLocalWithReport(s.cfgPath); err == nil {
 		cfg = existing
 	}
-	cfg.Clip.Cropping.Mode = mode
-	cfg.Clip.ShuffleAlignShot = false
-	cfg.Clip.AvoidBadFrames = false
+	cfg.Master.Cropping.Mode = mode
+	cfg.Master.ShuffleAlignShot = false
+	cfg.Master.AvoidBadFrames = false
 	cfg.Encoding.AutomaticEncoding.Enabled = false
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	cfg.Concurrency.AutomaticConcurrency.Enabled = false
@@ -1405,7 +1405,6 @@ func TestHighlightSimFailedComposeCleansRawAndResumeReexports(t *testing.T) {
 	}
 	assertHighlightSimSourcesRemoved(t, stored)
 }
-
 
 // 同名字幕命中时完全跳过中心转写(字幕不是模型推理),但评分仍必须经中心。
 // 这条用例守护 subtitle_enabled 真的有效:它曾被冻结进快照却无任何读取方。

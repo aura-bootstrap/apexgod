@@ -55,8 +55,8 @@ func ordinaryCenterFixture(t *testing.T) (*config.Config, *ffmpeg.Runner, string
 	// 容器元数据伪装要解析真实 MP4 box，假产物不是容器，改标签必然失败。
 	cfg.Dedup.ContainerMetadata.MetadataJitter = false
 	cfg.Dedup.ContainerDuration.DeclaredDurationSec = config.RangeF{}
-	cfg.Clip.ShuffleAlignShot = false
-	cfg.Clip.AvoidBadFrames = false
+	cfg.Master.ShuffleAlignShot = false
+	cfg.Master.AvoidBadFrames = false
 	cfg.Overlay.TemplateFusion.Enabled = false
 	self, err := os.Executable()
 	if err != nil {

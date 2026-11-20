@@ -21,9 +21,9 @@ func TestRunBrokenBookendLeavesVersionsPending(t *testing.T) {
 	dir := t.TempDir()
 	cfg := configfixture.FullConfig()
 	cfg.MasterFile = filepath.Join(dir, "unused-master.mp4")
-	cfg.Clip.Bookends.IntroEnabled = true
-	cfg.Clip.Bookends.IntroPath = filepath.Join(dir, "broken.mp4")
-	if err := os.WriteFile(cfg.Clip.Bookends.IntroPath, []byte("not a video"), 0600); err != nil {
+	cfg.Master.Bookends.IntroEnabled = true
+	cfg.Master.Bookends.IntroPath = filepath.Join(dir, "broken.mp4")
+	if err := os.WriteFile(cfg.Master.Bookends.IntroPath, []byte("not a video"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	err := Run(context.Background(), cfg, ffmpeg.NewRunner(bin), dir, "1", nil, nil, nil)

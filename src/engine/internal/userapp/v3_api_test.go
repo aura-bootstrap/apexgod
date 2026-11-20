@@ -22,10 +22,10 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/contracts"
+	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/generationapi"
-	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/user/v3engine"
 	"fengshen-slicer/engine/internal/user/v3store"
 )
@@ -623,7 +623,7 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 		body   string
 		want   int
 	}{
-		{http.MethodPut, "/api/config", `{"clip":{"cropping":{"mode":"shuffle"}}}`, http.StatusGone},
+		{http.MethodPut, "/api/config", `{"master":{"cropping":{"mode":"shuffle"}}}`, http.StatusGone},
 		{http.MethodGet, "/api/config/history", "", http.StatusNotFound},
 		{http.MethodGet, "/api/config/history/1", "", http.StatusNotFound},
 	} {

@@ -376,7 +376,7 @@ func TestTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
 	if err := json.Unmarshal([]byte(tk.ParamsJSON), &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
 		if _, ok := top[secret]; ok {
 			t.Fatalf("任务快照不得含秘方域 %s: %s", secret, tk.ParamsJSON)
 		}
@@ -405,7 +405,7 @@ func TestCenterTaskSnapshotCarriesNoSecretDomains(t *testing.T) {
 	if err := json.Unmarshal([]byte(tasks[0].ParamsJSON), &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
 		if _, ok := top[secret]; ok {
 			t.Fatalf("中心任务快照不得含秘方域 %s: %s", secret, tasks[0].ParamsJSON)
 		}

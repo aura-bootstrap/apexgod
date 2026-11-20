@@ -26,11 +26,11 @@ func sourceTestConfig() *config.Config {
 	c := configfixture.FullConfig()
 	c.Project = "t"
 	c.OutDir = "."
-	c.Clip.Cropping.Mode = "full"
+	c.Master.Cropping.Mode = "full"
 	c.Encoding.Encoder.Codec = "libx264"
 	c.Dedup.AudioTimbre = config.AudioTimbreCfg{}
-	c.Clip.Cropping.WindowDurationSec.Min = 300
-	c.Clip.Cropping.WindowDurationSec.Max = 330
+	c.Master.Cropping.WindowDurationSec.Min = 300
+	c.Master.Cropping.WindowDurationSec.Max = 330
 	c.Concurrency.TaskScheduling.VersionsPerTask = 1
 	return c
 }
@@ -177,7 +177,7 @@ func newFakeSourceOps() *fakeSourceOps {
 	}
 	f.composeVersion = func(_ context.Context, _ *ffmpeg.Runner, p *dedup.Params, seq int, _, _ string, cfg *config.Config, masterPath, _ string, _, _ func(string), _ func(float64)) (string, error) {
 		f.mu.Lock()
-		f.composes = append(f.composes, fakeComposeCall{seq: seq, masterPath: masterPath, mode: cfg.Clip.Cropping.Mode, target: float64(p.TargetDuration), cfg: cfg})
+		f.composes = append(f.composes, fakeComposeCall{seq: seq, masterPath: masterPath, mode: cfg.Master.Cropping.Mode, target: float64(p.TargetDuration), cfg: cfg})
 		f.mu.Unlock()
 		if f.composeFn != nil {
 			return f.composeFn(seq, masterPath, cfg)
@@ -667,9 +667,9 @@ func TestRunSourcesModesPreserved(t *testing.T) {
 	for _, mode := range []string{"full", "window", "shuffle"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := sourceTestConfig()
-			cfg.Clip.Cropping.Mode = mode
-			cfg.Clip.ShuffleAlignShot = false
-			cfg.Clip.AvoidBadFrames = false
+			cfg.Master.Cropping.Mode = mode
+			cfg.Master.ShuffleAlignShot = false
+			cfg.Master.AvoidBadFrames = false
 			orig := *cfg
 			st := newFakeSourceStore(2, nil, nil)
 			ops := newFakeSourceOps()
@@ -680,8 +680,8 @@ func TestRunSourcesModesPreserved(t *testing.T) {
 			if err := runQueueForTest(t, cfg, sources, SourceOptions{}, st, ops); err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Clip.Cropping.Mode != orig.Clip.Cropping.Mode {
-				t.Fatalf("cfg mode mutated: %s -> %s", orig.Clip.Cropping.Mode, cfg.Clip.Cropping.Mode)
+			if cfg.Master.Cropping.Mode != orig.Master.Cropping.Mode {
+				t.Fatalf("cfg mode mutated: %s -> %s", orig.Master.Cropping.Mode, cfg.Master.Cropping.Mode)
 			}
 			for seq := 1; seq <= 2; seq++ {
 				call, ok := ops.composeCall(seq)
@@ -702,8 +702,8 @@ func TestRunSourcesModesPreserved(t *testing.T) {
 
 func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
 	cfg := sourceTestConfig()
-	cfg.Clip.Cropping.Mode = "shuffle"
-	cfg.Clip.ShuffleAlignShot = true
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.ShuffleAlignShot = true
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 2
 	st := newFakeSourceStore(2, nil, nil)
 	ops := newFakeSourceOps()
@@ -752,9 +752,9 @@ func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
 // 不得被「小于裁剪下限=窗口上限」拦死。双端逐字一致。
 func TestRunSourcesWindowMinDurUsesWindowMin(t *testing.T) {
 	cfg := sourceTestConfig()
-	cfg.Clip.Cropping.Mode = "window"
-	cfg.Clip.Cropping.WindowDurationSec.Min = 3
-	cfg.Clip.Cropping.WindowDurationSec.Max = 20
+	cfg.Master.Cropping.Mode = "window"
+	cfg.Master.Cropping.WindowDurationSec.Min = 3
+	cfg.Master.Cropping.WindowDurationSec.Max = 20
 	st := newFakeSourceStore(1, nil, nil)
 	ops := newFakeSourceOps()
 	ops.probeDur["hl.mp4"] = 12

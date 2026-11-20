@@ -186,7 +186,7 @@ func pickBarHeight(rng *rand.Rand, auto bool, r config.RangeF, fontSize int) int
 	return h
 }
 
-// GenParams 按配置随机生成参数。裁剪按 clip.mode 分支。
+// GenParams 按配置随机生成参数。裁剪按 master.cropping.mode 分支。
 // shots 为母带镜头边界(R9),仅 shuffle+shuffle_align_shot 开启时消费;
 // bads 为母带帧缺陷区间(R2.B),仅 shuffle+avoid_bad_frames 开启时消费(只避开 black 区间);logf 可 nil。
 func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) *Params {
@@ -326,7 +326,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	p.ColorbalanceStrength = round(rf(rng, dc.ColorBalance.Strength), 2)
 
 	switch {
-	case c.Clip.Cropping.Mode == "full":
+	case c.Master.Cropping.Mode == "full":
 		// 完整保留母带,即使旧配置仍启用片头裁剪或微裁也不能删掉任何时间区间。
 		// 继续消耗旧片头抽样的一个随机数,避免改变其余效果的抽参顺序。
 		rng.Float64()
@@ -335,7 +335,7 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		if p.TargetDuration < 1 {
 			p.TargetDuration = 1
 		}
-	case c.Clip.Cropping.Mode == "shuffle":
+	case c.Master.Cropping.Mode == "shuffle":
 		p.Segments = genSegments(rng, c, masterDur, shots, bads, logf)
 		p.Transitions = genTransitions(rng, c, p)
 		p.HeadCut = 0
@@ -347,22 +347,22 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 		if p.TargetDuration < 1 {
 			p.TargetDuration = 1
 		}
-	case c.Clip.Cropping.Mode == "window" && masterDur > float64(c.Clip.Cropping.WindowDurationSec.Max):
-		maxS := masterDur - float64(c.Clip.Cropping.WindowDurationSec.Min)
+	case c.Master.Cropping.Mode == "window" && masterDur > float64(c.Master.Cropping.WindowDurationSec.Max):
+		maxS := masterDur - float64(c.Master.Cropping.WindowDurationSec.Min)
 		p.HeadCut = round(rng.Float64()*maxS, 2)
-		upper := int(c.Clip.Cropping.WindowDurationSec.Max)
+		upper := int(c.Master.Cropping.WindowDurationSec.Max)
 		if rest := int(masterDur - p.HeadCut); rest < upper {
 			upper = rest
 		}
-		p.TargetDuration = int(c.Clip.Cropping.WindowDurationSec.Min)
-		if upper > int(c.Clip.Cropping.WindowDurationSec.Min) {
-			p.TargetDuration += rng.Intn(upper - int(c.Clip.Cropping.WindowDurationSec.Min) + 1)
+		p.TargetDuration = int(c.Master.Cropping.WindowDurationSec.Min)
+		if upper > int(c.Master.Cropping.WindowDurationSec.Min) {
+			p.TargetDuration += rng.Intn(upper - int(c.Master.Cropping.WindowDurationSec.Min) + 1)
 		}
 	default:
 		// window 短母带的旧回退:片头随机裁 0~min(head_trim_max, dur×5%)。
 		// head_cut 保留 3 位小数（Python 版为 2 位）：0.001s 粒度把内容哈希空间
 		// 扩大到 ~1501×秒数组合，大批量（数百版）也不易耗尽
-		trim := c.Clip.Cropping.MaxHeadTrimSec
+		trim := c.Master.Cropping.MaxHeadTrimSec
 		if m := masterDur * 0.05; m < trim {
 			trim = m
 		}
@@ -582,11 +582,11 @@ func nearestShot(shots []ShotBoundary, t, lo, hi float64) (float64, bool) {
 // 且段内黑帧累计 ≤ SegBlackBudget(R2.B.14);不满足则重抽至多 8 次,仍不满足按末次候选出片并记日志。
 // 开关关闭或清单为空时 rng 消耗与输出逐字不变(R9.5/R2.B.18)。
 func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []ShotBoundary, bads []BadInterval, logf func(string, ...any)) []Segment {
-	n := ri(rng, c.Clip.Cropping.ShuffleSegmentCount)
+	n := ri(rng, c.Master.Cropping.ShuffleSegmentCount)
 	if n < 2 {
 		n = 2
 	}
-	target := float64(ri(rng, config.RangeF{Min: float64(c.Clip.Cropping.WindowDurationSec.Min), Max: float64(c.Clip.Cropping.WindowDurationSec.Max)}))
+	target := float64(ri(rng, config.RangeF{Min: float64(c.Master.Cropping.WindowDurationSec.Min), Max: float64(c.Master.Cropping.WindowDurationSec.Max)}))
 	if target > masterDur {
 		target = masterDur
 	}
@@ -599,9 +599,9 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 	avg := target / float64(n)
 	segMin := math.Max(5, avg*0.7)
 	segMax := math.Max(segMin, avg*1.3)
-	align := c.Clip.ShuffleAlignShot && len(shots) > 0
-	avoidBad := c.Clip.AvoidBadFrames && len(BlackIntervals(bads)) > 0
-	budget := c.Clip.SegBlackBudget
+	align := c.Master.ShuffleAlignShot && len(shots) > 0
+	avoidBad := c.Master.AvoidBadFrames && len(BlackIntervals(bads)) > 0
+	budget := c.Master.SegBlackBudget
 	segs := make([]Segment, 0, n)
 	remaining := target
 	for i := 0; i < n && remaining > 0; i++ {
@@ -778,10 +778,10 @@ func snapToShots(shots []ShotBoundary, start, t, startLo, startHi, endHi, segMin
 // 母带尾部放不下加长窗口时从末尾减交界重试,一处都放不下则整体放弃(Segments 留 nil,
 // 行为与关闭一致)。段时长按均值±30% 抖动分配、末段吃剩余,与 genSegments 同一定式。
 func genMicroCuts(rng *rand.Rand, c *config.Config, p *Params, masterDur float64) {
-	if c.Clip.Cropping.Mode == "shuffle" || c.Clip.Cropping.Mode == "full" {
+	if c.Master.Cropping.Mode == "shuffle" || c.Master.Cropping.Mode == "full" {
 		return
 	}
-	mr := c.Clip.Cropping.MicroSegmentCount
+	mr := c.Master.Cropping.MicroSegmentCount
 	if mr.Max < 2 {
 		return
 	}
@@ -853,7 +853,7 @@ func genMicroCuts(rng *rand.Rand, c *config.Config, p *Params, masterDur float64
 // 抽中要求后段起点 ≥ frames/fps(组装期把后段读取窗口前移这么多补偿 xfade 吃掉的
 // 重叠时长);已在片头附近放不下补偿的交界处放弃转场。不改写 Segments 名义值。
 func genTransitions(rng *rand.Rand, c *config.Config, p *Params) []Transition {
-	tcfg := c.Clip.Transition
+	tcfg := c.Master.Transition
 	if len(p.Segments) < 2 || tcfg.Probability <= 0 || tcfg.Frames.Max < 1 {
 		return nil
 	}

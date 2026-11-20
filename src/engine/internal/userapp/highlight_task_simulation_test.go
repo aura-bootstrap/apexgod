@@ -85,7 +85,7 @@ type highlightSimTraditional struct {
 }
 
 func (r *highlightSimTraditional) run(ctx context.Context, cfg *config.Config, _ *ffmpeg.Runner, workDir string, _ string, _ engine.Verifier, _ json.RawMessage, events chan<- engine.Event, sources []engine.SourceVersion, opts engine.SourceOptions) error {
-	call := highlightSimTraditionalCall{Mode: cfg.Clip.Cropping.Mode, Sources: append([]engine.SourceVersion(nil), sources...)}
+	call := highlightSimTraditionalCall{Mode: cfg.Master.Cropping.Mode, Sources: append([]engine.SourceVersion(nil), sources...)}
 	r.mu.Lock()
 	r.calls = append(r.calls, call)
 	callIndex := len(r.calls) - 1
@@ -601,7 +601,7 @@ func (f *highlightSimFixture) configForTask(t *testing.T, task *store.Task, mode
 		t.Fatal(err)
 	}
 	if mode != "" {
-		cfg.Clip.Cropping.Mode = mode
+		cfg.Master.Cropping.Mode = mode
 	}
 	return cfg
 }

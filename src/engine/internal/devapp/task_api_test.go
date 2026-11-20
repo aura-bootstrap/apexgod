@@ -567,13 +567,13 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 开发版:秘方域绝不落快照,运行时才从本地参数库取。
-	for _, secret := range []string{"master", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
 		if _, ok := snapshotTop[secret]; ok {
 			t.Fatalf("快照不得含秘方域 %s: %s", secret, snap)
 		}
 	}
 	// 本地投影键齐全(clip/overlay 只带本机可见子域)。
-	for _, local := range []string{"project", "src_dir", "out_dir", "episode_regex", "out_name", "versions_per_process", "clip", "overlay", "env"} {
+	for _, local := range []string{"project", "src_dir", "out_dir", "episode_regex", "out_name", "versions_per_process", "master", "overlay", "env"} {
 		if _, ok := snapshotTop[local]; !ok {
 			t.Fatalf("快照应含本地投影键 %s: %s", local, snap)
 		}

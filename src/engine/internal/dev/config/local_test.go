@@ -16,10 +16,10 @@ func TestLocalProjectionRoundTrip(t *testing.T) {
 	want.VersionsPerProcess = 7
 	want.MasterFile = `W:\母带.mp4`
 	want.EpisodeFiles = []string{"第1集.mp4"}
-	want.Clip.Bookends.IntroEnabled = true
-	want.Clip.Bookends.IntroPath = `W:\片头.mp4`
-	want.Clip.Cropping.Mode = "window"
-	want.Clip.Cropping.WindowDurationSec = RangeF{120, 180}
+	want.Master.Bookends.IntroEnabled = true
+	want.Master.Bookends.IntroPath = `W:\片头.mp4`
+	want.Master.Cropping.Mode = "window"
+	want.Master.Cropping.WindowDurationSec = RangeF{120, 180}
 	want.Overlay.TopBand.Enabled = false
 	want.Env = EnvCfg{Font: "msyh.ttc", Proxy: "http://127.0.0.1:7897"}
 
@@ -36,9 +36,9 @@ func TestLocalProjectionRoundTrip(t *testing.T) {
 		got.MasterFile != want.MasterFile || got.Env != want.Env {
 		t.Fatalf("任务级标量往返不一致: %+v", got)
 	}
-	if got.Clip.Bookends != want.Clip.Bookends || got.Clip.Cropping.Mode != "window" ||
-		got.Clip.Cropping.WindowDurationSec != (RangeF{120, 180}) {
-		t.Fatalf("clip 本地域往返不一致: %+v", got.Clip)
+	if got.Master.Bookends != want.Master.Bookends || got.Master.Cropping.Mode != "window" ||
+		got.Master.Cropping.WindowDurationSec != (RangeF{120, 180}) {
+		t.Fatalf("clip 本地域往返不一致: %+v", got.Master)
 	}
 	if got.Overlay.TopBand.Enabled != false {
 		t.Fatal("overlay 应整组往返")
@@ -50,7 +50,7 @@ func TestLocalProjectionRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, domain := range []string{"master", "dedup", "encoding", "spec", "concurrency", "highlight"} {
+	for _, domain := range []string{"clip", "dedup", "encoding", "spec", "concurrency", "highlight"} {
 		if _, ok := top[domain]; ok {
 			t.Fatalf("本地投影不得含 %s 域", domain)
 		}
@@ -62,8 +62,8 @@ func TestDefaultLocalIsFactoryLocalOnly(t *testing.T) {
 	if !c.CoreEmpty() {
 		t.Fatal("出厂本地态秘方域必须为零")
 	}
-	if c.Clip.Cropping.Mode != "shuffle" {
-		t.Fatalf("出厂裁剪模式应为 shuffle,实际 %q", c.Clip.Cropping.Mode)
+	if c.Master.Cropping.Mode != "shuffle" {
+		t.Fatalf("出厂裁剪模式应为 shuffle,实际 %q", c.Master.Cropping.Mode)
 	}
 	if c.Project == "" || !c.Overlay.TopBand.Enabled {
 		t.Fatal("出厂本地态应保留可见域默认值")
@@ -107,9 +107,9 @@ func TestDecodeLocalStripsTaskSnapshotFields(t *testing.T) {
 func TestMergeCoreLocalPriority(t *testing.T) {
 	core := DefaultCoreProfile()
 	core.Overlay.TopBand.Enabled = false
-	core.Clip.Bookends.IntroEnabled = true
-	core.Clip.Cropping.Mode = "full"
-	core.Clip.Cropping.WindowDurationSec = RangeF{600, 720}
+	core.Master.Bookends.IntroEnabled = true
+	core.Master.Cropping.Mode = "full"
+	core.Master.Cropping.WindowDurationSec = RangeF{600, 720}
 	core.Master.Assembly.TargetDurationSec = 1234
 	// 生产默认秘方已清空,这里显式灌非零值,避免「零==零」恒真断言
 	core.Dedup.GeometryTransform.PixelShiftPX = RangeF{10, 18}
@@ -128,22 +128,22 @@ func TestMergeCoreLocalPriority(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			local := DefaultLocal()
 			local.Overlay.TopBand.Enabled = true
-			local.Clip.Bookends.IntroEnabled = false
-			local.Clip.Cropping.Mode = tc.localMode
-			local.Clip.Cropping.WindowDurationSec = tc.localWindow
+			local.Master.Bookends.IntroEnabled = false
+			local.Master.Cropping.Mode = tc.localMode
+			local.Master.Cropping.WindowDurationSec = tc.localWindow
 
 			got := MergeCore(local, core)
 			if !got.Overlay.TopBand.Enabled {
 				t.Fatal("overlay 必须恒取本地")
 			}
-			if got.Clip.Bookends.IntroEnabled {
-				t.Fatal("clip.bookends 必须恒取本地")
+			if got.Master.Bookends.IntroEnabled {
+				t.Fatal("master.bookends 必须恒取本地")
 			}
-			if got.Clip.Cropping.Mode != tc.localMode {
-				t.Fatalf("cropping.mode 必须恒取本地,实际 %q", got.Clip.Cropping.Mode)
+			if got.Master.Cropping.Mode != tc.localMode {
+				t.Fatalf("cropping.mode 必须恒取本地,实际 %q", got.Master.Cropping.Mode)
 			}
-			if got.Clip.Cropping.WindowDurationSec != tc.wantWindow {
-				t.Fatalf("window_duration_sec 期望 %+v,实际 %+v", tc.wantWindow, got.Clip.Cropping.WindowDurationSec)
+			if got.Master.Cropping.WindowDurationSec != tc.wantWindow {
+				t.Fatalf("window_duration_sec 期望 %+v,实际 %+v", tc.wantWindow, got.Master.Cropping.WindowDurationSec)
 			}
 			if got.Master.Assembly.TargetDurationSec != 1234 {
 				t.Fatal("master 必须恒取参数库")
@@ -163,9 +163,9 @@ func TestMergeCoreLocalPriority(t *testing.T) {
 
 func TestZeroizeCoreKeepsLocalDomains(t *testing.T) {
 	c := Default()
-	c.Clip.Bookends.IntroEnabled = true
-	c.Clip.Cropping.Mode = "window"
-	c.Clip.Cropping.WindowDurationSec = RangeF{120, 180}
+	c.Master.Bookends.IntroEnabled = true
+	c.Master.Cropping.Mode = "window"
+	c.Master.Cropping.WindowDurationSec = RangeF{120, 180}
 	c.Overlay.Title.TopEnabled = true
 	c.Env.Proxy = "http://127.0.0.1:7897"
 	c.Project = "保留项目"
@@ -174,9 +174,9 @@ func TestZeroizeCoreKeepsLocalDomains(t *testing.T) {
 	if !c.CoreEmpty() {
 		t.Fatal("清零后秘方域必须为零")
 	}
-	if !c.Clip.Bookends.IntroEnabled || c.Clip.Cropping.Mode != "window" ||
-		c.Clip.Cropping.WindowDurationSec != (RangeF{120, 180}) {
-		t.Fatalf("clip 本地域必须存活: %+v", c.Clip)
+	if !c.Master.Bookends.IntroEnabled || c.Master.Cropping.Mode != "window" ||
+		c.Master.Cropping.WindowDurationSec != (RangeF{120, 180}) {
+		t.Fatalf("clip 本地域必须存活: %+v", c.Master)
 	}
 	if !c.Overlay.Title.TopEnabled {
 		t.Fatal("overlay 必须整组存活")
@@ -253,7 +253,7 @@ func TestDecodeLocalNormalizesEmptyCropMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var clip map[string]json.RawMessage
-	if err := json.Unmarshal(object["clip"], &clip); err != nil {
+	if err := json.Unmarshal(object["master"], &clip); err != nil {
 		t.Fatal(err)
 	}
 	var cropping map[string]json.RawMessage
@@ -262,14 +262,14 @@ func TestDecodeLocalNormalizesEmptyCropMode(t *testing.T) {
 	}
 	cropping["mode"] = json.RawMessage(`""`)
 	clip["cropping"], _ = json.Marshal(cropping)
-	object["clip"], _ = json.Marshal(clip)
+	object["master"], _ = json.Marshal(clip)
 	patched, _ := json.Marshal(object)
 
 	c, err := DecodeLocal(patched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Clip.Cropping.Mode != "full" {
-		t.Fatalf("空串 mode 应迁移为 full,实际 %q", c.Clip.Cropping.Mode)
+	if c.Master.Cropping.Mode != "full" {
+		t.Fatalf("空串 mode 应迁移为 full,实际 %q", c.Master.Cropping.Mode)
 	}
 }
