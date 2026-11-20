@@ -20,11 +20,32 @@ import (
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
+	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
 // ErrStreamingRouteInvalid reports a task-fatal streaming configuration defect.
 // It never carries provider output, transcript text or media contents.
 var ErrStreamingRouteInvalid = errors.New("HIGHLIGHT_STREAMING_ROUTE_INVALID")
+
+const (
+	maxStreamTranscriptionWorkers      = 4
+	streamTranscriptionVRAMReserveMB   = 2048
+	streamTranscriptionFirstWorkerVRAM = 6144
+	streamTranscriptionExtraWorkerVRAM = 2304
+)
+
+func streamTranscriptionWorkers(stat sysinfo.GPUStat) int {
+	if !stat.OK {
+		return 1
+	}
+	// Total memory is used because the center unloads its cached llama before transcription.
+	budget := stat.VRAMTotalMB - streamTranscriptionVRAMReserveMB
+	if budget < streamTranscriptionFirstWorkerVRAM {
+		return 1
+	}
+	workers := 1 + int((budget-streamTranscriptionFirstWorkerVRAM)/streamTranscriptionExtraWorkerVRAM)
+	return min(workers, maxStreamTranscriptionWorkers)
+}
 
 // StreamOutcome summarizes one streaming analysis run. Terminal catalog
 // persistence is the plan package's job; this value only reports what the
@@ -76,6 +97,13 @@ func AnalyzeStreaming(
 	defer sequencer.CloseAndWait()
 	if err := validateStreamingRoute(options, dependencies); err != nil {
 		return StreamOutcome{}, err
+	}
+	transcriptionWorkers := dependencies.StreamTranscriptionWorkers
+	if transcriptionWorkers == 0 {
+		transcriptionWorkers = streamTranscriptionWorkers(sysinfo.GPUStatOnce())
+	}
+	if transcriptionWorkers < 1 || transcriptionWorkers > maxStreamTranscriptionWorkers {
+		return StreamOutcome{}, fmt.Errorf("%w: invalid transcription worker count", ErrStreamingRouteInvalid)
 	}
 	normalized, err := normalizeOptions(options)
 	if err != nil {
@@ -215,8 +243,24 @@ func AnalyzeStreaming(
 	}()
 	go func() {
 		defer pipelineWait.Done()
-		defer close(states)
+		slots := make(chan struct{}, transcriptionWorkers)
+		stopDispatch := make(chan struct{})
+		var stopOnce sync.Once
+		var transcriptionWait sync.WaitGroup
+		defer func() {
+			transcriptionWait.Wait()
+			close(states)
+		}()
 		for prepared := range preparedEpisodes {
+			select {
+			case slots <- struct{}{}:
+			case <-stopDispatch:
+				return
+			case <-analysisCtx.Done():
+				return
+			case <-taskCtx.Done():
+				return
+			}
 			episodeCtx, cancel := context.WithCancel(analysisCtx)
 			state := &streamEpisodeState{
 				streamPreparedEpisode: prepared, events: make(chan streamReviewEvent, 8),
@@ -225,24 +269,35 @@ func AnalyzeStreaming(
 			state.frontier.Store(prepared.initialFrontier)
 			select {
 			case states <- state:
+			case <-stopDispatch:
+				cancel()
+				<-slots
+				return
 			case <-analysisCtx.Done():
 				cancel()
+				<-slots
 				return
 			case <-taskCtx.Done():
 				cancel()
+				<-slots
 				return
 			}
-			if prepared.result != nil {
-				state.result = *prepared.result
-			} else {
-				state.result = runner.transcribeEpisode(episodeCtx, state)
-			}
-			close(state.events)
-			close(state.done)
-			cancel()
-			if state.result.status == streamEpisodeFatal || state.result.status == streamEpisodeStopped {
-				return
-			}
+			transcriptionWait.Add(1)
+			go func() {
+				defer transcriptionWait.Done()
+				defer func() { <-slots }()
+				defer cancel()
+				if prepared.result != nil {
+					state.result = *prepared.result
+				} else {
+					state.result = runner.transcribeEpisode(episodeCtx, state)
+				}
+				close(state.events)
+				close(state.done)
+				if state.result.status == streamEpisodeFatal || state.result.status == streamEpisodeStopped {
+					stopOnce.Do(func() { close(stopDispatch) })
+				}
+			}()
 		}
 	}()
 	defer pipelineWait.Wait()

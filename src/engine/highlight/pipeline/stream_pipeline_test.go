@@ -20,9 +20,35 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
+	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
-const streamTestIdentity = "whisper-local:stream-test"
+const (
+	streamTestIdentity             = "whisper-local:stream-test"
+	streamTestTranscriptionWorkers = 2
+)
+
+func TestStreamTranscriptionWorkersVRAMBudget(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		stat sysinfo.GPUStat
+		want int
+	}{
+		{name: "unknown stays serial", want: 1},
+		{name: "8 GiB", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 8192}, want: 1},
+		{name: "10 GiB", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 10240}, want: 1},
+		{name: "12 GiB", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 12288}, want: 2},
+		{name: "14 GiB", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 14336}, want: 3},
+		{name: "16 GiB", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 16380}, want: 4},
+		{name: "larger GPU keeps hard bound", stat: sysinfo.GPUStat{OK: true, VRAMTotalMB: 24576}, want: 4},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := streamTranscriptionWorkers(test.stat); got != test.want {
+				t.Fatalf("workers = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
 
 type fakeStreamingTranscriber struct {
 	mu           sync.Mutex
@@ -269,6 +295,7 @@ func newStreamHarness(t *testing.T, config streamHarnessConfig) *streamHarness {
 	h.deps = Dependencies{
 		Scorer: h.scorer, Media: h.media, AudioPreparer: h.preparer, AudioAnalyzer: h.analyzer,
 		StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber { return h.transcriber },
+		StreamTranscriptionWorkers:  streamTestTranscriptionWorkers,
 		StageProgress:               h.recordStage,
 	}
 	h.taskCtx, h.taskCancel = context.WithCancel(context.Background())
@@ -592,13 +619,14 @@ func TestAnalyzeStreamingTargetReachedStopsOnlyAnalysis(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
-func TestAnalyzeStreamingPrefetchesNextPreparationDuringFirstTranscription(t *testing.T) {
+func TestAnalyzeStreamingPrefetchesNextPreparationAndTranscription(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	secondPrepared := make(chan struct{})
-	var firstOnce, releaseOnce, preparedOnce sync.Once
+	secondStarted := make(chan struct{})
+	var firstOnce, releaseOnce, preparedOnce, secondOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
 	t.Cleanup(unblock)
 	h.transcriber.onEmit = func(episode, index int) {
@@ -608,6 +636,9 @@ func TestAnalyzeStreamingPrefetchesNextPreparationDuringFirstTranscription(t *te
 			case <-releaseFirst:
 			case <-h.analysisCtx.Done():
 			}
+		}
+		if episode == 2 && index == 0 {
+			secondOnce.Do(func() { close(secondStarted) })
 		}
 	}
 	h.preparer.onPrepare = func(_ context.Context, request audio.AudioPrepareRequest) error {
@@ -631,8 +662,13 @@ func TestAnalyzeStreamingPrefetchesNextPreparationDuringFirstTranscription(t *te
 	case <-time.After(5 * time.Second):
 		t.Fatal("next preparation did not overlap first transcription")
 	}
-	if calls := h.transcriber.callCount(); calls != 1 {
-		t.Fatalf("next transcription started while first was blocked: calls=%d", calls)
+	select {
+	case <-secondStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("next transcription did not overlap first transcription")
+	}
+	if calls := h.transcriber.callCount(); calls != 2 {
+		t.Fatalf("transcription calls while first was blocked = %d, want 2", calls)
 	}
 	unblock()
 	select {
@@ -643,8 +679,84 @@ func TestAnalyzeStreamingPrefetchesNextPreparationDuringFirstTranscription(t *te
 	case <-time.After(5 * time.Second):
 		t.Fatal("pipeline did not finish after releasing transcription")
 	}
-	if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
-		t.Fatalf("concurrent streaming transcribers = %d, want 1", maxActive)
+	if maxActive := h.transcriber.maxActiveCalls(); maxActive != streamTestTranscriptionWorkers {
+		t.Fatalf("concurrent streaming transcribers = %d, want %d", maxActive, streamTestTranscriptionWorkers)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingRunsTwoTranscriptionsConcurrentlyWithBound(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, workers: 1})
+	firstStarted, secondStarted, thirdStarted := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseFirst, releaseSecond := make(chan struct{}), make(chan struct{})
+	var firstOnce, secondOnce, thirdOnce, releaseFirstOnce, releaseSecondOnce sync.Once
+	unblock := func() {
+		releaseFirstOnce.Do(func() { close(releaseFirst) })
+		releaseSecondOnce.Do(func() { close(releaseSecond) })
+	}
+	t.Cleanup(func() {
+		unblock()
+		h.taskCancel()
+	})
+	h.transcriber.onEmit = func(episode, index int) {
+		if index != 0 {
+			return
+		}
+		switch episode {
+		case 1:
+			firstOnce.Do(func() { close(firstStarted) })
+			select {
+			case <-releaseFirst:
+			case <-h.analysisCtx.Done():
+			}
+		case 2:
+			secondOnce.Do(func() { close(secondStarted) })
+			select {
+			case <-releaseSecond:
+			case <-h.analysisCtx.Done():
+			}
+		case 3:
+			thirdOnce.Do(func() { close(thirdStarted) })
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := h.run()
+		done <- runErr
+	}()
+	for _, started := range []<-chan struct{}{firstStarted, secondStarted} {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("two episodes did not transcribe concurrently")
+		}
+	}
+	if calls := h.transcriber.callCount(); calls != 2 {
+		t.Fatalf("transcription calls before releasing a slot = %d, want 2", calls)
+	}
+	select {
+	case <-thirdStarted:
+		t.Fatal("third transcription exceeded the two-worker bound")
+	case <-time.After(100 * time.Millisecond):
+	}
+	releaseFirstOnce.Do(func() { close(releaseFirst) })
+	select {
+	case <-thirdStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("third transcription did not start after a slot was released")
+	}
+	releaseSecondOnce.Do(func() { close(releaseSecond) })
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("concurrent transcription pipeline did not finish")
+	}
+	if maxActive := h.transcriber.maxActiveCalls(); maxActive != 2 {
+		t.Fatalf("maximum concurrent streaming transcribers = %d, want 2", maxActive)
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
 }
@@ -818,8 +930,8 @@ func TestAnalyzeStreamingLaterFatalWaitsForPriorFrontier(t *testing.T) {
 			t.Fatalf("fatal later episode produced output: %+v", item)
 		}
 	}
-	if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
-		t.Fatalf("concurrent streaming transcribers = %d, want 1", maxActive)
+	if maxActive := h.transcriber.maxActiveCalls(); maxActive > streamTestTranscriptionWorkers {
+		t.Fatalf("concurrent streaming transcribers = %d, exceeds %d", maxActive, streamTestTranscriptionWorkers)
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
 }
@@ -1182,8 +1294,8 @@ func TestAnalyzeStreamingConcurrentScheduleMatchesSerialOracle(t *testing.T) {
 						t.Fatalf("episode %d stream options changed: %+v want %+v", episode, got, h.options.Stream)
 					}
 				}
-				if maxActive := h.transcriber.maxActiveCalls(); maxActive != 1 {
-					t.Fatalf("concurrent streaming transcribers=%d, want 1", maxActive)
+				if maxActive := h.transcriber.maxActiveCalls(); maxActive > streamTestTranscriptionWorkers {
+					t.Fatalf("concurrent streaming transcribers=%d, exceeds %d", maxActive, streamTestTranscriptionWorkers)
 				}
 				assertNoStreamGoroutineLeak(t, baseline)
 			})

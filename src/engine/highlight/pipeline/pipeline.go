@@ -94,12 +94,14 @@ type Dependencies struct {
 	// StreamingTranscriberFactory creates one native streaming transcriber per
 	// episode working directory. It is required by audio_text_stream_v1 only.
 	StreamingTranscriberFactory func(episodeDir string) transcript.StreamingTranscriber
-	Saver                       ClipSaver
-	Scan                        func(string) ([]domain.Episode, []string, error)
-	OpenWorkspace               func(string) (*workspace.Workspace, error)
-	Progress                    ProgressFunc
-	StageProgress               StageProgressFunc
-	Log                         LogFunc
+	// Zero selects the VRAM-bounded worker count; positive values are test overrides.
+	StreamTranscriptionWorkers int
+	Saver                      ClipSaver
+	Scan                       func(string) ([]domain.Episode, []string, error)
+	OpenWorkspace              func(string) (*workspace.Workspace, error)
+	Progress                   ProgressFunc
+	StageProgress              StageProgressFunc
+	Log                        LogFunc
 }
 
 // SelectedSource associates a globally selected highlight with its original
