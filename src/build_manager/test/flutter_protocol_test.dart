@@ -31,7 +31,14 @@ class _SinkCollector implements StreamSink<List<int>> {
   List<Map<String, dynamic>> get messages => text
       .split('\n')
       .where((l) => l.trim().isNotEmpty)
-      .map((l) => jsonDecode(l) as Map<String, dynamic>)
+      .expand((l) {
+        // daemon 线协议:请求必须是数组包裹,与 flutter tool 实际解析一致。
+        final decoded = jsonDecode(l);
+        if (decoded is List) {
+          return decoded.whereType<Map<String, dynamic>>();
+        }
+        throw FormatException('请求必须是 JSON 数组: $l');
+      })
       .toList();
 }
 

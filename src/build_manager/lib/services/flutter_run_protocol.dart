@@ -93,7 +93,8 @@ class FlutterRunProtocol {
       'method': 'app.restart',
       'params': {'appId': _appId, 'fullRestart': fullRestart},
     });
-    stdin?.add(utf8.encode('$payload\n'));
+    // daemon 输入只接受数组包裹的请求,裸对象会被静默忽略。
+    stdin?.add(utf8.encode('[$payload]\n'));
     return id;
   }
 
@@ -114,7 +115,7 @@ class FlutterRunProtocol {
       'method': 'app.stop',
       'params': {'appId': _appId},
     });
-    stdin?.add(utf8.encode('$payload\n'));
+    stdin?.add(utf8.encode('[$payload]\n'));
   }
 
   /// 进程退出/会话结束时调用:未完成请求立即失败,避免调用方空等超时。

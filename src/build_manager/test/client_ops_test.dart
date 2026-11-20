@@ -199,10 +199,12 @@ void main() {
         } catch (_) {
           continue;
         }
-        if (decoded is Map<String, Object?> &&
-            decoded['method'] == 'app.restart' &&
-            (decoded['params'] as Map)['fullRestart'] == fullRestart) {
-          found = decoded['id'] as int;
+        final Object? message =
+            decoded is List && decoded.length == 1 ? decoded.single : decoded;
+        if (message is Map<String, Object?> &&
+            message['method'] == 'app.restart' &&
+            (message['params'] as Map)['fullRestart'] == fullRestart) {
+          found = message['id'] as int;
           return true;
         }
       }
