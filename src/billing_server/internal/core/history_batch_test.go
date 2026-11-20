@@ -203,14 +203,16 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, rdoc, "unknown", "enabled"); v != true {
 		t.Errorf("未知域应透传,得 %#v", v)
 	}
-	// 七域补齐:未在旧结构出现的键取回滚前当前值(v1 显式 900 / full)
+	// 旧 Schema 回滚保持旧边界：master 拼接取回滚前当前值，剪辑仍在 clip。
 	if v := paramsAt(t, rdoc, "master", "assembly", "target_duration_sec"); v != 900.0 {
 		t.Errorf("缺项应取当前值,得 %#v", v)
 	}
-	if v := paramsAt(t, rdoc, "clip", "cropping", "mode"); v != "full" {
-		t.Errorf("缺项应取当前值,得 %#v", v)
+	if v := paramsAt(t, rdoc, "clip", "cropping", "mode"); v != "shuffle" {
+		t.Errorf("旧 Schema 缺项应按旧默认值补全,得 %#v", v)
 	}
-	paramsAssertCoversDefaults(t, rdoc)
+	if _, exists := rdoc["master"].(map[string]any)["cropping"]; exists {
+		t.Fatalf("旧历史回滚不得生成 master.cropping: %v", rdoc["master"])
+	}
 }
 
 func mustJSON(t *testing.T, value any) json.RawMessage {

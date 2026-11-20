@@ -39,8 +39,7 @@ const (
 
 func currentParamsPayload(targetDuration float64) map[string]any {
 	return map[string]any{
-		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": targetDuration, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}},
-		"clip":   map[string]any{"cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}}},
+		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": targetDuration, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}, "cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}}},
 		"dedup": map[string]any{
 			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7},
 			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear"},

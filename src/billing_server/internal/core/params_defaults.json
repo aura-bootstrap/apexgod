@@ -9,9 +9,7 @@
       "sample_fps": 2,
       "hash_size": 8,
       "max_hamming_distance": 10
-    }
-  },
-  "clip": {
+    },
     "cropping": {
       "mode": "shuffle",
       "window_duration_sec": {

@@ -93,22 +93,22 @@ func TestPutParamsCompletesToFullSchema(t *testing.T) {
 	if v := paramsAt(t, doc, "master", "assembly", "target_duration_sec"); v != 1200.0 {
 		t.Errorf("显式值应保留,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "clip", "cropping", "mode"); v != "shuffle" {
+	if v := paramsAt(t, doc, "master", "cropping", "mode"); v != "shuffle" {
 		t.Errorf("缺项应补默认值,得 %#v", v)
 	}
 	if v := paramsAt(t, doc, "dedup", "soft_glow", "probability"); v != 0.5 {
 		t.Errorf("缺项应补默认值,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "clip", "avoid_bad_frames"); v != true {
+	if v := paramsAt(t, doc, "master", "avoid_bad_frames"); v != true {
 		t.Errorf("缺项应补 R15.13 档默认值,得 %#v", v)
 	}
 	paramsAssertCoversDefaults(t, doc)
 
-	// 二版:只给 clip 补丁 → 其余键取当前已存值(首配里写入的值不丢),仍完整
+	// 二版:只给 master.cropping 补丁 → 其余键取当前已存值(首配里写入的值不丢),仍完整
 	r = adminCall(t, s, "PUT", "/admin/params", admin, map[string]any{
 		"base_version": 1,
 		"payload": map[string]any{
-			"clip": map[string]any{"cropping": map[string]any{"mode": "window"}},
+			"master": map[string]any{"cropping": map[string]any{"mode": "window"}},
 		},
 	})
 	if !r.OK || r.ParamVersion != 2 {
@@ -116,7 +116,7 @@ func TestPutParamsCompletesToFullSchema(t *testing.T) {
 	}
 	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
 	doc = paramsDoc(t, r.Message)
-	if v := paramsAt(t, doc, "clip", "cropping", "mode"); v != "window" {
+	if v := paramsAt(t, doc, "master", "cropping", "mode"); v != "window" {
 		t.Errorf("补丁值应生效,得 %#v", v)
 	}
 	if v := paramsAt(t, doc, "master", "assembly", "target_duration_sec"); v != 1200.0 {
@@ -147,7 +147,7 @@ func TestPutParamsCompletesToFullSchema(t *testing.T) {
 	if v := paramsAt(t, doc, "master", "assembly", "target_duration_sec"); v != 1200.0 {
 		t.Errorf("回滚后应复原 v1 的值,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "clip", "cropping", "mode"); v != "shuffle" {
+	if v := paramsAt(t, doc, "master", "cropping", "mode"); v != "shuffle" {
 		t.Errorf("回滚后应复原 v1 的值,得 %#v", v)
 	}
 	paramsAssertCoversDefaults(t, doc)
@@ -184,6 +184,11 @@ func TestPutParamsCompletionPreservesLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, doc, "unknown", "enabled"); v != true {
 		t.Errorf("未知域应透传,得 %#v", v)
 	}
-	// 同时七域按默认值补齐(新客户端拿到完整配置)
-	paramsAssertCoversDefaults(t, doc)
+	// 旧 Schema 保持旧 master/clip 边界，不补入最新 master 剪辑字段。
+	if _, exists := doc["master"].(map[string]any)["cropping"]; exists {
+		t.Fatalf("旧 clip 文档不得长出 master.cropping: %v", doc["master"])
+	}
+	if v := paramsAt(t, doc, "clip", "cropping", "mode"); v != "shuffle" {
+		t.Errorf("旧 Schema 缺项应按旧默认值补全,得 %#v", v)
+	}
 }

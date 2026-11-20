@@ -19,8 +19,7 @@ func paramsRow(t *testing.T, payload any) *ParamsRow {
 
 func testParamsPayload() map[string]any {
 	return map[string]any{
-		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600.0, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}},
-		"clip":   map[string]any{"cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}, "micro_segment_count": map[string]any{"min": 1.0, "max": 1.0}}, "transition": map[string]any{"probability": 0.4, "kind": "random", "frames": map[string]any{"min": 3.0, "max": 9.0}}, "shuffle_align_shot": false, "scene_threshold": 0.3, "avoid_bad_frames": false, "black_min_dur": 0.5, "black_pix_th": 0.1, "freeze_min_dur": 1.0, "seg_black_budget": 0.0},
+		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600.0, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}, "cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}, "micro_segment_count": map[string]any{"min": 1.0, "max": 1.0}}, "transition": map[string]any{"probability": 0.4, "kind": "random", "frames": map[string]any{"min": 3.0, "max": 9.0}}, "shuffle_align_shot": false, "scene_threshold": 0.3, "avoid_bad_frames": false, "black_min_dur": 0.5, "black_pix_th": 0.1, "freeze_min_dur": 1.0, "seg_black_budget": 0.0},
 		"dedup": map[string]any{
 			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7, "drift_amplitude_px": map[string]any{"min": 0.2, "max": 1.2}, "drift_speed_px_per_sec": map[string]any{"min": 0.3, "max": 2.0}, "drift_path": "lissajous", "zoom_keyframe_ratio": map[string]any{"min": 0.0, "max": 0.03}, "zoom_ease": "sine", "mirror_probability": 0.15, "crop_offset_jitter_px": map[string]any{"min": 0.0, "max": 8.0}, "rotation_overscan_ratio": 1.04},
 			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear", "black_frame_ratio": map[string]any{"min": 0.002, "max": 0.005}, "drop_probability": 0.25, "drop_candidates_fps": []any{"16.8", "18.5", "19.8", "21.5"}},
@@ -66,6 +65,12 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	if err != nil || out["future"].(map[string]any)["flag"] != true {
 		t.Fatalf("旧锁定快照及未知字段应正常下发: out=%v err=%v", out, err)
 	}
+	if _, exists := out["clip"]; !exists {
+		t.Fatal("旧 clip 应原样下发")
+	}
+	if _, exists := out["master"]; exists {
+		t.Fatal("旧 clip 不得转换成 master")
+	}
 
 	current := testParamsPayload()
 	current["versions_per_process"] = 30.0
@@ -80,6 +85,12 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 		out["future_domain"].(map[string]any)["new_field"] != "kept" ||
 		futureRange["min"] != 10.0 || futureRange["max"] != 20.0 {
 		t.Fatalf("多余动态字段应原样保留: out=%v err=%v", out, err)
+	}
+	if _, exists := out["clip"]; exists {
+		t.Fatal("最新 master 不得反向生成 clip")
+	}
+	if objectAt(objectAt(out, "master"), "cropping")["mode"] != "full" {
+		t.Fatalf("最新 master 剪辑字段应原样下发: %v", out["master"])
 	}
 
 	for _, missing := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency"} {
@@ -306,23 +317,23 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		}
 	}
 	addClass("remote-effective",
-		"clip.avoid_bad_frames",
-		"clip.black_min_dur",
-		"clip.black_pix_th",
-		"clip.cropping.max_head_trim_sec",
-		"clip.cropping.micro_segment_count.max",
-		"clip.cropping.micro_segment_count.min",
-		"clip.cropping.mode",
-		"clip.cropping.shuffle_segment_count.max",
-		"clip.cropping.shuffle_segment_count.min",
-		"clip.freeze_min_dur",
-		"clip.scene_threshold",
-		"clip.seg_black_budget",
-		"clip.shuffle_align_shot",
-		"clip.transition.frames.max",
-		"clip.transition.frames.min",
-		"clip.transition.kind",
-		"clip.transition.probability",
+		"master.avoid_bad_frames",
+		"master.black_min_dur",
+		"master.black_pix_th",
+		"master.cropping.max_head_trim_sec",
+		"master.cropping.micro_segment_count.max",
+		"master.cropping.micro_segment_count.min",
+		"master.cropping.mode",
+		"master.cropping.shuffle_segment_count.max",
+		"master.cropping.shuffle_segment_count.min",
+		"master.freeze_min_dur",
+		"master.scene_threshold",
+		"master.seg_black_budget",
+		"master.shuffle_align_shot",
+		"master.transition.frames.max",
+		"master.transition.frames.min",
+		"master.transition.kind",
+		"master.transition.probability",
 		"concurrency.ffmpeg_threads.complex_filter_threads",
 		"concurrency.ffmpeg_threads.decoder_threads",
 		"concurrency.ffmpeg_threads.encoder_threads",
@@ -438,8 +449,8 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		"spec.output_spec.video_target_bitrate",
 	)
 	addClass("local-override",
-		"clip.cropping.window_duration_sec.max",
-		"clip.cropping.window_duration_sec.min",
+		"master.cropping.window_duration_sec.max",
+		"master.cropping.window_duration_sec.min",
 		"overlay.bottom_band.automatic_height",
 		"overlay.bottom_band.colors",
 		"overlay.bottom_band.enabled",

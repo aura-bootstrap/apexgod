@@ -91,6 +91,9 @@ func TestCompleteParamsPayloadFillOrder(t *testing.T) {
 	if v, _ := defsAt(got, "clip", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
 		t.Errorf("缺项应取内置默认值,得 %#v", v)
 	}
+	if _, ok := defsAt(got, "master", "cropping"); ok {
+		t.Error("旧 clip 文档不得长出最新 master.cropping")
+	}
 	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
 		t.Errorf("缺项应取内置默认值,得 %#v", v)
 	}
@@ -108,16 +111,45 @@ func TestCompleteParamsPayloadFillOrder(t *testing.T) {
 	if v, ok := defsAt(got, "stale_domain", "old"); !ok || v != json.Number("1") {
 		t.Errorf("当前 payload 的额外键应透传,得 %#v", v)
 	}
-	// 结果键完整:默认表叶路径全部存在
-	def := defsDecode(t, paramsDefaultsJSON)
+	// 旧 Schema 结果键完整:旧 master/clip 默认域 + 最新其他默认域,两套剪辑域不混合。
 	wantLeaves := map[string]any{}
-	defsLeaves(def, "", wantLeaves)
+	defsLeaves(legacyParamsDefaults, "", wantLeaves)
+	for domain, value := range paramsDefaults {
+		if domain != "master" {
+			defsLeaves(map[string]any{domain: value}, "", wantLeaves)
+		}
+	}
 	gotLeaves := map[string]any{}
 	defsLeaves(got, "", gotLeaves)
 	for p := range wantLeaves {
 		if _, ok := gotLeaves[p]; !ok {
 			t.Errorf("补全后缺键: %s", p)
 		}
+	}
+}
+
+func TestCompleteParamsPayloadLatestDropsLegacyCurrent(t *testing.T) {
+	payload := json.RawMessage(`{"master":{"cropping":{"mode":"full"}}}`)
+	current := json.RawMessage(`{
+		"master":{"assembly":{"target_duration_sec":1000}},
+		"clip":{"cropping":{"mode":"window","window_duration_sec":{"min":10,"max":20}}}
+	}`)
+	out, err := completeParamsPayload(payload, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defsDecode(t, out)
+	if _, exists := got["clip"]; exists {
+		t.Fatal("最新配置不得从旧 current 回流 clip")
+	}
+	if v, _ := defsAt(got, "master", "assembly", "target_duration_sec"); v != json.Number("1000") {
+		t.Errorf("最新 master 原字段应继承当前值,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "master", "cropping", "mode"); v != "full" {
+		t.Errorf("最新显式值应保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "master", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
+		t.Errorf("旧 clip 值不得转换到 master,应使用最新默认值,得 %#v", v)
 	}
 }
 
@@ -194,13 +226,13 @@ func TestCompleteParamsPayloadIdempotent(t *testing.T) {
 // 开发版默认值调整后此表须同步重导,失败即提醒同步。
 func TestParamsDefaultsTableContract(t *testing.T) {
 	def := defsDecode(t, paramsDefaultsJSON)
-	for _, d := range []string{"master", "clip", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"} {
+	for _, d := range []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"} {
 		if _, ok := def[d]; !ok {
 			t.Errorf("默认值表缺配置域 %s", d)
 		}
 	}
-	if len(def) != 8 {
-		t.Errorf("默认值表应恰有八域,得 %d", len(def))
+	if len(def) != 7 {
+		t.Errorf("默认值表应恰有七域,得 %d", len(def))
 	}
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
@@ -215,15 +247,15 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 		path []string
 		want any
 	}{
-		{[]string{"clip", "avoid_bad_frames"}, true},
-		{[]string{"clip", "shuffle_align_shot"}, true},
+		{[]string{"master", "avoid_bad_frames"}, true},
+		{[]string{"master", "shuffle_align_shot"}, true},
 		{[]string{"dedup", "container_metadata", "metadata_jitter"}, true},
 		{[]string{"encoding", "gpu_color_pipeline", "enabled"}, true},
 		{[]string{"encoding", "automatic_encoding", "enabled"}, true},
 		{[]string{"concurrency", "automatic_concurrency", "enabled"}, true},
-		{[]string{"clip", "cropping", "mode"}, "shuffle"},
-		{[]string{"clip", "cropping", "micro_segment_count", "min"}, json.Number("1")},
-		{[]string{"clip", "transition", "probability"}, json.Number("0.017452006980802817")},
+		{[]string{"master", "cropping", "mode"}, "shuffle"},
+		{[]string{"master", "cropping", "micro_segment_count", "min"}, json.Number("1")},
+		{[]string{"master", "transition", "probability"}, json.Number("0.017452006980802817")},
 		{[]string{"dedup", "geometry_transform", "rotation_max_degrees"}, json.Number("0.3")},
 		{[]string{"master", "assembly", "target_duration_sec"}, json.Number("900")},
 		{[]string{"encoding", "encoder", "codec"}, "h264_nvenc"},
