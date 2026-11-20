@@ -236,7 +236,6 @@ func adaptParamsForClient(out map[string]any, clientVersion string) {
 		delete(objectAt(out, "dedup"), "audio_timbre")
 	}
 	if compareVersion(clientVersion, "2.12.24") < 0 {
-		delete(objectAt(out, "clip"), "bookends")
 		delete(objectAt(out, "overlay"), "template_fusion")
 		delete(objectAt(out, "dedup"), "display_matrix")
 	}

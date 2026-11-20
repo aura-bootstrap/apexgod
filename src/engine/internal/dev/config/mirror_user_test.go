@@ -13,7 +13,6 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -149,17 +148,57 @@ func sameInputs(t *testing.T) (*Config, *userconfig.Config, *CoreProfile, *userc
 	return devLocal, userLocal, devCore, userCore
 }
 
-func TestLegacyClipJSONMigrationMirrorUser(t *testing.T) {
-	for _, input := range []string{
-		`{"clip":{"cropping":{"mode":"shuffle","window_duration_sec":{"min":0,"max":37.5}},"bookends":{"intro_enabled":false},"future":[1,false]}}`,
-		`{"master":{"cropping":{"mode":"full"}},"clip":{"cropping":{"mode":"shuffle"}}}`,
-		`{"master":{"assembly":{"target_duration_sec":900}}}`,
-	} {
-		devRaw, devChanged, devErr := MigrateLegacyClipJSON([]byte(input))
-		userRaw, userChanged, userErr := userconfig.MigrateLegacyClipJSON([]byte(input))
-		if devChanged != userChanged || fmt.Sprint(devErr) != fmt.Sprint(userErr) || string(devRaw) != string(userRaw) {
-			t.Fatalf("迁移镜像漂移: dev=(%s,%v,%v) user=(%s,%v,%v)", devRaw, devChanged, devErr, userRaw, userChanged, userErr)
+func TestStrictSchemaAndMasterDecodeMirrorUser(t *testing.T) {
+	_, _, devCore, userCore := sameInputs(t)
+	devRaw, err := json.Marshal(devCore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userRaw, err := json.Marshal(userCore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireFullSchema(devRaw); err != nil {
+		t.Fatalf("开发版完整 Schema 应接受当前 master 结构: %v", err)
+	}
+	if err := userconfig.RequireFullSchema(userRaw); err != nil {
+		t.Fatalf("用户版完整 Schema 应接受当前 master 结构: %v", err)
+	}
+	var devDecoded CoreProfile
+	var userDecoded userconfig.CoreProfile
+	if err := DecodeStrict(devRaw, &devDecoded); err != nil {
+		t.Fatalf("开发版应直读 master: %v", err)
+	}
+	if err := userconfig.DecodeStrict(userRaw, &userDecoded); err != nil {
+		t.Fatalf("用户版应直读 master: %v", err)
+	}
+	assertDomainsEqual(t, "当前严格 Schema 直读", devDecoded, userDecoded)
+
+	withExtraClip := func(raw []byte) []byte {
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &object); err != nil {
+			t.Fatal(err)
 		}
+		object["clip"] = json.RawMessage(`{"cropping":{"mode":"window"}}`)
+		legacyRaw, err := json.Marshal(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return legacyRaw
+	}
+	devLegacy := withExtraClip(devRaw)
+	userLegacy := withExtraClip(userRaw)
+	if err := RequireFullSchema(devLegacy); err == nil {
+		t.Fatal("开发版完整 Schema 不得接受或迁移 clip")
+	}
+	if err := userconfig.RequireFullSchema(userLegacy); err == nil {
+		t.Fatal("用户版完整 Schema 不得接受或迁移 clip")
+	}
+	if err := DecodeStrict(devLegacy, &devDecoded); err == nil {
+		t.Fatal("开发版严格解码不得接受 clip")
+	}
+	if err := userconfig.DecodeStrict(userLegacy, &userDecoded); err == nil {
+		t.Fatal("用户版严格解码不得接受 clip")
 	}
 }
 
@@ -199,7 +238,7 @@ func TestSharedDomainSchemaMirrorUser(t *testing.T) {
 	}
 }
 
-func TestClipFieldsLiveUnderMasterAcrossChannels(t *testing.T) {
+func TestEditingFieldsLiveUnderMasterAcrossChannels(t *testing.T) {
 	relativePaths := []string{
 		"cropping.mode",
 		"cropping.window_duration_sec",

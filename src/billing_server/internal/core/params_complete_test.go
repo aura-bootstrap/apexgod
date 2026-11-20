@@ -153,30 +153,43 @@ func TestPutParamsCompletesToFullSchema(t *testing.T) {
 	paramsAssertCoversDefaults(t, doc)
 }
 
-// 动态扩展键(老客户端过渡期的旧结构/未知域)在补全后原样保留。
-func TestPutParamsCompletionPreservesLegacyKeys(t *testing.T) {
+// 动态扩展键(老客户端过渡期的旧结构/未知域)在通用补全后原样保留。
+func TestPutParamsCompletionPreservesExtraKeys(t *testing.T) {
 	s := testutil.NewServer(t)
 	admin := seedAdmin(t, s)
 
 	r := adminCall(t, s, "PUT", "/admin/params", admin, map[string]any{
 		"payload": map[string]any{
-			"concat":  map[string]any{"target_length": 900.0},
-			"clip":    map[string]any{"mode": "shuffle"},
+			"concat": map[string]any{"target_length": 900.0},
+			"clip": map[string]any{
+				"mode":        "window",
+				"bookends":    map[string]any{"enabled": true, "head_sec": 2.0},
+				"future_clip": "kept",
+			},
 			"params":  map[string]any{"noise_strength": map[string]any{"min": 1.0, "max": 3.0}},
 			"unknown": map[string]any{"enabled": true},
 		},
 	})
 	if !r.OK || r.ParamVersion != 1 {
-		t.Fatalf("旧结构 payload 应可保存: %+v", r)
+		t.Fatalf("带扩展键的 payload 应可保存: %+v", r)
 	}
 	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
 	doc := paramsDoc(t, r.Message)
-	// 旧键逐项保留(老客户端读锁定线仍认)
+	// 旧键与 clip 扩展键逐项保留,通用补全不得删除额外配置。
 	if v := paramsAt(t, doc, "concat", "target_length"); v != 900.0 {
 		t.Errorf("旧结构键应保留,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "clip", "mode"); v != "shuffle" {
-		t.Errorf("旧结构键应保留,得 %#v", v)
+	if v := paramsAt(t, doc, "clip", "mode"); v != "window" {
+		t.Errorf("clip 自有值应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, doc, "clip", "bookends", "enabled"); v != true {
+		t.Errorf("clip.bookends 应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, doc, "clip", "bookends", "head_sec"); v != 2.0 {
+		t.Errorf("clip.bookends 额外字段应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, doc, "clip", "future_clip"); v != "kept" {
+		t.Errorf("clip 未知字段应保留,得 %#v", v)
 	}
 	if v := paramsAt(t, doc, "params", "noise_strength", "min"); v != 1.0 {
 		t.Errorf("旧结构键应保留,得 %#v", v)
@@ -184,11 +197,11 @@ func TestPutParamsCompletionPreservesLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, doc, "unknown", "enabled"); v != true {
 		t.Errorf("未知域应透传,得 %#v", v)
 	}
-	// 旧 Schema 保持旧 master/clip 边界，不补入最新 master 剪辑字段。
-	if _, exists := doc["master"].(map[string]any)["cropping"]; exists {
-		t.Fatalf("旧 clip 文档不得长出 master.cropping: %v", doc["master"])
+	// master 始终由通用默认表补齐,既不把 clip 转成 master,也不反向补 clip 专用默认值。
+	if v := paramsAt(t, doc, "master", "cropping", "mode"); v != "shuffle" {
+		t.Errorf("master 缺项应按通用默认值补全,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "clip", "cropping", "mode"); v != "shuffle" {
-		t.Errorf("旧 Schema 缺项应按旧默认值补全,得 %#v", v)
+	if _, exists := doc["clip"].(map[string]any)["cropping"]; exists {
+		t.Fatalf("clip 不得使用已删除的专用默认值补全: %v", doc["clip"])
 	}
 }

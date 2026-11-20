@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"reflect"
@@ -42,7 +41,16 @@ type RangeF struct {
 type MasterCfg struct {
 	Assembly         MasterAssemblyCfg   `json:"assembly"`
 	OverlapDetection OverlapDetectionCfg `json:"overlap_detection"`
-	ClipCfg
+	Bookends         BookendsCfg         `json:"bookends"`
+	Cropping         CroppingCfg         `json:"cropping"`
+	Transition       TransitionCfg       `json:"transition"`
+	ShuffleAlignShot bool                `json:"shuffle_align_shot"`
+	SceneThreshold   float64             `json:"scene_threshold"`
+	AvoidBadFrames   bool                `json:"avoid_bad_frames"`
+	BlackMinDur      float64             `json:"black_min_dur"`
+	BlackPixTh       float64             `json:"black_pix_th"`
+	FreezeMinDur     float64             `json:"freeze_min_dur"`
+	SegBlackBudget   float64             `json:"seg_black_budget"`
 }
 type MasterAssemblyCfg struct {
 	TargetDurationSec float64 `json:"target_duration_sec"`
@@ -53,18 +61,6 @@ type OverlapDetectionCfg struct {
 	SampleFPS          int `json:"sample_fps"`
 	HashSize           int `json:"hash_size"`
 	MaxHammingDistance int `json:"max_hamming_distance"`
-}
-type ClipCfg struct {
-	Bookends         BookendsCfg   `json:"bookends"`
-	Cropping         CroppingCfg   `json:"cropping"`
-	Transition       TransitionCfg `json:"transition"`
-	ShuffleAlignShot bool          `json:"shuffle_align_shot"`
-	SceneThreshold   float64       `json:"scene_threshold"`
-	AvoidBadFrames   bool          `json:"avoid_bad_frames"`
-	BlackMinDur      float64       `json:"black_min_dur"`
-	BlackPixTh       float64       `json:"black_pix_th"`
-	FreezeMinDur     float64       `json:"freeze_min_dur"`
-	SegBlackBudget   float64       `json:"seg_black_budget"`
 }
 type BookendsCfg struct {
 	IntroEnabled bool   `json:"intro_enabled"`
@@ -343,7 +339,7 @@ func (c *Config) ZeroizeCore() {
 	windowDuration := c.Master.Cropping.WindowDurationSec
 	overlay := c.Overlay
 	highlightRaw := c.Highlight
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{ClipCfg: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
 }
 
 // MergeCore 运行时把本地参数库的 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -414,7 +410,7 @@ func DefaultConcurrency() ConcurrencyCfg {
 
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
-		Master:      MasterCfg{ClipCfg: ClipCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}}},
+		Master:      MasterCfg{Cropping: CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}}},
 		Concurrency: DefaultConcurrency(),
 		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: false, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 	}
@@ -452,74 +448,6 @@ func Default() *Config {
 }
 
 var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency"}
-
-// MigrateLegacyClipJSON 只在旧存储/旧 wire 边界把原始 JSON 副本的 clip 叶字段搬到 master。
-// 现行 Config/CoreProfile 没有 Clip 字段；本函数不充当第二套运行时配置模型。
-func MigrateLegacyClipJSON(data []byte) ([]byte, bool, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var object map[string]any
-	if err := decoder.Decode(&object); err != nil {
-		return nil, false, err
-	}
-	if err := ensureJSONEOF(decoder); err != nil {
-		return nil, false, err
-	}
-	rawClip, exists := object["clip"]
-	if !exists {
-		return data, false, nil
-	}
-	clip, ok := rawClip.(map[string]any)
-	if !ok {
-		return nil, false, fmt.Errorf("clip 须为对象")
-	}
-	master := map[string]any{}
-	if rawMaster, exists := object["master"]; exists {
-		var ok bool
-		master, ok = rawMaster.(map[string]any)
-		if !ok {
-			return nil, false, fmt.Errorf("master 须为对象")
-		}
-	}
-	if err := mergeLegacyClipFields(master, clip, "master"); err != nil {
-		return nil, false, err
-	}
-	delete(object, "clip")
-	object["master"] = master
-	migrated, err := json.Marshal(object)
-	return migrated, err == nil, err
-}
-
-func ensureJSONEOF(decoder *json.Decoder) error {
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("JSON 含多余内容")
-		}
-		return err
-	}
-	return nil
-}
-
-func mergeLegacyClipFields(master, clip map[string]any, path string) error {
-	for key, legacyValue := range clip {
-		currentValue, exists := master[key]
-		if !exists {
-			master[key] = legacyValue
-			continue
-		}
-		legacyObject, legacyIsObject := legacyValue.(map[string]any)
-		currentObject, currentIsObject := currentValue.(map[string]any)
-		if legacyIsObject && currentIsObject {
-			if err := mergeLegacyClipFields(currentObject, legacyObject, path+"."+key); err != nil {
-				return err
-			}
-			continue
-		}
-		return fmt.Errorf("新旧配置路径冲突: %s.%s", path, key)
-	}
-	return nil
-}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var coreShape = map[string]any{
@@ -742,7 +670,7 @@ func (c *Config) Validate() []FieldError {
 	return c.validate(true, false)
 }
 
-// ValidateForHighlight retains every non-clip check while ignoring the traditional
+// ValidateForHighlight retains non-editing checks while ignoring the traditional
 // editing domain that fixed and streaming highlight queues do not execute.
 func (c *Config) ValidateForHighlight() []FieldError {
 	return c.validate(true, true)
@@ -754,7 +682,7 @@ func (c *Config) ValidateForSave() []FieldError {
 	return c.validate(false, false)
 }
 
-func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
+func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 
@@ -774,7 +702,7 @@ func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
-	if !skipClip {
+	if !skipTraditionalEditing {
 		if requireMediaPaths && c.Master.Bookends.IntroEnabled && strings.TrimSpace(c.Master.Bookends.IntroPath) == "" {
 			add("master.bookends.intro_path", "启用片头拼接时须选择本地视频")
 		}
@@ -824,13 +752,13 @@ func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
 			add(field, "概率须在 0..1 之间")
 		}
 	}
-	if !skipClip {
+	if !skipTraditionalEditing {
 		checkRange("master.cropping.window_duration_sec", c.Master.Cropping.WindowDurationSec)
 	}
 	if c.CoreEmpty() {
 		return es
 	}
-	if !skipClip {
+	if !skipTraditionalEditing {
 		if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Master.Cropping.WindowDurationSec.Max {
 			add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
 		}

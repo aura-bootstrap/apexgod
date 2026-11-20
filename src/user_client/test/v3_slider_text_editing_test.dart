@@ -165,7 +165,7 @@ void main() {
 
   testWidgets('范围编辑框:外部改值(回滚)同步进控件', (t) async {
     final def = FieldDef(
-      'clip.cropping.window_duration_sec',
+      'master.cropping.window_duration_sec',
       '窗口模式截取区间',
       FieldKind.range,
       sliderMin: 0,
@@ -205,7 +205,7 @@ void main() {
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-min')),
+            find.byKey(const ValueKey('range-master.cropping.window_duration_sec-min')),
           )
           .controller!
           .text,
@@ -214,7 +214,7 @@ void main() {
     expect(
       t
           .widget<TextField>(
-            find.byKey(const ValueKey('range-clip.cropping.window_duration_sec-max')),
+            find.byKey(const ValueKey('range-master.cropping.window_duration_sec-max')),
           )
           .controller!
           .text,

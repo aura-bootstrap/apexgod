@@ -449,10 +449,49 @@ void main() {
     clearAuth();
   });
 
-  test('旧剪辑导航重定向合并后的前段页', () {
-    expect(normalizeAdminNav('clip'), 'v2:master');
-    expect(normalizeAdminNav('v2:clip'), 'v2:master');
-    expect(normalizeAdminNav('v2:dedup'), 'v2:dedup');
+  testWidgets('配置导航仅含当前 id,前段与普通配置项按原始 id 打开', (t) async {
+    _wide(t);
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('nav-item-clip')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v2:clip')), findsNothing);
+    expect(find.byKey(const Key('nav-item-v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:dedup')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-item-v2:master')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('nav-item-v2:dedup')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:dedup')), findsOneWidget);
+  });
+
+  testWidgets('导航 id 失效时通用回落首项', (t) async {
+    _wide(t);
+    final api = _FakeApi()
+      ..username = 'root'
+      ..role = 'root';
+    final st = _stateWith(api);
+    await st.login('root', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('nav-item-users')));
+    await t.pumpAndSettle();
+    expect(find.text('账号管理'), findsNWidgets(2));
+
+    // 角色收回 root 后,原 users id 不再存在;外壳应回落授权码而非保留失效页。
+    api.role = 'admin';
+    await st.resume();
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('nav-item-users')), findsNothing);
+    expect(find.text('授权码'), findsNWidgets(2));
+    expect(api.cardRequests, hasLength(2));
   });
 
   test('配置 Schema 审计:154 字段/最多四级/范围单键/插帧归时域处理', () {

@@ -553,7 +553,7 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 		}
 	}
 	if !strings.Contains(snap, `"cropping":{"mode":"shuffle","window_duration_sec":{"min":600,"max":720}}`) {
-		t.Fatalf("出厂快照 clip 应对齐管理版当前默认(shuffle+600~720): %s", snap)
+		t.Fatalf("出厂快照 master 应对齐管理版当前默认(shuffle+600~720): %s", snap)
 	}
 	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
 		t.Fatalf("出厂快照 overlay 应对齐管理版当前默认(色带/下滚动开): %s", snap)
@@ -709,7 +709,7 @@ func TestTaskCustomMasterAPI(t *testing.T) {
 		t.Fatalf("快照应保留 master_file(只剥秘方): %s", snap)
 	}
 	if !strings.Contains(snap, `"cropping":{"mode":"shuffle","window_duration_sec":{"min":600,"max":720}}`) {
-		t.Fatalf("自定义母版出厂快照 clip 应对齐管理版当前默认(shuffle+600~720): %s", snap)
+		t.Fatalf("自定义母版出厂快照 master 应对齐管理版当前默认(shuffle+600~720): %s", snap)
 	}
 	if !strings.Contains(snap, `"top_band":{"enabled":true`) || !strings.Contains(snap, `"scrolling_text":{"top_enabled":false,"bottom_enabled":true`) {
 		t.Fatalf("自定义母版出厂快照 overlay 应对齐管理版当前默认(色带/下滚动开): %s", snap)

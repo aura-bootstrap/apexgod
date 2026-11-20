@@ -602,8 +602,8 @@ class AppState extends ChangeNotifier {
     _touchConfig();
   }
 
-  /// 版本管理回滚:旧 clip 在副本上迁入 master,只合并可见域与六个本地下放叶。
-  /// 合法才保留 project/env 等本地键并写回,非法或新旧叶冲突仅置 jsonError。
+  /// 版本管理回滚:只合并可见域与六个本地下放叶,其它本地键原样保留。
+  /// 合法才写回,非法输入仅置 jsonError。
   void setConfigJson(String text) {
     try {
       final v = jsonDecode(text);
@@ -621,16 +621,14 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      config = {...config}
-        ..remove('clip')
-        ..addAll({
+      config = {...config}..addAll({
           for (final e in next.entries)
             if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
         });
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touchConfig();
-    } on VisibleConfigMigrationException catch (e) {
+    } on VisibleConfigException catch (e) {
       jsonError = '${e.message},未写回';
       onErrorToast?.call(jsonError);
       notifyListeners();
@@ -646,7 +644,7 @@ class AppState extends ChangeNotifier {
     final Map<String, dynamic> next;
     try {
       next = normalizeVisibleConfig(m);
-    } on VisibleConfigMigrationException catch (e) {
+    } on VisibleConfigException catch (e) {
       jsonError = e.message;
       _failSave(e.message);
       notifyListeners();
@@ -661,7 +659,7 @@ class AppState extends ChangeNotifier {
     }
     config = {
       for (final e in config.entries)
-        if (!visibleConfigTopKeys.contains(e.key) && e.key != 'clip')
+        if (!visibleConfigTopKeys.contains(e.key))
           e.key: e.value,
     }..addAll(next);
     lastOrigin = EditOrigin.json;
@@ -699,7 +697,7 @@ class AppState extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
-      // 发送前在副本上移除旧 clip,并把 master 限定为六个本地下放叶;
+      // 发送前在副本上把 master 限定为六个本地下放叶;
       // 回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑。
       final outgoing = normalizeVisibleConfig(config);
       final sent = jsonEncode(outgoing);

@@ -13,16 +13,16 @@ import (
 // 是否真落盘、文字层看渲染是否真成功——不按配置开关推断"应该执行了"。
 
 type stageDebugKey struct{}
-type clipSkippedKey struct{}
+type traditionalEditingSkippedKey struct{}
 
-// WithClipSkipped marks highlight composition so diagnostics cannot imply that
+// WithTraditionalEditingSkipped marks highlight composition so diagnostics cannot imply that
 // traditional editing ran. Ordinary Run never sets this marker.
-func WithClipSkipped(ctx context.Context) context.Context {
-	return context.WithValue(ctx, clipSkippedKey{}, true)
+func WithTraditionalEditingSkipped(ctx context.Context) context.Context {
+	return context.WithValue(ctx, traditionalEditingSkippedKey{}, true)
 }
 
-func clipSkipped(ctx context.Context) bool {
-	skipped, _ := ctx.Value(clipSkippedKey{}).(bool)
+func traditionalEditingSkipped(ctx context.Context) bool {
+	skipped, _ := ctx.Value(traditionalEditingSkippedKey{}).(bool)
 	return skipped
 }
 
@@ -38,10 +38,10 @@ func stageDebug(ctx context.Context, msg string) {
 }
 
 type stageTrace struct {
-	clipMode     string
-	clipSkipped  bool
-	bookendIntro bool
-	bookendOutro bool
+	clipMode                  string
+	traditionalEditingSkipped bool
+	bookendIntro              bool
+	bookendOutro              bool
 
 	videoParts int
 	audioParts int
@@ -79,7 +79,7 @@ func (t *stageTrace) Summary() string {
 	if t.bookendIntro || t.bookendOutro {
 		clip = "已执行(含片头片尾)"
 	}
-	if t.clipSkipped {
+	if t.traditionalEditingSkipped {
 		clip = "跳过(高光)"
 	}
 	dedup := fmt.Sprintf("已执行(视频%d项/音频%d项)", t.videoParts, t.audioParts)
@@ -117,7 +117,7 @@ func (t *stageTrace) Details() []string {
 		chunks = fmt.Sprintf("%d路", t.chunks)
 	}
 	clipDetail := fmt.Sprintf("剪辑: 模式=%s 片头=%s 片尾=%s", t.clipMode, stageOnOff(t.bookendIntro), stageOnOff(t.bookendOutro))
-	if t.clipSkipped {
+	if t.traditionalEditingSkipped {
 		clipDetail = "剪辑=跳过(高光)"
 	}
 	lines := []string{

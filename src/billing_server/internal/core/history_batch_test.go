@@ -3,6 +3,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -179,9 +180,16 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	}
 	paramsAssertCoversDefaults(t, doc)
 
-	// 旧结构历史回滚:旧键保留 + 缺项按「当前值 → 默认值」补齐
-	legacy := `{"concat":{"target_length":900},"clip":{"mode":"shuffle"},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
+	// 原始历史 payload 逐字节保留;回滚时仅走通用「当前值 → 默认值」补全。
+	legacy := `{"concat":{"target_length":900},"clip":{"mode":"window","bookends":{"enabled":true,"head_sec":2},"future_clip":{"nested":[1,"two",true]}},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
 	testutil.SeedParamsHist(t, s, 9, legacy, "admin")
+	locked, err := s.GetParamsHistoryDetail(ctx(), 9)
+	if err != nil {
+		t.Fatalf("读取原始历史: %v", err)
+	}
+	if string(locked.Payload) != legacy {
+		t.Fatalf("历史 payload 应原样保留:\n got=%s\nwant=%s", locked.Payload, legacy)
+	}
 	v2, err := s.RollbackParams(ctx(), 9, "root")
 	if err != nil || v2 != 2 {
 		t.Fatalf("旧结构历史应可回滚: version=%d err=%v", v2, err)
@@ -194,8 +202,17 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, rdoc, "concat", "target_length"); v != 900.0 {
 		t.Errorf("旧结构键应保留,得 %#v", v)
 	}
-	if v := paramsAt(t, rdoc, "clip", "mode"); v != "shuffle" {
-		t.Errorf("旧结构键应保留,得 %#v", v)
+	if v := paramsAt(t, rdoc, "clip", "mode"); v != "window" {
+		t.Errorf("clip 自有值应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "clip", "bookends", "enabled"); v != true {
+		t.Errorf("clip.bookends 应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "clip", "bookends", "head_sec"); v != 2.0 {
+		t.Errorf("clip.bookends 额外字段应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, rdoc, "clip", "future_clip", "nested"); !reflect.DeepEqual(v, []any{1.0, "two", true}) {
+		t.Errorf("clip 未知嵌套字段应原样保留,得 %#v", v)
 	}
 	if v := paramsAt(t, rdoc, "params", "noise_strength", "min"); v != 1.0 {
 		t.Errorf("旧结构键应保留,得 %#v", v)
@@ -203,15 +220,15 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, rdoc, "unknown", "enabled"); v != true {
 		t.Errorf("未知域应透传,得 %#v", v)
 	}
-	// 旧 Schema 回滚保持旧边界：master 拼接取回滚前当前值，剪辑仍在 clip。
+	// master 缺项取当前值或通用默认值;clip 不做专用补全,也不与 master 互转。
 	if v := paramsAt(t, rdoc, "master", "assembly", "target_duration_sec"); v != 900.0 {
 		t.Errorf("缺项应取当前值,得 %#v", v)
 	}
-	if v := paramsAt(t, rdoc, "clip", "cropping", "mode"); v != "shuffle" {
-		t.Errorf("旧 Schema 缺项应按旧默认值补全,得 %#v", v)
+	if v := paramsAt(t, rdoc, "master", "cropping", "mode"); v != "full" {
+		t.Errorf("master 缺项应优先取当前值而非 clip 或默认值,得 %#v", v)
 	}
-	if _, exists := rdoc["master"].(map[string]any)["cropping"]; exists {
-		t.Fatalf("旧历史回滚不得生成 master.cropping: %v", rdoc["master"])
+	if _, exists := rdoc["clip"].(map[string]any)["cropping"]; exists {
+		t.Fatalf("历史 clip 不得使用已删除的专用默认值补全: %v", rdoc["clip"])
 	}
 }
 

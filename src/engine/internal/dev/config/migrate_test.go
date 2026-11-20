@@ -18,26 +18,6 @@ func legacyFullBody(t *testing.T) []byte {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		t.Fatal(err)
 	}
-	var master map[string]json.RawMessage
-	if err := json.Unmarshal(object["master"], &master); err != nil {
-		t.Fatal(err)
-	}
-	clip := map[string]json.RawMessage{}
-	for _, key := range []string{
-		"bookends", "cropping", "transition", "shuffle_align_shot", "scene_threshold",
-		"avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget",
-	} {
-		clip[key] = master[key]
-		delete(master, key)
-	}
-	object["master"], err = json.Marshal(master)
-	if err != nil {
-		t.Fatal(err)
-	}
-	object["clip"], err = json.Marshal(clip)
-	if err != nil {
-		t.Fatal(err)
-	}
 	object["env"] = json.RawMessage(`{"font":"msyh.ttc","proxy":"","ffmpeg_url":"https://example.invalid/ffmpeg.zip"}`)
 	body, err := json.Marshal(object)
 	if err != nil {
@@ -135,7 +115,7 @@ func TestSplitLegacyFull(t *testing.T) {
 }
 
 func TestSplitLegacyFullRejectsBrokenShape(t *testing.T) {
-	body := []byte(`{"master":{},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}`)
+	body := []byte(`{"master":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}`)
 	if _, _, err := SplitLegacyFull(body); err == nil {
 		t.Fatal("域内形状残缺应拒绝")
 	}

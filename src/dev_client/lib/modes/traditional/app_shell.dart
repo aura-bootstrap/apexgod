@@ -23,10 +23,6 @@ const kAppVersion = '3.13.3';
 /// 开发版标识(标题栏/侧栏,与用户版/管理版区分)。
 const kAppEdition = '开发版';
 
-/// 旧客户端持久化的剪辑导航统一落到合并后的前段页。
-String normalizeTraditionalNav(String id) =>
-    id == 'clip' || id == 'v2:clip' ? 'master' : id;
-
 /// 工作区:任务/运行。
 const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
@@ -74,7 +70,7 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
     final items = [...navWorkspace, ...navConfig];
-    final resolvedNav = normalizeTraditionalNav(currentNav);
+    final resolvedNav = currentNav;
     final currentItem = items.firstWhere(
       (item) => item.id == resolvedNav,
       orElse: () => items.first,

@@ -183,8 +183,7 @@ class _TraditionalRootState extends State<TraditionalRoot> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
-        final resolvedNav = resolveTraditionalNavId(nav);
-        final page = switch (resolvedNav) {
+        final page = switch (nav) {
           'run' => RunPage(state: state),
           'tasks' => TasksPage(state: state),
           'versions' => VersionsPage(
@@ -196,7 +195,7 @@ class _TraditionalRootState extends State<TraditionalRoot> {
             state: state,
             // 兜底:nav 落在界面未开启(侧栏不可见)的配置页时,回到色带页
             page: configPages.firstWhere(
-              (p) => p.navId == resolvedNav,
+              (p) => p.navId == nav,
               orElse: () =>
                   configPages.firstWhere((p) => p.navId == 'overlay'),
             ),
@@ -204,12 +203,11 @@ class _TraditionalRootState extends State<TraditionalRoot> {
         };
         return AppShell(
           state: state,
-          currentNav: resolvedNav,
+          currentNav: nav,
           // 切页兜底同步:任务/运行页进度除 SSE 实时刷新外,切入时再对一次账
           onNav: (id) {
-            final target = resolveTraditionalNavId(id);
-            setState(() => nav = target);
-            if (target == 'tasks' || target == 'run') {
+            setState(() => nav = id);
+            if (id == 'tasks' || id == 'run') {
               state.refreshTasks();
               state.refreshRunState();
             }

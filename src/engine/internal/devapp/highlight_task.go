@@ -9,13 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
-	"fengshen-slicer/engine/internal/dev/timbre"
 	"fengshen-slicer/engine/highlight/analysis"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/catalog"
@@ -27,6 +20,13 @@ import (
 	"fengshen-slicer/engine/highlight/plan"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
+	"fengshen-slicer/engine/internal/dev/config"
+	"fengshen-slicer/engine/internal/dev/dedup"
+	"fengshen-slicer/engine/internal/dev/engine"
+	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
+	"fengshen-slicer/engine/internal/dev/store"
+	"fengshen-slicer/engine/internal/dev/timbre"
 )
 
 type highlightTaskMedia interface {
@@ -39,6 +39,24 @@ type highlightTaskHooks struct {
 	newMedia   func(ffmpegPath, ffprobePath string, sceneThreshold float64) highlightTaskMedia
 	audio      func(ffmpegPath, ffprobePath string) (audio.AudioPreparer, audio.Analyzer)
 	runSources func(context.Context, *config.Config, *ffmpeg.Runner, string, string, engine.Verifier, json.RawMessage, chan<- engine.Event, []engine.SourceVersion, engine.SourceOptions) error
+}
+
+func disableTraditionalEditingForHighlight(cfg *config.Config) *config.Config {
+	out := *cfg
+	out.Master = cfg.Master
+	out.Master.Bookends = config.BookendsCfg{}
+	out.Master.Cropping.Mode = "full"
+	out.Master.Cropping.MaxHeadTrimSec = 0
+	out.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
+	out.Master.Transition.Probability = 0
+	out.Master.ShuffleAlignShot = false
+	out.Master.AvoidBadFrames = false
+	return &out
+}
+
+func withHighlightSourceConfig(opts engine.SourceOptions) engine.SourceOptions {
+	opts.PrepareConfig = disableTraditionalEditingForHighlight
+	return opts
 }
 
 func (s *server) highlightMedia(ffmpegPath, ffprobePath string, sceneThreshold float64) highlightTaskMedia {
@@ -104,11 +122,11 @@ func (s *server) runPreparedHighlight(
 	}
 
 	analysisOptions := pipeline.Options{
-		CandidateWorkers:         snapshot.Quality.CandidateWorkers,
-		MinHighlightScore:        snapshot.Quality.MinHighlightScore,
-		MinCompletenessScore:     snapshot.Quality.MinCompletenessScore,
-		MinHighlightsPerEpisode:  snapshot.Quality.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  snapshot.Quality.MaxHighlightsPerEpisode,
+		CandidateWorkers:        snapshot.Quality.CandidateWorkers,
+		MinHighlightScore:       snapshot.Quality.MinHighlightScore,
+		MinCompletenessScore:    snapshot.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode: snapshot.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode: snapshot.Quality.MaxHighlightsPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
 			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,
@@ -211,6 +229,7 @@ func (s *server) runPreparedHighlight(
 			return manifest.Record(ctx, source.Seq, output)
 		},
 	}
+	options = withHighlightSourceConfig(options)
 	options.RequireCenterModels = true
 	options.TimbreModels = models
 	runErr := s.runHighlightSources(ctx, cfg, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, sources, options)
@@ -229,11 +248,11 @@ func (s *server) runHighlightStreaming(
 	center localhighlight.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
 ) error {
 	options := pipeline.Options{
-		CandidateWorkers:         snapshot.Quality.CandidateWorkers,
-		MinHighlightScore:        snapshot.Quality.MinHighlightScore,
-		MinCompletenessScore:     snapshot.Quality.MinCompletenessScore,
-		MinHighlightsPerEpisode:  snapshot.Quality.MinHighlightsPerEpisode,
-		MaxHighlightsPerEpisode:  snapshot.Quality.MaxHighlightsPerEpisode,
+		CandidateWorkers:        snapshot.Quality.CandidateWorkers,
+		MinHighlightScore:       snapshot.Quality.MinHighlightScore,
+		MinCompletenessScore:    snapshot.Quality.MinCompletenessScore,
+		MinHighlightsPerEpisode: snapshot.Quality.MinHighlightsPerEpisode,
+		MaxHighlightsPerEpisode: snapshot.Quality.MaxHighlightsPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
 			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,
@@ -329,6 +348,7 @@ func (s *server) runHighlightStreaming(
 					return manifest.Record(ctx, source.Seq, output)
 				},
 			}
+			opts = withHighlightSourceConfig(opts)
 			opts.RequireCenterModels = true
 			opts.TimbreModels = models
 			queue, queueErr := engine.NewDynamicSourceQueue(ctx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, opts, capacity)

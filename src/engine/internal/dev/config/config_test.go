@@ -70,7 +70,7 @@ func TestProductionDefaultKeepsUIVisibleAndClearsSecret(t *testing.T) {
 	}
 	if cfg.Master.Transition.Probability != 0 || cfg.Master.SceneThreshold != 0 || cfg.Master.AvoidBadFrames ||
 		cfg.Master.Cropping.MaxHeadTrimSec != 0 || cfg.Master.Cropping.ShuffleSegmentCount != (config.RangeF{}) {
-		t.Fatal("clip 非 UI 子字段必须清零")
+		t.Fatal("master 非 UI 子字段必须清零")
 	}
 }
 
@@ -162,7 +162,7 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 	}
 }
 
-func TestValidateForHighlightSkipsClipDomain(t *testing.T) {
+func TestValidateForHighlightSkipsMasterEditingDomain(t *testing.T) {
 	cfg := configfixture.FullConfig()
 	cfg.Master.Bookends.IntroEnabled = true
 	cfg.Master.Bookends.IntroPath = ""

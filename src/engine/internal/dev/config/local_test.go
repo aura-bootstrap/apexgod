@@ -38,7 +38,7 @@ func TestLocalProjectionRoundTrip(t *testing.T) {
 	}
 	if got.Master.Bookends != want.Master.Bookends || got.Master.Cropping.Mode != "window" ||
 		got.Master.Cropping.WindowDurationSec != (RangeF{120, 180}) {
-		t.Fatalf("clip 本地域往返不一致: %+v", got.Master)
+		t.Fatalf("master 本地可见域往返不一致: %+v", got.Master)
 	}
 	if got.Overlay.TopBand.Enabled != false {
 		t.Fatal("overlay 应整组往返")
@@ -176,7 +176,7 @@ func TestZeroizeCoreKeepsLocalDomains(t *testing.T) {
 	}
 	if !c.Master.Bookends.IntroEnabled || c.Master.Cropping.Mode != "window" ||
 		c.Master.Cropping.WindowDurationSec != (RangeF{120, 180}) {
-		t.Fatalf("clip 本地域必须存活: %+v", c.Master)
+		t.Fatalf("master 本地可见域必须存活: %+v", c.Master)
 	}
 	if !c.Overlay.Title.TopEnabled {
 		t.Fatal("overlay 必须整组存活")
@@ -252,17 +252,17 @@ func TestDecodeLocalNormalizesEmptyCropMode(t *testing.T) {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		t.Fatal(err)
 	}
-	var clip map[string]json.RawMessage
-	if err := json.Unmarshal(object["master"], &clip); err != nil {
+	var master map[string]json.RawMessage
+	if err := json.Unmarshal(object["master"], &master); err != nil {
 		t.Fatal(err)
 	}
 	var cropping map[string]json.RawMessage
-	if err := json.Unmarshal(clip["cropping"], &cropping); err != nil {
+	if err := json.Unmarshal(master["cropping"], &cropping); err != nil {
 		t.Fatal(err)
 	}
 	cropping["mode"] = json.RawMessage(`""`)
-	clip["cropping"], _ = json.Marshal(cropping)
-	object["master"], _ = json.Marshal(clip)
+	master["cropping"], _ = json.Marshal(cropping)
+	object["master"], _ = json.Marshal(master)
 	patched, _ := json.Marshal(object)
 
 	c, err := DecodeLocal(patched)

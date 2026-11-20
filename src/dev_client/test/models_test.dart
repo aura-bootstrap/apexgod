@@ -30,15 +30,14 @@ void main() {
         {'min': 2.0, 'max': 3.0});
   });
 
-  test('最新完整配置为六域且拒绝顶级 clip', () {
+  test('最新完整配置为六域且保留额外顶层配置', () {
     final valid = <String, dynamic>{
       for (final key in configSchemaDomains) key: <String, dynamic>{},
     };
     expect(configSchemaDomains,
         {'master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency'});
     expect(validateSixDomainConfig(valid), isNull);
-    expect(validateSixDomainConfig({...valid, 'clip': <String, dynamic>{}}),
-        contains('不支持旧配置顶层键:clip'));
+    expect(validateSixDomainConfig({...valid, 'clip': <String, dynamic>{}}), isNull);
     final missing = <String, dynamic>{...valid}..remove('spec');
     expect(validateSixDomainConfig(missing), contains('配置缺少六域:spec'));
   });

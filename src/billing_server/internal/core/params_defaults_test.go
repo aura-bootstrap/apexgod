@@ -87,12 +87,12 @@ func TestCompleteParamsPayloadFillOrder(t *testing.T) {
 	if v, _ := defsAt(got, "clip", "cropping", "max_head_trim_sec"); v != json.Number("0.5") {
 		t.Errorf("缺项应取当前已存值,得 %#v", v)
 	}
-	// 内置默认值兜底(当前也没有)
-	if v, _ := defsAt(got, "clip", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
+	// 通用内置默认值兜底(当前也没有);clip 不再拥有专用默认表。
+	if v, _ := defsAt(got, "master", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
 		t.Errorf("缺项应取内置默认值,得 %#v", v)
 	}
-	if _, ok := defsAt(got, "master", "cropping"); ok {
-		t.Error("旧 clip 文档不得长出最新 master.cropping")
+	if _, ok := defsAt(got, "clip", "cropping", "window_duration_sec"); ok {
+		t.Error("clip 额外配置不得按已删除的专用默认值补全")
 	}
 	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
 		t.Errorf("缺项应取内置默认值,得 %#v", v)
@@ -111,14 +111,9 @@ func TestCompleteParamsPayloadFillOrder(t *testing.T) {
 	if v, ok := defsAt(got, "stale_domain", "old"); !ok || v != json.Number("1") {
 		t.Errorf("当前 payload 的额外键应透传,得 %#v", v)
 	}
-	// 旧 Schema 结果键完整:旧 master/clip 默认域 + 最新其他默认域,两套剪辑域不混合。
+	// 不论是否携带 clip,都只按同一份通用默认表补齐,额外配置不删除。
 	wantLeaves := map[string]any{}
-	defsLeaves(legacyParamsDefaults, "", wantLeaves)
-	for domain, value := range paramsDefaults {
-		if domain != "master" {
-			defsLeaves(map[string]any{domain: value}, "", wantLeaves)
-		}
-	}
+	defsLeaves(paramsDefaults, "", wantLeaves)
 	gotLeaves := map[string]any{}
 	defsLeaves(got, "", gotLeaves)
 	for p := range wantLeaves {
@@ -128,19 +123,25 @@ func TestCompleteParamsPayloadFillOrder(t *testing.T) {
 	}
 }
 
-func TestCompleteParamsPayloadLatestDropsLegacyCurrent(t *testing.T) {
+func TestCompleteParamsPayloadPreservesClipWithoutMasterConversion(t *testing.T) {
 	payload := json.RawMessage(`{"master":{"cropping":{"mode":"full"}}}`)
 	current := json.RawMessage(`{
 		"master":{"assembly":{"target_duration_sec":1000}},
-		"clip":{"cropping":{"mode":"window","window_duration_sec":{"min":10,"max":20}}}
+		"clip":{"cropping":{"mode":"window","window_duration_sec":{"min":10,"max":20}},"bookends":{"enabled":true}}
 	}`)
 	out, err := completeParamsPayload(payload, current)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := defsDecode(t, out)
-	if _, exists := got["clip"]; exists {
-		t.Fatal("最新配置不得从旧 current 回流 clip")
+	if v, _ := defsAt(got, "clip", "cropping", "mode"); v != "window" {
+		t.Errorf("current 的 clip 额外配置应原样保留,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "cropping", "window_duration_sec", "max"); v != json.Number("20") {
+		t.Errorf("clip 自有值不得被通用默认值改写,得 %#v", v)
+	}
+	if v, _ := defsAt(got, "clip", "bookends", "enabled"); v != true {
+		t.Errorf("clip.bookends 应原样保留,得 %#v", v)
 	}
 	if v, _ := defsAt(got, "master", "assembly", "target_duration_sec"); v != json.Number("1000") {
 		t.Errorf("最新 master 原字段应继承当前值,得 %#v", v)
@@ -149,7 +150,7 @@ func TestCompleteParamsPayloadLatestDropsLegacyCurrent(t *testing.T) {
 		t.Errorf("最新显式值应保留,得 %#v", v)
 	}
 	if v, _ := defsAt(got, "master", "cropping", "window_duration_sec", "max"); v != json.Number("720") {
-		t.Errorf("旧 clip 值不得转换到 master,应使用最新默认值,得 %#v", v)
+		t.Errorf("clip 不得转换到 master,缺项应使用通用默认值,得 %#v", v)
 	}
 }
 
@@ -180,8 +181,8 @@ func TestCompleteParamsPayloadFalsyAndNull(t *testing.T) {
 	if v, _ := defsAt(got, "overlay", "title", "font_file"); v != "" {
 		t.Errorf("显式空串应保留,得 %#v", v)
 	}
-	// null 视为未填,补默认值
-	nulled := json.RawMessage(`{"dedup": {"soft_glow": null}, "clip": {"avoid_bad_frames": null}}`)
+	// 通用默认表中的 null 视为未填并补默认值。
+	nulled := json.RawMessage(`{"dedup": {"soft_glow": null}, "master": {"avoid_bad_frames": null}}`)
 	out, err = completeParamsPayload(nulled, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +191,7 @@ func TestCompleteParamsPayloadFalsyAndNull(t *testing.T) {
 	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
 		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
 	}
-	if v, _ := defsAt(got, "clip", "avoid_bad_frames"); v != true {
+	if v, _ := defsAt(got, "master", "avoid_bad_frames"); v != true {
 		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
 	}
 }

@@ -175,7 +175,7 @@ func TestValidateFinalPathsAndCoreEmpty(t *testing.T) {
 	}
 }
 
-func TestValidateForHighlightSkipsClipDomain(t *testing.T) {
+func TestValidateForHighlightSkipsMasterEditingDomain(t *testing.T) {
 	cfg := Default()
 	cfg.Master.Bookends.IntroEnabled = true
 	cfg.Master.Bookends.IntroPath = ""
@@ -343,7 +343,7 @@ func TestMigrateLegacyMapsFields(t *testing.T) {
 		t.Fatal("迁移产物应为空核(不含秘方域)")
 	}
 	if c.Master.Cropping.WindowDurationSec != (RangeF{600, 720}) {
-		t.Fatalf("target_min/max 应映射到 window_duration_sec: %+v", c.Master.Cropping.WindowDurationSec)
+		t.Fatalf("旧 clip 不参与本地迁移，window_duration_sec 应取当前出厂默认: %+v", c.Master.Cropping.WindowDurationSec)
 	}
 	if c.Master.Cropping.Mode != "shuffle" {
 		t.Fatalf("迁移后裁剪模式应随出厂默认(shuffle,对齐管理版当前默认), got=%q", c.Master.Cropping.Mode)

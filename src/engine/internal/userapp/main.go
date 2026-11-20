@@ -526,14 +526,9 @@ func (s *server) handleConfigHistoryGet(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, "历史版本不存在")
 		return
 	}
-	raw, _, err := config.MigrateLegacyClipJSON([]byte(payload))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
-		return
-	}
 	// 以本地出厂态为底合并历史 payload:历史缺失的字段自动回到出厂默认
 	cfg := config.DefaultLocal()
-	if err := json.Unmarshal(raw, cfg); err != nil {
+	if err := json.Unmarshal([]byte(payload), cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, "历史配置解析失败: "+err.Error())
 		return
 	}

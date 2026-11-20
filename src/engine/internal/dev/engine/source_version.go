@@ -121,7 +121,7 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	validated := false
 	err = ffmpeg.RunWithMinRetry(ctx, func(attemptCtx context.Context) error {
 		validated = false
-		attemptCtx = compose.WithClipSkipped(attemptCtx)
+		attemptCtx = compose.WithTraditionalEditingSkipped(attemptCtx)
 		attemptCtx = compose.WithStageDebug(attemptCtx, func(msg string) {
 			logDbg(events, "[%d] %s", source.Seq, msg)
 		})

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/paramlock"
 	"fengshen-slicer/engine/internal/dev/store"
 )
@@ -82,12 +81,7 @@ func (s *server) handleConfigLockGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "锁定配置 "+strconv.FormatInt(id, 10)+" 不存在")
 		return
 	}
-	raw, _, err := config.MigrateLegacyClipJSON([]byte(payload))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "锁定配置解析失败: "+err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, paramLockDetail{Entry: entry, Payload: json.RawMessage(raw)})
+	writeJSON(w, http.StatusOK, paramLockDetail{Entry: entry, Payload: json.RawMessage(payload)})
 }
 
 func (s *server) handleConfigLockDelete(w http.ResponseWriter, r *http.Request) {

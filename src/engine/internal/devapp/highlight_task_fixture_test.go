@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"testing"
 
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/domain"
@@ -29,6 +30,34 @@ import (
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 )
+
+func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {
+	cfg := config.Default()
+	cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "intro.mp4", OutroEnabled: true, OutroPath: "outro.mp4"}
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.MaxHeadTrimSec = 12
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
+	cfg.Master.Transition.Probability = 1
+	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.AvoidBadFrames = true
+	before := cfg.Master
+	opts := withHighlightSourceConfig(engine.SourceOptions{})
+	if opts.PrepareConfig == nil {
+		t.Fatal("高光 Source 必须安装配置钩子")
+	}
+	got := opts.PrepareConfig(cfg)
+	if got == cfg || got.Master.Assembly != before.Assembly {
+		t.Fatal("高光配置必须隔离副本且保留非剪辑域")
+	}
+	if got.Master.Bookends != (config.BookendsCfg{}) || got.Master.Cropping.Mode != "full" ||
+		got.Master.Cropping.MaxHeadTrimSec != 0 || got.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) ||
+		got.Master.Transition.Probability != 0 || got.Master.ShuffleAlignShot || got.Master.AvoidBadFrames {
+		t.Fatalf("高光传统剪辑禁用不完整: %+v", got.Master)
+	}
+	if cfg.Master != before {
+		t.Fatal("高光配置钩子修改了调用方配置")
+	}
+}
 
 type fakeHighlightTaskMedia struct {
 	mu                  sync.Mutex

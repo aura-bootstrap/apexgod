@@ -57,7 +57,11 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	ti := map[string]any{"band": true, "target": 100.0}
 	legacy := map[string]any{
 		"concat": map[string]any{"target_length": 900.0},
-		"clip":   map[string]any{"mode": "shuffle"},
+		"clip": map[string]any{
+			"mode":        "shuffle",
+			"bookends":    map[string]any{"enabled": true, "head_sec": 2.0},
+			"future_clip": "kept",
+		},
 		"params": map[string]any{"noise_strength": map[string]any{"min": 1.0, "max": 3.0}},
 		"future": map[string]any{"flag": true},
 	}
@@ -65,11 +69,11 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	if err != nil || out["future"].(map[string]any)["flag"] != true {
 		t.Fatalf("旧锁定快照及未知字段应正常下发: out=%v err=%v", out, err)
 	}
-	if _, exists := out["clip"]; !exists {
-		t.Fatal("旧 clip 应原样下发")
+	if !reflect.DeepEqual(out["clip"], legacy["clip"]) {
+		t.Fatalf("历史 clip 及其额外键应原样透传: got=%v want=%v", out["clip"], legacy["clip"])
 	}
 	if _, exists := out["master"]; exists {
-		t.Fatal("旧 clip 不得转换成 master")
+		t.Fatal("历史 clip 不得转换成 master")
 	}
 
 	current := testParamsPayload()

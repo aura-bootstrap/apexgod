@@ -7,6 +7,7 @@ import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/modes/traditional/pages/config_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
+import 'package:fengshen_dev_client/work_mode.dart';
 
 class _NoNetworkClient extends EngineClient {
   @override
@@ -38,13 +39,57 @@ ScrollPosition _positionOf(WidgetTester t, String id) {
 }
 
 void main() {
-  test('配置导航移除剪辑,旧 nav=clip 重定向前段', () {
-    expect(navConfig.map((item) => item.id), [
+  test('配置导航仅含当前原始 id,不再提供旧剪辑重定向', () {
+    final ids = navConfig.map((item) => item.id).toList();
+    expect(ids, [
       'master', 'dedup', 'overlay', 'encoding', 'spec', 'highlight', 'concurrency', 'versions',
     ]);
-    expect(normalizeTraditionalNav('clip'), 'master');
-    expect(normalizeTraditionalNav('v2:clip'), 'master');
-    expect(normalizeTraditionalNav('dedup'), 'dedup');
+    expect(ids, isNot(contains('clip')));
+    expect(ids, isNot(contains('v2:clip')));
+    expect(ids, contains('master'));
+    expect(ids, isNot(contains('v2:master')));
+  });
+
+  testWidgets('外壳按原始 id 导航,未知 nav 回落任务标题', (t) async {
+    t.view.physicalSize = const Size(700, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final state = AppState(_NoNetworkClient());
+    addTearDown(state.dispose);
+    String? selected;
+
+    Widget shell(String currentNav) => MaterialApp(
+          theme: buildAppTheme(),
+          home: AppShell(
+            state: state,
+            currentNav: currentNav,
+            onNav: (id) => selected = id,
+            workMode: WorkMode.traditional,
+            onSwitchWorkMode: (_) async => null,
+            child: const SizedBox.expand(),
+          ),
+        );
+
+    await t.pumpWidget(shell('master'));
+    await t.pump();
+    final masterBar = t.widget<AppBar>(find.byType(AppBar));
+    expect((masterBar.title as Text).data, '前段');
+
+    await t.tap(find.byIcon(Icons.menu));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+      of: find.byType(Drawer),
+      matching: find.text('去重'),
+    ));
+    await t.pumpAndSettle();
+    expect(selected, 'dedup');
+
+    await t.pumpWidget(shell('unknown-nav'));
+    await t.pump();
+    final fallbackBar = t.widget<AppBar>(find.byType(AppBar));
+    expect((fallbackBar.title as Text).data, '任务');
+    expect(t.takeException(), isNull);
   });
 
   Future<void> pumpWide(WidgetTester t, {ConfigPage? page}) async {

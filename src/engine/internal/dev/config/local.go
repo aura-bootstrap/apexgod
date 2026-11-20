@@ -109,10 +109,6 @@ func DecodeLocal(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, _, err = MigrateLegacyClipJSON(data)
-	if err != nil {
-		return nil, err
-	}
 	data, err = normalizeOptionalFeatures(data)
 	if err != nil {
 		return nil, err

@@ -174,8 +174,6 @@ void main() {
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
     expect(visibleConfigTopKeys, {'master', 'overlay', 'highlight'});
-    expect(resolveTraditionalNavId('clip'), 'master');
-    expect(resolveTraditionalNavId('master'), 'master');
   });
 
   test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)', () {
@@ -214,15 +212,18 @@ void main() {
     expect(validateVisibleConfig({'master': 'x'}), isNotNull);
   });
 
-  test('旧 clip 原始 JSON 副本只迁六叶,保留显式值且幂等', () {
-    final legacy = <String, dynamic>{
+  test('master 六叶直接读取,显式 false/0/空字符串保留且幂等', () {
+    final source = <String, dynamic>{
       'project': '保留在历史原始输入',
       'clip': {
+        'cropping': {'mode': 'window'},
+        'bookends': {'intro_enabled': true},
+      },
+      'master': {
         'cropping': {
-          'mode': 'window',
+          'mode': '',
           'window_duration_sec': {'min': 0, 'max': 0},
           'max_head_trim_sec': 9,
-          'shuffle_segment_count': {'min': 6, 'max': 12},
         },
         'bookends': {
           'intro_enabled': false,
@@ -230,25 +231,19 @@ void main() {
           'outro_enabled': false,
           'outro_path': '',
         },
-        'avoid_bad_frames': true,
-        'transition': {'probability': 1},
-      },
-      'master': {
         'assembly': {'target_duration_sec': 900},
         'overlap_detection': {'window_sec': 8},
-        'scene_threshold': 0.3,
+        'avoid_bad_frames': true,
+        'transition': {'probability': 1},
       },
       'overlay': {
         'top_band': {'enabled': false}
       },
     };
-    final before = jsonEncode(legacy);
-    final migrated = normalizeVisibleConfig(legacy);
-    expect(jsonEncode(legacy), before, reason: '不得修改历史原始对象');
-    expect(migrated['clip'], isNull);
-    expect(migrated['master'], {
+    final normalized = normalizeVisibleConfig(source);
+    expect(normalized['master'], {
       'cropping': {
-        'mode': 'window',
+        'mode': '',
         'window_duration_sec': {'min': 0, 'max': 0},
       },
       'bookends': {
@@ -258,63 +253,52 @@ void main() {
         'outro_path': '',
       },
     });
-    expect(getPath(migrated, 'master.assembly'), isNull);
-    expect(getPath(migrated, 'master.overlap_detection'), isNull);
-    expect(getPath(migrated, 'master.cropping.max_head_trim_sec'), isNull);
-    expect(getPath(migrated, 'master.transition'), isNull);
-    expect(getPath(migrated, 'master.avoid_bad_frames'), isNull);
-    expect(getPath(migrated, 'overlay.top_band.enabled'), isFalse);
-    expect(migrated['project'], '保留在历史原始输入');
-    expect(normalizeVisibleConfig(migrated), migrated);
+    expect(normalized['clip'], source['clip'], reason: 'clip 原样保留且不迁入 master');
+    expect(normalized['project'], '保留在历史原始输入');
+    expect(getPath(normalized, 'master.assembly'), isNull);
+    expect(getPath(normalized, 'master.overlap_detection'), isNull);
+    expect(getPath(normalized, 'master.cropping.max_head_trim_sec'), isNull);
+    expect(getPath(normalized, 'master.transition'), isNull);
+    expect(getPath(normalized, 'master.avoid_bad_frames'), isNull);
+    expect(getPath(normalized, 'overlay.top_band.enabled'), isFalse);
+    expect(normalizeVisibleConfig(normalized), normalized);
   });
 
-  test('六叶新旧路径同时存在时报告完整冲突路径', () {
-    for (final newPath in localMasterFieldPaths) {
-      final oldPath = 'clip.${newPath.substring('master.'.length)}';
-      final input = <String, dynamic>{};
-      setPath(input, oldPath, false);
-      setPath(input, newPath, true);
+  test('其它顶层配置按原始 JSON 深拷贝保留且不修改输入', () {
+    final source = <String, dynamic>{
+      'clip': {
+        'cropping': {'mode': 'window'},
+      },
+      'project': {'name': '原始项目'},
+      'master': {
+        'bookends': {'intro_path': '原始片头'},
+      },
+    };
+    final before = jsonEncode(source);
+    final normalized = normalizeVisibleConfig(source);
+    expect(jsonEncode(source), before, reason: '不得修改历史原始对象');
+    expect(getPath(normalized, 'clip.cropping.mode'), 'window');
+    expect(getPath(normalized, 'master.cropping.mode'), isNull,
+        reason: 'clip 不再提供任何 master 六叶');
+    expect(normalized['project'], source['project']);
+
+    setPath(normalized, 'clip.cropping.mode', 'changed');
+    setPath(normalized, 'project.name', 'changed');
+    setPath(normalized, 'master.bookends.intro_path', 'changed');
+    expect(getPath(source, 'clip.cropping.mode'), 'window');
+    expect(getPath(source, 'project.name'), '原始项目');
+    expect(getPath(source, 'master.bookends.intro_path'), '原始片头');
+  });
+
+  test('master 非 object 时拒绝,clip 类型不由投影兼容校验', () {
+    for (final invalid in [0, 'legacy', null, <dynamic>[]]) {
       expect(
-        () => normalizeVisibleConfig(input),
-        throwsA(isA<VisibleConfigMigrationException>().having(
-            (e) => e.message, 'message',
-            allOf(contains(oldPath), contains(newPath)))),
+        () => normalizeVisibleConfig(<String, dynamic>{'master': invalid}),
+        throwsA(isA<VisibleConfigException>().having(
+            (e) => e.message, 'message', 'master 必须是 object')),
       );
     }
-  });
-
-  test('新旧六叶不重叠时合并,旧域非 object 时拒绝迁移', () {
-    final merged = normalizeVisibleConfig({
-      'clip': {
-        'cropping': {
-          'mode': 'shuffle',
-          'window_duration_sec': {'min': 60, 'max': 120},
-        },
-      },
-      'master': {
-        'bookends': {
-          'intro_enabled': false,
-          'intro_path': '',
-          'outro_enabled': false,
-          'outro_path': '',
-        },
-      },
-    });
-    expect(getPath(merged, 'master.cropping.mode'), 'shuffle');
-    expect(getPath(merged, 'master.cropping.window_duration_sec'),
-        {'min': 60, 'max': 120});
-    expect(getPath(merged, 'master.bookends.intro_enabled'), isFalse);
-    expect(getPath(merged, 'master.bookends.outro_path'), '');
-    expect(
-      () => normalizeVisibleConfig({'clip': 'legacy'}),
-      throwsA(isA<VisibleConfigMigrationException>().having(
-          (e) => e.message, 'message', contains('clip 必须是 object'))),
-    );
-    expect(
-      () => normalizeVisibleConfig({'master': 0}),
-      throwsA(isA<VisibleConfigMigrationException>().having(
-          (e) => e.message, 'message', contains('master 必须是 object'))),
-    );
+    expect(normalizeVisibleConfig({'clip': 'legacy'}), {'clip': 'legacy'});
   });
 
   test('ConfigHistEntry 反序列化', () {

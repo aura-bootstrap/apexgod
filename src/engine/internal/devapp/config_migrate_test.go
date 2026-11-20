@@ -29,17 +29,6 @@ func legacyFullConfigBytes(t *testing.T) []byte {
 	if err := json.Unmarshal(raw, &object); err != nil {
 		t.Fatal(err)
 	}
-	var master map[string]any
-	if err := json.Unmarshal(object["master"], &master); err != nil {
-		t.Fatal(err)
-	}
-	clip := map[string]any{}
-	for _, key := range []string{"cropping", "bookends", "transition", "shuffle_align_shot", "scene_threshold", "avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget"} {
-		clip[key] = master[key]
-		delete(master, key)
-	}
-	object["master"], _ = json.Marshal(master)
-	object["clip"], _ = json.Marshal(clip)
 	var env map[string]any
 	if err := json.Unmarshal(object["env"], &env); err != nil {
 		t.Fatal(err)
@@ -143,7 +132,7 @@ func TestMigrateLegacyFullSeedsParamsAndWritesProjection(t *testing.T) {
 	if err := json.Unmarshal(disk, &top); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"clip", "dedup", "encoding", "spec", "concurrency"} {
+	for _, secret := range []string{"dedup", "encoding", "spec", "concurrency"} {
 		if _, exists := top[secret]; exists {
 			t.Fatalf("投影不得含秘方域 %s: %s", secret, disk)
 		}

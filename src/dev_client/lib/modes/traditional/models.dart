@@ -203,7 +203,7 @@ const configSchemaDomains = <String>{
   'master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency',
 };
 const legacyConfigTopKeys = <String>{
-  'clip', 'concat', 'params', 'colors', 'texts', 'encode', 'output',
+  'concat', 'params', 'colors', 'texts', 'encode', 'output',
 };
 
 String? validateSixDomainConfig(Map<String, dynamic> value) {

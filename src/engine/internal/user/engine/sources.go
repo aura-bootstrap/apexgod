@@ -60,6 +60,7 @@ type SourceOptions struct {
 	// 传统/非流式任务保持 false,出片行为逐字不变。
 	GPUContentionAware bool
 
+	PrepareConfig  func(*config.Config) *config.Config
 	PrepareSource  func(context.Context, SourceVersion) (SourceVersion, error)
 	ValidateSource func(context.Context, SourceVersion) error
 	ValidateOutput func(context.Context, SourceVersion, string) error
@@ -144,21 +145,6 @@ type preparedSourceRun struct {
 	cleanup func()
 }
 
-// disableClipForHighlight returns an isolated run copy. Highlight source ranges are
-// already final, so traditional editing must not trim, reshuffle, scan or concatenate them.
-func disableClipForHighlight(cfg *config.Config) *config.Config {
-	out := *cfg
-	out.Master = cfg.Master
-	out.Master.Bookends = config.BookendsCfg{}
-	out.Master.Cropping.Mode = "full"
-	out.Master.Cropping.MaxHeadTrimSec = 0
-	out.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
-	out.Master.Transition.Probability = 0
-	out.Master.ShuffleAlignShot = false
-	out.Master.AvoidBadFrames = false
-	return &out
-}
-
 // prepareSourceRun performs the same one-time setup for fixed and dynamic source
 // queues. target is only descriptive: a dynamic queue does not know its total.
 func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, target any, opts SourceOptions) (run preparedSourceRun, returnErr error) {
@@ -185,7 +171,9 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 			}
 		}
 	}
-	cfg = disableClipForHighlight(cfg)
+	if opts.PrepareConfig != nil {
+		cfg = opts.PrepareConfig(cfg)
+	}
 	if errs := cfg.ValidateForHighlight(); len(errs) > 0 {
 		msg := "运行配置校验失败: " + errs[0].Field + " " + errs[0].Msg
 		err := fmt.Errorf("%s", msg)

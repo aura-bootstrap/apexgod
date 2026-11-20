@@ -456,10 +456,7 @@ func (s *server) handleV2TaskRun(w http.ResponseWriter, r *http.Request) {
 func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	cfg := config.DefaultLocal()
 	if tk.ParamsJSON != "" {
-		raw, _, err := config.MigrateLegacyClipJSON(config.StripRemovedEnvFields([]byte(tk.ParamsJSON)))
-		if err != nil {
-			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
-		}
+		raw := config.StripRemovedEnvFields([]byte(tk.ParamsJSON))
 		if config.LooksLikeLegacyFull(raw) {
 			cfg = config.Default()
 			if err := config.RequireFullSchema(raw); err != nil {
@@ -607,11 +604,7 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	var taskInfo json.RawMessage
 	legacySnapshot := false
 	if tk.ParamsJSON != "" {
-		snapshot, _, merr := config.MigrateLegacyClipJSON([]byte(tk.ParamsJSON))
-		if merr != nil {
-			return fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, merr)
-		}
-		legacySnapshot = config.LooksLikeLegacyFull(snapshot)
+		legacySnapshot = config.LooksLikeLegacyFull([]byte(tk.ParamsJSON))
 	}
 	if !legacySnapshot {
 		if err := s.localAuthReady(context.Background()); err != nil {

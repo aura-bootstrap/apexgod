@@ -87,12 +87,12 @@ func TestStageTraceSummaryStates(t *testing.T) {
 	}
 }
 
-func TestStageTraceClipSkipped(t *testing.T) {
-	ctx := WithClipSkipped(context.Background())
-	if !clipSkipped(ctx) || clipSkipped(context.Background()) {
+func TestStageTraceTraditionalEditingSkipped(t *testing.T) {
+	ctx := WithTraditionalEditingSkipped(context.Background())
+	if !traditionalEditingSkipped(ctx) || traditionalEditingSkipped(context.Background()) {
 		t.Fatal("高光跳过标记必须按 context 隔离")
 	}
-	tr := &stageTrace{clipMode: "full", clipSkipped: clipSkipped(ctx), bookendIntro: true}
+	tr := &stageTrace{clipMode: "full", traditionalEditingSkipped: traditionalEditingSkipped(ctx), bookendIntro: true}
 	if got := tr.Summary(); !strings.Contains(got, "剪辑=跳过(高光)") || strings.Contains(got, "剪辑=已执行") {
 		t.Fatalf("高光摘要误报剪辑状态: %s", got)
 	}

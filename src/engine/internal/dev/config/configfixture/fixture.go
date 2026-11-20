@@ -13,9 +13,9 @@ func FullConcurrency() config.ConcurrencyCfg {
 func FullCoreProfile() *config.CoreProfile {
 	return &config.CoreProfile{
 		Master: config.MasterCfg{Assembly: config.MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: config.OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10},
-			ClipCfg: config.ClipCfg{Cropping: config.CroppingCfg{Mode: "shuffle", WindowDurationSec: config.RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: config.RangeF{6, 12}, MicroSegmentCount: config.RangeF{1, 1}},
-				Transition: config.TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: config.RangeF{3, 9}}, ShuffleAlignShot: true, SceneThreshold: 0.3,
-				AvoidBadFrames: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0}},
+			Cropping:   config.CroppingCfg{Mode: "shuffle", WindowDurationSec: config.RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: config.RangeF{6, 12}, MicroSegmentCount: config.RangeF{1, 1}},
+			Transition: config.TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: config.RangeF{3, 9}}, ShuffleAlignShot: true, SceneThreshold: 0.3,
+			AvoidBadFrames: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
 		Dedup:       fullDedup(),
 		Overlay:     FullOverlay(),
 		Encoding:    config.EncodingCfg{AutomaticEncoding: config.AutomaticEncodingCfg{Enabled: true}, Encoder: config.EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: config.GPUColorPipelineCfg{Enabled: true}},

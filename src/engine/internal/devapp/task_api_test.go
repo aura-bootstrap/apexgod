@@ -601,7 +601,7 @@ func TestTaskSnapshotNoCore(t *testing.T) {
 	}
 }
 
-func TestLegacyClipTaskSnapshotsRestoreInMemory(t *testing.T) {
+func TestLegacyFullTaskSnapshotsRestoreInMemory(t *testing.T) {
 	legacy := string(legacyFullConfigBytes(t))
 	for _, mode := range []store.TaskMode{store.TaskModeStandard, store.TaskModeHighlight} {
 		tk := &store.Task{ID: 10, Mode: mode, ParamsJSON: legacy}
@@ -610,7 +610,7 @@ func TestLegacyClipTaskSnapshotsRestoreInMemory(t *testing.T) {
 			t.Fatalf("mode=%s 旧快照应恢复: %v", mode, err)
 		}
 		if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.WindowDurationSec.Max != 720 {
-			t.Fatalf("mode=%s 剪辑值未迁入 master: %+v", mode, cfg.Master.Cropping)
+			t.Fatalf("mode=%s master 剪辑值未恢复: %+v", mode, cfg.Master.Cropping)
 		}
 		if tk.ParamsJSON != legacy {
 			t.Fatal("旧任务快照不得原地改写")

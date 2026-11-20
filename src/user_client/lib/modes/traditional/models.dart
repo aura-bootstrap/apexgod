@@ -573,73 +573,34 @@ const localMasterFieldPaths = <String>[
   'master.bookends.outro_path',
 ];
 
-class VisibleConfigMigrationException implements Exception {
+class VisibleConfigException implements Exception {
   final String message;
-  const VisibleConfigMigrationException(this.message);
+  const VisibleConfigException(this.message);
   @override
   String toString() => message;
 }
 
-bool _hasJsonPath(Map<String, dynamic> cfg, String path) {
-  dynamic node = cfg;
-  for (final part in path.split('.')) {
-    if (node is! Map || !node.containsKey(part)) return false;
-    node = node[part];
-  }
-  return true;
-}
-
-Object? _jsonPathValue(Map<String, dynamic> cfg, String path) {
-  dynamic node = cfg;
-  for (final part in path.split('.')) {
-    if (node is! Map) return null;
-    node = node[part];
-  }
-  return node;
-}
-
 Object? _jsonCopy(Object? value) => jsonDecode(jsonEncode(value));
 
-/// 在本地兼容入口把旧 clip 的六个已下放叶迁到 master,并投影掉全部服务器秘方。
-///
-/// 输入始终是原始 JSON map,函数只读写深拷贝,不改调用方对象。其它顶层键保留,
-/// 由 [validateVisibleConfig] 决定粘贴时是否拒绝;历史展示再按可见域过滤。
-/// 重复调用幂等,显式 false/0/空字符串及 range 的 min/max 均按 JSON 原值保留。
+/// 只投影 master 的六个本地下放叶;其它配置按原始 JSON 深拷贝保留。
 Map<String, dynamic> normalizeVisibleConfig(Map<String, dynamic> source) {
-  for (final key in ['clip', 'master']) {
-    if (source.containsKey(key) && source[key] is! Map) {
-      throw VisibleConfigMigrationException('$key 必须是 object');
-    }
+  if (source.containsKey('master') && source['master'] is! Map) {
+    throw const VisibleConfigException('master 必须是 object');
   }
-  final legacy = source['clip'] is Map
-      ? (source['clip'] as Map).cast<String, dynamic>()
-      : <String, dynamic>{};
   final current = source['master'] is Map
       ? (source['master'] as Map).cast<String, dynamic>()
       : <String, dynamic>{};
   final master = <String, dynamic>{};
-  for (final newPath in localMasterFieldPaths) {
-    final relativePath = newPath.substring('master.'.length);
-    final oldPath = 'clip.$relativePath';
-    final hasOld = _hasJsonPath(legacy, relativePath);
-    final hasNew = _hasJsonPath(current, relativePath);
-    if (hasOld && hasNew) {
-      throw VisibleConfigMigrationException(
-          '新旧配置叶冲突:$oldPath 与 $newPath');
-    }
-    if (!hasOld && !hasNew) continue;
-    final value = hasNew
-        ? _jsonPathValue(current, relativePath)
-        : _jsonPathValue(legacy, relativePath);
-    setPath(master, relativePath, _jsonCopy(value));
+  for (final path in localMasterFieldPaths) {
+    final relativePath = path.substring('master.'.length);
+    final value = getPath(current, relativePath);
+    if (value != null) setPath(master, relativePath, _jsonCopy(value));
   }
-  final result = <String, dynamic>{
+  return <String, dynamic>{
     if (master.isNotEmpty) 'master': master,
     for (final entry in source.entries)
-      if (entry.key != 'clip' && entry.key != 'master')
-        entry.key: _jsonCopy(entry.value),
+      if (entry.key != 'master') entry.key: _jsonCopy(entry.value),
   };
-  return result;
 }
 
 /// 校验一份「本地版本」JSON(拷贝配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。

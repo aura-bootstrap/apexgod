@@ -107,8 +107,8 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 		t.Fatalf("缺失版本应 404: %d", rec.Code)
 	}
 
-	// 补默认:插入一条缺 overlay 的旧 payload,GET 后缺失字段回到出厂默认(管理版当前值)
-	partialVer, err := s.taskDB.AddConfigHistory(`{"project":"旧版本","clip":{"cropping":{"mode":"window"}}}`)
+	// 补默认:插入一条缺 overlay 的历史 payload,GET 后缺失字段回到出厂默认(管理版当前值)
+	partialVer, err := s.taskDB.AddConfigHistory(`{"project":"旧版本","master":{"cropping":{"mode":"window"}}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +121,10 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pc.Project != "旧版本" || pc.Master.Cropping.Mode != "window" {
-		t.Fatalf("旧 clip 历史应迁移读取副本: project=%q crop=%q", pc.Project, pc.Master.Cropping.Mode)
+		t.Fatalf("历史应直接读取 master: project=%q crop=%q", pc.Project, pc.Master.Cropping.Mode)
 	}
-	if stored, ok, err := s.taskDB.GetConfigHistory(partialVer); err != nil || !ok || !strings.Contains(stored, `"clip"`) {
-		t.Fatalf("历史读取不得改写旧存储: ok=%v err=%v payload=%s", ok, err, stored)
+	if stored, ok, err := s.taskDB.GetConfigHistory(partialVer); err != nil || !ok || !strings.Contains(stored, `"master"`) {
+		t.Fatalf("历史读取不得改写存储: ok=%v err=%v payload=%s", ok, err, stored)
 	}
 	if !pc.Overlay.TopBand.Enabled || !pc.Overlay.BottomBand.Enabled ||
 		!pc.Overlay.Title.TopEnabled || !pc.Overlay.ScrollingText.BottomEnabled ||

@@ -13,7 +13,7 @@ void main() {
     };
     expect(getPath(cfg, 'client.ui.auto_download'), true);
     expect(getPath(cfg, 'contract_version'), 2);
-    expect(getPath(cfg, 'clip.cropping.mode'), isNull);
+    expect(getPath(cfg, 'client.ui.missing'), isNull);
   });
 
   test('V3 SSE:字符串 job ID、RFC3339、规范化 input 和 Artifact', () {

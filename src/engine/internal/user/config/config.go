@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"reflect"
@@ -49,7 +48,16 @@ type RangeF struct {
 type MasterCfg struct {
 	Assembly         MasterAssemblyCfg   `json:"assembly"`
 	OverlapDetection OverlapDetectionCfg `json:"overlap_detection"`
-	ClipCfg
+	Bookends         BookendsCfg         `json:"bookends"`
+	Cropping         CroppingCfg         `json:"cropping"`
+	Transition       TransitionCfg       `json:"transition"`
+	ShuffleAlignShot bool                `json:"shuffle_align_shot"`
+	SceneThreshold   float64             `json:"scene_threshold"`
+	AvoidBadFrames   bool                `json:"avoid_bad_frames"`
+	BlackMinDur      float64             `json:"black_min_dur"`
+	BlackPixTh       float64             `json:"black_pix_th"`
+	FreezeMinDur     float64             `json:"freeze_min_dur"`
+	SegBlackBudget   float64             `json:"seg_black_budget"`
 }
 type MasterAssemblyCfg struct {
 	TargetDurationSec float64 `json:"target_duration_sec"`
@@ -66,18 +74,6 @@ type BookendsCfg struct {
 	IntroPath    string `json:"intro_path"`
 	OutroEnabled bool   `json:"outro_enabled"`
 	OutroPath    string `json:"outro_path"`
-}
-type ClipCfg struct {
-	Bookends         BookendsCfg   `json:"bookends"`
-	Cropping         CroppingCfg   `json:"cropping"`
-	Transition       TransitionCfg `json:"transition"`
-	ShuffleAlignShot bool          `json:"shuffle_align_shot"`
-	SceneThreshold   float64       `json:"scene_threshold"`
-	AvoidBadFrames   bool          `json:"avoid_bad_frames"`
-	BlackMinDur      float64       `json:"black_min_dur"`
-	BlackPixTh       float64       `json:"black_pix_th"`
-	FreezeMinDur     float64       `json:"freeze_min_dur"`
-	SegBlackBudget   float64       `json:"seg_black_budget"`
 }
 type CroppingCfg struct {
 	Mode                string  `json:"mode"`
@@ -345,7 +341,7 @@ func (c *Config) ZeroizeCore() {
 	highlightOverride := c.HighlightOverride
 	highlightExportOverride := c.HighlightExportOverride
 	highlightModel := c.HighlightModel
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{ClipCfg: ClipCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride, HighlightModel: highlightModel}
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride, HighlightModel: highlightModel}
 }
 
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -397,9 +393,9 @@ var FFmpegBuilds = []struct{ Name, URL, Note string }{{"n8.0", "https://github.c
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10},
-			ClipCfg: ClipCfg{Cropping: CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
-				Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
-				BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0}},
+			Cropping:   CroppingCfg{Mode: "full", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
+			Transition: TransitionCfg{Probability: 0.4, Kind: "random", Frames: RangeF{3, 9}}, SceneThreshold: 0.3,
+			BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
 		Dedup:       DedupCfg{GeometryTransform: GeometryTransformCfg{RangeF{10, 18}, .05, 1.2, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04}, TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}}, ColorAdjustment: ColorAdjustmentCfg{.02, 1.5, .7, .4, RangeF{3000, 8000}, RangeF{.3, .7}, RangeF{0, .025}, RangeF{0, .4}, RangeF{5, 12}}, NoiseDisturbance: NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}}, SoftGlow: SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}}, AudioAdjustment: AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{0, 0}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}}, AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp", DSPColoring: DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"}, StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1.0}, BgmEqTilt: "off", BgmTempoPct: 0}, VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}}, EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{0, 0}}, CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}}, ColorBalance: ColorBalanceCfg{RangeF{.3, .8}}, ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}}, ContainerMetadata: ContainerMetadataCfg{true}, BlockGlitch: BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"}, Vignette: VignetteCfg{.5, RangeF{0, .15}}},
 		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
@@ -485,8 +481,7 @@ type legacyConfig struct {
 // MigrateLegacy 尝试把旧 schema 配置映射为当前本地投影 JSON。
 // 返回 (新 JSON, 是否识别为旧 schema, error)。保真迁移:保留用户旧的开关与素材库,
 // 旧配置未显式给出的项随出厂默认(对齐管理版当前默认值);秘方域(encode.*)丢弃。
-// 映射:clip.target_min/max→cropping.window_duration_sec(mode 取出厂默认);
-// params.band_enable→top/bottom_band.enabled;colors.bar→两色带 colors;
+// 映射:params.band_enable→top/bottom_band.enabled;colors.bar→两色带 colors;
 // colors.top_font→标题/滚动 font_colors;texts.top/scroll→标题/滚动 texts;env 保留三项。
 func MigrateLegacy(raw []byte) ([]byte, bool, error) {
 	var probe map[string]json.RawMessage
@@ -534,18 +529,6 @@ func MigrateLegacy(raw []byte) ([]byte, bool, error) {
 	if old.VersionsPerProcess > 0 {
 		c.VersionsPerProcess = old.VersionsPerProcess
 	}
-	var legacyCrop struct {
-		TargetMin float64 `json:"target_min"`
-		TargetMax float64 `json:"target_max"`
-	}
-	if rawClip, exists := probe["clip"]; exists {
-		if err := json.Unmarshal(rawClip, &legacyCrop); err != nil {
-			return nil, true, err
-		}
-	}
-	if legacyCrop.TargetMin > 0 || legacyCrop.TargetMax > 0 {
-		c.Master.Cropping.WindowDurationSec = RangeF{Min: legacyCrop.TargetMin, Max: legacyCrop.TargetMax}
-	}
 	if old.Params.BandEnable != nil {
 		c.Overlay.TopBand.Enabled = *old.Params.BandEnable
 		c.Overlay.BottomBand.Enabled = *old.Params.BandEnable
@@ -578,74 +561,6 @@ func MigrateLegacy(raw []byte) ([]byte, bool, error) {
 }
 
 var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"}
-
-// MigrateLegacyClipJSON 只在旧存储/旧 wire 边界把原始 JSON 副本的 clip 叶字段搬到 master。
-// 现行 Config/CoreProfile 没有 Clip 字段；本函数不充当第二套运行时配置模型。
-func MigrateLegacyClipJSON(data []byte) ([]byte, bool, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var object map[string]any
-	if err := decoder.Decode(&object); err != nil {
-		return nil, false, err
-	}
-	if err := ensureJSONEOF(decoder); err != nil {
-		return nil, false, err
-	}
-	rawClip, exists := object["clip"]
-	if !exists {
-		return data, false, nil
-	}
-	clip, ok := rawClip.(map[string]any)
-	if !ok {
-		return nil, false, fmt.Errorf("clip 须为对象")
-	}
-	master := map[string]any{}
-	if rawMaster, exists := object["master"]; exists {
-		var ok bool
-		master, ok = rawMaster.(map[string]any)
-		if !ok {
-			return nil, false, fmt.Errorf("master 须为对象")
-		}
-	}
-	if err := mergeLegacyClipFields(master, clip, "master"); err != nil {
-		return nil, false, err
-	}
-	delete(object, "clip")
-	object["master"] = master
-	migrated, err := json.Marshal(object)
-	return migrated, err == nil, err
-}
-
-func ensureJSONEOF(decoder *json.Decoder) error {
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("JSON 含多余内容")
-		}
-		return err
-	}
-	return nil
-}
-
-func mergeLegacyClipFields(master, clip map[string]any, path string) error {
-	for key, legacyValue := range clip {
-		currentValue, exists := master[key]
-		if !exists {
-			master[key] = legacyValue
-			continue
-		}
-		legacyObject, legacyIsObject := legacyValue.(map[string]any)
-		currentObject, currentIsObject := currentValue.(map[string]any)
-		if legacyIsObject && currentIsObject {
-			if err := mergeLegacyClipFields(currentObject, legacyObject, path+"."+key); err != nil {
-				return err
-			}
-			continue
-		}
-		return fmt.Errorf("新旧配置路径冲突: %s.%s", path, key)
-	}
-	return nil
-}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
@@ -1104,10 +1019,6 @@ func DecodeLocal(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, _, err = MigrateLegacyClipJSON(data)
-	if err != nil {
-		return nil, err
-	}
 	data, err = normalizeOptionalFeatures(data)
 	if err != nil {
 		return nil, err
@@ -1206,7 +1117,7 @@ func (c *Config) Validate() []FieldError {
 	return c.validate(true, false)
 }
 
-// ValidateForHighlight retains every non-clip check while ignoring the traditional
+// ValidateForHighlight retains non-editing checks while ignoring the traditional
 // editing domain that fixed and streaming highlight queues do not execute.
 func (c *Config) ValidateForHighlight() []FieldError {
 	return c.validate(true, true)
@@ -1222,7 +1133,7 @@ func (c *Config) ValidateForSave() []FieldError {
 	return local.validate(false, false)
 }
 
-func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
+func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 	es = append(es, c.validateHighlight()...)
@@ -1243,7 +1154,7 @@ func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
-	if !skipClip {
+	if !skipTraditionalEditing {
 		if requireMediaPaths && c.Master.Bookends.IntroEnabled && strings.TrimSpace(c.Master.Bookends.IntroPath) == "" {
 			add("master.bookends.intro_path", "启用片头拼接时须选择本地视频")
 		}
@@ -1292,11 +1203,11 @@ func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
 			add(field, "概率须在 0..1 之间")
 		}
 	}
-	if !skipClip {
+	if !skipTraditionalEditing {
 		checkRange("master.cropping.window_duration_sec", c.Master.Cropping.WindowDurationSec)
 	}
 	if !c.CoreEmpty() {
-		if !skipClip {
+		if !skipTraditionalEditing {
 			if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Master.Cropping.WindowDurationSec.Max {
 				add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
 			}

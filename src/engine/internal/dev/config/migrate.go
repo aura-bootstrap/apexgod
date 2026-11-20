@@ -59,10 +59,6 @@ func MarshalParams(c *Config) ([]byte, error) {
 // SplitLegacyFull 把旧全量配置拆成「本地投影」与「参数库 payload」两份字节。
 func SplitLegacyFull(data []byte) (local, params []byte, err error) {
 	data = StripRemovedEnvFields(data)
-	data, _, err = MigrateLegacyClipJSON(data)
-	if err != nil {
-		return nil, nil, err
-	}
 	if err := RequireFullSchema(data); err != nil {
 		return nil, nil, err
 	}

@@ -135,7 +135,7 @@ class _VersionsPageState extends State<VersionsPage> {
     return 0;
   }
 
-  /// 历史原始 JSON 先在副本完成 clip→master 兼容迁移,再只展示可见域;
+  /// 历史原始 JSON 只展示可见域;
   /// master 的 assembly/overlap_detection 和其它秘方叶不会进入复制或回滚。
   Map<String, dynamic> _configOnly(Map<String, dynamic> m) {
     final normalized = normalizeVisibleConfig(m);
@@ -788,7 +788,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         return;
       }
       Navigator.pop(context, value);
-    } on VisibleConfigMigrationException catch (e) {
+    } on VisibleConfigException catch (e) {
       setState(() => _err = e.message);
     } catch (_) {
       setState(() => _err = 'JSON 语法错误');
@@ -808,8 +808,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           children: [
             Text(
               '粘贴界面配置 JSON(与「拷贝配置」输出同构,master 仅含六个本地下放叶)。'
-              '旧 clip JSON 会在副本上迁入 master;确认后可见域以粘贴为准、'
-              '任务/引擎顶层键保留现值,并立即保存为新版本。'
+              '确认后可见域以粘贴为准、任务/引擎顶层键保留现值,并立即保存为新版本。'
               'assembly/overlap_detection 与其它秘方不会写入本地版本。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),

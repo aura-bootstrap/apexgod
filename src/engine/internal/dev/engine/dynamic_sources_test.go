@@ -22,7 +22,9 @@ import (
 
 func newDynamicQueueForTest(t *testing.T, ctx context.Context, workDir string, cfg *config.Config, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, capacity int) *DynamicSourceQueue {
 	t.Helper()
-	cfg = disableClipForHighlight(cfg)
+	if opts.PrepareConfig != nil {
+		cfg = opts.PrepareConfig(cfg)
+	}
 	queue, err := newDynamicSourceQueue(ctx, cfg, nil, workDir, "dynamic-test", nil, drainEvents(), opts, st, ops.sourceVersionOperations, capacity)
 	if err != nil {
 		t.Fatal(err)
@@ -268,17 +270,11 @@ func TestDynamicSourceQueueRecordsManifestOnlyAfterMediaValidation(t *testing.T)
 	}
 }
 
-func TestSourceQueuesSkipClipAndPreserveHighlightSource(t *testing.T) {
+func TestSourceQueuesApplyPrepareConfigAndPreserveSource(t *testing.T) {
 	for _, dynamic := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dynamic=%t", dynamic), func(t *testing.T) {
 			cfg := sourceTestConfig()
 			cfg.Master.Cropping.Mode = "shuffle"
-			cfg.Master.Cropping.MaxHeadTrimSec = 12
-			cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
-			cfg.Master.Transition.Probability = 1
-			cfg.Master.ShuffleAlignShot = true
-			cfg.Master.AvoidBadFrames = true
-			cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "missing.mp4"}
 
 			cut := &domain.SourceCutEvidence{Schema: 1, SourceVersion: "123:456"}
 			source := SourceVersion{Seq: 1, HighlightID: "h1", Path: "a.mp4", SourcePath: "raw.mp4", SourceStart: 4.5, SourceEnd: 16.75, SourceCut: cut}
@@ -288,6 +284,12 @@ func TestSourceQueuesSkipClipAndPreserveHighlightSource(t *testing.T) {
 			var completedSource SourceVersion
 			sourceValidations, outputValidations := 0, 0
 			opts := SourceOptions{
+				PrepareConfig: func(in *config.Config) *config.Config {
+					out := *in
+					out.Master = in.Master
+					out.Master.Cropping.Mode = "full"
+					return &out
+				},
 				ValidateSource: func(_ context.Context, got SourceVersion) error {
 					sourceValidations++
 					if got.SourceStart != source.SourceStart || got.SourceEnd != source.SourceEnd || got.SourceCut != cut {
@@ -323,7 +325,7 @@ func TestSourceQueuesSkipClipAndPreserveHighlightSource(t *testing.T) {
 			if reserve.cfg == nil || reserve.cfg.Master.Cropping.Mode != "full" || reserve.cfg.Master.Cropping.MaxHeadTrimSec != 0 ||
 				reserve.cfg.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) || reserve.cfg.Master.Transition.Probability != 0 ||
 				reserve.cfg.Master.ShuffleAlignShot || reserve.cfg.Master.AvoidBadFrames || reserve.cfg.Master.Bookends != (config.BookendsCfg{}) {
-				t.Fatalf("高光预约收到未禁用的剪辑配置: %+v", reserve.cfg)
+				t.Fatalf("预约未收到配置钩子的运行副本: %+v", reserve.cfg)
 			}
 			params := dedup.GenParams(rand.New(rand.NewSource(7)), reserve.cfg, reserve.dur, reserve.shots, reserve.bads, nil)
 			if params.Duration() != reserve.dur || params.HeadCut != 0 || len(params.Segments) != 0 || len(params.Transitions) != 0 {
@@ -337,8 +339,8 @@ func TestSourceQueuesSkipClipAndPreserveHighlightSource(t *testing.T) {
 				completedSource.SourceCut != cut || completedSource.Duration != reserve.dur {
 				t.Fatalf("完成回调中的来源区间或时长改变: %+v", completedSource)
 			}
-			if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.MaxHeadTrimSec != 12 || !cfg.Master.Bookends.IntroEnabled {
-				t.Fatalf("调用方 Master 被高光运行修改: %+v", cfg.Master)
+			if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.MaxHeadTrimSec != 0 || cfg.Master.Bookends.IntroEnabled {
+				t.Fatalf("调用方 Master 被配置钩子修改: %+v", cfg.Master)
 			}
 		})
 	}

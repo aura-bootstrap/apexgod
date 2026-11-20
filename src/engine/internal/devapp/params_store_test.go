@@ -29,7 +29,7 @@ func paramsPayload(t *testing.T, targetSec float64) string {
 	return string(raw)
 }
 
-func legacyClipParamsPayload(t *testing.T, targetSec float64) string {
+func paramsPayloadWithExtraClip(t *testing.T, targetSec float64) string {
 	t.Helper()
 	var object map[string]any
 	if err := json.Unmarshal([]byte(paramsPayload(t, targetSec)), &object); err != nil {
@@ -76,7 +76,7 @@ func TestCurrentParamsStartsFromDefault(t *testing.T) {
 				t.Fatal("默认参数秘方域必须为空")
 			}
 			if !c.Overlay.TopBand.Enabled || c.Master.Cropping.Mode != "shuffle" {
-				t.Fatal("默认参数仍应保留 UI 可见件(overlay/clip 三件)")
+				t.Fatal("默认参数仍应保留 UI 可见件(overlay/master)")
 			}
 		})
 	}
@@ -100,34 +100,35 @@ func TestCurrentParamsReadsLatestVersion(t *testing.T) {
 	}
 }
 
-func TestCurrentParamsMigratesLegacyClipCopy(t *testing.T) {
+func TestCurrentParamsRejectsExtraClipWithoutMigration(t *testing.T) {
 	s := newParamsTestServer(t)
-	legacy := legacyClipParamsPayload(t, 900)
-	if _, err := s.taskDB.AddConfigHistory(legacy); err != nil {
+	historical := paramsPayloadWithExtraClip(t, 900)
+	if _, err := s.taskDB.AddConfigHistory(historical); err != nil {
 		t.Fatal(err)
 	}
 	c, v, err := s.currentParams()
-	if err != nil || v != 1 || c.Master.Cropping.Mode != "shuffle" {
-		t.Fatalf("旧 clip 当前值应迁移到 master: v=%d mode=%q err=%v", v, c.Master.Cropping.Mode, err)
+	if err == nil || c != nil || v != 1 {
+		t.Fatalf("旧 clip 不得迁入当前参数: v=%d config=%+v err=%v", v, c, err)
 	}
 	stored, ok, err := s.taskDB.GetConfigHistory(1)
-	if err != nil || !ok || stored != legacy {
+	if err != nil || !ok || stored != historical {
 		t.Fatalf("读取不得改写物理历史: ok=%v err=%v", ok, err)
 	}
 }
 
-func TestSaveParamsLegacyEquivalentDoesNotAppend(t *testing.T) {
+func TestSaveParamsTreatsExtraClipAsDistinctPayload(t *testing.T) {
 	s := newParamsTestServer(t)
-	if _, err := s.taskDB.AddConfigHistory(legacyClipParamsPayload(t, 900)); err != nil {
+	historical := paramsPayloadWithExtraClip(t, 900)
+	if _, err := s.taskDB.AddConfigHistory(historical); err != nil {
 		t.Fatal(err)
 	}
-	latestPayload := paramsPayload(t, 900)
-	v, err := s.saveParams([]byte(latestPayload))
-	if err != nil || v != 1 {
-		t.Fatalf("迁移后等值配置应复用 v1: v=%d err=%v", v, err)
+	v, err := s.saveParams([]byte(paramsPayload(t, 900)))
+	if err != nil || v != 2 {
+		t.Fatalf("clip 与 master 不得判为迁移等值: v=%d err=%v", v, err)
 	}
-	if latest, _ := s.taskDB.LatestConfigVersion(); latest != 1 {
-		t.Fatalf("等值配置不得追加版本: %d", latest)
+	stored, ok, err := s.taskDB.GetConfigHistory(1)
+	if err != nil || !ok || stored != historical {
+		t.Fatal("追加当前配置不得改写历史 payload")
 	}
 }
 
@@ -157,7 +158,7 @@ func TestCurrentParamsRejectsCorruptPayload(t *testing.T) {
 	for _, tc := range []struct{ name, payload, want string }{
 		{"形状不符", `{"master":1}`, "不符合当前 Schema"},
 		{"域不完整", `{}`, "不符合当前 Schema"},
-		{"非法 JSON", `{"master":`, "解析失败"},
+		{"非法 JSON", `{"master":`, "不符合当前 Schema"},
 		{"标量类型错", string(badType), "解析失败"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

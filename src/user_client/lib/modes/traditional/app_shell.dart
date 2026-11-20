@@ -66,9 +66,6 @@ List<NavItem> visibleConfigNav(Map<String, String> env) => [
 
 final navConfigVisible = visibleConfigNav(Platform.environment);
 
-/// 旧 UI 状态中的独立剪辑页已并入前段;恢复或点击旧 nav=clip 时统一重定向。
-String resolveTraditionalNavId(String id) => id == 'clip' ? 'master' : id;
-
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {
   final AppState state;

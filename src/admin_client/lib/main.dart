@@ -29,10 +29,6 @@ const kAppVersion = '3.13.3';
 const kAppEdition = '管理版';
 const kAppDisplayName = '峰神引擎-挂载生成器($kAppEdition) v$kAppVersion';
 
-/// 旧客户端持久化的剪辑导航统一落到合并后的前段页。
-String normalizeAdminNav(String id) =>
-    id == 'clip' || id == 'v2:clip' ? 'v2:master' : id;
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installErrorWidgetCapture();
@@ -348,11 +344,10 @@ class _AdminShellState extends State<AdminShell> {
   }
 
   void _onNav(String id) {
-    final resolved = normalizeAdminNav(id);
     setState(() {
-      _page = resolved;
+      _page = id;
       // 手动进入审计页一律从空白查询开始,不复用详情带入的授权码
-      if (resolved == 'audit') _auditKey = '';
+      if (id == 'audit') _auditKey = '';
     });
     // 窄屏从 Drawer 选择后收起抽屉。
     if (MediaQuery.of(context).size.width < 900 && Navigator.canPop(context)) {
@@ -367,8 +362,7 @@ class _AdminShellState extends State<AdminShell> {
     final groups = _groups;
     // 角色可能在 resume() 后变化;id 失效(如非 root 停留在账号管理)回落首项。
     final all = [for (final g in groups) ...g.items];
-    final pageId = normalizeAdminNav(_page);
-    final cur = all.firstWhere((i) => i.id == pageId, orElse: () => all[0]);
+    final cur = all.firstWhere((i) => i.id == _page, orElse: () => all[0]);
     final body = SafeArea(child: cur.build());
     if (!wide) {
       return Scaffold(
