@@ -120,8 +120,11 @@ func TestConfigHistoryPUTAndBackfill(t *testing.T) {
 	if err := json.Unmarshal(partial.Body.Bytes(), &pc); err != nil {
 		t.Fatal(err)
 	}
-	if pc.Project != "旧版本" {
-		t.Fatalf("历史 project 未保留: %q", pc.Project)
+	if pc.Project != "旧版本" || pc.Master.Cropping.Mode != "window" {
+		t.Fatalf("旧 clip 历史应迁移读取副本: project=%q crop=%q", pc.Project, pc.Master.Cropping.Mode)
+	}
+	if stored, ok, err := s.taskDB.GetConfigHistory(partialVer); err != nil || !ok || !strings.Contains(stored, `"clip"`) {
+		t.Fatalf("历史读取不得改写旧存储: ok=%v err=%v payload=%s", ok, err, stored)
 	}
 	if !pc.Overlay.TopBand.Enabled || !pc.Overlay.BottomBand.Enabled ||
 		!pc.Overlay.Title.TopEnabled || !pc.Overlay.ScrollingText.BottomEnabled ||

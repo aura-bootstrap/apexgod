@@ -15,12 +15,12 @@ import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/work_mode.dart';
 
 /// 假引擎:内存 config(含非可见的 project/src_dir 本地键)+ 配置历史。
-/// 版本管理只暴露 clip/overlay;秘方域不接受粘贴、不进本地版本。
+/// 版本管理只暴露 master 六叶/overlay/highlight;v1 故意保留旧 clip 原始结构。
 class _FakeClient extends EngineClient {
   Map<String, dynamic> cfg = {
     'project': '传奇',
     'src_dir': r'W:\素材',
-    'clip': {
+    'master': {
       'cropping': {
         'mode': 'window',
         'window_duration_sec': {'min': 600, 'max': 720},
@@ -44,7 +44,19 @@ class _FakeClient extends EngineClient {
         'cropping': {
           'mode': 'full',
           'window_duration_sec': {'min': 0, 'max': 0},
+          'max_head_trim_sec': 8,
         },
+        'bookends': {
+          'intro_enabled': false,
+          'intro_path': '',
+          'outro_enabled': false,
+          'outro_path': '',
+        },
+        'transition': {'probability': 1},
+      },
+      'master': {
+        'assembly': {'target_duration_sec': 900},
+        'overlap_detection': {'window_sec': 8},
       },
       'overlay': {
         'top_band': {'enabled': false},
@@ -53,7 +65,7 @@ class _FakeClient extends EngineClient {
     2: {
       'project': '传奇',
       'src_dir': r'W:\素材',
-      'clip': {
+      'master': {
         'cropping': {
           'mode': 'window',
           'window_duration_sec': {'min': 600, 'max': 720},
@@ -79,7 +91,7 @@ class _FakeClient extends EngineClient {
     putCalls++;
     if (failValidation) {
       throw ConfigValidationException(
-        [const FieldIssue('clip.cropping.mode', '非法模式')],
+        [const FieldIssue('master.cropping.mode', '非法模式')],
         const ApiException(422, '校验失败'),
       );
     }
@@ -171,7 +183,7 @@ void main() {
       final c = _FakeClient();
       final st = _state(c);
       addTearDown(st.dispose);
-      st.editConfig('clip.cropping.mode', 'shuffle');
+      st.editConfig('master.cropping.mode', 'shuffle');
       expect(st.savePhase, SavePhase.idle);
       expect(c.putCalls, 0);
       await t.pump(const Duration(milliseconds: 900));
@@ -179,7 +191,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 200));
       await t.pumpAndSettle();
       expect(c.putCalls, 1);
-      expect(getPath(c.lastPut!, 'clip.cropping.mode'), 'shuffle');
+      expect(getPath(c.lastPut!, 'master.cropping.mode'), 'shuffle');
       expect(st.savePhase, SavePhase.saved);
     });
 
@@ -187,7 +199,7 @@ void main() {
       final c = _FakeClient()..failValidation = true;
       final st = _state(c);
       addTearDown(st.dispose);
-      st.editConfig('clip.cropping.mode', 'bad');
+      st.editConfig('master.cropping.mode', 'bad');
       await t.pump(const Duration(milliseconds: 1100));
       await t.pumpAndSettle();
       expect(st.savePhase, SavePhase.failed);
@@ -199,15 +211,18 @@ void main() {
       final c = _FakeClient();
       final st = _state(c);
       addTearDown(st.dispose);
-      // 合法:仅 clip/overlay → 合并进 config,保留 project/src_dir
+      // 合法:旧 clip/overlay 在副本迁入 master,保留 project/src_dir
       st.setConfigJson('{"clip":{"cropping":{"mode":"full"}},"overlay":{}}');
       expect(st.jsonError, '');
-      expect(getPath(st.config, 'clip.cropping.mode'), 'full');
+      expect(getPath(st.config, 'master.cropping.mode'), 'full');
+      expect(getPath(st.config, 'master.cropping.window_duration_sec'), isNull,
+          reason: '旧 JSON 缺键时不得补值,继续继承服务器窗口');
+      expect(st.config['clip'], isNull);
       expect(st.config['project'], '传奇');
-      // 非法:含秘方域 master → 不写回,置 jsonError
-      st.setConfigJson('{"master":{},"clip":{}}');
+      // 非法:其它秘方域仍被拒绝,不写回
+      st.setConfigJson('{"master":{},"dedup":{}}');
       expect(st.jsonError, isNotEmpty);
-      expect(getPath(st.config, 'clip.cropping.mode'), 'full'); // 未被覆盖
+      expect(getPath(st.config, 'master.cropping.mode'), 'full'); // 未被覆盖
       // 冲掉首次合法 setConfigJson 排下的防抖定时器(避免遗留 pending timer)
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
@@ -219,14 +234,24 @@ void main() {
       addTearDown(st.dispose);
       await st.mergeConfigAndSave({
         'clip': {
-          'cropping': {'mode': 'shuffle'}
+          'cropping': {'mode': 'shuffle', 'max_head_trim_sec': 8},
+          'transition': {'probability': 1},
+        },
+        'master': {
+          'assembly': {'target_duration_sec': 900},
+          'overlap_detection': {'window_sec': 8},
         },
         'overlay': {
           'top_band': {'enabled': false}
         },
       });
       expect(c.putCalls, 1); // 不等防抖,立即保存
-      expect(getPath(c.lastPut!, 'clip.cropping.mode'), 'shuffle');
+      expect(getPath(c.lastPut!, 'master.cropping.mode'), 'shuffle');
+      expect(getPath(c.lastPut!, 'master.cropping.max_head_trim_sec'), isNull);
+      expect(getPath(c.lastPut!, 'master.transition'), isNull);
+      expect(getPath(c.lastPut!, 'master.assembly'), isNull);
+      expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);
+      expect(c.lastPut!['clip'], isNull);
       expect(getPath(c.lastPut!, 'overlay.top_band.enabled'), false);
       expect(c.lastPut!['project'], '传奇');
       expect(c.lastPut!['src_dir'], r'W:\素材');
@@ -235,7 +260,7 @@ void main() {
   });
 
   group('版本管理页', () {
-    testWidgets('当前版本徽章 + 历史新→旧 + 默认单选最新只读视图(仅 clip/overlay)', (t) async {
+    testWidgets('当前版本徽章 + 历史新→旧 + 默认单选最新只读视图(master 六叶/overlay)', (t) async {
       final theme = await _uiTheme(t);
       final c = _FakeClient();
       await t.pumpWidget(_page(_state(c), theme));
@@ -260,7 +285,10 @@ void main() {
       expect(find.textContaining('"project"'), findsNothing);
       expect(find.textContaining('"src_dir"'), findsNothing);
       // 可见域展示
-      expect(find.text('    "clip": {'), findsOneWidget);
+      expect(find.text('    "master": {'), findsOneWidget);
+      expect(find.textContaining('"clip"'), findsNothing);
+      expect(find.textContaining('"assembly"'), findsNothing);
+      expect(find.textContaining('"overlap_detection"'), findsNothing);
       expect(find.text('    "overlay": {'), findsOneWidget);
     });
 
@@ -310,8 +338,16 @@ void main() {
       await t.pumpAndSettle();
       expect(c.putCalls, 1);
       // 回滚取 v1 的可见域:mode=full、top_band.enabled=false;本地键保留
-      expect(getPath(c.lastPut!, 'clip.cropping.mode'), 'full');
+      expect(getPath(c.lastPut!, 'master.cropping.mode'), 'full');
+      expect(getPath(c.lastPut!, 'master.cropping.window_duration_sec'),
+          {'min': 0, 'max': 0});
+      expect(getPath(c.lastPut!, 'master.bookends.intro_enabled'), isFalse);
+      expect(getPath(c.lastPut!, 'master.bookends.intro_path'), '');
       expect(getPath(c.lastPut!, 'overlay.top_band.enabled'), false);
+      expect(c.lastPut!['clip'], isNull);
+      expect(getPath(c.lastPut!, 'master.assembly'), isNull);
+      expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);
+      expect(getPath(c.lastPut!, 'master.transition'), isNull);
       expect(c.lastPut!['project'], '传奇');
       // 落盘产生新版本 v3
       expect(find.text('v3'), findsOneWidget);
@@ -342,8 +378,17 @@ void main() {
       await t.tap(find.byKey(const Key('copy-version-1')));
       await t.pumpAndSettle();
       expect(clip, isNotNull);
-      expect(clip, contains('"mode": "full"')); // v1 的可见域
+      expect(clip, contains('"mode": "full"')); // v1 旧 clip 已迁入 master
+      expect(clip, contains('"master"'));
+      expect(clip, contains('"min": 0'));
+      expect(clip, contains('"max": 0'));
+      expect(clip, contains('"intro_enabled": false'));
       expect(clip, contains('"top_band"'));
+      expect(clip, isNot(contains('"clip"')));
+      expect(clip, isNot(contains('assembly')));
+      expect(clip, isNot(contains('overlap_detection')));
+      expect(clip, isNot(contains('transition')));
+      expect(clip, isNot(contains('max_head_trim_sec')));
       expect(clip, isNot(contains('project'))); // 本地键/秘方域不进拷贝
       expect(clip, isNot(contains('src_dir')));
       expect(find.text('已拷贝 v1 配置 JSON(仅界面配置项)'), findsOneWidget);
@@ -445,7 +490,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 1200));
       await t.pumpAndSettle();
       expect(c.putCalls, 1);
-      expect(getPath(c.lastPut!, 'clip.cropping.mode'), 'full');
+      expect(getPath(c.lastPut!, 'master.cropping.mode'), 'full');
       expect(c.lastPut!['project'], '传奇');
       await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
@@ -468,26 +513,46 @@ void main() {
       expect(find.text('JSON 语法错误'), findsOneWidget);
       expect(c.putCalls, 0);
 
-      // 秘方域被拒(用户版安全红线:master/dedup/... 不进本地版本)
+      // 其它秘方域仍被拒绝。
       await t.enterText(
         find.byKey(const Key('paste-json-field')),
-        '{"master":{"assembly":{"target_duration_sec":700}}}',
+        '{"dedup":{"geometry_transform":{}}}',
       );
       await t.tap(find.byKey(const Key('paste-create-confirm')));
       await t.pumpAndSettle();
       expect(find.textContaining('非可见键'), findsOneWidget);
       expect(c.putCalls, 0);
 
-      // 合法可见域:立即落盘为新版本
+      // 同一六叶的新旧路径同时存在:指出冲突且不选值。
       await t.enterText(
         find.byKey(const Key('paste-json-field')),
-        '{"clip":{"cropping":{"mode":"shuffle"}},'
+        '{"clip":{"cropping":{"mode":"full"}},'
+        '"master":{"cropping":{"mode":"window"}}}',
+      );
+      await t.tap(find.byKey(const Key('paste-create-confirm')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('新旧配置叶冲突'), findsOneWidget);
+      expect(find.textContaining('clip.cropping.mode'), findsOneWidget);
+      expect(find.textContaining('master.cropping.mode'), findsOneWidget);
+      expect(c.putCalls, 0);
+
+      // 合法旧 clip:迁移后立即落盘,assembly/overlap/transition 被投影掉。
+      await t.enterText(
+        find.byKey(const Key('paste-json-field')),
+        '{"clip":{"cropping":{"mode":"shuffle"},'
+        '"transition":{"probability":1}},'
+        '"master":{"assembly":{"target_duration_sec":700},'
+        '"overlap_detection":{"window_sec":8}},'
         '"overlay":{"top_band":{"enabled":true}}}',
       );
       await t.tap(find.byKey(const Key('paste-create-confirm')));
       await t.pumpAndSettle();
       expect(c.putCalls, 1);
-      expect(getPath(c.lastPut!, 'clip.cropping.mode'), 'shuffle');
+      expect(getPath(c.lastPut!, 'master.cropping.mode'), 'shuffle');
+      expect(getPath(c.lastPut!, 'master.assembly'), isNull);
+      expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);
+      expect(getPath(c.lastPut!, 'master.transition'), isNull);
+      expect(c.lastPut!['clip'], isNull);
       expect(c.lastPut!['project'], '传奇'); // 本地键保留
       expect(find.text('已新建版本 v3'), findsOneWidget);
       expect(find.text('当前版本 3'), findsOneWidget);
@@ -543,11 +608,13 @@ void main() {
       await t.pumpWidget(_app(st, theme));
       await t.pump();
       expect(find.text('版本管理'), findsNothing);
-      expect(navConfigVisible.map((i) => i.id), ['highlight', 'clip', 'overlay']);
-      // 环境变量开启时入口落在配置组末项;秘方域页永不在侧栏(服务端托管,不可见)
+      expect(navConfigVisible.map((i) => i.id), ['master', 'highlight', 'overlay']);
+      // 环境变量开启时入口落在配置组末项;旧 clip 与其它秘方域页永不在侧栏。
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.id, 'versions');
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-          isNot(contains('master')));
+          contains('master'));
+      expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
+          isNot(contains('clip')));
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
           isNot(contains('dedup')));
     });

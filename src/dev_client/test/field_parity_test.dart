@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -42,19 +43,23 @@ void main() {
     final admin = _parseAllFields(adminSrc);
     final user = _parseAllFields(
         _readRepoFile('../user_client/lib/modes/traditional/models.dart'));
-    for (final key in const [
-      'clip.bookends.intro_path',
-      'clip.bookends.outro_path',
-      'overlay.title.font_file',
-      'overlay.scrolling_text.font_file',
+    for (final pair in const [
+      ('master.bookends.intro_path', 'master.bookends.intro_path'),
+      ('master.bookends.outro_path', 'master.bookends.outro_path'),
+      ('overlay.title.font_file', 'overlay.title.font_file'),
+      ('overlay.scrolling_text.font_file', 'overlay.scrolling_text.font_file'),
     ]) {
-      expect(user[key]?.kind, admin[key]?.kind, reason: '$key user kind 漂移');
-      expect(user[key]?.options, admin[key]?.options,
-          reason: '$key user options 漂移');
-      expect(user[key]?.label, admin[key]?.label,
-          reason: '$key user label 漂移');
-      expect(user[key]?.namedArgs, admin[key]?.namedArgs,
-          reason: '$key user 字段参数漂移');
+      final adminKey = pair.$1;
+      final userKey = pair.$2;
+      final adminField = admin[adminKey];
+      final userField = user[userKey];
+      expect(userField?.kind, adminField?.kind, reason: '$userKey user kind 漂移');
+      expect(userField?.options, adminField?.options,
+          reason: '$userKey user options 漂移');
+      expect(userField?.label, adminField?.label,
+          reason: '$userKey user label 漂移');
+      expect(userField?.namedArgs, adminField?.namedArgs,
+          reason: '$userKey user 字段参数漂移');
     }
   });
 
@@ -85,6 +90,50 @@ void main() {
     expect(dev['encoding.gpu_color_pipeline.enabled']?.group, '编码器');
     expect(dev['encoding.gpu_color_pipeline.enabled']?.field.label,
         'GPU 色彩流水线');
+  });
+
+  test('剪辑十九叶在 admin/dev/billing 同落 master 且最新无 clip', () {
+    const keys = [
+      'master.cropping.mode',
+      'master.cropping.window_duration_sec',
+      'master.cropping.max_head_trim_sec',
+      'master.cropping.shuffle_segment_count',
+      'master.cropping.micro_segment_count',
+      'master.shuffle_align_shot',
+      'master.scene_threshold',
+      'master.avoid_bad_frames',
+      'master.black_min_dur',
+      'master.black_pix_th',
+      'master.freeze_min_dur',
+      'master.seg_black_budget',
+      'master.bookends.intro_enabled',
+      'master.bookends.intro_path',
+      'master.bookends.outro_enabled',
+      'master.bookends.outro_path',
+      'master.transition.probability',
+      'master.transition.kind',
+      'master.transition.frames',
+    ];
+    final billing = jsonDecode(File(
+            '../billing_server/internal/core/params_defaults.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    expect(billing.containsKey('clip'), isFalse);
+    final fields = {
+      'admin': _parseAllFields(adminSrc).keys.toSet(),
+      'dev': _parseAllFields(devSrc).keys.toSet(),
+    };
+    for (final entry in fields.entries) {
+      for (final key in keys) {
+        expect(entry.value.contains(key), isTrue,
+            reason: '${entry.key} 缺 $key');
+        expect(
+            entry.value.contains(key.replaceFirst('master.', 'clip.')), isFalse,
+            reason: '${entry.key} 仍定义旧 $key');
+      }
+    }
+    for (final key in keys) {
+      expect(_hasJsonPath(billing, key), isTrue, reason: 'billing 默认表缺 $key');
+    }
   });
 
   test('高光 38 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
@@ -354,6 +403,17 @@ Set<String> _goJsonTags(String src, String typeName) {
       .allMatches(body)
       .map((m) => m.group(1)!)
       .toSet();
+}
+
+bool _hasJsonPath(Object? root, String path) {
+  Object? current = root;
+  for (final segment in path.split('.')) {
+    if (current is! Map<String, dynamic> || !current.containsKey(segment)) {
+      return false;
+    }
+    current = current[segment];
+  }
+  return true;
 }
 
 /// flutter test 工作目录为包根(src/dev_client),相对路径直达仓库内文件。

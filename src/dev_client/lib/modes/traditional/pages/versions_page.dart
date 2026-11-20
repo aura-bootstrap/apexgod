@@ -1055,7 +1055,7 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         return;
       }
       final value = v.cast<String, dynamic>();
-      final schemaError = validateSevenDomainConfig(value);
+      final schemaError = validateSixDomainConfig(value);
       if (schemaError != null) {
         setState(() => _err = schemaError);
         return;

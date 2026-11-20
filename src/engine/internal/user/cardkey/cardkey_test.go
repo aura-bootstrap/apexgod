@@ -553,27 +553,35 @@ func TestUnpackAndZeroize(t *testing.T) {
 		temporalProcessing := core["dedup"].(map[string]any)["temporal_processing"].(map[string]any)
 		temporalProcessing["interpolation_probability"] = 0
 		temporalProcessing["interpolation_mode"] = "blend"
+		master := core["master"].(map[string]any)
+		master["avoid_bad_frames"] = false
+		master["cropping"].(map[string]any)["window_duration_sec"].(map[string]any)["min"] = 0
 	})
 	explicitPack := packForTest(t, key, explicit, aad)
 	explicitCP, err := UnpackCoreProfile(key, explicitPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if explicitCP.Dedup.TemporalProcessing.InterpolationProbability != 0 || explicitCP.Dedup.TemporalProcessing.InterpolationMode != "blend" {
-		t.Fatalf("显式插值配置不应被兜底覆盖: %v/%q", explicitCP.Dedup.TemporalProcessing.InterpolationProbability, explicitCP.Dedup.TemporalProcessing.InterpolationMode)
+	if explicitCP.Dedup.TemporalProcessing.InterpolationProbability != 0 || explicitCP.Dedup.TemporalProcessing.InterpolationMode != "blend" ||
+		explicitCP.Master.AvoidBadFrames || explicitCP.Master.Cropping.WindowDurationSec.Min != 0 {
+		t.Fatalf("显式 false/0/range 不应被兜底覆盖: %+v", explicitCP)
 	}
-	dynamicPack := packForTest(t, key, map[string]any{
-		"concat":        map[string]any{"target_length": 900},
-		"params":        map[string]any{"future_switch": true},
-		"future_domain": map[string]any{"unknown": "ignored"},
-		"master":        map[string]any{"assembly": map[string]any{"target_duration_sec": 1234}},
-	}, aad)
-	dynamicCP, err := UnpackCoreProfile(key, dynamicPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3)
-	if err != nil {
-		t.Fatalf("动态/旧字段不应被协议层拒绝: %v", err)
-	}
-	if dynamicCP.Master.Assembly.TargetDurationSec != 1234 || dynamicCP.Master.Cropping.Mode != "full" {
-		t.Fatalf("已知字段应覆盖、缺失字段应保留默认值: %+v", dynamicCP)
+	legacy := coreForTest(t, func(core map[string]any) {
+		master := core["master"].(map[string]any)
+		clip := map[string]any{}
+		for _, key := range []string{"cropping", "bookends", "transition", "shuffle_align_shot", "scene_threshold", "avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget"} {
+			clip[key] = master[key]
+			delete(master, key)
+		}
+		core["clip"] = clip
+	})
+	unknown := coreForTest(t, func(core map[string]any) { core["future_domain"] = map[string]any{"unknown": true} })
+	missing := coreForTest(t, func(core map[string]any) { delete(core, "dedup") })
+	for name, payload := range map[string]any{"旧 clip": legacy, "未知字段": unknown, "缺域": missing} {
+		invalidPack := packForTest(t, key, payload, aad)
+		if _, err := UnpackCoreProfile(key, invalidPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
+			t.Fatalf("%s参数包应拒绝，不得静默默认: %v", name, payload)
+		}
 	}
 	for _, invalid := range []any{[]any{"not-object"}, nil} {
 		invalidPack := packForTest(t, key, invalid, aad)

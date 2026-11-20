@@ -893,7 +893,7 @@ Widget buildFieldControl({
         value: value?.toString() ?? '',
         onChanged: (v) => onChanged(def.key, v),
       );
-      if (def.key == 'clip.cropping.mode') {
+      if (def.key == 'master.cropping.mode') {
         // 开关 off=full;下拉置灰但开关须保持可点,故不走 fieldDisabled 整字段包裹
         final on = value != null && value.toString() != 'full';
         return FieldShell(

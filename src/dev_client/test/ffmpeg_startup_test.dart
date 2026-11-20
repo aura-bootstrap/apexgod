@@ -23,7 +23,6 @@ class _StartupClient extends EngineClient {
     order.add('config');
     return {
       'master': <String, dynamic>{},
-      'clip': <String, dynamic>{},
       'dedup': <String, dynamic>{},
       'overlay': <String, dynamic>{},
       'encoding': <String, dynamic>{},

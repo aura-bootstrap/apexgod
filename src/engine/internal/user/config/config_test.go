@@ -175,6 +175,37 @@ func TestValidateFinalPathsAndCoreEmpty(t *testing.T) {
 	}
 }
 
+func TestValidateForHighlightSkipsClipDomain(t *testing.T) {
+	cfg := Default()
+	cfg.Master.Bookends.IntroEnabled = true
+	cfg.Master.Bookends.IntroPath = ""
+	cfg.Master.Cropping.Mode = "invalid"
+	cfg.Master.Cropping.WindowDurationSec = RangeF{Min: 9, Max: 1}
+	cfg.Master.Cropping.ShuffleSegmentCount = RangeF{Min: 4, Max: 2}
+	cfg.Master.Cropping.MicroSegmentCount = RangeF{Min: 0, Max: 5}
+	cfg.Master.Assembly.TargetDurationSec = 0.5
+	cfg.Master.Transition = TransitionCfg{Probability: 2, Kind: "invalid", Frames: RangeF{Min: 5, Max: 1}}
+	cfg.Master.SceneThreshold = 2
+	cfg.Master.AvoidBadFrames = true
+	cfg.Master.BlackMinDur = 0
+	cfg.Master.BlackPixTh = 1
+	cfg.Master.FreezeMinDur = 0
+	cfg.Master.SegBlackBudget = 31
+
+	if errs := cfg.ValidateForHighlight(); len(errs) != 0 {
+		t.Fatalf("高光不应校验已跳过的剪辑域: %+v", errs)
+	}
+	if !hasField(cfg.Validate(), "master.cropping.mode") || !hasField(cfg.Validate(), "master.assembly.target_duration_sec") {
+		t.Fatal("普通运行仍须执行剪辑及 assembly/cropping 跨字段校验")
+	}
+
+	cfg.Dedup.TemporalProcessing.InterpolationProbability = 2
+	errs := cfg.ValidateForHighlight()
+	if len(errs) != 1 || errs[0].Field != "dedup.temporal_processing.interpolation_probability" {
+		t.Fatalf("高光必须保留非剪辑域校验: %+v", errs)
+	}
+}
+
 func TestDecodeLocalRejectsIncompleteAndExtraShape(t *testing.T) {
 	valid, err := MarshalLocal(Default())
 	if err != nil {
@@ -242,6 +273,20 @@ func TestLoadRejectsIncompatibleSchema(t *testing.T) {
 		if _, err := Load(p); err == nil {
 			t.Fatalf("%s 应拒绝", name)
 		}
+	}
+}
+
+func TestStrictConfigRejectsNullTopLevel(t *testing.T) {
+	if err := RequireFullSchema([]byte("null")); err == nil {
+		t.Fatal("完整 Schema 应拒绝 null 顶层")
+	}
+	var cfg Config
+	if err := DecodeStrict([]byte("null"), &cfg); err == nil {
+		t.Fatal("严格配置解码应拒绝 null 顶层")
+	}
+	var core CoreProfile
+	if err := DecodeStrict([]byte("null"), &core); err == nil {
+		t.Fatal("严格参数包解码应拒绝 null 顶层")
 	}
 }
 

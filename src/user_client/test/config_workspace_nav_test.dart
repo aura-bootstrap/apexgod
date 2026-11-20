@@ -43,14 +43,14 @@ void main() {
       final client = _NoNetworkClient();
       final state = AppState(client);
       addTearDown(state.dispose);
-      final page = configPages.firstWhere((p) => p.navId == 'clip');
+      final page = configPages.firstWhere((p) => p.navId == 'master');
       await t.pumpWidget(MaterialApp(
         theme: buildAppTheme(),
         home: Scaffold(body: ConfigPageView(state: state, page: page)),
       ));
       await t.pumpAndSettle();
 
-      final body = find.byKey(const ValueKey('config-body-clip'));
+      final body = find.byKey(const ValueKey('config-body-master'));
       expect(body, findsOneWidget);
       for (final group in page.groups) {
         expect(find.byKey(Key('config-group-toggle-${group.title}')), findsOneWidget);
@@ -80,6 +80,43 @@ void main() {
     });
   }
 
+  testWidgets('前段组级托管不被页级提前返回阻断,六叶仍可编辑', (t) async {
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final state = AppState(_NoNetworkClient());
+    addTearDown(state.dispose);
+    final page = configPages.singleWhere((p) => p.navId == 'master');
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: ConfigPageView(state: state, page: page)),
+    ));
+    await t.pumpAndSettle();
+
+    expect(page.serverManaged, isFalse);
+    expect(find.textContaining('核心参数为只读'), findsNothing);
+    final assembly = find.byKey(const Key('config-group-body-拼接'));
+    final overlap = find.byKey(const Key('config-group-body-重叠检测'));
+    final cropping = find.byKey(const Key('config-group-body-裁剪'));
+    final bookends = find.byKey(const Key('config-group-body-片头片尾拼接'));
+    for (final managed in [assembly, overlap]) {
+      expect(find.descendant(of: managed, matching: find.byType(TextField)),
+          findsNothing);
+      expect(find.descendant(of: managed, matching: find.byType(Switch)),
+          findsNothing);
+    }
+    expect(find.descendant(of: cropping, matching: find.byType(Switch)),
+        findsOneWidget);
+    expect(find.descendant(of: cropping, matching: find.byType(RangeSlider)),
+        findsOneWidget);
+    expect(find.descendant(of: bookends, matching: find.byType(Switch)),
+        findsNWidgets(2));
+    expect(find.text('拼接目标长度(秒)'), findsOneWidget);
+    expect(find.text('检测窗口(秒)'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('用户版导航卡只列当前页分块且点击可定位', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
@@ -87,7 +124,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_NoNetworkClient());
     addTearDown(state.dispose);
-    final page = configPages.firstWhere((p) => p.navId == 'clip');
+    final page = configPages.firstWhere((p) => p.navId == 'master');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: ConfigPageView(state: state, page: page)),
@@ -122,7 +159,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_NoNetworkClient());
     addTearDown(state.dispose);
-    final page = configPages.firstWhere((p) => p.navId == 'clip');
+    final page = configPages.firstWhere((p) => p.navId == 'master');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: ConfigPageView(state: state, page: page)),
@@ -147,15 +184,15 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_NoNetworkClient());
     addTearDown(state.dispose);
-    final page = configPages.firstWhere((p) => p.navId == 'clip');
+    final page = configPages.firstWhere((p) => p.navId == 'master');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: ConfigPageView(state: state, page: page)),
     ));
     await t.pump();
 
-    final first = page.groups[0];
-    final second = page.groups[1];
+    final first = page.groups[2];
+    final second = page.groups[3];
     final firstBody = find.byKey(Key('config-group-body-${first.title}'));
     final secondBody = find.byKey(Key('config-group-body-${second.title}'));
     final firstToggle = find.byKey(Key('config-group-toggle-${first.title}'));
@@ -172,14 +209,14 @@ void main() {
         of: firstNav,
         matching: find.byIcon(kGroupIcons[first.title]!),
       )).color,
-      context.tokens.accent(AppAccent.primary).ink,
+      context.tokens.accent(AppAccent.warning).ink,
     );
     expect(
       t.widget<Icon>(find.descendant(
         of: secondNav,
         matching: find.byIcon(kGroupIcons[second.title]!),
       )).color,
-      context.tokens.accent(AppAccent.info).ink,
+      context.tokens.accent(AppAccent.violet).ink,
     );
 
     final input = find.descendant(
@@ -219,29 +256,30 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('用户版剪辑页两簇各仅一项,导航平铺不出簇头', (t) async {
+  testWidgets('用户版前段保留取段/拼接簇,导航平铺不出簇头', (t) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_NoNetworkClient());
     addTearDown(state.dispose);
-    final page = configPages.firstWhere((p) => p.navId == 'clip');
+    final page = configPages.firstWhere((p) => p.navId == 'master');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: ConfigPageView(state: state, page: page)),
     ));
     await t.pump();
 
-    expect(find.text('剪辑'), findsOneWidget);
+    expect(find.text('前段'), findsOneWidget);
+    expect(find.text('剪辑'), findsNothing);
     // 声明层保留两簇语义,渲染层因每簇仅一项而退化为平铺。
-    expect(page.groups.map((g) => g.section), ['取段', '拼接']);
+    expect(page.groups.map((g) => g.section), ['', '', '取段', '拼接']);
     expect(
-        find.byKey(const ValueKey('config-nav-cluster-clip-取段')), findsNothing);
+        find.byKey(const ValueKey('config-nav-cluster-master-取段')), findsNothing);
     expect(
-        find.byKey(const ValueKey('config-nav-cluster-clip-拼接')), findsNothing);
+        find.byKey(const ValueKey('config-nav-cluster-master-拼接')), findsNothing);
     double top(String title) =>
-        t.getTopLeft(find.byKey(ValueKey('config-group-nav-clip-$title'))).dy;
+        t.getTopLeft(find.byKey(ValueKey('config-group-nav-master-$title'))).dy;
     expect(top('裁剪'), lessThan(top('片头片尾拼接')));
     expect(t.takeException(), isNull);
   });

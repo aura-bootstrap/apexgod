@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_user_client/modes/traditional/app_shell.dart';
 import 'package:fengshen_user_client/cardkey.dart';
@@ -62,13 +64,13 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:裁剪页开放模式并移除托管说明', () {
+  test('字段定义覆盖:前段合并六叶并保持混合所有权', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 53);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['master', 'clip', 'highlight', 'overlay', 'encoding', 'spec']);
+        ['master', 'highlight', 'overlay', 'encoding', 'spec']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
         ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
@@ -81,19 +83,27 @@ void main() {
       'spec.output_spec.audio_sample_rate_hz',
       'spec.output_spec.minimum_file_size_mb',
     ]);
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
-    expect(clip.serverManaged, isFalse);
-    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
-      'clip.cropping.mode',
-      'clip.cropping.window_duration_sec',
-      'clip.bookends.intro_enabled',
-      'clip.bookends.intro_path',
-      'clip.bookends.outro_enabled',
-      'clip.bookends.outro_path',
-
+    final master = configPages.singleWhere((p) => p.navId == 'master');
+    expect(master.serverManaged, isFalse);
+    expect(master.groups.map((g) => g.title),
+        ['拼接', '重叠检测', '裁剪', '片头片尾拼接']);
+    expect(master.groups.map((g) => g.section), ['', '', '取段', '拼接']);
+    expect(master.groups.map((g) => g.serverManaged),
+        [true, true, false, false]);
+    final masterKeys =
+        master.groups.expand((g) => g.fields).map((f) => f.key);
+    expect(masterKeys, [
+      'master.assembly.target_duration_sec',
+      'master.assembly.minimum_overlap_sec',
+      'master.overlap_detection.window_sec',
+      'master.overlap_detection.sample_fps',
+      'master.overlap_detection.hash_size',
+      'master.overlap_detection.max_hamming_distance',
+      ...localMasterFieldPaths,
     ]);
-    expect(clip.groups.singleWhere((g) => g.title == '裁剪').serverManaged, isFalse);
-    expect(clip.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
+    expect(masterKeys, isNot(contains('master.cropping.max_head_trim_sec')));
+    expect(masterKeys, isNot(contains('master.transition.probability')));
+    expect(masterKeys, isNot(contains('master.avoid_bad_frames')));
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     expect(texts.title, '蒙版');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
@@ -108,7 +118,7 @@ void main() {
           'overlay.scrolling_text.top_enabled',
           'overlay.scrolling_text.bottom_enabled',
         ]));
-    expect(kEnabledConfigNavIds, {'clip', 'overlay', 'highlight'});
+    expect(kEnabledConfigNavIds, {'master', 'overlay', 'highlight'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
@@ -153,18 +163,19 @@ void main() {
   });
 
   test('版本管理入口与可见配置域白名单', () {
-    // 侧栏「配置」区 = 界面开启的配置页(clip/overlay)+ 高光页(独立 API,常显);
-    // 版本管理入口默认隐藏,环境变量置 1 才显示
-    expect(navConfigVisible.map((i) => i.id), ['highlight', 'clip', 'overlay']);
+    // 前段替换剪辑进入侧栏;独立 clip 导航与页面均删除。
+    expect(navConfigVisible.map((i) => i.id), ['master', 'highlight', 'overlay']);
+    expect(navConfig.map((i) => i.id), isNot(contains('clip')));
     expect(versionsNavVisible(const {}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-        ['highlight', 'clip', 'overlay', 'versions']);
+        ['master', 'highlight', 'overlay', 'versions']);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
-    // 可见配置域白名单必须与界面开启集一致(防漂移);高光可编辑子集并入通用覆盖域
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
-    expect(visibleConfigTopKeys, {'clip', 'overlay', 'highlight'});
+    expect(visibleConfigTopKeys, {'master', 'overlay', 'highlight'});
+    expect(resolveTraditionalNavId('clip'), 'master');
+    expect(resolveTraditionalNavId('master'), 'master');
   });
 
   test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)', () {
@@ -186,7 +197,7 @@ void main() {
   test('validateVisibleConfig 只接受界面配置域', () {
     expect(
         validateVisibleConfig({
-          'clip': {
+          'master': {
             'cropping': {'mode': ''}
           },
           'overlay': {
@@ -194,16 +205,116 @@ void main() {
           },
         }),
         isNull);
-    // 仅含一个可见域也合法
     expect(validateVisibleConfig({'overlay': {}}), isNull);
-    // 秘方域被拒(不进本地版本)
-    expect(validateVisibleConfig({'master': {}}), isNotNull);
-    expect(validateVisibleConfig({'clip': {}, 'dedup': {}}), isNotNull);
-    // legacy 顶层键被拒
+    expect(validateVisibleConfig({'master': {}}), isNull);
+    expect(validateVisibleConfig({'master': {}, 'dedup': {}}), isNotNull);
+    expect(validateVisibleConfig({'clip': {}}), isNotNull);
     expect(validateVisibleConfig({'concat': {}}), isNotNull);
-    // 空 / 非 object 域被拒
     expect(validateVisibleConfig({}), isNotNull);
-    expect(validateVisibleConfig({'clip': 'x'}), isNotNull);
+    expect(validateVisibleConfig({'master': 'x'}), isNotNull);
+  });
+
+  test('旧 clip 原始 JSON 副本只迁六叶,保留显式值且幂等', () {
+    final legacy = <String, dynamic>{
+      'project': '保留在历史原始输入',
+      'clip': {
+        'cropping': {
+          'mode': 'window',
+          'window_duration_sec': {'min': 0, 'max': 0},
+          'max_head_trim_sec': 9,
+          'shuffle_segment_count': {'min': 6, 'max': 12},
+        },
+        'bookends': {
+          'intro_enabled': false,
+          'intro_path': '',
+          'outro_enabled': false,
+          'outro_path': '',
+        },
+        'avoid_bad_frames': true,
+        'transition': {'probability': 1},
+      },
+      'master': {
+        'assembly': {'target_duration_sec': 900},
+        'overlap_detection': {'window_sec': 8},
+        'scene_threshold': 0.3,
+      },
+      'overlay': {
+        'top_band': {'enabled': false}
+      },
+    };
+    final before = jsonEncode(legacy);
+    final migrated = normalizeVisibleConfig(legacy);
+    expect(jsonEncode(legacy), before, reason: '不得修改历史原始对象');
+    expect(migrated['clip'], isNull);
+    expect(migrated['master'], {
+      'cropping': {
+        'mode': 'window',
+        'window_duration_sec': {'min': 0, 'max': 0},
+      },
+      'bookends': {
+        'intro_enabled': false,
+        'intro_path': '',
+        'outro_enabled': false,
+        'outro_path': '',
+      },
+    });
+    expect(getPath(migrated, 'master.assembly'), isNull);
+    expect(getPath(migrated, 'master.overlap_detection'), isNull);
+    expect(getPath(migrated, 'master.cropping.max_head_trim_sec'), isNull);
+    expect(getPath(migrated, 'master.transition'), isNull);
+    expect(getPath(migrated, 'master.avoid_bad_frames'), isNull);
+    expect(getPath(migrated, 'overlay.top_band.enabled'), isFalse);
+    expect(migrated['project'], '保留在历史原始输入');
+    expect(normalizeVisibleConfig(migrated), migrated);
+  });
+
+  test('六叶新旧路径同时存在时报告完整冲突路径', () {
+    for (final newPath in localMasterFieldPaths) {
+      final oldPath = 'clip.${newPath.substring('master.'.length)}';
+      final input = <String, dynamic>{};
+      setPath(input, oldPath, false);
+      setPath(input, newPath, true);
+      expect(
+        () => normalizeVisibleConfig(input),
+        throwsA(isA<VisibleConfigMigrationException>().having(
+            (e) => e.message, 'message',
+            allOf(contains(oldPath), contains(newPath)))),
+      );
+    }
+  });
+
+  test('新旧六叶不重叠时合并,旧域非 object 时拒绝迁移', () {
+    final merged = normalizeVisibleConfig({
+      'clip': {
+        'cropping': {
+          'mode': 'shuffle',
+          'window_duration_sec': {'min': 60, 'max': 120},
+        },
+      },
+      'master': {
+        'bookends': {
+          'intro_enabled': false,
+          'intro_path': '',
+          'outro_enabled': false,
+          'outro_path': '',
+        },
+      },
+    });
+    expect(getPath(merged, 'master.cropping.mode'), 'shuffle');
+    expect(getPath(merged, 'master.cropping.window_duration_sec'),
+        {'min': 60, 'max': 120});
+    expect(getPath(merged, 'master.bookends.intro_enabled'), isFalse);
+    expect(getPath(merged, 'master.bookends.outro_path'), '');
+    expect(
+      () => normalizeVisibleConfig({'clip': 'legacy'}),
+      throwsA(isA<VisibleConfigMigrationException>().having(
+          (e) => e.message, 'message', contains('clip 必须是 object'))),
+    );
+    expect(
+      () => normalizeVisibleConfig({'master': 0}),
+      throwsA(isA<VisibleConfigMigrationException>().having(
+          (e) => e.message, 'message', contains('master 必须是 object'))),
+    );
   });
 
   test('ConfigHistEntry 反序列化', () {

@@ -12,8 +12,8 @@ import '../../../widgets/page_banner.dart';
 import '../../../widgets/secondary_action_button.dart';
 import '../../../widgets/top_toast.dart';
 
-/// 版本管理页(用户版):只管理界面上可见的本地配置域(clip/overlay)。
-/// 秘方域(master/dedup/encoding/spec/concurrency)由服务器按任务下发到内存、绝不落盘,
+/// 版本管理页(用户版):管理界面可见域,master 仅保留裁剪与片头片尾六叶。
+/// 其余 master 与 dedup/encoding/spec/concurrency 由服务器按任务下发到内存、绝不落盘,
 /// 不进本地版本;运行时本地版本再与服务器下发合并(见后端 config.MergeCore)。
 ///
 /// 二级侧栏列历史版本。单击版本行单独查看该版本(只读);Ctrl+单击点选两个版本做
@@ -116,7 +116,7 @@ class _VersionsPageState extends State<VersionsPage> {
           if (!mounted) return;
           setState(() {
             _loading.remove(version);
-            _details[version] = d;
+            _details[version] = normalizeVisibleConfig(d);
           });
         })
         .catchError((Object e) {
@@ -135,19 +135,23 @@ class _VersionsPageState extends State<VersionsPage> {
     return 0;
   }
 
-  /// 版本管理只看界面配置项:按可见域顶层键过滤,秘方/任务/引擎字段不展示。
-  Map<String, dynamic> _configOnly(Map<String, dynamic> m) => {
-        for (final e in m.entries)
-          if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
-      };
+  /// 历史原始 JSON 先在副本完成 clip→master 兼容迁移,再只展示可见域;
+  /// master 的 assembly/overlap_detection 和其它秘方叶不会进入复制或回滚。
+  Map<String, dynamic> _configOnly(Map<String, dynamic> m) {
+    final normalized = normalizeVisibleConfig(m);
+    return {
+      for (final e in normalized.entries)
+        if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
+    };
+  }
 
   /// 拷贝指定历史版本(行内拷贝按钮/右键菜单/顶部按钮):payload 未加载就先拉取并缓存,
   /// 只写可见配置域。
   Future<void> _copyVersion(int v) async {
     try {
       final cached = _details[v];
-      final payload =
-          cached ?? await widget.state.client.configHistoryPayload(v);
+      final payload = normalizeVisibleConfig(
+          cached ?? await widget.state.client.configHistoryPayload(v));
       if (!mounted) return;
       if (cached == null) setState(() => _details[v] = payload);
       await Clipboard.setData(
@@ -777,13 +781,15 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         setState(() => _err = 'JSON 顶层不是 object');
         return;
       }
-      final value = v.cast<String, dynamic>();
+      final value = normalizeVisibleConfig(v.cast<String, dynamic>());
       final schemaError = validateVisibleConfig(value);
       if (schemaError != null) {
         setState(() => _err = schemaError);
         return;
       }
       Navigator.pop(context, value);
+    } on VisibleConfigMigrationException catch (e) {
+      setState(() => _err = e.message);
     } catch (_) {
       setState(() => _err = 'JSON 语法错误');
     }
@@ -801,9 +807,10 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '粘贴界面配置 JSON(与「拷贝配置」输出同构,仅含 clip/overlay)。'
-              '确认后这两个配置域以粘贴为准、任务/引擎顶层键保留现值,并立即保存为新版本。'
-              '秘方域(master/dedup/encoding/spec/concurrency)不接受粘贴。',
+              '粘贴界面配置 JSON(与「拷贝配置」输出同构,master 仅含六个本地下放叶)。'
+              '旧 clip JSON 会在副本上迁入 master;确认后可见域以粘贴为准、'
+              '任务/引擎顶层键保留现值,并立即保存为新版本。'
+              'assembly/overlap_detection 与其它秘方不会写入本地版本。',
               style: TextStyle(fontSize: 12, color: t.dim),
             ),
             const SizedBox(height: 10),

@@ -130,14 +130,14 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
-  if (key == 'clip.cropping.window_duration_sec') {
-    return getPath(cfg, 'clip.cropping.mode') == 'full';
+  if (key == 'master.cropping.window_duration_sec') {
+    return getPath(cfg, 'master.cropping.mode') == 'full';
   }
-  if (key == 'clip.bookends.intro_path') {
-    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
+  if (key == 'master.bookends.intro_path') {
+    return getPath(cfg, 'master.bookends.intro_enabled') != true;
   }
-  if (key == 'clip.bookends.outro_path') {
-    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
+  if (key == 'master.bookends.outro_path') {
+    return getPath(cfg, 'master.bookends.outro_enabled') != true;
   }
   if (key.startsWith('overlay.template_fusion.') &&
       key != 'overlay.template_fusion.enabled') {
@@ -181,10 +181,10 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
     return true;
   }
   const badFrameKeys = {
-    'clip.black_min_dur', 'clip.black_pix_th',
-    'clip.freeze_min_dur', 'clip.seg_black_budget',
+    'master.black_min_dur', 'master.black_pix_th',
+    'master.freeze_min_dur', 'master.seg_black_budget',
   };
-  if (badFrameKeys.contains(key) && getPath(cfg, 'clip.avoid_bad_frames') != true) {
+  if (badFrameKeys.contains(key) && getPath(cfg, 'master.avoid_bad_frames') != true) {
     return true;
   }
   if (key.startsWith('concurrency.') &&
@@ -208,31 +208,29 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// (合并见后端 config.MergeCore / LocalOverrideSections,两边须保持一致);
 /// 关闭的页 = 服务端托管,本地不存不编,侧栏不可见。远端服务器始终保留全配置。
 /// 当前开放裁剪模式、截取区间、首尾拼接、「蒙版」与「高光」配置;
-/// 均本地配置优先于服务器下发,其余 params/clip 字段仍由服务器托管。
+/// 前段仅这六叶本地优先,assembly/overlap_detection 及其余 master 字段仍由服务器托管。
 /// 高光页(highlight)是管理版高光配置 UI 的可编辑子集:分区标题/字段控件与管理版
 /// 同构,仅暴露可本地覆盖项(质量门槛/候选窗口/成片时长/评分开关),落 config.json
 /// 本地投影(highlight.quality/export),执行时本地值恒胜服务器下发(见后端
 /// config.MergeCore / ApplyHighlightLocalOverride)。本机 Whisper 路径与模型中心
 /// 不属管理版配置 UI,不在本页呈现。
-const kEnabledConfigNavIds = <String>{'clip', 'overlay', 'highlight'};
+const kEnabledConfigNavIds = <String>{'master', 'overlay', 'highlight'};
 
 final configPages = <ConfigPage>[
-  ConfigPage('master', '前段', '拼接与重叠检测核心参数(只读)', [
+  ConfigPage('master', '前段', '裁剪与片头片尾本地可编辑;拼接和重叠检测由服务器托管', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
       FieldDef('master.assembly.minimum_overlap_sec', '最小重叠(秒)', FieldKind.decimal),
-    ]),
+    ], serverManaged: true),
     FieldGroup('重叠检测', '抽帧 aHash + 后缀=前缀对齐', [
       FieldDef('master.overlap_detection.window_sec', '检测窗口(秒)', FieldKind.integer),
       FieldDef('master.overlap_detection.sample_fps', '采样帧率', FieldKind.integer),
       FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
-    ]),
-  ], serverManaged: true),
-  ConfigPage('clip', '剪辑', '取段(裁剪模式/截取时长)与拼接(片头片尾),保存后新建任务生效', [
+    ], serverManaged: true),
     FieldGroup('裁剪', '完整视频 / 连续窗口 / 随机分段', [
-      FieldDef('clip.cropping.mode', '裁剪模式', FieldKind.dropdown,
+      FieldDef('master.cropping.mode', '裁剪模式', FieldKind.dropdown,
           options: ['full', 'window', 'shuffle'],
           optionLabels: {
             'full': '完整视频（不裁剪）',
@@ -240,17 +238,17 @@ final configPages = <ConfigPage>[
             'shuffle': '随机分段',
           },
           hint: '完整视频保留全部时间轴；连续窗口截取一段；随机分段选取多段后拼接'),
-      FieldDef('clip.cropping.window_duration_sec', '截取时长区间', FieldKind.range,
+      FieldDef('master.cropping.window_duration_sec', '截取时长区间', FieldKind.range,
           hint: '连续窗口和随机分段使用此区间；完整视频不受此项限制',
           sliderMin: 0, sliderMax: 900, unit: '秒', rangeInteger: true,
           expandableRange: true, hardMax: 86400),
     ], section: '取段'),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
-      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+      FieldDef('master.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('master.bookends.intro_path', '片头视频', FieldKind.path,
           hint: '本地视频路径，拼接到正文之前'),
-      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+      FieldDef('master.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('master.bookends.outro_path', '片尾视频', FieldKind.path,
           hint: '本地视频路径，拼接到正文之后'),
     ], section: '拼接'),
   ]),
@@ -562,9 +560,87 @@ class ConfigHistEntry {
 }
 
 /// 用户版「本地版本管理」只覆盖界面上可见(本地管理)的配置域。
-/// 与 [kEnabledConfigNavIds] 保持一致:秘方域(master/dedup/encoding/spec/concurrency)
-/// 由服务器按任务下发到内存、绝不落盘,不进本地版本;legacy 顶层键一律拒绝。
-const visibleConfigTopKeys = <String>{'clip', 'overlay', 'highlight'};
+/// master 虽为可见域,也只允许 [localMasterFieldPaths] 六叶进入本地配置;
+/// 其余 master 与 dedup/encoding/spec/concurrency 仍由服务器托管。
+const visibleConfigTopKeys = <String>{'master', 'overlay', 'highlight'};
+
+const localMasterFieldPaths = <String>[
+  'master.cropping.mode',
+  'master.cropping.window_duration_sec',
+  'master.bookends.intro_enabled',
+  'master.bookends.intro_path',
+  'master.bookends.outro_enabled',
+  'master.bookends.outro_path',
+];
+
+class VisibleConfigMigrationException implements Exception {
+  final String message;
+  const VisibleConfigMigrationException(this.message);
+  @override
+  String toString() => message;
+}
+
+bool _hasJsonPath(Map<String, dynamic> cfg, String path) {
+  dynamic node = cfg;
+  for (final part in path.split('.')) {
+    if (node is! Map || !node.containsKey(part)) return false;
+    node = node[part];
+  }
+  return true;
+}
+
+Object? _jsonPathValue(Map<String, dynamic> cfg, String path) {
+  dynamic node = cfg;
+  for (final part in path.split('.')) {
+    if (node is! Map) return null;
+    node = node[part];
+  }
+  return node;
+}
+
+Object? _jsonCopy(Object? value) => jsonDecode(jsonEncode(value));
+
+/// 在本地兼容入口把旧 clip 的六个已下放叶迁到 master,并投影掉全部服务器秘方。
+///
+/// 输入始终是原始 JSON map,函数只读写深拷贝,不改调用方对象。其它顶层键保留,
+/// 由 [validateVisibleConfig] 决定粘贴时是否拒绝;历史展示再按可见域过滤。
+/// 重复调用幂等,显式 false/0/空字符串及 range 的 min/max 均按 JSON 原值保留。
+Map<String, dynamic> normalizeVisibleConfig(Map<String, dynamic> source) {
+  for (final key in ['clip', 'master']) {
+    if (source.containsKey(key) && source[key] is! Map) {
+      throw VisibleConfigMigrationException('$key 必须是 object');
+    }
+  }
+  final legacy = source['clip'] is Map
+      ? (source['clip'] as Map).cast<String, dynamic>()
+      : <String, dynamic>{};
+  final current = source['master'] is Map
+      ? (source['master'] as Map).cast<String, dynamic>()
+      : <String, dynamic>{};
+  final master = <String, dynamic>{};
+  for (final newPath in localMasterFieldPaths) {
+    final relativePath = newPath.substring('master.'.length);
+    final oldPath = 'clip.$relativePath';
+    final hasOld = _hasJsonPath(legacy, relativePath);
+    final hasNew = _hasJsonPath(current, relativePath);
+    if (hasOld && hasNew) {
+      throw VisibleConfigMigrationException(
+          '新旧配置叶冲突:$oldPath 与 $newPath');
+    }
+    if (!hasOld && !hasNew) continue;
+    final value = hasNew
+        ? _jsonPathValue(current, relativePath)
+        : _jsonPathValue(legacy, relativePath);
+    setPath(master, relativePath, _jsonCopy(value));
+  }
+  final result = <String, dynamic>{
+    if (master.isNotEmpty) 'master': master,
+    for (final entry in source.entries)
+      if (entry.key != 'clip' && entry.key != 'master')
+        entry.key: _jsonCopy(entry.value),
+  };
+  return result;
+}
 
 /// 校验一份「本地版本」JSON(拷贝配置 / 粘贴新建 / 回滚投影)是否只含可见配置域。
 /// 返回 null=合法;否则返回中文错误串。规则:

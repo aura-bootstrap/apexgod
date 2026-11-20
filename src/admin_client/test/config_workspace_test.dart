@@ -238,7 +238,7 @@ void main() {
     expect(state.paramsV2.data['marker'], '平铺导航期间保存');
   });
 
-  testWidgets('前段只留拼接与重叠，高光独立成页', (tester) async {
+  testWidgets('前段合并七组且高光独立成页', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _ConfigApi();
     api.value = (
@@ -258,7 +258,12 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-item-v2:master')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
-    // 前段页只留拼接/重叠检测,高光区块已独立成页。
+    // 原拼接/重叠检测保持最前,原剪辑五组依次追加;高光仍独立成页。
+    final master = configPages.singleWhere((p) => p.navId == 'master');
+    expect(master.groups.map((g) => g.title), [
+      '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
+    ]);
+    expect(find.byKey(const Key('nav-item-v2:clip')), findsNothing);
     expect(find.byKey(const Key('config-section-nav-traditional-highlight')), findsNothing);
     expect(find.byKey(const Key('highlight-config-section')), findsNothing);
     expect(api.putPayloads, isEmpty);
@@ -319,7 +324,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('剪辑页导航分取段/拼接两簇,簇内区块按序排在簇头之下', (tester) async {
+  testWidgets('前段页导航保留取段/拼接两簇,七组按迁移顺序排布', (tester) async {
     _viewport(tester, const Size(1440, 1000));
     final api = _ConfigApi();
     final state = await _loggedState(api);
@@ -327,41 +332,44 @@ void main() {
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('nav-item-v2:clip')));
+    await tester.tap(find.byKey(const Key('nav-item-v2:master')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('v2:clip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('v2:master')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:clip')), findsNothing);
 
     final take = find.byKey(const Key('config-nav-cluster-取段'));
     final join = find.byKey(const Key('config-nav-cluster-拼接'));
     expect(take, findsOneWidget);
     expect(join, findsOneWidget);
     double top(int index) => tester
-        .getTopLeft(find.byKey(Key('config-section-nav-clip-$index')))
+        .getTopLeft(find.byKey(Key('config-section-nav-master-$index')))
         .dy;
-    expect(tester.getTopLeft(take).dy, lessThan(top(0)));
     expect(top(0), lessThan(top(1)));
-    expect(top(1), lessThan(top(2)));
-    expect(top(2), lessThan(tester.getTopLeft(join).dy));
-    expect(tester.getTopLeft(join).dy, lessThan(top(3)));
+    expect(top(1), lessThan(tester.getTopLeft(take).dy));
+    expect(tester.getTopLeft(take).dy, lessThan(top(2)));
+    expect(top(2), lessThan(top(3)));
     expect(top(3), lessThan(top(4)));
+    expect(top(4), lessThan(tester.getTopLeft(join).dy));
+    expect(tester.getTopLeft(join).dy, lessThan(top(5)));
+    expect(top(5), lessThan(top(6)));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('窄屏紧凑导航:簇头独占一行,胶囊仍按簇先后排布', (tester) async {
     _viewport(tester, const Size(520, 900));
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
+    final master = configPages.singleWhere((p) => p.navId == 'master');
     await tester.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(
         body: ConfigWorkspace(
           icon: Icons.content_cut,
-          title: clip.title,
+          title: master.title,
           sectionLabel: '用户配置',
-          subtitle: clip.subtitle,
+          subtitle: master.subtitle,
           sections: [
-            for (final (index, g) in clip.groups.indexed)
+            for (final (index, g) in master.groups.indexed)
               ConfigWorkspaceSection(
-                id: 'clip-$index',
+                id: 'master-$index',
                 title: g.title,
                 caption: g.caption,
                 icon: Icons.tune,
@@ -382,11 +390,11 @@ void main() {
     expect(take, findsOneWidget);
     expect(join, findsOneWidget);
     double top(int index) => tester
-        .getTopLeft(find.byKey(Key('config-section-nav-clip-$index')))
+        .getTopLeft(find.byKey(Key('config-section-nav-master-$index')))
         .dy;
-    expect(tester.getTopLeft(take).dy, lessThan(top(0)));
-    expect(top(2), lessThan(tester.getTopLeft(join).dy));
-    expect(tester.getTopLeft(join).dy, lessThan(top(3)));
+    expect(tester.getTopLeft(take).dy, lessThan(top(2)));
+    expect(top(4), lessThan(tester.getTopLeft(join).dy));
+    expect(tester.getTopLeft(join).dy, lessThan(top(5)));
     expect(tester.takeException(), isNull);
   });
 

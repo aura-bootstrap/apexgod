@@ -162,6 +162,37 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 	}
 }
 
+func TestValidateForHighlightSkipsClipDomain(t *testing.T) {
+	cfg := configfixture.FullConfig()
+	cfg.Master.Bookends.IntroEnabled = true
+	cfg.Master.Bookends.IntroPath = ""
+	cfg.Master.Cropping.Mode = "invalid"
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 9, Max: 1}
+	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 2}
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 0, Max: 5}
+	cfg.Master.Assembly.TargetDurationSec = 0.5
+	cfg.Master.Transition = config.TransitionCfg{Probability: 2, Kind: "invalid", Frames: config.RangeF{Min: 5, Max: 1}}
+	cfg.Master.SceneThreshold = 2
+	cfg.Master.AvoidBadFrames = true
+	cfg.Master.BlackMinDur = 0
+	cfg.Master.BlackPixTh = 1
+	cfg.Master.FreezeMinDur = 0
+	cfg.Master.SegBlackBudget = 31
+
+	if errs := cfg.ValidateForHighlight(); len(errs) != 0 {
+		t.Fatalf("高光不应校验已跳过的剪辑域: %+v", errs)
+	}
+	if !hasField(cfg.Validate(), "master.cropping.mode") || !hasField(cfg.Validate(), "master.assembly.target_duration_sec") {
+		t.Fatal("普通运行仍须执行剪辑及 assembly/cropping 跨字段校验")
+	}
+
+	cfg.Dedup.TemporalProcessing.InterpolationProbability = 2
+	errs := cfg.ValidateForHighlight()
+	if len(errs) != 1 || errs[0].Field != "dedup.temporal_processing.interpolation_probability" {
+		t.Fatalf("高光必须保留非剪辑域校验: %+v", errs)
+	}
+}
+
 // 与用户版同口径:空裁剪模式是「跟随服务端」移除前的遗留值,Validate 拒绝;
 // 本地文件与任务快照解码时由 normalizeLocalCropMode 迁成 full,运行期见不到空值。
 func TestValidateRejectsEmptyCropMode(t *testing.T) {
@@ -234,6 +265,20 @@ func TestLoadRejectsLegacyUnknownAndNestedIncompleteSchema(t *testing.T) {
 		if _, err := config.Load(p); err == nil {
 			t.Fatalf("%s 应拒绝", name)
 		}
+	}
+}
+
+func TestStrictConfigRejectsNullTopLevel(t *testing.T) {
+	if err := config.RequireFullSchema([]byte("null")); err == nil {
+		t.Fatal("完整 Schema 应拒绝 null 顶层")
+	}
+	var cfg config.Config
+	if err := config.DecodeStrict([]byte("null"), &cfg); err == nil {
+		t.Fatal("严格配置解码应拒绝 null 顶层")
+	}
+	var core config.CoreProfile
+	if err := config.DecodeStrict([]byte("null"), &core); err == nil {
+		t.Fatal("严格参数包解码应拒绝 null 顶层")
 	}
 }
 

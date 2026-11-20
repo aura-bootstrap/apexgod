@@ -635,6 +635,9 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
 	}
+	if object == nil {
+		return nil, fmt.Errorf("配置顶层须为对象")
+	}
 	for _, item := range []struct {
 		domain, field string
 		value         any
@@ -736,16 +739,22 @@ func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
 
 // Validate checks a complete runnable configuration, including selected media paths.
 func (c *Config) Validate() []FieldError {
-	return c.validate(true)
+	return c.validate(true, false)
+}
+
+// ValidateForHighlight retains every non-clip check while ignoring the traditional
+// editing domain that fixed and streaming highlight queues do not execute.
+func (c *Config) ValidateForHighlight() []FieldError {
+	return c.validate(true, true)
 }
 
 // ValidateForSave allows autosaving between enabling a feature and choosing its
 // media. Numeric/schema checks remain strict; Run still calls Validate.
 func (c *Config) ValidateForSave() []FieldError {
-	return c.validate(false)
+	return c.validate(false, false)
 }
 
-func (c *Config) validate(requireMediaPaths bool) []FieldError {
+func (c *Config) validate(requireMediaPaths bool, skipClip bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 
@@ -765,14 +774,16 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 		add("versions_per_process", "生成目标数至少为 1")
 	}
 
-	if requireMediaPaths && c.Master.Bookends.IntroEnabled && strings.TrimSpace(c.Master.Bookends.IntroPath) == "" {
-		add("master.bookends.intro_path", "启用片头拼接时须选择本地视频")
-	}
-	if requireMediaPaths && c.Master.Bookends.OutroEnabled && strings.TrimSpace(c.Master.Bookends.OutroPath) == "" {
-		add("master.bookends.outro_path", "启用片尾拼接时须选择本地视频")
-	}
-	if !validLocalCropMode(c.Master.Cropping.Mode) {
-		add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+	if !skipClip {
+		if requireMediaPaths && c.Master.Bookends.IntroEnabled && strings.TrimSpace(c.Master.Bookends.IntroPath) == "" {
+			add("master.bookends.intro_path", "启用片头拼接时须选择本地视频")
+		}
+		if requireMediaPaths && c.Master.Bookends.OutroEnabled && strings.TrimSpace(c.Master.Bookends.OutroPath) == "" {
+			add("master.bookends.outro_path", "启用片尾拼接时须选择本地视频")
+		}
+		if !validLocalCropMode(c.Master.Cropping.Mode) {
+			add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
+		}
 	}
 	fusion := c.Overlay.TemplateFusion
 	if math.IsNaN(fusion.SkipSeconds) || math.IsInf(fusion.SkipSeconds, 0) || fusion.SkipSeconds < 0 {
@@ -813,44 +824,48 @@ func (c *Config) validate(requireMediaPaths bool) []FieldError {
 			add(field, "概率须在 0..1 之间")
 		}
 	}
-	checkRange("master.cropping.window_duration_sec", c.Master.Cropping.WindowDurationSec)
+	if !skipClip {
+		checkRange("master.cropping.window_duration_sec", c.Master.Cropping.WindowDurationSec)
+	}
 	if c.CoreEmpty() {
 		return es
 	}
-	if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Master.Cropping.WindowDurationSec.Max {
-		add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
-	}
-	if c.Master.Cropping.Mode != "full" && c.Master.Cropping.Mode != "window" && c.Master.Cropping.Mode != "shuffle" {
-		add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
-	}
-	checkRange("master.cropping.shuffle_segment_count", c.Master.Cropping.ShuffleSegmentCount)
-	checkRange("master.cropping.micro_segment_count", c.Master.Cropping.MicroSegmentCount)
-	if r := c.Master.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
-		add("master.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
-	}
-	checkProbability("master.transition.probability", c.Master.Transition.Probability)
-	if k := c.Master.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {
-		add("master.transition.kind", "转场手法只能是 fade、dissolve、slide 或 random")
-	}
-	checkRange("master.transition.frames", c.Master.Transition.Frames)
-	if r := c.Master.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
-		add("master.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
-	}
-	if t := c.Master.SceneThreshold; t < 0.05 || t > 0.95 {
-		add("master.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
-	}
-	if c.Master.AvoidBadFrames {
-		if d := c.Master.BlackMinDur; d < 0.1 || d > 10 {
-			add("master.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
+	if !skipClip {
+		if c.Master.Assembly.TargetDurationSec > 0 && c.Master.Assembly.TargetDurationSec < c.Master.Cropping.WindowDurationSec.Max {
+			add("master.assembly.target_duration_sec", "拼接目标长度大于 0 时不得小于裁剪上限")
 		}
-		if p := c.Master.BlackPixTh; p < 0.01 || p > 0.5 {
-			add("master.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
+		if c.Master.Cropping.Mode != "full" && c.Master.Cropping.Mode != "window" && c.Master.Cropping.Mode != "shuffle" {
+			add("master.cropping.mode", "裁剪模式只能是 full、window 或 shuffle")
 		}
-		if d := c.Master.FreezeMinDur; d < 0.2 || d > 30 {
-			add("master.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
+		checkRange("master.cropping.shuffle_segment_count", c.Master.Cropping.ShuffleSegmentCount)
+		checkRange("master.cropping.micro_segment_count", c.Master.Cropping.MicroSegmentCount)
+		if r := c.Master.Cropping.MicroSegmentCount; r.Max > 0 && (r.Min != float64(int(r.Min)) || r.Max != float64(int(r.Max)) || r.Min < 1 || r.Max > 4) {
+			add("master.cropping.micro_segment_count", "微裁段数须为整数且在 1..4 之间({1,1}=不启用微裁)")
 		}
-		if b := c.Master.SegBlackBudget; b < 0 || b > 30 {
-			add("master.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
+		checkProbability("master.transition.probability", c.Master.Transition.Probability)
+		if k := c.Master.Transition.Kind; k != "fade" && k != "dissolve" && k != "slide" && k != "random" {
+			add("master.transition.kind", "转场手法只能是 fade、dissolve、slide 或 random")
+		}
+		checkRange("master.transition.frames", c.Master.Transition.Frames)
+		if r := c.Master.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
+			add("master.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
+		}
+		if t := c.Master.SceneThreshold; t < 0.05 || t > 0.95 {
+			add("master.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
+		}
+		if c.Master.AvoidBadFrames {
+			if d := c.Master.BlackMinDur; d < 0.1 || d > 10 {
+				add("master.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
+			}
+			if p := c.Master.BlackPixTh; p < 0.01 || p > 0.5 {
+				add("master.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
+			}
+			if d := c.Master.FreezeMinDur; d < 0.2 || d > 30 {
+				add("master.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
+			}
+			if b := c.Master.SegBlackBudget; b < 0 || b > 30 {
+				add("master.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
+			}
 		}
 	}
 

@@ -93,7 +93,6 @@ class _ConfigFormPageState extends State<ConfigFormPage> {
       builder: (context, _) => ConfigWorkspace(
         icon: switch (p.navId) {
           'master' => Icons.link,
-          'clip' => Icons.content_cut,
           'dedup' => Icons.tune,
           'overlay' => Icons.palette_outlined,
           'encoding' => Icons.memory,

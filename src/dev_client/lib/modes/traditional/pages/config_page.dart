@@ -68,7 +68,6 @@ class ConfigPageView extends StatelessWidget {
       builder: (context, _) => ConfigWorkspace(
         icon: switch (p.navId) {
           'master' => Icons.link,
-          'clip' => Icons.content_cut,
           'dedup' => Icons.tune,
           'overlay' => Icons.palette_outlined,
           'encoding' => Icons.memory,
@@ -108,8 +107,8 @@ class _GroupFields extends StatelessWidget {
   Future<void> _browse(BuildContext context, FieldDef def) async {
     try {
       final String? path;
-      if (def.key == 'clip.bookends.intro_path' ||
-          def.key == 'clip.bookends.outro_path') {
+      if (def.key == 'master.bookends.intro_path' ||
+          def.key == 'master.bookends.outro_path') {
         final file = await openFile(acceptedTypeGroups: const [
           XTypeGroup(label: '视频', extensions: ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm', 'ts', 'm2ts']),
         ]);
@@ -161,8 +160,8 @@ class _GroupFields extends StatelessWidget {
                 },
               );
               final pathPrompt = switch (def.key) {
-                'clip.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
-                'clip.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
+                'master.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
+                'master.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
                 _ => null,
               };
               final needsPath = !disabled && pathPrompt != null &&

@@ -19,7 +19,6 @@ Map<String, dynamic> _domains({int target = 900}) => <String, dynamic>{
           'minimum_overlap_sec': 1,
         },
       },
-      'clip': <String, dynamic>{},
       'dedup': <String, dynamic>{},
       'overlay': <String, dynamic>{},
       'encoding': <String, dynamic>{},
@@ -214,13 +213,13 @@ void main() {
       expect(st.saveError, contains('禁止自动保存'));
     });
 
-    test('init 七域缺失:抛出 + 禁存(不得用半份配置覆盖参数库)', () async {
+    test('init 六域缺失:抛出 + 禁存(不得用半份配置覆盖参数库)', () async {
       final c = _ConfigClient();
       c.disk.remove('spec');
       final st = _state(c);
       await expectLater(st.init(), throwsA(isA<FormatException>()));
       expect(st.loadFailed, isTrue);
-      expect(st.saveError, contains('配置缺少七域'));
+      expect(st.saveError, contains('配置缺少六域'));
       st.editConfig('master.assembly.target_duration_sec', 1200);
       await _settle();
       expect(c.puts, isEmpty);
@@ -368,7 +367,7 @@ void main() {
   });
 
   group('整包保存语义', () {
-    test('表单编辑整包 PUT:七域全在,无增量 diff', () async {
+    test('表单编辑整包 PUT:六域全在,无增量 diff', () async {
       final c = _ConfigClient();
       final st = _loaded(c);
       st.editConfig('master.assembly.target_duration_sec', 1200);
@@ -379,6 +378,7 @@ void main() {
             reason: '整包保存必须带上 $domain,与管理版 editFromForm 一致');
       }
       expect(getPath(c.puts.single, 'master.assembly.target_duration_sec'), 1200);
+      expect(c.puts.single.containsKey('clip'), isFalse);
     });
 
     test('防抖 1s 合并多次编辑为一次 PUT', () async {
@@ -388,13 +388,13 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 400));
       st.editConfig('master.assembly.minimum_overlap_sec', 3);
       await Future<void>.delayed(const Duration(milliseconds: 400));
-      st.editConfig('clip.cropping.mode', 'window');
+      st.editConfig('master.cropping.mode', 'window');
       expect(c.puts, isEmpty, reason: '防抖未到点不得发');
       await _settle();
       expect(c.puts.length, 1);
       expect(getPath(c.puts.single, 'master.assembly.target_duration_sec'), 1200);
       expect(getPath(c.puts.single, 'master.assembly.minimum_overlap_sec'), 3);
-      expect(getPath(c.puts.single, 'clip.cropping.mode'), 'window');
+      expect(getPath(c.puts.single, 'master.cropping.mode'), 'window');
     });
 
     test('setConfigJson 配置域整包替换:未提交子键被清空而非深合并', () async {
@@ -423,7 +423,7 @@ void main() {
       st.setConfigJson('[]');
       expect(st.jsonError, 'JSON 顶层不是 object,未写回');
       st.setConfigJson('{"master":{}}');
-      expect(st.jsonError, contains('配置缺少七域'));
+      expect(st.jsonError, contains('配置缺少六域'));
       expect(jsonEncode(st.config), before);
       await _settle();
       expect(c.puts, isEmpty);
@@ -451,7 +451,7 @@ void main() {
       final st = _loaded(c);
       await st.mergeConfigAndSave(<String, dynamic>{'master': <String, dynamic>{}});
       expect(st.savePhase, SavePhase.failed);
-      expect(st.jsonError, contains('配置缺少七域'));
+      expect(st.jsonError, contains('配置缺少六域'));
       expect(c.puts, isEmpty);
     });
   });

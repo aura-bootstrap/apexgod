@@ -602,8 +602,8 @@ class AppState extends ChangeNotifier {
     _touchConfig();
   }
 
-  /// 版本管理回滚:传入一份「本地版本」JSON(仅可见配置域)。
-  /// 合法才把可见域合并进当前 config(保留 project/env 等本地键),非法仅置 jsonError。
+  /// 版本管理回滚:旧 clip 在副本上迁入 master,只合并可见域与六个本地下放叶。
+  /// 合法才保留 project/env 等本地键并写回,非法或新旧叶冲突仅置 jsonError。
   void setConfigJson(String text) {
     try {
       final v = jsonDecode(text);
@@ -613,7 +613,7 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      final next = v.cast<String, dynamic>();
+      final next = normalizeVisibleConfig(v.cast<String, dynamic>());
       final schemaError = validateVisibleConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
@@ -622,6 +622,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       config = {...config}
+        ..remove('clip')
         ..addAll({
           for (final e in next.entries)
             if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
@@ -629,6 +630,10 @@ class AppState extends ChangeNotifier {
       lastOrigin = EditOrigin.json;
       jsonError = '';
       _touchConfig();
+    } on VisibleConfigMigrationException catch (e) {
+      jsonError = '${e.message},未写回';
+      onErrorToast?.call(jsonError);
+      notifyListeners();
     } catch (_) {
       jsonError = 'JSON 语法错误,未写回';
       onErrorToast?.call(jsonError);
@@ -636,9 +641,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// 粘贴新建版本:顶层只替换可见配置域(clip/overlay),其余本地键保留;写回后立即落盘。
+  /// 粘贴新建版本:顶层只替换可见配置域,master 仅保留六个本地下放叶。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
-    final schemaError = validateVisibleConfig(m);
+    final Map<String, dynamic> next;
+    try {
+      next = normalizeVisibleConfig(m);
+    } on VisibleConfigMigrationException catch (e) {
+      jsonError = e.message;
+      _failSave(e.message);
+      notifyListeners();
+      return;
+    }
+    final schemaError = validateVisibleConfig(next);
     if (schemaError != null) {
       jsonError = schemaError;
       _failSave(schemaError);
@@ -647,8 +661,9 @@ class AppState extends ChangeNotifier {
     }
     config = {
       for (final e in config.entries)
-        if (!visibleConfigTopKeys.contains(e.key)) e.key: e.value,
-    }..addAll(m);
+        if (!visibleConfigTopKeys.contains(e.key) && e.key != 'clip')
+          e.key: e.value,
+    }..addAll(next);
     lastOrigin = EditOrigin.json;
     jsonError = '';
     _cfgDebounce?.cancel();
@@ -656,11 +671,14 @@ class AppState extends ChangeNotifier {
     await _saveConfig();
   }
 
-  /// 版本管理页投影文本(四空格缩进;仅可见配置域)。
-  String get configPrettyJson => const JsonEncoder.withIndent('    ').convert({
-        for (final e in config.entries)
-          if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
-      });
+  /// 版本管理页投影文本(四空格缩进;仅可见配置域,master 只含六叶)。
+  String get configPrettyJson {
+    final normalized = normalizeVisibleConfig(config);
+    return const JsonEncoder.withIndent('    ').convert({
+      for (final e in normalized.entries)
+        if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
+    });
+  }
 
   void _touchConfig() {
     notifyListeners();
@@ -681,9 +699,11 @@ class AppState extends ChangeNotifier {
     saveError = '';
     notifyListeners();
     try {
-      // 发送前快照:回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑
-      final sent = jsonEncode(config);
-      await client.putConfig(config);
+      // 发送前在副本上移除旧 clip,并把 master 限定为六个本地下放叶;
+      // 回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑。
+      final outgoing = normalizeVisibleConfig(config);
+      final sent = jsonEncode(outgoing);
+      await client.putConfig(outgoing);
       savePhase = SavePhase.saved;
       _lastSaveToast = '';
       await _refreshAfterSave(sent);
@@ -720,7 +740,9 @@ class AppState extends ChangeNotifier {
   Future<void> _refreshAfterSave(String sent) async {
     try {
       final fresh = await client.getConfig();
-      if (jsonEncode(config) != sent) return; // 期间有新编辑:不覆盖
+      if (jsonEncode(normalizeVisibleConfig(config)) != sent) {
+        return; // 期间有新编辑:不覆盖
+      }
       config = fresh;
       lastOrigin = EditOrigin.remote;
       jsonError = '';

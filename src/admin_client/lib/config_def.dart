@@ -149,14 +149,14 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       key != 'overlay.template_fusion.enabled') {
     return getPath(cfg, 'overlay.template_fusion.enabled') != true;
   }
-  if (key == 'clip.bookends.intro_path') {
-    return getPath(cfg, 'clip.bookends.intro_enabled') != true;
+  if (key == 'master.bookends.intro_path') {
+    return getPath(cfg, 'master.bookends.intro_enabled') != true;
   }
-  if (key == 'clip.bookends.outro_path') {
-    return getPath(cfg, 'clip.bookends.outro_enabled') != true;
+  if (key == 'master.bookends.outro_path') {
+    return getPath(cfg, 'master.bookends.outro_enabled') != true;
   }
-  if (key == 'clip.cropping.micro_segment_count') {
-    return getPath(cfg, 'clip.cropping.mode') != 'window';
+  if (key == 'master.cropping.micro_segment_count') {
+    return getPath(cfg, 'master.cropping.mode') != 'window';
   }
 
   final topOn = getPath(cfg, 'overlay.top_band.enabled') != false;
@@ -200,10 +200,10 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
     return true;
   }
   const badFrameKeys = {
-    'clip.black_min_dur', 'clip.black_pix_th',
-    'clip.freeze_min_dur', 'clip.seg_black_budget',
+    'master.black_min_dur', 'master.black_pix_th',
+    'master.freeze_min_dur', 'master.seg_black_budget',
   };
-  if (badFrameKeys.contains(key) && getPath(cfg, 'clip.avoid_bad_frames') != true) {
+  if (badFrameKeys.contains(key) && getPath(cfg, 'master.avoid_bad_frames') != true) {
     return true;
   }
   if (key.startsWith('concurrency.') &&
@@ -224,7 +224,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 /// 管理端编辑的是服务端 params payload(与 dev config.json 同构),顶层任务字段/env 由 JSON 页管理。
 final configPages = <ConfigPage>[
-  ConfigPage('master', '前段', '拼接母带与重叠检测参数(本机可调,随任务快照固化)', [
+  ConfigPage('master', '前段', '前段处理参数(本机可调,随任务快照固化)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef(
         'master.assembly.target_duration_sec',
@@ -240,11 +240,9 @@ final configPages = <ConfigPage>[
       FieldDef('master.overlap_detection.hash_size', '哈希图尺寸', FieldKind.integer),
       FieldDef('master.overlap_detection.max_hamming_distance', '汉明距离阈值', FieldKind.integer),
     ]),
-  ]),
-  ConfigPage('clip', '剪辑', '取段(裁剪/镜头吸附/帧缺陷避开)与拼接(片头片尾/段间转场)', [
     FieldGroup('裁剪', '全长 / 窗口 / 乱序重组', [
       FieldDef(
-        'clip.cropping.mode',
+        'master.cropping.mode',
         '裁剪模式',
         FieldKind.dropdown,
         options: ['full', 'window', 'shuffle'],
@@ -252,7 +250,7 @@ final configPages = <ConfigPage>[
         hint: 'full 完整保留母带时间轴，不剪头尾、不做时间轴微裁',
       ),
       FieldDef(
-        'clip.cropping.window_duration_sec',
+        'master.cropping.window_duration_sec',
         '窗口模式截取区间',
         FieldKind.range,
         sliderMin: 0,
@@ -262,10 +260,10 @@ final configPages = <ConfigPage>[
         expandableRange: true,
         hardMax: 86400,
       ),
-      FieldDef('clip.cropping.max_head_trim_sec', '短母带片头最大裁剪(秒)', FieldKind.decimal,
+      FieldDef('master.cropping.max_head_trim_sec', '短母带片头最大裁剪(秒)', FieldKind.decimal,
           hint: '仅 window 模式母带短于截取区间时生效:片头随机裁 0~N 秒制造版本差异'),
       FieldDef(
-        'clip.cropping.shuffle_segment_count',
+        'master.cropping.shuffle_segment_count',
         '乱序重组段数',
         FieldKind.range,
         sliderMin: 2,
@@ -274,7 +272,7 @@ final configPages = <ConfigPage>[
         hint: '仅 shuffle 模式生效;段数与总长在截取区间内随机',
       ),
       FieldDef(
-        'clip.cropping.micro_segment_count',
+        'master.cropping.micro_segment_count',
         '时间轴微裁段数',
         FieldKind.range,
         sliderMin: 1,
@@ -286,13 +284,13 @@ final configPages = <ConfigPage>[
     ], section: '取段'),
     FieldGroup('镜头吸附', 'shuffle 段边界吸附到镜头切换点(不切镜头,观感自然)', [
       FieldDef(
-        'clip.shuffle_align_shot',
+        'master.shuffle_align_shot',
         '镜头边界吸附',
         FieldKind.bool,
         hint: '仅 shuffle 模式生效;吸附后时长越界的段自动回退段级乱序并记日志',
       ),
       FieldDef(
-        'clip.scene_threshold',
+        'master.scene_threshold',
         '镜头检测阈值',
         FieldKind.slider,
         sliderMin: 0.05,
@@ -302,19 +300,19 @@ final configPages = <ConfigPage>[
     ], section: '取段'),
     FieldGroup('帧缺陷避开', 'shuffle 选段避开源片黑场/长静帧(不切割母带,只调整选取窗口)', [
       FieldDef(
-        'clip.avoid_bad_frames',
+        'master.avoid_bad_frames',
         '避开帧缺陷区间',
         FieldKind.bool,
         hint: '仅 shuffle 模式生效;剩余区间不足时按降级梯子逐级放宽并记日志',
       ),
       FieldDef(
-        'clip.black_min_dur',
+        'master.black_min_dur',
         '黑帧最短时长(秒)',
         FieldKind.decimal,
         hint: 'blackdetect d= 判定门限(0.1~10);低于此时长的黑场不算缺陷',
       ),
       FieldDef(
-        'clip.black_pix_th',
+        'master.black_pix_th',
         '黑帧亮度阈值',
         FieldKind.slider,
         sliderMin: 0.01,
@@ -322,35 +320,35 @@ final configPages = <ConfigPage>[
         hint: 'blackdetect pix_th=(0.01~0.5),越大判黑越宽松;推荐 0.10',
       ),
       FieldDef(
-        'clip.freeze_min_dur',
+        'master.freeze_min_dur',
         '静帧最短时长(秒)',
         FieldKind.decimal,
         hint: 'freezedetect d= 判定门限(0.2~30);静帧只上报与反馈重叠检测,不参与避开',
       ),
       FieldDef(
-        'clip.seg_black_budget',
+        'master.seg_black_budget',
         '单段黑帧预算(秒)',
         FieldKind.decimal,
         hint: '单段内容忍的黑帧累计时长(0~30);0=完全不容忍',
       ),
     ], section: '取段'),
     FieldGroup('片头片尾拼接', '片头、片尾可独立启用或同时启用，保留所选视频的音频', [
-      FieldDef('clip.bookends.intro_enabled', '拼接片头', FieldKind.bool),
-      FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path,
+      FieldDef('master.bookends.intro_enabled', '拼接片头', FieldKind.bool),
+      FieldDef('master.bookends.intro_path', '片头视频', FieldKind.path,
           hint: '本地视频路径，拼接到正文之前'),
-      FieldDef('clip.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
-      FieldDef('clip.bookends.outro_path', '片尾视频', FieldKind.path,
+      FieldDef('master.bookends.outro_enabled', '拼接片尾', FieldKind.bool),
+      FieldDef('master.bookends.outro_path', '片尾视频', FieldKind.path,
           hint: '本地视频路径，拼接到正文之后'),
     ], section: '拼接'),
     FieldGroup('段间转场', 'shuffle 段间硬切改随机转场(xfade+acrossfade)', [
       FieldDef(
-        'clip.transition.probability',
+        'master.transition.probability',
         '转场启用概率',
         FieldKind.slider,
         hint: '0=关闭;仅 shuffle/微裁多段生效,每个段间交界独立抽选',
       ),
       FieldDef(
-        'clip.transition.kind',
+        'master.transition.kind',
         '转场手法',
         FieldKind.dropdown,
         options: ['fade', 'dissolve', 'slide', 'random'],
@@ -358,7 +356,7 @@ final configPages = <ConfigPage>[
         hint: 'slide/random 在抽参时解析为具体手法,保证同版本产物稳定',
       ),
       FieldDef(
-        'clip.transition.frames',
+        'master.transition.frames',
         '转场时长(帧)',
         FieldKind.range,
         sliderMin: 0,

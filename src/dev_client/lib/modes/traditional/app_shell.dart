@@ -23,6 +23,10 @@ const kAppVersion = '3.13.3';
 /// 开发版标识(标题栏/侧栏,与用户版/管理版区分)。
 const kAppEdition = '开发版';
 
+/// 旧客户端持久化的剪辑导航统一落到合并后的前段页。
+String normalizeTraditionalNav(String id) =>
+    id == 'clip' || id == 'v2:clip' ? 'master' : id;
+
 /// 工作区:任务/运行。
 const navWorkspace = [
   NavItem('tasks', '任务', Icons.task_alt),
@@ -32,7 +36,6 @@ const navWorkspace = [
 /// 配置:参数页 + 版本管理。
 const navConfig = [
   NavItem('master', '前段', Icons.link),
-  NavItem('clip', '剪辑', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
@@ -71,14 +74,15 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
     final items = [...navWorkspace, ...navConfig];
+    final resolvedNav = normalizeTraditionalNav(currentNav);
     final currentItem = items.firstWhere(
-      (item) => item.id == currentNav,
+      (item) => item.id == resolvedNav,
       orElse: () => items.first,
     );
     final content = wide
         ? Row(
             children: [
-              _Sidebar(current: currentNav, onNav: onNav),
+              _Sidebar(current: resolvedNav, onNav: onNav),
               Expanded(child: child),
             ],
           )
@@ -94,7 +98,7 @@ class AppShell extends StatelessWidget {
               child: SafeArea(
                 child: Builder(
                   builder: (drawerContext) => _Sidebar(
-                    current: currentNav,
+                    current: resolvedNav,
                     onNav: (id) {
                       onNav(id);
                       Navigator.pop(drawerContext);

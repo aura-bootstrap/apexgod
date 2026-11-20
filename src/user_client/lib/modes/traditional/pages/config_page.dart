@@ -316,7 +316,7 @@ class _ConfigPageViewState extends State<ConfigPageView> {
   }
 }
 
-/// 导航簇头:把同一页内的分组按语义分簇(如剪辑页的取段/拼接)。
+/// 导航簇头:把同一页内的分组按语义分簇(如前段的取段/拼接)。
 class _NavClusterLabel extends StatelessWidget {
   final String label;
   final bool first;
@@ -427,8 +427,8 @@ class _GroupCard extends StatelessWidget {
   Future<void> _browse(BuildContext context, FieldDef def) async {
     try {
       final String? path;
-      if (def.key == 'clip.bookends.intro_path' ||
-          def.key == 'clip.bookends.outro_path') {
+      if (def.key == 'master.bookends.intro_path' ||
+          def.key == 'master.bookends.outro_path') {
         final file = await openFile(acceptedTypeGroups: const [
           XTypeGroup(label: '视频', extensions: ['mp4', 'mov', 'mkv', 'avi', 'm4v', 'webm', 'ts', 'm2ts']),
         ]);
@@ -572,8 +572,8 @@ class _GroupCard extends StatelessWidget {
                       fontsLoader: state.loadFonts,
                     );
                     final pathPrompt = switch (def.key) {
-                      'clip.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
-                      'clip.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
+                      'master.bookends.intro_path' => '请选择片头视频，开始生成前需补齐。',
+                      'master.bookends.outro_path' => '请选择片尾视频，开始生成前需补齐。',
                       _ => null,
                     };
                     final needsPath = !disabled && pathPrompt != null &&

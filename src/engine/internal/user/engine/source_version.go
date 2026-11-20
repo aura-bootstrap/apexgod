@@ -111,7 +111,7 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 		return fail(prepared.source, stage, err, nil), nil
 	}
 	source = prepared.source
-	params, err := st.ReserveWithScan(source.Seq, source.Duration, prepared.cfg, prepared.shots, prepared.bads,
+	params, err := st.ReserveWithScan(source.Seq, source.Duration, prepared.cfg, nil, nil,
 		func(format string, args ...any) { logEv(events, format, args...) })
 	if err != nil {
 		return fail(source, SourceStageReserve, err, nil), nil
@@ -121,6 +121,7 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 	validated := false
 	err = ffmpeg.RunWithMinRetry(ctx, func(attemptCtx context.Context) error {
 		validated = false
+		attemptCtx = compose.WithClipSkipped(attemptCtx)
 		attemptCtx = compose.WithStageDebug(attemptCtx, func(msg string) {
 			logDbg(events, "[%d] %s", source.Seq, msg)
 		})

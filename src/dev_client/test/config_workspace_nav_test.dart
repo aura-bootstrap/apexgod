@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:fengshen_dev_client/modes/traditional/app_shell.dart';
 import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
 import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
@@ -37,6 +38,15 @@ ScrollPosition _positionOf(WidgetTester t, String id) {
 }
 
 void main() {
+  test('配置导航移除剪辑,旧 nav=clip 重定向前段', () {
+    expect(navConfig.map((item) => item.id), [
+      'master', 'dedup', 'overlay', 'encoding', 'spec', 'highlight', 'concurrency', 'versions',
+    ]);
+    expect(normalizeTraditionalNav('clip'), 'master');
+    expect(normalizeTraditionalNav('v2:clip'), 'master');
+    expect(normalizeTraditionalNav('dedup'), 'dedup');
+  });
+
   Future<void> pumpWide(WidgetTester t, {ConfigPage? page}) async {
     t.view.physicalSize = const Size(1400, 900);
     t.view.devicePixelRatio = 1;
@@ -70,7 +80,7 @@ void main() {
       of: find.text('导航'),
       matching: find.byType(Card),
     );
-    expect(t.getSize(navCard.first).height, lessThan(220));
+    expect(t.getSize(navCard.first).height, lessThan(420));
 
     await t.tap(_nav(_id(page, 1)));
     await t.pumpAndSettle();
@@ -187,10 +197,10 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('剪辑页导航分取段/拼接两簇,簇内分组按序排在簇头之下', (t) async {
-    final page = configPages.singleWhere((p) => p.navId == 'clip');
+  testWidgets('前段页导航保留取段/拼接两簇,七组按迁移顺序排布', (t) async {
+    final page = configPages.singleWhere((p) => p.navId == 'master');
     await pumpWide(t, page: page);
-    expect(find.text('剪辑'), findsOneWidget);
+    expect(find.text('前段'), findsOneWidget);
 
     final take = find.byKey(const ValueKey('config-nav-cluster-取段'));
     final join = find.byKey(const ValueKey('config-nav-cluster-拼接'));
@@ -213,8 +223,9 @@ void main() {
   });
 
   testWidgets('未声明簇的配置页不渲染簇头', (t) async {
-    await pumpWide(t);
-    expect(configPages.first.groups.every((g) => g.section.isEmpty), isTrue);
+    final page = configPages.singleWhere((p) => p.navId == 'dedup');
+    await pumpWide(t, page: page);
+    expect(page.groups.every((g) => g.section.isEmpty), isTrue);
     expect(_clusterLabels(), findsNothing);
   });
 

@@ -1157,6 +1157,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	// 流程痕迹在色彩平衡注入之后起算:colorbalance 滤镜是否入链取决于刚注入的 CBR/CBG/CBB。
 	trace := &stageTrace{
 		clipMode:     cfg.Master.Cropping.Mode,
+		clipSkipped:  clipSkipped(ctx),
 		videoParts:   len(buildVideoParts(p)),
 		audioParts:   len(buildAudioParts(p)),
 		videoChain:   BuildVideoChain(p),

@@ -121,7 +121,7 @@ class AppState extends ChangeNotifier {
     _cfgPending = false;
     try {
       final loadedConfig = await client.getConfig();
-      final schemaError = validateSevenDomainConfig(loadedConfig);
+      final schemaError = validateSixDomainConfig(loadedConfig);
       if (schemaError != null) throw FormatException(schemaError);
       final hist = await client.configHistory();
       config = loadedConfig;
@@ -599,7 +599,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       final next = v.cast<String, dynamic>();
-      final schemaError = validateSevenDomainConfig(next);
+      final schemaError = validateSixDomainConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
         onErrorToast?.call(jsonError);
@@ -619,7 +619,7 @@ class AppState extends ChangeNotifier {
 
   /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),非配置顶层键保留;写回后立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
-    final schemaError = validateSevenDomainConfig(m);
+    final schemaError = validateSixDomainConfig(m);
     if (schemaError != null) {
       jsonError = schemaError;
       _failSave(schemaError);
@@ -698,7 +698,7 @@ class AppState extends ChangeNotifier {
     final remote = e.config;
     if (remote != null &&
         e.currentVersion != null &&
-        validateSevenDomainConfig(remote) == null) {
+        validateSixDomainConfig(remote) == null) {
       _cfgDebounce?.cancel();
       _cfgPending = false;
       config = remote;

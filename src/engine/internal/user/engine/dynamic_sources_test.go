@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/finalize"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
@@ -20,6 +22,7 @@ import (
 
 func newDynamicQueueForTest(t *testing.T, ctx context.Context, workDir string, cfg *config.Config, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, capacity int) *DynamicSourceQueue {
 	t.Helper()
+	cfg = disableClipForHighlight(cfg)
 	queue, err := newDynamicSourceQueue(ctx, cfg, nil, workDir, "dynamic-test", nil, drainEvents(), opts, st, ops.sourceVersionOperations, capacity)
 	if err != nil {
 		t.Fatal(err)
@@ -262,6 +265,82 @@ func TestDynamicSourceQueueRecordsManifestOnlyAfterMediaValidation(t *testing.T)
 	}
 	if len(store.doneSeqs) != 1 || store.doneSeqs[0] != 1 || len(store.skipSeqs) != 1 || store.skipSeqs[0] != 2 {
 		t.Fatalf("media failure state mismatch: done=%v skipped=%v", store.doneSeqs, store.skipSeqs)
+	}
+}
+
+func TestSourceQueuesSkipClipAndPreserveHighlightSource(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dynamic=%t", dynamic), func(t *testing.T) {
+			cfg := sourceTestConfig()
+			cfg.Master.Cropping.Mode = "shuffle"
+			cfg.Master.Cropping.MaxHeadTrimSec = 12
+			cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
+			cfg.Master.Transition.Probability = 1
+			cfg.Master.ShuffleAlignShot = true
+			cfg.Master.AvoidBadFrames = true
+			cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: "missing.mp4"}
+
+			cut := &domain.SourceCutEvidence{Schema: 1, SourceVersion: "123:456"}
+			source := SourceVersion{Seq: 1, HighlightID: "h1", Path: "a.mp4", SourcePath: "raw.mp4", SourceStart: 4.5, SourceEnd: 16.75, SourceCut: cut}
+			st := newFakeSourceStore(1, nil, nil)
+			ops := newFakeSourceOps()
+			ops.probeDur[source.Path] = 12.25
+			var completedSource SourceVersion
+			sourceValidations, outputValidations := 0, 0
+			opts := SourceOptions{
+				ValidateSource: func(_ context.Context, got SourceVersion) error {
+					sourceValidations++
+					if got.SourceStart != source.SourceStart || got.SourceEnd != source.SourceEnd || got.SourceCut != cut {
+						t.Fatalf("来源区间在校验前改变: %+v", got)
+					}
+					return nil
+				},
+				ValidateOutput: func(_ context.Context, _ SourceVersion, _ string) error {
+					outputValidations++
+					return nil
+				},
+				OnOutput: func(_ context.Context, got SourceVersion, _ string) error {
+					completedSource = got
+					return nil
+				},
+			}
+			if dynamic {
+				queue := newDynamicQueueForTest(t, context.Background(), t.TempDir(), cfg, opts, st, ops, 1)
+				if err := queue.Submit(context.Background(), source); err != nil {
+					t.Fatal(err)
+				}
+				if err := queue.CloseAndWait(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := runQueueForTest(t, cfg, []SourceVersion{source}, opts, st, ops); err != nil {
+				t.Fatal(err)
+			}
+
+			reserve, ok := st.reserveBySeq(1)
+			if !ok || reserve.dur != 12.25 || reserve.shots != nil || reserve.bads != nil {
+				t.Fatalf("高光预约改变了时长或带入扫描: %+v ok=%t", reserve, ok)
+			}
+			if reserve.cfg == nil || reserve.cfg.Master.Cropping.Mode != "full" || reserve.cfg.Master.Cropping.MaxHeadTrimSec != 0 ||
+				reserve.cfg.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) || reserve.cfg.Master.Transition.Probability != 0 ||
+				reserve.cfg.Master.ShuffleAlignShot || reserve.cfg.Master.AvoidBadFrames || reserve.cfg.Master.Bookends != (config.BookendsCfg{}) {
+				t.Fatalf("高光预约收到未禁用的剪辑配置: %+v", reserve.cfg)
+			}
+			params := dedup.GenParams(rand.New(rand.NewSource(7)), reserve.cfg, reserve.dur, reserve.shots, reserve.bads, nil)
+			if params.Duration() != reserve.dur || params.HeadCut != 0 || len(params.Segments) != 0 || len(params.Transitions) != 0 {
+				t.Fatalf("高光来源被二次取段/微分段/转场: %+v", params)
+			}
+			if len(ops.analyzes) != 0 || ops.composeCount(1) != 1 || sourceValidations != 1 || outputValidations != 1 {
+				t.Fatalf("扫描或其他执行阶段不符合高光契约: analyzes=%v compose=%d sourceValidate=%d outputValidate=%d",
+					ops.analyzes, ops.composeCount(1), sourceValidations, outputValidations)
+			}
+			if completedSource.SourceStart != source.SourceStart || completedSource.SourceEnd != source.SourceEnd ||
+				completedSource.SourceCut != cut || completedSource.Duration != reserve.dur {
+				t.Fatalf("完成回调中的来源区间或时长改变: %+v", completedSource)
+			}
+			if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.MaxHeadTrimSec != 12 || !cfg.Master.Bookends.IntroEnabled {
+				t.Fatalf("调用方 Master 被高光运行修改: %+v", cfg.Master)
+			}
+		})
 	}
 }
 

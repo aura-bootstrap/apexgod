@@ -41,7 +41,6 @@ const navWorkspace = [
 const navConfig = [
   NavItem('master', '前段', Icons.link),
   NavItem('highlight', '高光', Icons.auto_awesome),
-  NavItem('clip', '剪辑', Icons.content_cut),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
@@ -66,6 +65,9 @@ List<NavItem> visibleConfigNav(Map<String, String> env) => [
 ];
 
 final navConfigVisible = visibleConfigNav(Platform.environment);
+
+/// 旧 UI 状态中的独立剪辑页已并入前段;恢复或点击旧 nav=clip 时统一重定向。
+String resolveTraditionalNavId(String id) => id == 'clip' ? 'master' : id;
 
 /// 主框架:自定义标题栏 + 左侧导航(品牌头 + 7 项 + 左下角授权卡片)+ 内容区 + 底部状态栏。
 class AppShell extends StatelessWidget {

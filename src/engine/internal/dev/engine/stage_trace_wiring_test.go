@@ -76,6 +76,9 @@ func TestSourceVersionEmitsStageTrace(t *testing.T) {
 	if summary == "" {
 		t.Fatal("高光队列未产出流程核对摘要")
 	}
+	if !strings.Contains(summary, "剪辑=跳过(高光)") {
+		t.Fatalf("高光摘要未明确跳过剪辑: %s", summary)
+	}
 	for _, domain := range []string{"剪辑=", "去重=", "蒙版=", "编码=", "规格=", "并发="} {
 		if !strings.Contains(summary, domain) {
 			t.Fatalf("摘要缺域 %s: %s", domain, summary)
@@ -85,7 +88,7 @@ func TestSourceVersionEmitsStageTrace(t *testing.T) {
 		t.Fatalf("摘要缺版本号前缀: %s", summary)
 	}
 	joined := strings.Join(debugLines, "\n")
-	for _, want := range []string{"剪辑: 模式=", "去重: 视频滤镜", "蒙版: 模板融合=", "编码: ", "规格: 产物", "并发: 分段并行="} {
+	for _, want := range []string{"剪辑=跳过(高光)", "去重: 视频滤镜", "蒙版: 模板融合=", "编码: ", "规格: 产物", "并发: 分段并行="} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("debug 明细缺 %q: %s", want, joined)
 		}

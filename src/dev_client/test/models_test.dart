@@ -30,6 +30,19 @@ void main() {
         {'min': 2.0, 'max': 3.0});
   });
 
+  test('最新完整配置为六域且拒绝顶级 clip', () {
+    final valid = <String, dynamic>{
+      for (final key in configSchemaDomains) key: <String, dynamic>{},
+    };
+    expect(configSchemaDomains,
+        {'master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency'});
+    expect(validateSixDomainConfig(valid), isNull);
+    expect(validateSixDomainConfig({...valid, 'clip': <String, dynamic>{}}),
+        contains('不支持旧配置顶层键:clip'));
+    final missing = <String, dynamic>{...valid}..remove('spec');
+    expect(validateSixDomainConfig(missing), contains('配置缺少六域:spec'));
+  });
+
   test('EngineEvent 反序列化', () {
     final ev = EngineEvent.fromJson(
         {'type': 'task_progress', 'taskId': 3, 'pct': 0.62, 'msg': '', 'ts': '14:32:07'});
@@ -49,7 +62,7 @@ void main() {
     expect(highlight.overallPct, 0.75);
   });
 
-  test('字段定义覆盖:七个配置页 154 个字段,并发/编码各带自动开关', () {
+  test('字段定义覆盖:六个配置页 154 个字段,前段七组且并发/编码各带自动开关', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 154);
@@ -63,38 +76,40 @@ void main() {
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configTopKeys, contains('concurrency'));
     expect(configTopKeys, isNot(contains('workers')));
+    expect(configTopKeys, isNot(contains('clip')));
     expect(configPages.map((p) => p.navId),
-        ['master', 'clip', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
-    expect(clip.title, '剪辑');
-    expect(clip.groups.map((g) => g.title),
-        ['裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场']);
-    expect(clip.groups.map((g) => g.section),
-        ['取段', '取段', '取段', '拼接', '拼接']);
-    expect(clip.groups.expand((g) => g.fields).map((f) => f.key), [
-      'clip.cropping.mode',
-      'clip.cropping.window_duration_sec',
-      'clip.cropping.max_head_trim_sec',
-      'clip.cropping.shuffle_segment_count',
-      'clip.cropping.micro_segment_count',
-      'clip.shuffle_align_shot',
-      'clip.scene_threshold',
-      'clip.avoid_bad_frames',
-      'clip.black_min_dur',
-      'clip.black_pix_th',
-      'clip.freeze_min_dur',
-      'clip.seg_black_budget',
-      'clip.bookends.intro_enabled',
-      'clip.bookends.intro_path',
-      'clip.bookends.outro_enabled',
-      'clip.bookends.outro_path',
-      'clip.transition.probability',
-      'clip.transition.kind',
-      'clip.transition.frames',
+        ['master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
+    final master = configPages.singleWhere((p) => p.navId == 'master');
+    expect(master.title, '前段');
+    expect(master.groups.map((g) => g.title), [
+      '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
     ]);
-    final range = clip.groups
+    expect(master.groups.map((g) => g.section),
+        ['', '', '取段', '取段', '取段', '拼接', '拼接']);
+    expect(master.groups.skip(2).expand((g) => g.fields).map((f) => f.key), [
+      'master.cropping.mode',
+      'master.cropping.window_duration_sec',
+      'master.cropping.max_head_trim_sec',
+      'master.cropping.shuffle_segment_count',
+      'master.cropping.micro_segment_count',
+      'master.shuffle_align_shot',
+      'master.scene_threshold',
+      'master.avoid_bad_frames',
+      'master.black_min_dur',
+      'master.black_pix_th',
+      'master.freeze_min_dur',
+      'master.seg_black_budget',
+      'master.bookends.intro_enabled',
+      'master.bookends.intro_path',
+      'master.bookends.outro_enabled',
+      'master.bookends.outro_path',
+      'master.transition.probability',
+      'master.transition.kind',
+      'master.transition.frames',
+    ]);
+    final range = master.groups
         .expand((g) => g.fields)
-        .singleWhere((f) => f.key == 'clip.cropping.window_duration_sec');
+        .singleWhere((f) => f.key == 'master.cropping.window_duration_sec');
     expect(range.kind, FieldKind.range);
     expect(range.rangeInteger, isTrue);
     expect(range.expandableRange, isTrue);

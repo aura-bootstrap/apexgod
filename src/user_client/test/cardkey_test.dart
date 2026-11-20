@@ -460,7 +460,7 @@ void main() {
     expect(box.single, isNotNull);
   });
 
-  testWidgets('配置页:服务器托管页只读,裁剪区间与蒙版页开放', (t) async {
+  testWidgets('配置页:前段混合所有权,裁剪区间与蒙版页开放', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -484,17 +484,13 @@ void main() {
         expect(find.textContaining('核心参数为只读'), findsNothing,
             reason: p.navId);
       }
-      if (p.navId == 'clip') {
-        expect(p.groups.expand((g) => g.fields).map((f) => f.key), [
-          'clip.cropping.mode',
-          'clip.cropping.window_duration_sec',
-          'clip.bookends.intro_enabled',
-          'clip.bookends.intro_path',
-          'clip.bookends.outro_enabled',
-          'clip.bookends.outro_path',
-
-        ]);
-        // 裁剪模式可选；红框中的托管说明不再显示。
+      if (p.navId == 'master') {
+        expect(p.groups.expand((g) => g.fields).map((f) => f.key),
+            containsAll(localMasterFieldPaths));
+        expect(p.serverManaged, isFalse);
+        expect(p.groups.take(2).every((g) => g.serverManaged), isTrue);
+        expect(p.groups.skip(2).every((g) => !g.serverManaged), isTrue);
+        // 两个服务器托管组不阻断同页裁剪与片头片尾编辑。
         expect(find.byType(RangeSlider), findsOneWidget);
         expect(find.text('转场启用概率'), findsNothing);
         expect(find.text('裁剪模式', findRichText: true), findsOneWidget);
@@ -509,7 +505,7 @@ void main() {
       }
     }
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
-        ['master']);
+        isEmpty);
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

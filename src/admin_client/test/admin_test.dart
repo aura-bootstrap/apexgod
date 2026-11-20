@@ -21,12 +21,12 @@ import 'package:fengshen_admin_client/window_frame.dart';
 import 'package:fengshen_admin_client/widgets/page_banner.dart';
 import 'package:fengshen_admin_client/widgets/param_field.dart';
 
-Map<String, dynamic> _sevenDomainConfig({
+Map<String, dynamic> _sixDomainConfig({
   int targetDuration = 900,
   String? note,
-  int clipMin = 600,
-  int clipMax = 720,
-  bool includeClipDetails = true,
+  int cropMin = 600,
+  int cropMax = 720,
+  bool includeCroppingDetails = true,
   int workerCount = 1,
   int versionsPerTask = 1,
   int decoderThreads = 1,
@@ -37,22 +37,19 @@ Map<String, dynamic> _sevenDomainConfig({
 }) {
   final master = <String, dynamic>{
     'assembly': {'target_duration_sec': targetDuration},
+    if (includeCroppingDetails)
+      'cropping': {
+        'mode': 'shuffle',
+        'window_duration_sec': {'min': cropMin, 'max': cropMax},
+        'max_head_trim_sec': 1.5,
+        'shuffle_segment_count': {'min': 6, 'max': 12},
+      },
   };
   if (note != null) master['note'] = note;
   return {
     if (includeTaskMetadata) 'project': '传奇',
     if (includeTaskMetadata) 'src_dir': r'W:\x',
     'master': master,
-    'clip': includeClipDetails
-        ? {
-            'cropping': {
-              'mode': 'shuffle',
-              'window_duration_sec': {'min': clipMin, 'max': clipMax},
-              'max_head_trim_sec': 1.5,
-              'shuffle_segment_count': {'min': 6, 'max': 12},
-            },
-          }
-        : <String, dynamic>{},
     'dedup': <String, dynamic>{},
     'overlay': <String, dynamic>{},
     'encoding': <String, dynamic>{},
@@ -72,12 +69,12 @@ Map<String, dynamic> _sevenDomainConfig({
   };
 }
 
-String _sevenDomainJson({
+String _sixDomainJson({
   int targetDuration = 900,
   String? note,
-  int clipMin = 600,
-  int clipMax = 720,
-  bool includeClipDetails = true,
+  int cropMin = 600,
+  int cropMax = 720,
+  bool includeCroppingDetails = true,
   int workerCount = 1,
   int versionsPerTask = 1,
   int decoderThreads = 1,
@@ -85,12 +82,12 @@ String _sevenDomainJson({
   int complexFilterThreads = 1,
   int encoderThreads = 1,
   bool includeTaskMetadata = false,
-}) => jsonEncode(_sevenDomainConfig(
+}) => jsonEncode(_sixDomainConfig(
   targetDuration: targetDuration,
   note: note,
-  clipMin: clipMin,
-  clipMax: clipMax,
-  includeClipDetails: includeClipDetails,
+  cropMin: cropMin,
+  cropMax: cropMax,
+  includeCroppingDetails: includeCroppingDetails,
   workerCount: workerCount,
   versionsPerTask: versionsPerTask,
   decoderThreads: decoderThreads,
@@ -100,11 +97,11 @@ String _sevenDomainJson({
   includeTaskMetadata: includeTaskMetadata,
 ));
 
-/// 简化版服务端补全:仅填充测试所需缺项(clip.cropping.mode 默认 shuffle)。
+/// 简化版服务端补全:仅填充测试所需缺项(master.cropping.mode 默认 shuffle)。
 void _fillMissingDefaults(Map<String, dynamic> m) {
-  final clip = m.putIfAbsent('clip', () => <String, dynamic>{});
-  if (clip is Map<String, dynamic>) {
-    final cropping = clip.putIfAbsent('cropping', () => <String, dynamic>{});
+  final master = m.putIfAbsent('master', () => <String, dynamic>{});
+  if (master is Map<String, dynamic>) {
+    final cropping = master.putIfAbsent('cropping', () => <String, dynamic>{});
     if (cropping is Map<String, dynamic>) {
       cropping.putIfAbsent('mode', () => 'shuffle');
     }
@@ -147,7 +144,7 @@ class _FakeApi extends AdminApi {
   ({String key, String op, String reason})? lastOp;
   Map<String, String>? lastCardsQuery; // 由 cards() 的 filter 拼装结果
   List<AuditRow> auditRows = [];
-  (int, String) paramsValue = (3, _sevenDomainJson());
+  (int, String) paramsValue = (3, _sixDomainJson());
   Object? paramsError; // 注入 NO_PARAMS/500 等,模拟加载失败
   int? putBaseVersion;
   Map<String, dynamic>? lastPutPayload;
@@ -452,12 +449,29 @@ void main() {
     clearAuth();
   });
 
+  test('旧剪辑导航重定向合并后的前段页', () {
+    expect(normalizeAdminNav('clip'), 'v2:master');
+    expect(normalizeAdminNav('v2:clip'), 'v2:master');
+    expect(normalizeAdminNav('v2:dedup'), 'v2:dedup');
+  });
+
   test('配置 Schema 审计:154 字段/最多四级/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
     expect(fields, hasLength(154));
+    expect(configPages.map((page) => page.navId),
+        ['master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
+    final master = configPages.singleWhere((page) => page.navId == 'master');
+    expect(master.groups.map((group) => group.title), [
+      '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
+    ]);
+    expect(master.groups.map((group) => group.section),
+        ['', '', '取段', '取段', '取段', '拼接', '拼接']);
+    final migrated = master.groups.skip(2).expand((group) => group.fields).toList();
+    expect(migrated, hasLength(19));
+    expect(migrated.every((field) => field.key.startsWith('master.')), isTrue);
     expect(fields.every((field) => field.key.split('.').length <= 4), isTrue);
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
@@ -655,7 +669,7 @@ void main() {
     expect(find.text('授权码'), findsWidgets);
     expect(find.text('前段'), findsOneWidget);
     expect(find.text('高光'), findsOneWidget);
-    expect(find.text('剪辑'), findsOneWidget);
+    expect(find.text('剪辑'), findsNothing);
     expect(find.text('配置发布'), findsNothing);
     expect(find.text('审计'), findsOneWidget);
     expect(find.text('修改密码'), findsOneWidget);
@@ -1575,7 +1589,7 @@ void main() {
 
   testWidgets('配置导航:授权与用户分栏平铺;用户配置页可达', (t) async {
     _wide(t);
-    final api = _FakeApi()..paramsValue = (1, _sevenDomainJson());
+    final api = _FakeApi()..paramsValue = (1, _sixDomainJson());
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
@@ -1607,9 +1621,10 @@ void main() {
       find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
       findsNothing,
     );
-    for (final label in ['前段', '高光', '剪辑', '去重', '蒙版', '编码', '规格', '并发']) {
+    for (final label in ['前段', '高光', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsOneWidget);
     }
+    expect(find.text('剪辑'), findsNothing);
     expect(find.text('模板管理'), findsNothing);
     expect(find.text('生成配置'), findsNothing);
     expect(find.text('模型配置'), findsNothing);
@@ -1635,7 +1650,7 @@ void main() {
     t,
   ) async {
     _wide(t);
-    final api = _FakeApi()..paramsValue = (3, _sevenDomainJson());
+    final api = _FakeApi()..paramsValue = (3, _sixDomainJson());
     final st = _stateWith(api);
     await st.login('admin1', 'pw');
     await t.pumpWidget(_app(st));
@@ -1646,7 +1661,7 @@ void main() {
     expect(find.text('当前版本 3'), findsOneWidget);
 
     // 编辑 → 防抖中途不发,1s 到点自动保存:回传 base_version=3,拿到新版本 4
-    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 1));
+    st.paramsV2.editFromJsonText(_sixDomainJson(targetDuration: 1));
     await t.pump(const Duration(milliseconds: 500));
     expect(api.putBaseVersion, isNull);
     await t.pump(const Duration(milliseconds: 700)); // 累计 1.2s:防抖到点
@@ -1656,14 +1671,14 @@ void main() {
     expect(find.text('当前版本 4'), findsOneWidget);
 
     // 冲突:他人已改到版本 9 → 自动重载接管(FR-5,本地编辑丢弃)+ Toast 明示
-    api.paramsValue = (9, _sevenDomainJson(targetDuration: 9));
+    api.paramsValue = (9, _sixDomainJson(targetDuration: 9));
     api.putParamsError = ApiException(
       409,
       'CONFLICT',
       '参数已被他人修改(当前版本 9),请刷新后重试',
-      conflictSnapshot: ParamsSnapshot(9, _sevenDomainJson(targetDuration: 9)),
+      conflictSnapshot: ParamsSnapshot(9, _sixDomainJson(targetDuration: 9)),
     );
-    st.paramsV2.editFromJsonText(_sevenDomainJson(targetDuration: 2));
+    st.paramsV2.editFromJsonText(_sixDomainJson(targetDuration: 2));
     await t.pump(const Duration(milliseconds: 1200)); // 防抖到点 → 冲突 → 接管
     await t.pump();
     await t.pump();
@@ -1676,7 +1691,7 @@ void main() {
   testWidgets('保存补全:残缺编辑保存 → 服务端补全后的完整 payload 回读呈现', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (1, _sevenDomainJson(includeClipDetails: false))
+      ..paramsValue = (1, _sixDomainJson(includeCroppingDetails: false))
       ..putCompletes = (payload) {
         // 模拟服务端:PUT 后版本+1 且缺项按默认值补全
         final done = jsonDecode(jsonEncode(payload)) as Map<String, dynamic>;
@@ -1694,7 +1709,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(getPath(st.paramsV2.data, 'master.assembly.target_duration_sec'), 700);
-    expect(getPath(st.paramsV2.data, 'clip.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
+    expect(getPath(st.paramsV2.data, 'master.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
     expect(st.paramsV2.version, 2);
     expect(st.paramsV2.savePhase, SavePhase.saved);
   });
@@ -1704,9 +1719,9 @@ void main() {
     final api = _FakeApi()
       ..paramsValue = (
         3,
-        _sevenDomainJson(
+        _sixDomainJson(
           targetDuration: 900,
-          includeClipDetails: false,
+          includeCroppingDetails: false,
           workerCount: 4,
           versionsPerTask: 3,
           decoderThreads: 2,
@@ -1725,9 +1740,9 @@ void main() {
           3,
           1759737600,
           'root',
-          _sevenDomainConfig(
+          _sixDomainConfig(
             targetDuration: 900,
-            includeClipDetails: false,
+            includeCroppingDetails: false,
             workerCount: 4,
             versionsPerTask: 3,
             decoderThreads: 2,
@@ -1741,9 +1756,9 @@ void main() {
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(
+          _sixDomainConfig(
             targetDuration: 600,
-            includeClipDetails: false,
+            includeCroppingDetails: false,
             includeTaskMetadata: true,
           ),
         ),
@@ -1817,18 +1832,18 @@ void main() {
   testWidgets('版本管理:点击版本行仅切换查看,显式按钮确认回滚 → rollbackParams + Toast', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       }
       ..rollbackResult = 4;
@@ -1872,18 +1887,18 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       };
     final st = _stateWith(api);
@@ -1921,18 +1936,18 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       }
       ..rollbackResult = 4;
@@ -2023,18 +2038,18 @@ void main() {
   testWidgets('版本管理:Ctrl+单击唯一选中版本不退选——任何时刻都有选中', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       };
     final st = _stateWith(api);
@@ -2092,18 +2107,18 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       }
       ..rollbackResult = 4;
@@ -2181,18 +2196,18 @@ void main() {
   testWidgets('版本管理:右键菜单锁定/解锁按锁定线置灰,锁定走阈值弹框、解锁走二次确认', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
       ]
       ..histDetails = {
-        3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+        3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(targetDuration: 600),
+          _sixDomainConfig(targetDuration: 600),
         ),
       };
     final st = _stateWith(api);
@@ -2267,7 +2282,7 @@ void main() {
     final api = _FakeApi()
       ..paramsValue = (
         3,
-        _sevenDomainJson(includeTaskMetadata: true),
+        _sixDomainJson(includeTaskMetadata: true),
       )
       ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
       ..histDetails = {
@@ -2275,7 +2290,7 @@ void main() {
           3,
           1759737600,
           'root',
-          _sevenDomainConfig(includeTaskMetadata: true),
+          _sixDomainConfig(includeTaskMetadata: true),
         ),
       };
     final st = _stateWith(api);
@@ -2301,7 +2316,7 @@ void main() {
     expect(find.text('JSON 顶层不是 object'), findsOneWidget);
     expect(api.lastPutPayload, isNull);
     // 合法动态 JSON object:完整替换当前 payload 并立即落盘
-    final pasted = _sevenDomainConfig(
+    final pasted = _sixDomainConfig(
       targetDuration: 700,
       workerCount: 2,
       versionsPerTask: 3,
@@ -2326,7 +2341,7 @@ void main() {
   testWidgets('版本管理:快速切换版本时旧详情响应被丢弃(防陈旧覆盖)', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson(note: 'current'))
+      ..paramsValue = (3, _sixDomainJson(note: 'current'))
       ..hist = const [
         ParamHistEntry(3, 1759737600, 'root'),
         ParamHistEntry(2, 1759651200, 'admin1'),
@@ -2336,13 +2351,13 @@ void main() {
           3,
           1759737600,
           'root',
-          _sevenDomainConfig(note: 'new'),
+          _sixDomainConfig(note: 'new'),
         ),
         2: ParamHistDetail(
           2,
           1759651200,
           'admin1',
-          _sevenDomainConfig(note: 'old'),
+          _sixDomainConfig(note: 'old'),
         ),
       };
     // v2 的详情响应延迟 500ms,模拟慢请求
@@ -2372,7 +2387,7 @@ void main() {
   testWidgets('版本管理:历史详情加载失败 → 错误提示与重试恢复', (t) async {
     _wide(t);
     final api = _FakeApi()
-      ..paramsValue = (3, _sevenDomainJson())
+      ..paramsValue = (3, _sixDomainJson())
       ..hist = const [ParamHistEntry(3, 1759737600, 'root')]
       ..histDetailError = const ApiException(500, 'INTERNAL', 'db down');
     final st = _stateWith(api);
@@ -2384,7 +2399,7 @@ void main() {
 
     api.histDetailError = null;
     api.histDetails = {
-      3: ParamHistDetail(3, 1759737600, 'root', _sevenDomainConfig()),
+      3: ParamHistDetail(3, 1759737600, 'root', _sixDomainConfig()),
     };
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
@@ -2451,7 +2466,7 @@ void main() {
     () async {
       // —— 双向同步 + 防抖自动保存 ——
       final api = _FakeApi()
-        ..paramsValue = (3, _sevenDomainJson());
+        ..paramsValue = (3, _sixDomainJson());
       final st = _stateWith(api);
       await st.login('admin1', 'pw');
       final store = st.paramsV2;
@@ -2503,7 +2518,7 @@ void main() {
       expect(store.version, 4); // fake 回传 putResultVersion=4
       expect(store.savePhase, SavePhase.saved);
 
-      store.editFromJsonText(_sevenDomainJson(targetDuration: 60));
+      store.editFromJsonText(_sixDomainJson(targetDuration: 60));
       expect(store.lastOrigin, EditOrigin.json);
       expect(getPath(store.data, 'master.assembly.target_duration_sec'), 60);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -2535,12 +2550,12 @@ void main() {
       // —— 冲突接管:409 → 重载最新 + Toast(FR-5) ——
       final toasts = <String>[];
       store.onToast = toasts.add;
-      api.paramsValue = (9, _sevenDomainJson(targetDuration: 999));
+      api.paramsValue = (9, _sixDomainJson(targetDuration: 999));
       api.putParamsError = ApiException(
         409,
         'CONFLICT',
         '参数已被他人修改',
-        conflictSnapshot: ParamsSnapshot(9, _sevenDomainJson(targetDuration: 999)),
+        conflictSnapshot: ParamsSnapshot(9, _sixDomainJson(targetDuration: 999)),
       );
       store.editFromForm('master.assembly.target_duration_sec', 555);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -2557,7 +2572,7 @@ void main() {
       await st2.paramsV2.ensureLoaded();
       expect(st2.paramsV2.version, 0);
       expect(st2.paramsV2.loadFailed, isFalse);
-      final firstConfig = _sevenDomainConfig();
+      final firstConfig = _sixDomainConfig();
       setPath(firstConfig, 'encoding.encoder.codec', 'libx264');
       st2.paramsV2.editFromJsonText(jsonEncode(firstConfig));
       await Future<void>.delayed(const Duration(milliseconds: 1200));

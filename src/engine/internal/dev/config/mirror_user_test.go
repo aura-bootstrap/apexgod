@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	userconfig "fengshen-slicer/engine/internal/user/config"
@@ -196,6 +197,69 @@ func TestSharedDomainSchemaMirrorUser(t *testing.T) {
 			t.Errorf("CoreProfile 域 %s 字段表漂移\n dev=%v\nuser=%v", f, dk, uk)
 		}
 	}
+}
+
+func TestClipFieldsLiveUnderMasterAcrossChannels(t *testing.T) {
+	relativePaths := []string{
+		"cropping.mode",
+		"cropping.window_duration_sec",
+		"cropping.max_head_trim_sec",
+		"cropping.shuffle_segment_count",
+		"cropping.micro_segment_count",
+		"shuffle_align_shot",
+		"scene_threshold",
+		"avoid_bad_frames",
+		"black_min_dur",
+		"black_pix_th",
+		"freeze_min_dur",
+		"seg_black_budget",
+		"bookends.intro_enabled",
+		"bookends.intro_path",
+		"bookends.outro_enabled",
+		"bookends.outro_path",
+		"transition.probability",
+		"transition.kind",
+		"transition.frames",
+	}
+	for _, tc := range []struct {
+		name string
+		dev  any
+		user any
+	}{
+		{"Config", Default(), userconfig.Default()},
+		{"CoreProfile", DefaultCoreProfile(), userconfig.DefaultCoreProfile()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			devPaths := jsonKeyPaths(t, tc.dev)
+			userPaths := jsonKeyPaths(t, tc.user)
+			for _, set := range []struct {
+				name  string
+				paths []string
+			}{{"dev", devPaths}, {"user", userPaths}} {
+				if slicesContains(set.paths, "/clip") {
+					t.Errorf("%s %s 最新 JSON 不得生成顶级 clip", set.name, tc.name)
+				}
+				for _, relative := range relativePaths {
+					want := "/master/" + strings.ReplaceAll(relative, ".", "/")
+					if !slicesContains(set.paths, want) {
+						t.Errorf("%s %s 缺十九叶落点 %s", set.name, tc.name, want)
+					}
+					if slicesContains(set.paths, "/clip/"+strings.ReplaceAll(relative, ".", "/")) {
+						t.Errorf("%s %s 仍生成旧落点 %s", set.name, tc.name, relative)
+					}
+				}
+			}
+		})
+	}
+}
+
+func slicesContains(paths []string, want string) bool {
+	for _, path := range paths {
+		if path == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestMergeCoreMirrorUser(t *testing.T) {

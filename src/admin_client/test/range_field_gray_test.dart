@@ -148,15 +148,15 @@ void main() {
       'dedup.container_metadata.metadata_jitter',
     ]);
     expect(containerMeta.fields.single.kind, FieldKind.bool);
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
-    final transition = clip.groups.singleWhere((g) => g.title == '段间转场');
+    final master = configPages.singleWhere((p) => p.navId == 'master');
+    final transition = master.groups.singleWhere((g) => g.title == '段间转场');
     expect(transition.fields.map((f) => f.key), [
-      'clip.transition.probability',
-      'clip.transition.kind',
-      'clip.transition.frames',
+      'master.transition.probability',
+      'master.transition.kind',
+      'master.transition.frames',
     ]);
     final frames = transition.fields.singleWhere(
-        (f) => f.key == 'clip.transition.frames');
+        (f) => f.key == 'master.transition.frames');
     expect(frames.kind, FieldKind.range);
     expect(frames.rangeInteger, isTrue);
   });

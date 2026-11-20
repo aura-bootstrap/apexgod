@@ -20,7 +20,7 @@ import (
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。
-// HighlightID 在普通来源中为空；SourcePath/SourceStart/SourceEnd 只用于目录与清单，不改变传统裁剪。
+// SourcePath/SourceStart/SourceEnd 用于目录与清单；高光队列不再对它们做传统二次裁剪。
 type SourceVersion struct {
 	Seq            int
 	HighlightID    string
@@ -93,8 +93,8 @@ func defaultSourceVersionOperations() sourceVersionOperations {
 }
 
 // RunSources 按 sources 的实际数量建立传统版本队列，每个 seq 只生成一个版本。
-// 它跳过整剧扫描/拼接/重叠检测，但保留配置、片头片尾、母版校验、参数预约、
-// full/window/shuffle、compose.Version 全部后处理、Done/Skipped 续跑和授权闸门。
+// 它跳过整剧扫描/拼接/重叠检测和传统剪辑，保留来源区间、母版校验、参数预约、
+// compose.Version 独立后处理、Done/Skipped 续跑和授权闸门。
 // 空 sources 是合法的零产出；普通单母版 N 版本仍由原 Run 入口执行。
 func RunSources(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, sources []SourceVersion, opts SourceOptions) error {
 	return runSources(ctx, cfg, r, workDir, batch, vf, taskInfo, events, sources, opts)
@@ -144,6 +144,21 @@ type preparedSourceRun struct {
 	cleanup func()
 }
 
+// disableClipForHighlight returns an isolated run copy. Highlight source ranges are
+// already final, so traditional editing must not trim, reshuffle, scan or concatenate them.
+func disableClipForHighlight(cfg *config.Config) *config.Config {
+	out := *cfg
+	out.Master = cfg.Master
+	out.Master.Bookends = config.BookendsCfg{}
+	out.Master.Cropping.Mode = "full"
+	out.Master.Cropping.MaxHeadTrimSec = 0
+	out.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
+	out.Master.Transition.Probability = 0
+	out.Master.ShuffleAlignShot = false
+	out.Master.AvoidBadFrames = false
+	return &out
+}
+
 // prepareSourceRun performs the same one-time setup for fixed and dynamic source
 // queues. target is only descriptive: a dynamic queue does not know its total.
 func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, target any, opts SourceOptions) (run preparedSourceRun, returnErr error) {
@@ -160,11 +175,18 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 			return run, err
 		}
 		logDbg(events, "参数包已下发(param_version=%d)", ver)
-		cfg = config.MergeCore(cfg, core)
+		merged := config.MergeCore(cfg, core)
+		cfg = merged
 		*core = config.CoreProfile{}
-		run.cleanup = cfg.ZeroizeCore
+		run.cleanup = func() {
+			merged.ZeroizeCore()
+			if cfg != merged {
+				cfg.ZeroizeCore()
+			}
+		}
 	}
-	if errs := cfg.Validate(); len(errs) > 0 {
+	cfg = disableClipForHighlight(cfg)
+	if errs := cfg.ValidateForHighlight(); len(errs) > 0 {
 		msg := "运行配置校验失败: " + errs[0].Field + " " + errs[0].Msg
 		err := fmt.Errorf("%s", msg)
 		emit(events, Event{Type: EvError, Msg: msg})
@@ -177,10 +199,6 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 		FilterComplex: cfg.Concurrency.FFmpegThreads.ComplexFilterThreads,
 		Encoder:       cfg.Concurrency.FFmpegThreads.EncoderThreads,
 	})
-	if err := compose.ValidateBookendMedia(ctx, r, cfg); err != nil {
-		emit(events, Event{Type: EvError, Msg: err.Error()})
-		return run, err
-	}
 	var finishingErr error
 	ctx, finishingErr = compose.PrepareFinishing(ctx, cfg)
 	if finishingErr != nil {
@@ -204,8 +222,6 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 type preparedSourceVersion struct {
 	source SourceVersion
 	cfg    *config.Config
-	shots  []dedup.ShotBoundary
-	bads   []dedup.BadInterval
 }
 
 func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, source SourceVersion, opts SourceOptions, ops sourceVersionOperations, events chan<- Event) (preparedSourceVersion, SourceFailureStage, error) {
@@ -237,14 +253,8 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 
 	emit(events, Event{Type: EvStage, Msg: "母带校验"})
 	stageProgress(events, -1)
-	minDur := sourceCfg.Master.Cropping.MaxHeadTrimSec + 1
-	if sourceCfg.Master.Cropping.Mode == "window" {
-		// window 校验下限取窗口下限:母带不超窗口上限时 dedup 回退片头微裁(等同 full),
-		// 取 max 会把高光导出的 3–20s 短区间全部拦死。
-		minDur = float64(sourceCfg.Master.Cropping.WindowDurationSec.Min)
-	}
-	// raw 由目录/重导出钩子管理，传统校验失败时引擎绝不删除它。
-	if err := ops.validateMaster(ctx, r, prepared.source.Path, minDur); err != nil {
+	// 高光区间已经确定，仅保留素材可读性与音画同步检查，不套用传统裁剪时长门禁。
+	if err := ops.validateMaster(ctx, r, prepared.source.Path, 0); err != nil {
 		return prepared, SourceStageValidate, err
 	}
 	duration, err := ops.probeDuration(ctx, r, prepared.source.Path)
@@ -258,65 +268,7 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 		}
 	}
 	logEv(events, "版本 %d 母带就绪: %.0fs", source.Seq, duration)
-	prepared.shots, prepared.bads = scanSourceVersion(ctx, r, prepared.cfg, prepared.source.Path, duration, ops, events)
 	return prepared, "", nil
-}
-
-// scanSourceVersion 与普通 Run 使用相同的 shuffle 扫描和三级降级，但所有输入均来自当前母版。
-func scanSourceVersion(ctx context.Context, r *ffmpeg.Runner, cfg *config.Config, masterPath string, masterDur float64, ops sourceVersionOperations, events chan<- Event) ([]dedup.ShotBoundary, []dedup.BadInterval) {
-	var shots []dedup.ShotBoundary
-	var bads []dedup.BadInterval
-	if cfg.Master.Cropping.Mode != "shuffle" || (!cfg.Master.ShuffleAlignShot && !cfg.Master.AvoidBadFrames) {
-		return shots, bads
-	}
-	emit(events, Event{Type: EvStage, Msg: "母带扫描"})
-	stageProgress(events, -1)
-	t0 := time.Now()
-	bd := master.BadDetect{
-		Enable:       cfg.Master.AvoidBadFrames,
-		BlackMinDur:  cfg.Master.BlackMinDur,
-		BlackPixTh:   cfg.Master.BlackPixTh,
-		FreezeMinDur: cfg.Master.FreezeMinDur,
-	}
-	analysis, err := ops.analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd)
-	if err != nil {
-		logEv(events, "母带扫描失败,回退段级乱序: %v", err)
-		return shots, bads
-	}
-	shots = analysis.Shots
-	bads = analysis.Bads
-	nBlack, nFreeze := 0, 0
-	for _, bad := range bads {
-		if bad.Kind == "black" {
-			nBlack++
-		} else {
-			nFreeze++
-		}
-	}
-	logEv(events, "母带扫描: %d 个镜头边界,黑帧区间 %d 处,静帧区间 %d 处,耗时 %.1fs",
-		len(shots), nBlack, nFreeze, time.Since(t0).Seconds())
-	if cfg.Master.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
-		need := cfg.Master.Cropping.WindowDurationSec.Min
-		if !dedup.AvoidFeasible(masterDur, bads, need) {
-			logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Master.BlackPixTh)
-			bd.BlackPixTh = 0.06
-			if rescanned, scanErr := ops.analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd); scanErr != nil {
-				logEv(events, "L1 重扫失败,沿用原缺陷清单: %v", scanErr)
-			} else {
-				bads = rescanned.Bads
-			}
-		}
-		if !dedup.AvoidFeasible(masterDur, bads, need) {
-			var dropped int
-			bads, dropped = dedup.DropShortBlack(bads, cfg.Master.BlackMinDur)
-			logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Master.BlackMinDur)
-		}
-		if !dedup.AvoidFeasible(masterDur, bads, need) {
-			logEv(events, "帧缺陷避开降级 L3: 仍凑不出目标时长,已放弃避开")
-			bads = nil
-		}
-	}
-	return shots, bads
 }
 
 // runSourceVersionQueue returns the completion message for publication after cleanup.

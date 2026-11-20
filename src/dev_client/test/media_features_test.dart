@@ -94,15 +94,15 @@ void main() {
   });
 
   for (final feature in [
-    (toggle: 'clip.bookends.intro_enabled', path: 'clip.bookends.intro_path', label: '片头视频', nav: 'clip'),
-    (toggle: 'clip.bookends.outro_enabled', path: 'clip.bookends.outro_path', label: '片尾视频', nav: 'clip'),
+    (toggle: 'master.bookends.intro_enabled', path: 'master.bookends.intro_path', label: '片头视频', nav: 'master'),
+    (toggle: 'master.bookends.outro_enabled', path: 'master.bookends.outro_path', label: '片尾视频', nav: 'master'),
   ]) {
     testWidgets('${feature.label}: enable, autosave, cancel picker, then select', (t) async {
       final client = _DraftClient();
       final state = AppState(client);
       addTearDown(state.dispose);
       state.config = {
-        'clip': {'bookends': {'intro_enabled': false, 'intro_path': '', 'outro_enabled': false, 'outro_path': ''}},
+        'master': {'bookends': {'intro_enabled': false, 'intro_path': '', 'outro_enabled': false, 'outro_path': ''}},
         'overlay': {'template_fusion': {'enabled': false, 'mode': 'mode1', 'skip_seconds': 5, 'opacity': .5}},
       };
       final group = configPages.singleWhere((p) => p.navId == feature.nav)
@@ -148,35 +148,35 @@ void main() {
 
   test('bookends independent switches and fusion settings are gated', () {
     final cfg = <String, dynamic>{};
-    expect(fieldDisabled(cfg, 'clip.bookends.intro_path'), isTrue);
-    expect(fieldDisabled(cfg, 'clip.bookends.outro_path'), isTrue);
+    expect(fieldDisabled(cfg, 'master.bookends.intro_path'), isTrue);
+    expect(fieldDisabled(cfg, 'master.bookends.outro_path'), isTrue);
     expect(fieldDisabled(cfg, 'overlay.template_fusion.enabled'), isFalse);
     expect(fieldDisabled(cfg, 'overlay.template_fusion.mode'), isTrue);
-    setPath(cfg, 'clip.bookends.intro_enabled', true);
-    expect(fieldDisabled(cfg, 'clip.bookends.intro_path'), isFalse);
-    expect(fieldDisabled(cfg, 'clip.bookends.outro_path'), isTrue);
-    setPath(cfg, 'clip.bookends.outro_enabled', true);
+    setPath(cfg, 'master.bookends.intro_enabled', true);
+    expect(fieldDisabled(cfg, 'master.bookends.intro_path'), isFalse);
+    expect(fieldDisabled(cfg, 'master.bookends.outro_path'), isTrue);
+    setPath(cfg, 'master.bookends.outro_enabled', true);
     setPath(cfg, 'overlay.template_fusion.enabled', true);
-    expect(fieldDisabled(cfg, 'clip.bookends.outro_path'), isFalse);
+    expect(fieldDisabled(cfg, 'master.bookends.outro_path'), isFalse);
     expect(fieldDisabled(cfg, 'overlay.template_fusion.mode'), isFalse);
     expect(fieldDisabled(cfg, 'overlay.template_fusion.skip_seconds'), isFalse);
     expect(fieldDisabled(cfg, 'overlay.template_fusion.opacity'), isFalse);
   });
 
   test('full preserves the complete timeline and only window exposes micro cuts', () {
-    final clip = configPages.singleWhere((p) => p.navId == 'clip');
-    final fields = clip.groups.expand((g) => g.fields).toList();
-    expect(fields.map((f) => f.key), contains('clip.cropping.max_head_trim_sec'));
-    expect(fields.singleWhere((f) => f.key == 'clip.cropping.mode').optionLabels['full'], '不裁剪 (full)');
+    final master = configPages.singleWhere((p) => p.navId == 'master');
+    final fields = master.groups.expand((g) => g.fields).toList();
+    expect(fields.map((f) => f.key), contains('master.cropping.max_head_trim_sec'));
+    expect(fields.singleWhere((f) => f.key == 'master.cropping.mode').optionLabels['full'], '不裁剪 (full)');
     final cfg = <String, dynamic>{};
     for (final mode in ['full', 'shuffle', 'window']) {
-      setPath(cfg, 'clip.cropping.mode', mode);
-      expect(fieldDisabled(cfg, 'clip.cropping.micro_segment_count'), mode != 'window');
+      setPath(cfg, 'master.cropping.mode', mode);
+      expect(fieldDisabled(cfg, 'master.cropping.micro_segment_count'), mode != 'window');
     }
   });
 
   testWidgets('video path control reports selected path and survives rebuild', (t) async {
-    const def = FieldDef('clip.bookends.intro_path', '片头视频', FieldKind.path);
+    const def = FieldDef('master.bookends.intro_path', '片头视频', FieldKind.path);
     String path = '';
     late StateSetter refresh;
     await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
@@ -238,7 +238,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('clip and fusion groups render toggles and preserve selected paths', (t) async {
+  testWidgets('master bookends and fusion groups render toggles and preserve selected paths', (t) async {
     t.view.physicalSize = const Size(1100, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -246,10 +246,10 @@ void main() {
     final state = AppState(_NoNetworkClient());
 
     state.config = {
-      'clip': {'bookends': {'intro_enabled': true, 'intro_path': r'E:\intro.mp4', 'outro_enabled': true, 'outro_path': r'E:\outro.mov'}},
+      'master': {'bookends': {'intro_enabled': true, 'intro_path': r'E:\intro.mp4', 'outro_enabled': true, 'outro_path': r'E:\outro.mov'}},
       'overlay': {'template_fusion': {'enabled': true, 'mode': 'mode1', 'skip_seconds': 5, 'opacity': .5}},
     };
-    final bookends = configPages.singleWhere((p) => p.navId == 'clip').groups.singleWhere((g) => g.title == '片头片尾拼接');
+    final bookends = configPages.singleWhere((p) => p.navId == 'master').groups.singleWhere((g) => g.title == '片头片尾拼接');
     final fusion = configPages.singleWhere((p) => p.navId == 'overlay').groups.first;
     await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
       body: ConfigPageView(state: state, page: ConfigPage('media', '视频处理', '', [bookends, fusion])),
@@ -275,13 +275,13 @@ void main() {
     expect((calls.first.arguments as Map)['multiple'], isFalse);
     final types = (calls.first.arguments as Map)['acceptedTypeGroups'] as List;
     expect((types.single as Map)['extensions'], containsAll(['mp4', 'mov']));
-    expect(getPath(state.config, 'clip.bookends.intro_path'), r'E:\新片头.mp4');
-    expect(getPath(state.config, 'clip.bookends.outro_path'), r'E:\新片尾.mov');
+    expect(getPath(state.config, 'master.bookends.intro_path'), r'E:\新片头.mp4');
+    expect(getPath(state.config, 'master.bookends.outro_path'), r'E:\新片尾.mov');
     expect(getPath(state.config, 'overlay.template_fusion.mode'), 'mode1');
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => null);
     await t.tap(find.text('浏览').first);
     await t.pump();
-    expect(getPath(state.config, 'clip.bookends.intro_path'), r'E:\新片头.mp4');
+    expect(getPath(state.config, 'master.bookends.intro_path'), r'E:\新片头.mp4');
     expect(t.takeException(), isNull);
     state.dispose();
   });

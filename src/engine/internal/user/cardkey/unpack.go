@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -52,15 +51,14 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 	if err != nil {
 		return nil, errors.New("参数包校验失败") // 密钥失配/篡改/AAD 错同此
 	}
-	var object map[string]json.RawMessage
-	if err := json.Unmarshal(pt, &object); err != nil || object == nil {
+	if err := config.RequireFullSchema(pt); err != nil {
 		return nil, errors.New("参数包内容非法")
 	}
-	cp := config.DefaultCoreProfile()
-	if err := json.Unmarshal(pt, cp); err != nil {
+	var cp config.CoreProfile
+	if err := config.DecodeStrict(pt, &cp); err != nil {
 		return nil, errors.New("参数包内容非法")
 	}
-	return cp, nil
+	return &cp, nil
 }
 
 // ---- 同机幂等重激活:持有证明 + 新 key 解封(与 billingserver crypto.go 同式互逆) ----

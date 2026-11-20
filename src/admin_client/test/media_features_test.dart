@@ -40,16 +40,16 @@ void main(){
   });
   test('fusion defaults and full mode definitions match new behavior',(){
     final fields=configPages.expand((p)=>p.groups).expand((g)=>g.fields).toList();
-    expect(fields.map((f)=>f.key),contains('clip.cropping.max_head_trim_sec'));
+    expect(fields.map((f)=>f.key),contains('master.cropping.max_head_trim_sec'));
     expect(fields.where((f)=>f.key.startsWith('overlay.template_fusion.')).length,4);
-    expect(fieldDisabled({'clip':{'cropping':{'mode':'full'}}},'clip.cropping.micro_segment_count'),true);
+    expect(fieldDisabled({'master':{'cropping':{'mode':'full'}}},'master.cropping.micro_segment_count'),true);
   });
   test('bookends entries exist and paths gate on their switches',(){
     final fields=configPages.expand((p)=>p.groups).expand((g)=>g.fields).toList();
-    expect(fields.where((f)=>f.key.startsWith('clip.bookends.')).length,4);
-    expect(fieldDisabled({'clip':{'bookends':{'intro_enabled':false}}},'clip.bookends.intro_path'),true);
-    expect(fieldDisabled({'clip':{'bookends':{'intro_enabled':true}}},'clip.bookends.intro_path'),false);
-    expect(fieldDisabled({'clip':{'bookends':{'outro_enabled':false}}},'clip.bookends.outro_path'),true);
-    expect(fieldDisabled({'clip':{'bookends':{'outro_enabled':true}}},'clip.bookends.outro_path'),false);
+    expect(fields.where((f)=>f.key.startsWith('master.bookends.')).length,4);
+    expect(fieldDisabled({'master':{'bookends':{'intro_enabled':false}}},'master.bookends.intro_path'),true);
+    expect(fieldDisabled({'master':{'bookends':{'intro_enabled':true}}},'master.bookends.intro_path'),false);
+    expect(fieldDisabled({'master':{'bookends':{'outro_enabled':false}}},'master.bookends.outro_path'),true);
+    expect(fieldDisabled({'master':{'bookends':{'outro_enabled':true}}},'master.bookends.outro_path'),false);
   });
 }

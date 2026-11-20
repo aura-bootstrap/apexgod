@@ -183,7 +183,8 @@ class _TraditionalRootState extends State<TraditionalRoot> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
-        final page = switch (nav) {
+        final resolvedNav = normalizeTraditionalNav(nav);
+        final page = switch (resolvedNav) {
           'run' => RunPage(state: state),
           'tasks' => TasksPage(state: state),
           'versions' => VersionsPage(
@@ -197,16 +198,17 @@ class _TraditionalRootState extends State<TraditionalRoot> {
           _ => ConfigPageView(
             key: const ValueKey('config-workspace'),
             state: state,
-            page: configPages.firstWhere((p) => p.navId == nav),
+            page: configPages.firstWhere((p) => p.navId == resolvedNav),
           ),
         };
         return AppShell(
           state: state,
-          currentNav: nav,
+          currentNav: resolvedNav,
           // 切页兜底同步:任务/运行页进度除 SSE 实时刷新外,切入时再对一次账
           onNav: (id) {
-            setState(() => nav = id);
-            if (id == 'tasks' || id == 'run') {
+            final resolved = normalizeTraditionalNav(id);
+            setState(() => nav = resolved);
+            if (resolved == 'tasks' || resolved == 'run') {
               state.refreshTasks();
               state.refreshRunState();
             }

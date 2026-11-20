@@ -656,8 +656,11 @@ void main() {
 class _FakeBilling {
   int version = 3;
   Map<String, dynamic> current = {
-    'master': {'marker': 'ordinary-master-unchanged', 'nested': {'value': 7}},
-    'clip': {'avoid_bad_frames': true},
+    'master': {
+      'marker': 'ordinary-master-unchanged',
+      'nested': {'value': 7},
+      'avoid_bad_frames': true,
+    },
     'highlight': highlightDomainFixture(),
   };
   final history = <int, Map<String, dynamic>>{};

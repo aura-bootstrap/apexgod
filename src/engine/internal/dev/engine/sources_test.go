@@ -66,6 +66,7 @@ type fakeSourceStore struct {
 type fakeReserveCall struct {
 	seq   int
 	dur   float64
+	cfg   *config.Config
 	shots []dedup.ShotBoundary
 	bads  []dedup.BadInterval
 }
@@ -88,10 +89,10 @@ func (s *fakeSourceStore) Pending(n int) []int {
 	return out
 }
 
-func (s *fakeSourceStore) ReserveWithScan(seq int, dur float64, _ *config.Config, shots []dedup.ShotBoundary, bads []dedup.BadInterval, _ func(string, ...any)) (*dedup.Params, error) {
+func (s *fakeSourceStore) ReserveWithScan(seq int, dur float64, cfg *config.Config, shots []dedup.ShotBoundary, bads []dedup.BadInterval, _ func(string, ...any)) (*dedup.Params, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reserves = append(s.reserves, fakeReserveCall{seq: seq, dur: dur, shots: shots, bads: bads})
+	s.reserves = append(s.reserves, fakeReserveCall{seq: seq, dur: dur, cfg: cfg, shots: shots, bads: bads})
 	if s.reserveFn != nil {
 		return s.reserveFn(seq, dur)
 	}
@@ -229,6 +230,7 @@ func runQueueContextInDirForTest(ctx context.Context, workDir string, cfg *confi
 }
 
 func runQueueEventsForTest(ctx context.Context, workDir string, cfg *config.Config, sources []SourceVersion, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, events chan<- Event) error {
+	cfg = disableClipForHighlight(cfg)
 	return runFixedSourcesWithCleanup(workDir, opts.BeforeSourceCleanup, events, func() (string, error) {
 		return runSourceVersionQueue(ctx, cfg, nil, workDir, "b", nil, events, sources, opts, st, ops.sourceVersionOperations)
 	})
@@ -663,13 +665,67 @@ func TestTraditionalSourceCleanupOnSuccessFailureAndCancellation(t *testing.T) {
 	}
 }
 
-func TestRunSourcesModesPreserved(t *testing.T) {
+func TestPrepareSourceRunDisablesClipAndIgnoresInvalidBookends(t *testing.T) {
+	cfg := sourceCompletionTestConfig()
+	cfg.Master.Cropping.Mode = "shuffle"
+	cfg.Master.Cropping.MaxHeadTrimSec = 12
+	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
+	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 9, Max: 1}
+	cfg.Master.Bookends = config.BookendsCfg{IntroEnabled: true, IntroPath: filepath.Join(t.TempDir(), "missing.mp4")}
+	cfg.Master.Transition = config.TransitionCfg{Probability: 2, Kind: "invalid"}
+	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.AvoidBadFrames = true
+	cfg.Master.SceneThreshold = 2
+
+	run, err := prepareSourceRun(context.Background(), cfg, nil, t.TempDir(), nil, nil, make(chan Event, 32), 1, SourceOptions{})
+	if err != nil {
+		t.Fatalf("无效剪辑配置不得阻断高光准备: %v", err)
+	}
+	defer run.cleanup()
+	if run.cfg == cfg {
+		t.Fatal("高光必须运行独立配置副本")
+	}
+	if run.cfg.Master.Bookends != (config.BookendsCfg{}) || run.cfg.Master.Cropping.Mode != "full" ||
+		run.cfg.Master.Cropping.MaxHeadTrimSec != 0 || run.cfg.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) ||
+		run.cfg.Master.Transition.Probability != 0 || run.cfg.Master.ShuffleAlignShot || run.cfg.Master.AvoidBadFrames {
+		t.Fatalf("高光剪辑禁用副本不完整: %+v", run.cfg.Master)
+	}
+	if run.cfg.Master.Assembly != cfg.Master.Assembly {
+		t.Fatal("禁用 ClipCfg 不得改变 master 拼接域")
+	}
+	if cfg.Master.Cropping.Mode != "shuffle" || !cfg.Master.Bookends.IntroEnabled || cfg.Master.Transition.Probability != 2 {
+		t.Fatalf("调用方配置被修改: %+v", cfg.Master)
+	}
+}
+
+func TestPrepareSourceRunZeroizesRunningCoreCopy(t *testing.T) {
+	core := configfixture.FullCoreProfile()
+	core.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"30", "60"}
+	verifier := &fakeVerifier{core: core}
+	runner := ffmpeg.NewRunner(filepath.Join(t.TempDir(), "bin"))
+	run, err := prepareSourceRun(context.Background(), sourceCompletionTestConfig(), runner, t.TempDir(), verifier, nil, make(chan Event, 32), 1, SourceOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.cfg.CoreEmpty() {
+		t.Fatal("测试需要高光运行副本先持有完整秘方")
+	}
+	run.cleanup()
+	if !run.cfg.CoreEmpty() {
+		t.Fatal("清理必须清零实际高光运行副本中的秘方")
+	}
+	if !core.IsZero() {
+		t.Fatal("下发参数包原始对象必须清零")
+	}
+}
+
+func TestRunSourcesSecondaryCropModesDisabled(t *testing.T) {
 	for _, mode := range []string{"full", "window", "shuffle"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := sourceTestConfig()
 			cfg.Master.Cropping.Mode = mode
-			cfg.Master.ShuffleAlignShot = false
-			cfg.Master.AvoidBadFrames = false
+			cfg.Master.ShuffleAlignShot = true
+			cfg.Master.AvoidBadFrames = true
 			orig := *cfg
 			st := newFakeSourceStore(2, nil, nil)
 			ops := newFakeSourceOps()
@@ -688,35 +744,27 @@ func TestRunSourcesModesPreserved(t *testing.T) {
 				if !ok {
 					t.Fatalf("seq %d not composed", seq)
 				}
-				if call.mode != mode {
-					t.Fatalf("seq %d mode=%q want %q", seq, call.mode, mode)
+				if call.mode != "full" {
+					t.Fatalf("seq %d mode=%q want highlight full", seq, call.mode)
 				}
 			}
-			// non-shuffle: no analyze
-			if mode != "shuffle" && len(ops.analyzes) != 0 {
-				t.Fatalf("mode %s triggered analyze", mode)
+			if len(ops.analyzes) != 0 {
+				t.Fatalf("mode %s triggered highlight scan", mode)
 			}
 		})
 	}
 }
 
-func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
+func TestRunSourcesPerSourceDurationWithoutScan(t *testing.T) {
 	cfg := sourceTestConfig()
 	cfg.Master.Cropping.Mode = "shuffle"
 	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.AvoidBadFrames = true
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 2
 	st := newFakeSourceStore(2, nil, nil)
 	ops := newFakeSourceOps()
 	ops.probeDur["a.mp4"] = 400
 	ops.probeDur["b.mp4"] = 800
-	ops.analysisByMap["a.mp4"] = &master.Analysis{
-		Shots: []dedup.ShotBoundary{{T: 11}},
-		Bads:  []dedup.BadInterval{{Start: 1, End: 2, Dur: 1, Kind: "freeze"}},
-	}
-	ops.analysisByMap["b.mp4"] = &master.Analysis{
-		Shots: []dedup.ShotBoundary{{T: 22}},
-		Bads:  []dedup.BadInterval{{Start: 3, End: 4, Dur: 1, Kind: "freeze"}},
-	}
 	sources := []SourceVersion{{Seq: 1, Path: "a.mp4"}, {Seq: 2, Path: "b.mp4"}}
 	if err := runQueueForTest(t, cfg, sources, SourceOptions{}, st, ops); err != nil {
 		t.Fatal(err)
@@ -729,17 +777,11 @@ func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
 	if !ok || r2.dur != 800 {
 		t.Fatalf("seq2 reserve dur=%v ok=%v", r2.dur, ok)
 	}
-	if len(r1.shots) != 1 || r1.shots[0].T != 11 {
-		t.Fatalf("seq1 shots=%v", r1.shots)
+	if r1.shots != nil || r1.bads != nil || r2.shots != nil || r2.bads != nil {
+		t.Fatalf("highlight Reserve must receive nil scan inputs: %+v %+v", r1, r2)
 	}
-	if len(r2.shots) != 1 || r2.shots[0].T != 22 {
-		t.Fatalf("seq2 shots=%v", r2.shots)
-	}
-	if len(r1.bads) != 1 || r1.bads[0].Start != 1 {
-		t.Fatalf("seq1 bads=%v", r1.bads)
-	}
-	if len(r2.bads) != 1 || r2.bads[0].Start != 3 {
-		t.Fatalf("seq2 bads=%v", r2.bads)
+	if len(ops.analyzes) != 0 {
+		t.Fatalf("highlight sources triggered traditional scan: %v", ops.analyzes)
 	}
 	c1, _ := ops.composeCall(1)
 	c2, _ := ops.composeCall(2)
@@ -748,13 +790,12 @@ func TestRunSourcesPerSourceDurationAndScan(t *testing.T) {
 	}
 }
 
-// window 校验下限取窗口下限而非上限:高光导出的短区间(3–20s)在窗口模式下
-// 不得被「小于裁剪下限=窗口上限」拦死。双端逐字一致。
-func TestRunSourcesWindowMinDurUsesWindowMin(t *testing.T) {
+// 高光来源的时长下限不得再由任何裁剪参数派生。双端逐字一致。
+func TestRunSourcesDurationGateIgnoresCropWindow(t *testing.T) {
 	cfg := sourceTestConfig()
 	cfg.Master.Cropping.Mode = "window"
-	cfg.Master.Cropping.WindowDurationSec.Min = 3
-	cfg.Master.Cropping.WindowDurationSec.Max = 20
+	cfg.Master.Cropping.WindowDurationSec.Min = 300
+	cfg.Master.Cropping.WindowDurationSec.Max = 330
 	st := newFakeSourceStore(1, nil, nil)
 	ops := newFakeSourceOps()
 	ops.probeDur["hl.mp4"] = 12
@@ -770,8 +811,8 @@ func TestRunSourcesWindowMinDurUsesWindowMin(t *testing.T) {
 	if err := runQueueForTest(t, cfg, sources, SourceOptions{}, st, ops); err != nil {
 		t.Fatal(err)
 	}
-	if gotMinDur != 3 {
-		t.Fatalf("window 校验下限=%v, 期望窗口下限 3", gotMinDur)
+	if gotMinDur != 0 {
+		t.Fatalf("高光校验下限=%v, 期望不从裁剪派生", gotMinDur)
 	}
 }
 

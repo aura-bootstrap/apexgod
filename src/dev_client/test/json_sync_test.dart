@@ -11,6 +11,7 @@ import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
 import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/modes/traditional/pages/config_page.dart';
+import 'package:fengshen_dev_client/modes/traditional/widgets/param_field.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
 /// 假引擎:内存 config + putConfig 记录(config-zone-dual-view T9)。
@@ -27,7 +28,6 @@ class _FakeClient extends EngineClient {
         'max_hamming_distance': 10,
       },
     },
-    'clip': <String, dynamic>{},
     'dedup': <String, dynamic>{},
     'overlay': <String, dynamic>{},
     'encoding': <String, dynamic>{},
@@ -58,7 +58,7 @@ AppState _stateWith(_FakeClient c) {
   return st;
 }
 
-/// 假引擎:磁盘=完整七域;PUT 语义=深合并(只覆盖显式提交键),GET 返回磁盘态——
+/// 假引擎:磁盘=完整六域;PUT 语义=深合并(只覆盖显式提交键),GET 返回磁盘态——
 /// 与真引擎一致,用于验证「保存后回读补全」。
 class _MergingClient extends EngineClient {
   final Map<String, dynamic> disk = {
@@ -70,8 +70,6 @@ class _MergingClient extends EngineClient {
         'hash_size': 8,
         'max_hamming_distance': 10,
       },
-    },
-    'clip': {
       'cropping': {'mode': 'full'},
     },
     'dedup': <String, dynamic>{},
@@ -154,6 +152,10 @@ Widget _app(AppState st, Widget Function() buildPage, ThemeData theme) =>
       ),
     );
 
+Finder _targetDurationField() => find.byWidgetPredicate((widget) =>
+    widget is TextFieldWidget &&
+    widget.def.key == 'master.assembly.target_duration_sec');
+
 void main() {
   testWidgets('表单编辑:configPrettyJson 投影跟随 + 防抖 1s 自动保存 + 状态栏自动保存态', (t) async {
     final theme = await _uiTheme(t);
@@ -191,13 +193,19 @@ void main() {
     await t.pumpWidget(
         _app(st, () => ConfigPageView(state: st, page: page), theme));
     await t.pump();
-    expect(find.text('900'), findsOneWidget); // decimal 控件回显当前值
+    expect(
+      find.descendant(of: _targetDurationField(), matching: find.text('900')),
+      findsOneWidget,
+    ); // decimal 控件回显当前值
 
     // 合法 JSON → 整体替换 → 表单控件同步;六项并发配置无损保存
     st.setConfigJson(
-        '{"master":{"assembly":{"target_duration_sec":66,"minimum_overlap_sec":1},"overlap_detection":{"window_sec":120,"sample_fps":2,"hash_size":8,"max_hamming_distance":10}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{"task_scheduling":{"worker_count":2,"versions_per_task":3},"ffmpeg_threads":{"decoder_threads":4,"filter_threads":5,"complex_filter_threads":6,"encoder_threads":7}}}');
+        '{"master":{"assembly":{"target_duration_sec":66,"minimum_overlap_sec":1},"overlap_detection":{"window_sec":120,"sample_fps":2,"hash_size":8,"max_hamming_distance":10}},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{"task_scheduling":{"worker_count":2,"versions_per_task":3},"ffmpeg_threads":{"decoder_threads":4,"filter_threads":5,"complex_filter_threads":6,"encoder_threads":7}}}');
     await t.pump();
-    expect(find.text('66'), findsOneWidget);
+    expect(
+      find.descendant(of: _targetDurationField(), matching: find.text('66')),
+      findsOneWidget,
+    );
     expect(getPath(st.config, 'master.assembly.target_duration_sec'), 66);
     expect(getPath(st.config, 'concurrency.task_scheduling.worker_count'), 2);
     expect(getPath(st.config, 'concurrency.ffmpeg_threads.encoder_threads'), 7);
@@ -225,7 +233,7 @@ void main() {
 
     // 修正 → 错误清空,data 整体替换
     st.setConfigJson(
-        '{"master":{"assembly":{"target_duration_sec":77}},"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}');
+        '{"master":{"assembly":{"target_duration_sec":77}},"dedup":{},"overlay":{},"encoding":{},"spec":{},"concurrency":{}}');
     expect(st.jsonError, isEmpty);
     expect(getPath(st.config, 'master.assembly.target_duration_sec'), 77);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -271,12 +279,11 @@ void main() {
     final st = AppState(c);
     st.config = jsonDecode(jsonEncode(c.disk)) as Map<String, dynamic>;
 
-    // 粘贴残缺:master 只给一个键、clip 清空——其余六域在场(通过七域校验)
+    // 粘贴残缺:master 只给一个键——其余五域在场(通过六域校验)
     await st.mergeConfigAndSave({
       'master': {
         'assembly': {'target_duration_sec': 700},
       },
-      'clip': <String, dynamic>{},
       'dedup': <String, dynamic>{},
       'overlay': <String, dynamic>{},
       'encoding': <String, dynamic>{},
@@ -288,7 +295,7 @@ void main() {
     // 显式值生效,且引擎保留/补全的键在保存后立即回到本地态(无需重启/手动刷新)
     expect(getPath(st.config, 'master.assembly.target_duration_sec'), 700);
     expect(getPath(st.config, 'master.assembly.minimum_overlap_sec'), 1);
-    expect(getPath(st.config, 'clip.cropping.mode'), 'full');
+    expect(getPath(st.config, 'master.cropping.mode'), 'full');
     expect(getPath(st.config, 'master.overlap_detection.hash_size'), 8);
     st.dispose();
   });

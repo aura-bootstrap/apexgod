@@ -26,7 +26,6 @@ class _FakeClient extends EngineClient {
             'target_duration_sec': 900
         }
     },
-    'clip': {},
     'dedup': {},
     'overlay': {},
     'encoding': {},
@@ -53,7 +52,6 @@ class _FakeClient extends EngineClient {
             'target_duration_sec': 600
         }
     },
-    'clip': {},
     'dedup': {},
     'overlay': {},
     'encoding': {},
@@ -79,7 +77,6 @@ class _FakeClient extends EngineClient {
             'target_duration_sec': 900
         }
     },
-    'clip': {},
     'dedup': {},
     'overlay': {},
     'encoding': {},
@@ -582,7 +579,7 @@ void main() {
     await t.enterText(
       find.byKey(const Key('paste-json-field')),
       '{"master":{"assembly":{"target_duration_sec":700}},'
-      '"clip":{},"dedup":{},"overlay":{},"encoding":{},"spec":{},'
+      '"dedup":{},"overlay":{},"encoding":{},"spec":{},'
       '"concurrency":{"task_scheduling":{"worker_count":2,"versions_per_task":3},'
       '"ffmpeg_threads":{"decoder_threads":4,"filter_threads":5,'
       '"complex_filter_threads":6,"encoder_threads":7}}}',

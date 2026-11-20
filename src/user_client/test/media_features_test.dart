@@ -39,10 +39,10 @@ void main() {
     final state=AppState(client);
     addTearDown(state.dispose);
     state.config={
-      'clip':{'bookends':{'intro_enabled':false,'intro_path':'','outro_enabled':false,'outro_path':''}},
+      'master':{'bookends':{'intro_enabled':false,'intro_path':'','outro_enabled':false,'outro_path':''}},
       'overlay':{'template_fusion':{'enabled':false,'mode':'mode1','skip_seconds':5,'opacity':.5}},
     };
-    final bookends=configPages.singleWhere((p)=>p.navId=='clip').groups.singleWhere((g)=>g.title=='片头片尾拼接');
+    final bookends=configPages.singleWhere((p)=>p.navId=='master').groups.singleWhere((g)=>g.title=='片头片尾拼接');
     final fusion=configPages.singleWhere((p)=>p.navId=='overlay').groups.first;
     await t.pumpWidget(MaterialApp(theme:buildAppTheme(),home:Scaffold(
       body:AnimatedBuilder(animation:state,builder:(_,__)=>ConfigPageView(state:state,page:ConfigPage('media','蒙版','',[bookends,fusion]))),
@@ -53,17 +53,17 @@ void main() {
     // 自动保存:防抖 1s 到点自动落盘(无「保存配置」按钮)
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
-    expect(getPath(client.saved,'clip.bookends.intro_enabled'),true);
+    expect(getPath(client.saved,'master.bookends.intro_enabled'),true);
     const channel=MethodChannel('plugins.flutter.io/file_selector');
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_) async=>null);
     addTearDown(()=>t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,null));
     await t.tap(find.text('浏览').first);
     await t.pumpAndSettle();
-    expect(getPath(state.config,'clip.bookends.intro_path'),'');
+    expect(getPath(state.config,'master.bookends.intro_path'),'');
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,(_) async=>[r'E:\sandbox\intro.mp4']);
     await t.tap(find.text('浏览').first);
     await t.pumpAndSettle();
-    expect(getPath(state.config,'clip.bookends.intro_path'),r'E:\sandbox\intro.mp4');
+    expect(getPath(state.config,'master.bookends.intro_path'),r'E:\sandbox\intro.mp4');
     await t.tap(find.byType(Switch).last);
     await t.pump();
     await t.tap(find.byType(DropdownField));
@@ -75,8 +75,8 @@ void main() {
     expect(getPath(client.saved,'overlay.template_fusion.mode'),'mode2');
     expect(getPath(state.config,'overlay.template_fusion.mode'),'mode2');
     expect(getPath(state.config,'overlay.template_fusion.enabled'),true);
-    expect(getPath(state.config,'clip.bookends.intro_enabled'),true);
-    expect(getPath(state.config,'clip.bookends.outro_enabled'),false);
+    expect(getPath(state.config,'master.bookends.intro_enabled'),true);
+    expect(getPath(state.config,'master.bookends.outro_enabled'),false);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
     expect(t.takeException(),isNull);
@@ -90,12 +90,12 @@ void main() {
     final state = AppState(client);
     addTearDown(state.dispose);
     state.config = {
-      'clip': {
+      'master': {
         'cropping': {'mode': 'full', 'window_duration_sec': {'min': 3, 'max': 5}},
         'bookends': {'intro_enabled': false, 'intro_path': '', 'outro_enabled': false, 'outro_path': ''},
       },
     };
-    final page = configPages.singleWhere((p) => p.navId == 'clip');
+    final page = configPages.singleWhere((p) => p.navId == 'master');
     await t.pumpWidget(MaterialApp(theme: buildAppTheme(), home: Scaffold(
       body: AnimatedBuilder(animation: state, builder: (_, __) =>
         ConfigPageView(state: state, page: page)),
@@ -110,7 +110,7 @@ void main() {
       'window': '连续窗口',
       'shuffle': '随机分段',
     }.entries) {
-      if (getPath(state.config, 'clip.cropping.mode') == 'full') {
+      if (getPath(state.config, 'master.cropping.mode') == 'full') {
         await t.tap(find.byType(Switch).first);
         await t.pumpAndSettle();
       }
@@ -118,12 +118,12 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text(entry.value).last);
       await t.pumpAndSettle();
-      expect(fieldDisabled(state.config, 'clip.cropping.window_duration_sec'), entry.key == 'full');
+      expect(fieldDisabled(state.config, 'master.cropping.window_duration_sec'), entry.key == 'full');
       // 自动保存:防抖到点落盘,回读后 config 与 saved 一致
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
-      expect(getPath(client.saved, 'clip.cropping.mode'), entry.key);
-      expect(getPath(state.config, 'clip.cropping.mode'), entry.key);
+      expect(getPath(client.saved, 'master.cropping.mode'), entry.key);
+      expect(getPath(state.config, 'master.cropping.mode'), entry.key);
     }
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
@@ -137,12 +137,12 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final state = AppState(_LocalClient());
     addTearDown(state.dispose);
-    state.config = {'clip': {'cropping': {'mode': 'full'}}};
+    state.config = {'master': {'cropping': {'mode': 'full'}}};
     Widget page(String navId) => MaterialApp(theme: buildAppTheme(), home: Scaffold(
       body: ConfigPageView(state: state,
           page: configPages.singleWhere((p) => p.navId == navId)),
     ));
-    await t.pumpWidget(page('clip'));
+    await t.pumpWidget(page('master'));
     await t.pumpAndSettle();
     expect(find.text('跟随服务端'), findsNothing);
     expect(find.text('完整视频（不裁剪）'), findsOneWidget);
