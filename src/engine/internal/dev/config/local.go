@@ -41,12 +41,13 @@ var localShape = map[string]any{
 // 与 dev/highlight.Config 的 JSON 键一一对应;嵌套内容的严格校验由管理器的
 // DisallowUnknownFields 解码承担,这里只拒绝未知顶层键。
 // quality/window/stream/local_audio 是服务端权威嵌套分组,与存储/下发同构。
+// analysis/scoring/local_vision 只为读取并一次性迁移旧档案放行,保存时不再写出。
 var devHighlightShape = map[string]any{
-	"version": nil, "local": nil, "export": nil,
+	"version": nil, "local": nil, "analysis": nil, "export": nil,
 	"quality": nil, "window": nil, "stream": nil, "local_audio": nil,
-	"secret_revision": nil,
-	"analysis_chain":  nil, "audio_feature_schema": nil, "prompt_version": nil,
-	"model_execution": nil, "score_route": nil, "center_execution": nil,
+	"scoring": nil, "secret_revision": nil,
+	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
+	"model_execution": nil, "score_route": nil, "local_vision": nil, "center_execution": nil,
 }
 
 type localProjection struct {

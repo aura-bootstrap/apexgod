@@ -87,21 +87,22 @@ func TestCenterExportPolicyLocalBounds(t *testing.T) {
 	}
 }
 
-func TestCenterExportPolicyKeepsLegacyConfigFailClosed(t *testing.T) {
+func TestCenterExportPolicyInitializesExistingUnsavedConfig(t *testing.T) {
 	s := newHighlightTestServer(t)
-	legacy := highlight.DefaultConfig()
-	legacy.Local.SceneThreshold = 0.42
-	raw, err := json.Marshal(legacy)
+	existing := highlight.DefaultConfig()
+	existing.Local.SceneThreshold = 0.42
+	raw, err := json.Marshal(existing)
 	if err != nil {
 		t.Fatal(err)
 	}
 	seedHighlightConfigJSON(t, s, raw)
-	if _, w := getCenterExportPolicy(t, s); w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("legacy config must not be overwritten: %d %s", w.Code, w.Body.String())
+	policy, w := getCenterExportPolicy(t, s)
+	if w.Code != http.StatusOK || policy.PolicyRef.Version != 1 {
+		t.Fatalf("existing config initialization: %d %+v %s", w.Code, policy, w.Body.String())
 	}
 	got, err := s.highlightManager().LoadPublic()
-	if err != nil || got.Version != 0 || got.Local.SceneThreshold != 0.42 {
-		t.Fatalf("legacy config changed: %+v err=%v", got, err)
+	if err != nil || got.Version != 1 || got.Local.SceneThreshold != 0.42 {
+		t.Fatalf("existing config changed: %+v err=%v", got, err)
 	}
 }
 

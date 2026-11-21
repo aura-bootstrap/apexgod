@@ -100,10 +100,10 @@ var centerMirrors = []centerMirror{
 				{"defer func() { *core = config.CoreProfile{} }()", "defer cardkey.Zeroize(core)", "秘方域清零:两侧等价实现,开发版直接置零结构体"},
 			},
 			"server.resolveCenterExportPolicy": {
-				{"// resolveCenterExportPolicy 就地签发导出策略:开发版没有远端策略签发方,\n// config.json highlight.export 是唯一策略来源。创建向导首次读取时自动保存\n// 出厂默认配置;已有旧配置仍须显式迁移,创建请求本身不产生配置写副作用。\n", "", "本地化接缝说明注释"},
-				{"public, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t}\n\tif public.Version < 1 {\n\t\tif taskID != \"highlight-export-policy-preview\" || public.Ref() != (highlight.DefaultConfig().Ref()) {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, errors.New(\"highlight_export_policy_missing\")\n\t\t}\n\t\tpublic, _, err = s.highlightManager().Save(ctx, highlight.DefaultConfig(), \"\")\n\t\tif err != nil {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t\t}\n\t}",
+				{"// resolveCenterExportPolicy 就地签发导出策略:开发版没有远端策略签发方,\n// config.json highlight.export 是唯一策略来源。创建向导读取时自动落版现有配置;\n// 直接创建请求仍不产生配置写副作用。\n", "", "本地化接缝说明注释"},
+				{"public, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t}\n\tif public.Version < 1 {\n\t\tif taskID != \"highlight-export-policy-preview\" {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, errors.New(\"highlight_export_policy_missing\")\n\t\t}\n\t\tpublic, _, err = s.highlightManager().Save(ctx, public, \"\")\n\t\tif err != nil {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t\t}\n\t}",
 					"if s.highlightExportPolicyResolver != nil {\n\t\treturn s.highlightExportPolicyResolver(ctx, taskID, taskInfo)\n\t}",
-					"策略源:开发版唯一真值＝本机 config.json highlight.export,向导首用自动保存出厂默认;用户版可注入远端 resolver"},
+					"策略源:开发版唯一真值＝本机 config.json highlight.export,向导读取时自动落版现有配置;用户版可注入远端 resolver"},
 				{"if public.Export != nil {\n\t\tpolicy = domain.ExportPolicy{Schema: 1, ExportDurationSeconds: public.Export.ExportDurationSeconds}\n\t}\n\t", "", "策略源:开发版从本地导出域取时长上下限,用户版恒用草案默认"},
 				{"Version: public.Version", "Version: 1", "策略源:开发版策略版本＝本地配置版本,用户版恒 1"},
 			},

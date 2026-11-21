@@ -53,6 +53,82 @@ func decodeStored(data []byte) (Config, error) {
 	return c, nil
 }
 
+type legacyStoredLocal struct {
+	LocalConfig
+	TranscriptCacheDir   string `json:"transcript_cache_dir,omitempty"`
+	WhisperCLIPath       string `json:"whisper_cli_path,omitempty"`
+	WhisperStreamCLIPath string `json:"whisper_stream_cli_path,omitempty"`
+	WhisperModelPath     string `json:"whisper_model_path,omitempty"`
+	VADModelPath         string `json:"vad_model_path,omitempty"`
+	WhisperThreads       int    `json:"whisper_threads,omitempty"`
+}
+
+type legacyStoredAnalysis struct {
+	QualityConfig
+	WindowConfig
+	StreamConfig
+	LocalAudioConfig
+}
+
+type legacyStoredConfig struct {
+	Version            int64                `json:"version"`
+	Local              legacyStoredLocal    `json:"local"`
+	Analysis           legacyStoredAnalysis `json:"analysis"`
+	Export             *ExportConfig        `json:"export,omitempty"`
+	Scoring            json.RawMessage      `json:"scoring,omitempty"`
+	SecretRevision     string               `json:"secret_revision"`
+	AnalysisChain      string               `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string               `json:"audio_feature_schema,omitempty"`
+	PromptVersion      string               `json:"prompt_version,omitempty"`
+	ModelExecution     string               `json:"model_execution,omitempty"`
+	ScoreRoute         string               `json:"score_route,omitempty"`
+	LocalVision        json.RawMessage      `json:"local_vision,omitempty"`
+	CenterExecution    json.RawMessage      `json:"center_execution,omitempty"`
+}
+
+func decodeLegacyStored(data []byte) (Config, error) {
+	var identity struct {
+		AnalysisChain string `json:"analysis_chain"`
+	}
+	if err := json.Unmarshal(data, &identity); err != nil {
+		return Config{}, err
+	}
+	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(identity.AnalysisChain)) {
+		return Config{}, fmt.Errorf("旧高光配置不是音频文本链")
+	}
+	analysis := LegacyAnalysisDefaults()
+	if domain.AnalysisChain(identity.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
+		analysis = StreamAnalysisDefaults()
+	}
+	legacy := legacyStoredConfig{
+		Local: legacyStoredLocal{LocalConfig: DefaultConfig().Local},
+		Analysis: legacyStoredAnalysis{
+			QualityConfig: analysis.Quality, WindowConfig: analysis.Window,
+			StreamConfig: analysis.Stream, LocalAudioConfig: analysis.LocalAudio,
+		},
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&legacy); err != nil {
+		return Config{}, err
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return Config{}, fmt.Errorf("高光配置包含多个 JSON 值")
+	}
+	return Config{
+		Version: legacy.Version,
+		Local:   legacy.Local.LocalConfig,
+		HighlightAnalysisCfg: HighlightAnalysisCfg{
+			Quality: legacy.Analysis.QualityConfig, Window: legacy.Analysis.WindowConfig,
+			Stream: legacy.Analysis.StreamConfig, LocalAudio: legacy.Analysis.LocalAudioConfig,
+		},
+		Export: legacy.Export, SecretRevision: legacy.SecretRevision,
+		AnalysisChain: legacy.AnalysisChain, AudioFeatureSchema: legacy.AudioFeatureSchema,
+		PromptVersion: legacy.PromptVersion, ModelExecution: legacy.ModelExecution, ScoreRoute: legacy.ScoreRoute,
+	}, nil
+}
+
 // loadModelLocked 从 config.json highlight 域读取完整执行档。域缺失时尝试一次性
 // 迁移旧档案:严格解码 → 并入 config.json → 删除档案;迁移失败保留档案如实报错。
 func (m *ConfigManager) loadModelLocked() (Config, error) {
@@ -63,7 +139,29 @@ func (m *ConfigManager) loadModelLocked() (Config, error) {
 	if len(cfg.Highlight) > 0 {
 		// 迁移已完成;残留档案(如备份还原)不再被读取,直接清除。
 		_ = os.Remove(m.archivePath)
-		return decodeStored(cfg.Highlight)
+		stored, err := decodeStored(cfg.Highlight)
+		if err == nil {
+			return stored, nil
+		}
+		legacy, legacyErr := decodeLegacyStored(cfg.Highlight)
+		if legacyErr != nil {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(cfg.Highlight, &fields) == nil {
+				_, flat := fields["analysis"]
+				_, scoring := fields["scoring"]
+				_, vision := fields["local_vision"]
+				if flat || scoring || vision {
+					if data, readErr := os.ReadFile(m.path); readErr == nil {
+						config.BackupConfigFile(m.path, data)
+					}
+				}
+			}
+			return Config{}, err
+		}
+		if err := m.saveModelLocked(legacy); err != nil {
+			return Config{}, err
+		}
+		return legacy, nil
 	}
 	data, err := os.ReadFile(m.archivePath)
 	if os.IsNotExist(err) {
