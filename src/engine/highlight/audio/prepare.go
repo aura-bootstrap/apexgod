@@ -12,7 +12,6 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/media"
 	"fengshen-slicer/engine/highlight/workspace"
-	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 // ProbeClient is implemented by media.FFmpegClient.
@@ -103,14 +102,14 @@ func (p *FFmpegPreparer) Prepare(ctx context.Context, request AudioPrepareReques
 		p.ffmpegPath(),
 		"-hide_banner",
 		"-loglevel", "error",
-		"-threads", strconv.Itoa(cpucount.Physical()),
+		"-threads", strconv.Itoa(request.CPUThreads),
 		"-i", request.SourceVideoPath,
 		"-map", "0:a:0",
 		"-vn",
 		"-ac", "1",
 		"-ar", "16000",
 		"-c:a", "pcm_s16le",
-		"-filter_threads", strconv.Itoa(cpucount.Physical()),
+		"-filter_threads", strconv.Itoa(request.CPUThreads),
 		"-f", "wav",
 		"-y", outputPath,
 	)

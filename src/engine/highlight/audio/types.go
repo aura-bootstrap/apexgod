@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
 
 const (
@@ -57,12 +58,14 @@ func (f PCMFormat) Validate() error {
 
 // AudioPrepareRequest describes one episode's process-local analysis track.
 // Zero Format selects AnalysisFormat; any other non-zero format is rejected.
+// Zero CPUThreads selects the physical CPU count; negative values are rejected.
 type AudioPrepareRequest struct {
 	SourceVideoPath  string    `json:"-"`
 	EpisodeNumber    int       `json:"-"`
 	TaskTempDir      string    `json:"-"`
 	MediaDurationSec float64   `json:"-"`
 	Format           PCMFormat `json:"-"`
+	CPUThreads       int       `json:"-"`
 }
 
 // MarshalJSON prevents local source/temp paths from becoming protocol data.
@@ -88,6 +91,12 @@ func (r AudioPrepareRequest) normalized() (AudioPrepareRequest, error) {
 	}
 	if math.IsNaN(r.MediaDurationSec) || math.IsInf(r.MediaDurationSec, 0) || r.MediaDurationSec < 0 {
 		return AudioPrepareRequest{}, fmt.Errorf("%w: media duration must be finite and non-negative", ErrInvalidRequest)
+	}
+	if r.CPUThreads < 0 {
+		return AudioPrepareRequest{}, fmt.Errorf("%w: CPU threads must not be negative", ErrInvalidRequest)
+	}
+	if r.CPUThreads == 0 {
+		r.CPUThreads = cpucount.Physical()
 	}
 	format, err := r.Format.normalized()
 	if err != nil {

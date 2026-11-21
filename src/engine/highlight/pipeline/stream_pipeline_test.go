@@ -20,6 +20,7 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
+	"fengshen-slicer/engine/internal/shared/cpucount"
 	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
@@ -27,6 +28,31 @@ const (
 	streamTestIdentity             = "whisper-local:stream-test"
 	streamTestTranscriptionWorkers = 2
 )
+
+func TestStreamPreparationWorkerAndThreadBudget(t *testing.T) {
+	for _, test := range []struct {
+		physical int
+		workers  int
+		threads  int
+	}{
+		{physical: 0, workers: 1, threads: 1},
+		{physical: 1, workers: 1, threads: 1},
+		{physical: 2, workers: 2, threads: 1},
+		{physical: 3, workers: 3, threads: 1},
+		{physical: 4, workers: 4, threads: 1},
+		{physical: 8, workers: 4, threads: 2},
+		{physical: 16, workers: 4, threads: 4},
+	} {
+		workers := streamPreparationWorkers(test.physical)
+		threads := streamPreparationCPUThreads(test.physical, workers)
+		if workers != test.workers || threads != test.threads {
+			t.Fatalf("physical=%d workers/threads=%d/%d, want %d/%d", test.physical, workers, threads, test.workers, test.threads)
+		}
+		if test.physical > 0 && workers*threads > test.physical {
+			t.Fatalf("physical=%d exceeds CPU budget: workers=%d threads=%d", test.physical, workers, threads)
+		}
+	}
+}
 
 func TestStreamTranscriptionWorkersVRAMBudget(t *testing.T) {
 	for _, test := range []struct {
@@ -619,6 +645,128 @@ func TestAnalyzeStreamingTargetReachedStopsOnlyAnalysis(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestStreamPreparationPoolReordersCompletionWithoutReorderingPublish(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	analysisCtx, analysisCancel := context.WithCancel(context.Background())
+	defer analysisCancel()
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	defer unblock()
+	completed := make(chan int, 3)
+	published := make(chan int, 3)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runStreamPreparationPool(analysisCtx, context.Background(), 3, 3,
+			func(ctx context.Context, index int) streamPreparedEpisode {
+				if index == 0 {
+					close(firstStarted)
+					select {
+					case <-releaseFirst:
+					case <-ctx.Done():
+					}
+				}
+				completed <- index
+				return streamPreparedEpisode{episode: domain.Episode{EpisodeNumber: index + 1}}
+			},
+			func(prepared streamPreparedEpisode) bool {
+				published <- prepared.episode.EpisodeNumber - 1
+				return true
+			})
+	}()
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first preparation did not start")
+	}
+	seenLater := map[int]bool{}
+	for len(seenLater) < 2 {
+		select {
+		case index := <-completed:
+			if index == 0 {
+				t.Fatal("first preparation completed while blocked")
+			}
+			seenLater[index] = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("later preparations did not complete before the first")
+		}
+	}
+	select {
+	case index := <-published:
+		t.Fatalf("episode %d bypassed the slow first episode", index+1)
+	case <-time.After(100 * time.Millisecond):
+	}
+	unblock()
+	for want := 0; want < 3; want++ {
+		select {
+		case got := <-published:
+			if got != want {
+				t.Fatalf("published index = %d, want %d", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("published index %d was not released", want)
+		}
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("preparation pool did not join its workers")
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestStreamPreparationPoolBoundsInflightAndJoinsOnCancel(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	analysisCtx, analysisCancel := context.WithCancel(context.Background())
+	started := make(chan int, 8)
+	var active, maxActive, publishCalls atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runStreamPreparationPool(analysisCtx, context.Background(), 8, 3,
+			func(ctx context.Context, index int) streamPreparedEpisode {
+				current := active.Add(1)
+				for maximum := maxActive.Load(); current > maximum && !maxActive.CompareAndSwap(maximum, current); maximum = maxActive.Load() {
+				}
+				started <- index
+				<-ctx.Done()
+				active.Add(-1)
+				return streamPreparedEpisode{episode: domain.Episode{EpisodeNumber: index + 1}}
+			},
+			func(streamPreparedEpisode) bool {
+				publishCalls.Add(1)
+				return true
+			})
+	}()
+	for range 3 {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("preparation workers did not fill the bounded window")
+		}
+	}
+	select {
+	case index := <-started:
+		t.Fatalf("episode %d exceeded the three-worker preparation bound", index+1)
+	case <-time.After(100 * time.Millisecond):
+	}
+	analysisCancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancellation did not join blocked preparation workers")
+	}
+	if got := maxActive.Load(); got != 3 {
+		t.Fatalf("maximum active preparations = %d, want 3", got)
+	}
+	if got := publishCalls.Load(); got != 0 {
+		t.Fatalf("canceled preparations were published %d times", got)
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
 func TestAnalyzeStreamingPrefetchesNextPreparationAndTranscription(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})
@@ -683,6 +831,34 @@ func TestAnalyzeStreamingPrefetchesNextPreparationAndTranscription(t *testing.T)
 		t.Fatalf("concurrent streaming transcribers = %d, want %d", maxActive, streamTestTranscriptionWorkers)
 	}
 	assertNoStreamGoroutineLeak(t, baseline)
+}
+
+func TestAnalyzeStreamingSplitsPhysicalCPUsAcrossPreparationWorkers(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, workers: 1})
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Exhausted || outcome.ProcessedEpisodes != 3 {
+		t.Fatalf("unexpected outcome: %+v", outcome)
+	}
+	physicalCPUs := cpucount.Physical()
+	workers := streamPreparationWorkers(physicalCPUs)
+	wantThreads := max(1, physicalCPUs/workers)
+	h.preparer.mu.Lock()
+	requests := append([]audio.AudioPrepareRequest(nil), h.preparer.calls...)
+	h.preparer.mu.Unlock()
+	if len(requests) != len(h.episodes) {
+		t.Fatalf("preparation requests = %d, want %d", len(requests), len(h.episodes))
+	}
+	for _, request := range requests {
+		if request.CPUThreads != wantThreads {
+			t.Fatalf("episode %d CPU threads = %d, want %d", request.EpisodeNumber, request.CPUThreads, wantThreads)
+		}
+	}
+	if workers*wantThreads > physicalCPUs {
+		t.Fatalf("preparation CPU budget exceeded: workers=%d threads=%d physical=%d", workers, wantThreads, physicalCPUs)
+	}
 }
 
 func TestAnalyzeStreamingRunsTwoTranscriptionsConcurrentlyWithBound(t *testing.T) {
@@ -871,6 +1047,25 @@ func TestAnalyzeStreamingTargetSuppressesUnpublishedLaterFailure(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
+func TestAnalyzeStreamingTargetSuppressesUnpublishedLaterPreparationFailure(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, workers: 1})
+	h.preparer.errByEp = map[int]error{2: errors.New("later preparation failed before frontier")}
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.TargetReached || outcome.EpisodeFailures != 0 || len(outcome.EpisodeErrors) != 0 {
+		t.Fatalf("later unpublished preparation failure changed target outcome: %+v", outcome)
+	}
+	for _, item := range h.selectedItems() {
+		if item.EpisodeNumber != 1 {
+			t.Fatalf("later failed preparation produced output: %+v", item)
+		}
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
+}
+
 func TestAnalyzeStreamingLaterFatalWaitsForPriorFrontier(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, workers: 1})
@@ -1023,9 +1218,11 @@ func TestAnalyzeStreamingBackendUnavailableFailsBeforeScoring(t *testing.T) {
 	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
 		t.Fatalf("backend unavailable error = %v", err)
 	}
-	if len(h.scorer.orderedRequests()) != 0 || h.analyzer.callCount() > 1 {
-		t.Fatalf("backend failure scored or continued: scores=%d analyses=%d",
-			len(h.scorer.orderedRequests()), h.analyzer.callCount())
+	if len(h.scorer.orderedRequests()) != 0 {
+		t.Fatalf("backend failure entered scoring: scores=%d", len(h.scorer.orderedRequests()))
+	}
+	if analyses := h.analyzer.callCount(); analyses > streamPreparationWorkers(cpucount.Physical()) {
+		t.Fatalf("backend failure exceeded the bounded preparation window: analyses=%d", analyses)
 	}
 	if h.selectedCount() != 0 || outcome.ProcessedEpisodes != 0 || outcome.UnprocessedEpisodes != 2 {
 		t.Fatalf("backend failure outcome mismatch: %+v selected=%d", outcome, h.selectedCount())

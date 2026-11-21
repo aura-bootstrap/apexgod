@@ -20,6 +20,7 @@ import (
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
+	"fengshen-slicer/engine/internal/shared/cpucount"
 	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
@@ -28,6 +29,7 @@ import (
 var ErrStreamingRouteInvalid = errors.New("HIGHLIGHT_STREAMING_ROUTE_INVALID")
 
 const (
+	maxStreamPreparationWorkers        = 4
 	maxStreamTranscriptionWorkers      = 4
 	streamTranscriptionVRAMReserveMB   = 2048
 	streamTranscriptionFirstWorkerVRAM = 6144
@@ -45,6 +47,14 @@ func streamTranscriptionWorkers(stat sysinfo.GPUStat) int {
 	}
 	workers := 1 + int((budget-streamTranscriptionFirstWorkerVRAM)/streamTranscriptionExtraWorkerVRAM)
 	return min(workers, maxStreamTranscriptionWorkers)
+}
+
+func streamPreparationWorkers(physicalCPUs int) int {
+	return min(maxStreamPreparationWorkers, max(1, physicalCPUs))
+}
+
+func streamPreparationCPUThreads(physicalCPUs, workers int) int {
+	return max(1, physicalCPUs/max(1, workers))
 }
 
 // StreamOutcome summarizes one streaming analysis run. Terminal catalog
@@ -214,6 +224,9 @@ func AnalyzeStreaming(
 		executionSHA256: executionSHA256, progress: progress,
 	}
 	total := len(episodes)
+	physicalCPUs := cpucount.Physical()
+	preparationWorkers := streamPreparationWorkers(physicalCPUs)
+	runner.preparationCPUThreads = streamPreparationCPUThreads(physicalCPUs, preparationWorkers)
 	preparedEpisodes := make(chan streamPreparedEpisode, 1)
 	states := make(chan *streamEpisodeState, 1)
 	var pipelineWait sync.WaitGroup
@@ -221,25 +234,28 @@ func AnalyzeStreaming(
 	go func() {
 		defer pipelineWait.Done()
 		defer close(preparedEpisodes)
-		for index, currentEpisode := range episodes {
-			basePercent := 0
-			if total > 0 {
-				basePercent = index * 90 / total
-			}
-			episodeDir := filepath.Join(task.Dir(), fmt.Sprintf("E%03d", currentEpisode.EpisodeNumber))
-			prepared := runner.prepareEpisode(currentEpisode, episodeDir, basePercent)
-			prepared.initialFrontier = index == 0
-			select {
-			case preparedEpisodes <- prepared:
-			case <-analysisCtx.Done():
-				return
-			case <-taskCtx.Done():
-				return
-			}
-			if prepared.result != nil && prepared.result.status == streamEpisodeFatal {
-				return
-			}
-		}
+		runStreamPreparationPool(analysisCtx, taskCtx, total, preparationWorkers,
+			func(ctx context.Context, index int) streamPreparedEpisode {
+				currentEpisode := episodes[index]
+				basePercent := 0
+				if total > 0 {
+					basePercent = index * 90 / total
+				}
+				episodeDir := filepath.Join(task.Dir(), fmt.Sprintf("E%03d", currentEpisode.EpisodeNumber))
+				prepared := runner.prepareEpisode(ctx, currentEpisode, episodeDir, basePercent)
+				prepared.initialFrontier = index == 0
+				return prepared
+			},
+			func(prepared streamPreparedEpisode) bool {
+				select {
+				case preparedEpisodes <- prepared:
+					return true
+				case <-analysisCtx.Done():
+					return false
+				case <-taskCtx.Done():
+					return false
+				}
+			})
 	}()
 	go func() {
 		defer pipelineWait.Done()
@@ -475,6 +491,97 @@ func validateStreamingRoute(options Options, dependencies Dependencies) error {
 	return nil
 }
 
+type streamIndexedPreparedEpisode struct {
+	index    int
+	prepared streamPreparedEpisode
+}
+
+// runStreamPreparationPool keeps at most workers episodes in flight and uses
+// the same fixed window as its reorder buffer. Workers may finish out of order,
+// but publish is called strictly by episode index. Returning joins every worker,
+// including when publication stops at a fatal result or either context ends.
+func runStreamPreparationPool(
+	analysisCtx context.Context,
+	taskCtx context.Context,
+	episodeCount int,
+	workers int,
+	prepare func(context.Context, int) streamPreparedEpisode,
+	publish func(streamPreparedEpisode) bool,
+) {
+	if episodeCount <= 0 {
+		return
+	}
+	workers = max(1, workers)
+	poolCtx, cancel := context.WithCancel(analysisCtx)
+	jobs := make(chan int)
+	results := make(chan streamIndexedPreparedEpisode, workers)
+	var workerWait sync.WaitGroup
+	workerWait.Add(workers)
+	for range workers {
+		go func() {
+			defer workerWait.Done()
+			for {
+				select {
+				case <-poolCtx.Done():
+					return
+				case <-taskCtx.Done():
+					return
+				case index := <-jobs:
+					prepared := prepare(poolCtx, index)
+					select {
+					case results <- streamIndexedPreparedEpisode{index: index, prepared: prepared}:
+					case <-poolCtx.Done():
+						return
+					case <-taskCtx.Done():
+						return
+					}
+				}
+			}
+		}()
+	}
+	defer func() {
+		cancel()
+		workerWait.Wait()
+	}()
+
+	nextDispatch := 0
+	nextPublish := 0
+	inFlight := 0
+	pending := make(map[int]streamPreparedEpisode, workers)
+	for nextPublish < episodeCount {
+		var dispatch chan int
+		if nextDispatch < episodeCount && inFlight < workers {
+			dispatch = jobs
+		}
+		select {
+		case dispatch <- nextDispatch:
+			nextDispatch++
+			inFlight++
+		case result := <-results:
+			inFlight--
+			pending[result.index] = result.prepared
+			for {
+				prepared, ok := pending[nextPublish]
+				if !ok {
+					break
+				}
+				if !publish(prepared) {
+					return
+				}
+				delete(pending, nextPublish)
+				nextPublish++
+				if prepared.result != nil && prepared.result.status == streamEpisodeFatal {
+					return
+				}
+			}
+		case <-poolCtx.Done():
+			return
+		case <-taskCtx.Done():
+			return
+		}
+	}
+}
+
 type streamEpisodeStatus int
 
 const (
@@ -525,18 +632,19 @@ type streamEpisodeState struct {
 }
 
 type streamEpisodeRunner struct {
-	taskCtx         context.Context
-	analysisCtx     context.Context
-	targetFlag      *atomic.Bool
-	options         Options
-	dependencies    Dependencies
-	preparer        audio.AudioPreparer
-	configurable    audio.ConfigurableAnalyzer
-	executionSHA256 string
-	progress        *progressTracker
+	taskCtx               context.Context
+	analysisCtx           context.Context
+	targetFlag            *atomic.Bool
+	options               Options
+	dependencies          Dependencies
+	preparer              audio.AudioPreparer
+	configurable          audio.ConfigurableAnalyzer
+	preparationCPUThreads int
+	executionSHA256       string
+	progress              *progressTracker
 }
 
-func (r *streamEpisodeRunner) prepareEpisode(currentEpisode domain.Episode, episodeDir string, basePercent int) streamPreparedEpisode {
+func (r *streamEpisodeRunner) prepareEpisode(ctx context.Context, currentEpisode domain.Episode, episodeDir string, basePercent int) streamPreparedEpisode {
 	preparedEpisode := streamPreparedEpisode{episode: currentEpisode, episodeDir: episodeDir, basePercent: basePercent}
 	fail := func(err error) streamPreparedEpisode {
 		preparedEpisode.result = &streamEpisodeResult{status: streamEpisodeFailed, err: err}
@@ -547,16 +655,17 @@ func (r *streamEpisodeRunner) prepareEpisode(currentEpisode domain.Episode, epis
 		preparedEpisode.result = &streamEpisodeResult{status: streamEpisodeFatal, err: err}
 		return preparedEpisode
 	}
-	duration, err := r.dependencies.Media.Duration(r.analysisCtx, currentEpisode.VideoPath)
+	duration, err := r.dependencies.Media.Duration(ctx, currentEpisode.VideoPath)
 	if err != nil || !domain.Finite(duration) || duration <= 0 {
 		if err == nil {
 			err = audio.ErrTimeline
 		}
 		return fail(audio.WrapPreparationError(episodeNumber, audio.FailureProbe, err))
 	}
-	prepared, err := r.preparer.Prepare(r.analysisCtx, audio.AudioPrepareRequest{
+	prepared, err := r.preparer.Prepare(ctx, audio.AudioPrepareRequest{
 		SourceVideoPath: currentEpisode.VideoPath, EpisodeNumber: episodeNumber,
 		TaskTempDir: filepath.Dir(episodeDir), MediaDurationSec: duration, Format: audio.AnalysisFormat(),
+		CPUThreads: r.preparationCPUThreads,
 	})
 	if err != nil {
 		return fail(audio.WrapPreparationError(episodeNumber, audio.ClassifyFailure(err), err))
@@ -564,7 +673,7 @@ func (r *streamEpisodeRunner) prepareEpisode(currentEpisode domain.Episode, epis
 	if err := prepared.Validate(); err != nil {
 		return fail(audio.WrapPreparationError(episodeNumber, audio.ClassifyFailure(err), err))
 	}
-	episodeAudio, err := r.configurable.AnalyzeWithOptions(r.analysisCtx, prepared, r.options.AudioAnalysis)
+	episodeAudio, err := r.configurable.AnalyzeWithOptions(ctx, prepared, r.options.AudioAnalysis)
 	if err != nil {
 		return fail(audio.WrapPreparationError(episodeNumber, audio.FailureAnalysis, err))
 	}

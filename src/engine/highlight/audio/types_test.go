@@ -4,7 +4,28 @@ import (
 	"errors"
 	"math"
 	"testing"
+
+	"fengshen-slicer/engine/internal/shared/cpucount"
 )
+
+func TestAudioPrepareRequestNormalizesCPUThreads(t *testing.T) {
+	valid := AudioPrepareRequest{SourceVideoPath: "E01.mp4", EpisodeNumber: 1, TaskTempDir: t.TempDir(), MediaDurationSec: 1}
+	normalized, err := valid.normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.CPUThreads != cpucount.Physical() {
+		t.Fatalf("default CPU threads = %d, want %d", normalized.CPUThreads, cpucount.Physical())
+	}
+	valid.CPUThreads = 3
+	normalized, err = valid.normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.CPUThreads != 3 {
+		t.Fatalf("explicit CPU threads = %d, want 3", normalized.CPUThreads)
+	}
+}
 
 func TestAudioPrepareRequestValidation(t *testing.T) {
 	valid := AudioPrepareRequest{SourceVideoPath: "E01.mp4", EpisodeNumber: 1, TaskTempDir: t.TempDir(), MediaDurationSec: 1}
@@ -20,6 +41,7 @@ func TestAudioPrepareRequestValidation(t *testing.T) {
 		{name: "negative duration", mutate: func(r *AudioPrepareRequest) { r.MediaDurationSec = -1 }, wantErr: true},
 		{name: "NaN duration", mutate: func(r *AudioPrepareRequest) { r.MediaDurationSec = math.NaN() }, wantErr: true},
 		{name: "infinite duration", mutate: func(r *AudioPrepareRequest) { r.MediaDurationSec = math.Inf(1) }, wantErr: true},
+		{name: "negative CPU threads", mutate: func(r *AudioPrepareRequest) { r.CPUThreads = -1 }, wantErr: true},
 		{name: "unexpected format", mutate: func(r *AudioPrepareRequest) { r.Format = PCMFormat{SampleRate: 48000, Channels: 2, BitsPerSample: 16} }, wantErr: true},
 	}
 	for _, test := range tests {

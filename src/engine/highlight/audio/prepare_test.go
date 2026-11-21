@@ -134,6 +134,33 @@ func TestFFmpegPreparerExtractsFixedAnalysisWAV(t *testing.T) {
 	}
 }
 
+func TestFFmpegPreparerUsesExplicitCPUThreads(t *testing.T) {
+	root := t.TempDir()
+	runner := &fakeAudioRunner{probeStdout: probeJSON(1, true)}
+	runner.onFFmpeg = func(_ context.Context, args []string) error {
+		return writeTestWAV(args[len(args)-1], make([]int16, AnalysisSampleRate))
+	}
+	preparer := NewFFmpegPreparer("ffmpeg-test", "ffprobe-test", runner)
+	_, err := preparer.Prepare(context.Background(), AudioPrepareRequest{
+		SourceVideoPath: "video.mp4", EpisodeNumber: 1, TaskTempDir: root, MediaDurationSec: 1, CPUThreads: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := runner.snapshotCalls()
+	if len(calls) != 2 {
+		t.Fatalf("runner calls = %d, want probe and extraction", len(calls))
+	}
+	want := []string{
+		"ffmpeg-test", "-hide_banner", "-loglevel", "error", "-threads", "3", "-i", "video.mp4",
+		"-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+		"-filter_threads", "3", "-f", "wav", "-y", AnalysisWAVPath(root, 1),
+	}
+	if !reflect.DeepEqual(calls[1].args, want) {
+		t.Fatalf("ffmpeg arguments:\n got %#v\nwant %#v", calls[1].args, want)
+	}
+}
+
 func TestFFmpegPreparerFailuresAreClassifiedAndCleaned(t *testing.T) {
 	commandFailure := errors.New("ffmpeg failed with sensitive stderr")
 	tests := []struct {
