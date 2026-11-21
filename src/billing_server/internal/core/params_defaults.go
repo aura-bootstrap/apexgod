@@ -50,13 +50,51 @@ func decodeParamsObject(raw json.RawMessage) (map[string]any, error) {
 	return m, nil
 }
 
+var legacyMasterParamKeys = []struct {
+	key   string
+	group string
+}{
+	{"shuffle_align_shot", "shot_alignment"},
+	{"scene_threshold", "shot_alignment"},
+	{"avoid_bad_frames", "bad_frame_avoidance"},
+	{"black_min_dur", "bad_frame_avoidance"},
+	{"black_pix_th", "bad_frame_avoidance"},
+	{"freeze_min_dur", "bad_frame_avoidance"},
+	{"seg_black_budget", "bad_frame_avoidance"},
+}
+
+var legacyAudioTimbreObjectKeys = []string{"dsp_coloring", "stem_separation", "voice_conversion"}
+
+// rejectLegacyParamsLayout 只拒绝已断代的确定路径,不扫描或限制其他动态字段。
+// 调用方须在任何版本适配前调用,避免旧结构被删除后静默放行。
+func rejectLegacyParamsLayout(payload map[string]any) error {
+	if master := objectAt(payload, "master"); master != nil {
+		for _, legacy := range legacyMasterParamKeys {
+			if _, present := master[legacy.key]; present {
+				return fmt.Errorf("旧结构 master.%s 已下线:请改用 master.%s.%s", legacy.key, legacy.group, legacy.key)
+			}
+		}
+	}
+	if timbre := objectAt(objectAt(payload, "dedup"), "audio_timbre"); timbre != nil {
+		for _, key := range legacyAudioTimbreObjectKeys {
+			if _, present := timbre[key]; present {
+				return fmt.Errorf("旧结构 dedup.audio_timbre.%s 已下线:请改用 dedup.%s", key, key)
+			}
+		}
+	}
+	return nil
+}
+
 // completeParamsPayload 保存补全:把 payload 中缺失或为 null 的配置项补上,
 // 保证入库 payload 键完整——下游客户端按域整取(MergeCore)时不因缺键拿到 Go 零值。
 // 填补顺序:显式提交的 > 当前已存 payload 的 > 内置默认值;已有值(含 false/0/""/[] 等
-// 显式值)一律不动,额外键(默认表中没有的)原样透传。
+// 显式值)一律不动,额外键(默认表中没有的)原样透传。断代旧结构不迁移、不双写。
 func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, error) {
 	cur, err := decodeParamsObject(payload)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectLegacyParamsLayout(cur); err != nil {
 		return nil, err
 	}
 	prev, err := decodeParamsObject(current)
@@ -72,6 +110,10 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	pruneLegacyModelFields(prev)
 	fillMissing(cur, prev)
 	fillMissing(cur, def)
+	// current 也可能仍是断代前快照;若旧键经补全进入结果,明确拒绝而非新旧并存。
+	if err := rejectLegacyParamsLayout(cur); err != nil {
+		return nil, err
+	}
 	if err := completeHighlightDomain(cur); err != nil {
 		return nil, err
 	}

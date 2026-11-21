@@ -264,7 +264,7 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 }
 
 // legacyModelSchemaPayload 冻结「模型中心唯一入口」断代删除前的在网 schema:
-// highlight.scoring 五字段与 dedup.audio_timbre.stem_separation.device 都还在。
+// highlight.scoring 五字段与 dedup.stem_separation.device 都还在。
 // 用字面量而不是当前结构体构造——锁定线的价值正是「服务端已不再认识这些键,旧客户端仍须
 // 原样拿到」,若跟着 DefaultHighlightConfig 走,删字段后本用例会连同守护对象一起消失。
 func legacyModelSchemaPayload(targetDuration float64) map[string]any {
@@ -282,18 +282,19 @@ func legacyModelSchemaPayload(targetDuration float64) map[string]any {
 			"export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60},
 		},
 	}
-	p["dedup"].(map[string]any)["audio_timbre"] = map[string]any{
+	dedup := p["dedup"].(map[string]any)
+	dedup["audio_timbre"] = map[string]any{
 		"enabled":  false,
 		"fallback": "dsp",
-		"dsp_coloring": map[string]any{
-			"eq_tilt_preset": "off", "chorus_probability": 0, "reverb_probability": 0,
-		},
-		"stem_separation": map[string]any{
-			"enabled": false, "model": "htdemucs", "device": "auto", "bgm_eq_tilt": "off",
-		},
-		"voice_conversion": map[string]any{
-			"enabled": false, "engine": "seed_vc", "voice_library_dir": "voices", "voice_pick": "random",
-		},
+	}
+	dedup["dsp_coloring"] = map[string]any{
+		"eq_tilt_preset": "off", "chorus_probability": 0, "reverb_probability": 0,
+	}
+	dedup["stem_separation"] = map[string]any{
+		"enabled": false, "model": "htdemucs", "device": "auto", "bgm_eq_tilt": "off",
+	}
+	dedup["voice_conversion"] = map[string]any{
+		"enabled": false, "engine": "seed_vc", "voice_library_dir": "voices", "voice_pick": "random",
 	}
 	return p
 }
@@ -303,8 +304,8 @@ func legacyModelSchemaPayload(targetDuration float64) map[string]any {
 func removedModelSchemaPayload(targetDuration float64) map[string]any {
 	p := legacyModelSchemaPayload(targetDuration)
 	delete(p["highlight"].(map[string]any), "scoring")
-	timbre := p["dedup"].(map[string]any)["audio_timbre"].(map[string]any)
-	delete(timbre["stem_separation"].(map[string]any), "device")
+	stem := p["dedup"].(map[string]any)["stem_separation"].(map[string]any)
+	delete(stem, "device")
 	return p
 }
 
@@ -331,25 +332,29 @@ func assertModelSchemaShape(t *testing.T, payload map[string]any, wantLegacy boo
 			t.Fatalf("保留面 highlight.%s 被牵连删除", field)
 		}
 	}
-	timbre, ok := payload["dedup"].(map[string]any)["audio_timbre"].(map[string]any)
+	dedup := payload["dedup"].(map[string]any)
+	timbre, ok := dedup["audio_timbre"].(map[string]any)
 	if !ok {
 		t.Fatalf("payload 缺 dedup.audio_timbre: %v", payload)
 	}
-	stem, ok := timbre["stem_separation"].(map[string]any)
+	if len(timbre) != 2 || timbre["enabled"] == nil || timbre["fallback"] == nil {
+		t.Fatalf("audio_timbre 应只保留 enabled/fallback: %v", timbre)
+	}
+	stem, ok := dedup["stem_separation"].(map[string]any)
 	if !ok {
-		t.Fatalf("payload 缺 stem_separation: %v", timbre)
+		t.Fatalf("payload 缺 dedup.stem_separation: %v", dedup)
 	}
 	if _, hasDevice := stem["device"]; hasDevice != wantLegacy {
-		t.Fatalf("stem_separation.device 存在性=%v,期望 %v", hasDevice, wantLegacy)
+		t.Fatalf("dedup.stem_separation.device 存在性=%v,期望 %v", hasDevice, wantLegacy)
 	}
 	for _, field := range []string{"enabled", "model"} {
 		if _, present := stem[field]; !present {
-			t.Fatalf("保留面 stem_separation.%s 被牵连删除", field)
+			t.Fatalf("保留面 dedup.stem_separation.%s 被牵连删除", field)
 		}
 	}
-	for _, field := range []string{"enabled", "fallback", "dsp_coloring", "voice_conversion"} {
-		if _, present := timbre[field]; !present {
-			t.Fatalf("保留面 audio_timbre.%s 被牵连删除", field)
+	for _, field := range []string{"dsp_coloring", "voice_conversion"} {
+		if _, present := dedup[field]; !present {
+			t.Fatalf("保留面 dedup.%s 被牵连删除", field)
 		}
 	}
 }

@@ -45,7 +45,7 @@ func centerRunSnapshot(t *testing.T) localhighlight.FrozenCenterExecution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, code := freezeCenterHighlight(public, policy, 60, caps, centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre))
+	snapshot, code := freezeCenterHighlight(public, policy, 60, caps, centerTimbreSelection(configfixture.FullConfig().Dedup))
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -460,7 +460,7 @@ func TestCenterRunCatalogCallerIdentity(t *testing.T) {
 	batchPublic.HighlightAnalysisCfg = localhighlight.LegacyAnalysisDefaults()
 	batchCaps.Capabilities[0].Component.ID = "whisper-batch"
 	batchCaps.Capabilities[0].Component.Protocol = domain.CenterWhisperBatchProtocol
-	batch, code := freezeCenterHighlight(batchPublic, batchPolicy, 60, batchCaps, centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre))
+	batch, code := freezeCenterHighlight(batchPublic, batchPolicy, 60, batchCaps, centerTimbreSelection(configfixture.FullConfig().Dedup))
 	if code != "" {
 		t.Fatal(code)
 	}
@@ -514,7 +514,7 @@ func TestCenterRunExportOverrideFreezeAndProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timbre := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre)
+	timbre := centerTimbreSelection(configfixture.FullConfig().Dedup)
 	base, code := freezeCenterHighlight(public, policy, 60, caps, timbre)
 	if code != "" {
 		t.Fatal(code)
@@ -583,8 +583,8 @@ func TestCenterRunRejectsChangedTimbreBeforeMediaAndSession(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
 	core := configfixture.FullCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = false
-	core.Dedup.AudioTimbre.StemSeparation.Enabled = false
-	core.Dedup.AudioTimbre.VoiceConversion.Enabled = false
+	core.Dedup.StemSeparation.Enabled = false
+	core.Dedup.VoiceConversion.Enabled = false
 	s := &server{}
 	err := s.runCenterHighlightTask(context.Background(), &store.Task{ID: 1}, config.DefaultLocal(), &centerTimbreVerifier{core: core}, nil, nil, nil, snapshot)
 	if err == nil || err.Error() != "center_timbre_configuration_changed" || !reflect.DeepEqual(*core, config.CoreProfile{}) {

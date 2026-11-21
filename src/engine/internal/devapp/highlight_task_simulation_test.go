@@ -252,8 +252,8 @@ func seedHighlightSimClipMode(t *testing.T, s *server, mode string, mutate func(
 		cfg = existing
 	}
 	cfg.Master.Cropping.Mode = mode
-	cfg.Master.ShuffleAlignShot = false
-	cfg.Master.AvoidBadFrames = false
+	cfg.Master.ShotAlignment.ShuffleAlignShot = false
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = false
 	cfg.Encoding.AutomaticEncoding.Enabled = false
 	cfg.Encoding.GPUColorPipeline.Enabled = false
 	cfg.Concurrency.AutomaticConcurrency.Enabled = false
@@ -322,7 +322,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 			return domain.CenterTimbreConfig{}, err
 		}
 		defer func() { *core = config.CoreProfile{} }()
-		return centerTimbreSelection(core.Dedup.AudioTimbre), nil
+		return centerTimbreSelection(core.Dedup), nil
 	}
 	shared, err := integration.New(fixture.center.URL)
 	if err != nil {
@@ -1013,7 +1013,10 @@ func TestHighlightSimGlobalAuthorizationFailures(t *testing.T) {
 	t.Run("timbre_selection_changed", func(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{})
 		task := fixture.createTask(t, "timbre-drift", "full", 1)
-		fixture.verifier.timbre = &config.AudioTimbreCfg{Enabled: true, StemSeparation: config.StemSeparationCfg{Enabled: true}}
+		fixture.verifier.timbre = &config.DedupCfg{
+			AudioTimbre:    config.AudioTimbreCfg{Enabled: true},
+			StemSeparation: config.StemSeparationCfg{Enabled: true},
+		}
 		err := fixture.runTask(t, task)
 		if err == nil || !strings.Contains(err.Error(), "center_timbre_configuration_changed") {
 			t.Fatalf("音色选择漂移未 fail-closed: %v", err)

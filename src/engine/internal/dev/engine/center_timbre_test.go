@@ -55,8 +55,8 @@ func ordinaryCenterFixture(t *testing.T) (*config.Config, *ffmpeg.Runner, string
 	// 容器元数据伪装要解析真实 MP4 box，假产物不是容器，改标签必然失败。
 	cfg.Dedup.ContainerMetadata.MetadataJitter = false
 	cfg.Dedup.ContainerDuration.DeclaredDurationSec = config.RangeF{}
-	cfg.Master.ShuffleAlignShot = false
-	cfg.Master.AvoidBadFrames = false
+	cfg.Master.ShotAlignment.ShuffleAlignShot = false
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = false
 	cfg.Overlay.TemplateFusion.Enabled = false
 	self, err := os.Executable()
 	if err != nil {
@@ -71,8 +71,8 @@ func TestCenterTimbreMissingModelsStopsBeforeLegacySidecar(t *testing.T) {
 		cfg := sourceTestConfig()
 		cfg.Dedup.AudioTimbre = configfixture.FullCoreProfile().Dedup.AudioTimbre
 		cfg.Dedup.AudioTimbre.Enabled = true
-		cfg.Dedup.AudioTimbre.StemSeparation.Enabled = !conversion
-		cfg.Dedup.AudioTimbre.VoiceConversion.Enabled = conversion
+		cfg.Dedup.StemSeparation.Enabled = !conversion
+		cfg.Dedup.VoiceConversion.Enabled = conversion
 		ops := newFakeSourceOps()
 		_, stage, err := prepareSourceVersion(context.Background(), cfg, nil, t.TempDir(), SourceVersion{Seq: 1, Path: "raw.mp4"}, SourceOptions{RequireCenterModels: true}, ops.sourceVersionOperations, make(chan Event, 128))
 		if err == nil || stage != SourceStagePrepare || !strings.Contains(err.Error(), "models") {
@@ -102,7 +102,7 @@ func TestCenterTimbreCancellationStopsBeforeModelCalls(t *testing.T) {
 	cfg := sourceTestConfig()
 	cfg.Dedup.AudioTimbre = configfixture.FullCoreProfile().Dedup.AudioTimbre
 	cfg.Dedup.AudioTimbre.Enabled = true
-	cfg.Dedup.AudioTimbre.StemSeparation.Enabled = true
+	cfg.Dedup.StemSeparation.Enabled = true
 	models := &centerTimbreSpy{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -143,8 +143,8 @@ func TestOrdinaryCenterMissingModels(t *testing.T) {
 	for _, conversion := range []bool{false, true} {
 		cfg, r, dir := ordinaryCenterFixture(t)
 		cfg.Dedup.AudioTimbre.Enabled = true
-		cfg.Dedup.AudioTimbre.StemSeparation.Enabled = !conversion
-		cfg.Dedup.AudioTimbre.VoiceConversion.Enabled = conversion
+		cfg.Dedup.StemSeparation.Enabled = !conversion
+		cfg.Dedup.VoiceConversion.Enabled = conversion
 		events := make(chan Event, 256)
 		err := RunWithOptions(context.Background(), cfg, r, dir, "1", nil, nil, events, RunOptions{})
 		if err == nil || !strings.Contains(err.Error(), "models") {
@@ -163,7 +163,7 @@ func TestOrdinaryCenterModelErrorNeverFallsBack(t *testing.T) {
 	for _, fallback := range []string{"original", "dsp"} {
 		cfg, r, dir := ordinaryCenterFixture(t)
 		cfg.Dedup.AudioTimbre.Enabled = true
-		cfg.Dedup.AudioTimbre.StemSeparation.Enabled = true
+		cfg.Dedup.StemSeparation.Enabled = true
 		cfg.Dedup.AudioTimbre.Fallback = fallback
 		master, err := os.ReadFile(cfg.MasterFile)
 		if err != nil {
@@ -212,11 +212,11 @@ func (m *ordinaryOKModels) Convert(_ context.Context, _, _, out string) error {
 func TestOrdinaryCenterMasterConsumesModels(t *testing.T) {
 	cfg, r, dir := ordinaryCenterFixture(t)
 	cfg.Dedup.AudioTimbre.Enabled = true
-	cfg.Dedup.AudioTimbre.StemSeparation.Enabled = true
-	cfg.Dedup.AudioTimbre.VoiceConversion.Enabled = true
-	cfg.Dedup.AudioTimbre.VoiceConversion.VoiceLibraryDir = ordinaryVoiceLib(t)
-	cfg.Dedup.AudioTimbre.VoiceConversion.VoicePick = "fixed"
-	cfg.Dedup.AudioTimbre.VoiceConversion.FixedVoice = "va"
+	cfg.Dedup.StemSeparation.Enabled = true
+	cfg.Dedup.VoiceConversion.Enabled = true
+	cfg.Dedup.VoiceConversion.VoiceLibraryDir = ordinaryVoiceLib(t)
+	cfg.Dedup.VoiceConversion.VoicePick = "fixed"
+	cfg.Dedup.VoiceConversion.FixedVoice = "va"
 	cfg.VersionsPerProcess = 1
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
 	cfg.OutDir = filepath.Join(dir, "output")

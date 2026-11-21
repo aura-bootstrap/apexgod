@@ -99,7 +99,7 @@ func TestPutParamsCompletesToFullSchema(t *testing.T) {
 	if v := paramsAt(t, doc, "dedup", "soft_glow", "probability"); v != 0.5 {
 		t.Errorf("缺项应补默认值,得 %#v", v)
 	}
-	if v := paramsAt(t, doc, "master", "avoid_bad_frames"); v != true {
+	if v := paramsAt(t, doc, "master", "bad_frame_avoidance", "avoid_bad_frames"); v != true {
 		t.Errorf("缺项应补 R15.13 档默认值,得 %#v", v)
 	}
 	paramsAssertCoversDefaults(t, doc)

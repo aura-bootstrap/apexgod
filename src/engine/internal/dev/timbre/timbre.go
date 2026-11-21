@@ -34,7 +34,7 @@ type Models interface {
 // ProcessWithModels 对 masterPath 执行音色处理,返回替换后的母带路径。
 // 失败一律返回 error 且母带保持原路径原字节,调用方据此中止任务。
 // audioBitrate 为封装回母带时的 AAC 码率(取 spec.output_spec.audio_bitrate)。
-func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTimbreCfg, masterPath, workDir, audioBitrate string, logf func(string, ...any), models Models) (string, Report, error) {
+func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.DedupCfg, masterPath, workDir, audioBitrate string, logf func(string, ...any), models Models) (string, Report, error) {
 	rep := Report{}
 	fail := func(stage string, ferr error) (string, Report, error) {
 		rep.Stage = stage
@@ -43,7 +43,7 @@ func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTi
 		}
 		return masterPath, rep, fmt.Errorf("音色处理 stage=%s: %w", stage, ferr)
 	}
-	if !cfg.Enabled {
+	if !cfg.AudioTimbre.Enabled {
 		return masterPath, rep, nil
 	}
 	rep.Layers = append(rep.Layers, "dsp")
@@ -88,7 +88,7 @@ func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.AudioTi
 	}
 
 	// 3. AI 语音转换
-	if cfg.Enabled && cfg.VoiceConversion.Enabled {
+	if cfg.VoiceConversion.Enabled {
 		lib, err := loadLibraryCached(resolveVoiceDir(exeDir, cfg.VoiceConversion.VoiceLibraryDir))
 		if err != nil {
 			return fail("voices", err)

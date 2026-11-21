@@ -199,7 +199,7 @@ func TestStandardCenterRunConfigurationGateAndZeroize(t *testing.T) {
 	snapshot := config.FrozenCenterTimbre{Schema: 1, Bindings: []config.CenterExecutionBinding{}}
 	core := config.DefaultCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = true
-	core.Dedup.AudioTimbre.StemSeparation.Enabled = true
+	core.Dedup.StemSeparation.Enabled = true
 	cfg := config.DefaultLocal()
 	verifier := &prefetchedVerifier{delegate: &centerTimbreVerifier{core: core}, core: core, version: 1}
 	s := &server{}

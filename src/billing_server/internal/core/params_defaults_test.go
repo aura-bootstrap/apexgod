@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,70 @@ func defsNum(t *testing.T, got any, want string) {
 	t.Helper()
 	if n, ok := got.(json.Number); !ok || n.String() != want {
 		t.Errorf("数值应为 %s,得 %#v", want, got)
+	}
+}
+
+type legacyParamsLayoutCase struct {
+	name    string
+	oldPath string
+	newPath string
+	payload map[string]any
+}
+
+func legacyParamsLayoutCases() []legacyParamsLayoutCase {
+	cases := make([]legacyParamsLayoutCase, 0, 10)
+	for _, item := range []struct {
+		key   string
+		group string
+	}{
+		{"shuffle_align_shot", "shot_alignment"},
+		{"scene_threshold", "shot_alignment"},
+		{"avoid_bad_frames", "bad_frame_avoidance"},
+		{"black_min_dur", "bad_frame_avoidance"},
+		{"black_pix_th", "bad_frame_avoidance"},
+		{"freeze_min_dur", "bad_frame_avoidance"},
+		{"seg_black_budget", "bad_frame_avoidance"},
+	} {
+		cases = append(cases, legacyParamsLayoutCase{
+			name:    "master_" + item.key,
+			oldPath: "master." + item.key,
+			newPath: "master." + item.group + "." + item.key,
+			payload: map[string]any{"master": map[string]any{item.key: true}},
+		})
+	}
+	for _, key := range []string{"dsp_coloring", "stem_separation", "voice_conversion"} {
+		cases = append(cases, legacyParamsLayoutCase{
+			name:    "audio_timbre_" + key,
+			oldPath: "dedup.audio_timbre." + key,
+			newPath: "dedup." + key,
+			payload: map[string]any{"dedup": map[string]any{"audio_timbre": map[string]any{key: map[string]any{}}}},
+		})
+	}
+	return cases
+}
+
+func TestCompleteParamsPayloadRejectsLegacyLayout(t *testing.T) {
+	for _, tc := range legacyParamsLayoutCases() {
+		t.Run(tc.name+"_explicit", func(t *testing.T) {
+			raw, err := json.Marshal(tc.payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = completeParamsPayload(raw, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.oldPath) || !strings.Contains(err.Error(), tc.newPath) {
+				t.Fatalf("显式旧结构应拒绝并提示新路径 %s: %v", tc.newPath, err)
+			}
+		})
+		t.Run(tc.name+"_current", func(t *testing.T) {
+			raw, err := json.Marshal(tc.payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = completeParamsPayload(json.RawMessage(`{}`), raw)
+			if err == nil || !strings.Contains(err.Error(), tc.oldPath) {
+				t.Fatalf("旧 current 不得补全新旧双结构: %v", err)
+			}
+		})
 	}
 }
 
@@ -182,7 +247,7 @@ func TestCompleteParamsPayloadFalsyAndNull(t *testing.T) {
 		t.Errorf("显式空串应保留,得 %#v", v)
 	}
 	// 通用默认表中的 null 视为未填并补默认值。
-	nulled := json.RawMessage(`{"dedup": {"soft_glow": null}, "master": {"avoid_bad_frames": null}}`)
+	nulled := json.RawMessage(`{"dedup": {"soft_glow": null}, "master": {"bad_frame_avoidance": {"avoid_bad_frames": null}}}`)
 	out, err = completeParamsPayload(nulled, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +256,7 @@ func TestCompleteParamsPayloadFalsyAndNull(t *testing.T) {
 	if v, _ := defsAt(got, "dedup", "soft_glow", "probability"); v != json.Number("0.5") {
 		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
 	}
-	if v, _ := defsAt(got, "master", "avoid_bad_frames"); v != true {
+	if v, _ := defsAt(got, "master", "bad_frame_avoidance", "avoid_bad_frames"); v != true {
 		t.Errorf("null 应视为缺项补默认值,得 %#v", v)
 	}
 }
@@ -238,7 +303,7 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
 	// 257 → 251:模型中心唯一入口断代删除 highlight.scoring 五字段与
-	// dedup.audio_timbre.stem_separation.device 共六条叶路径。
+	// dedup.stem_separation.device 共六条叶路径;后续三级同构仅移动路径,叶数不变。
 	// 285 → 251:generation/V3 下线,generation 域 34 条叶路径退出默认表。
 	if len(leaves) != 251 {
 		t.Errorf("默认值表叶路径应 251 条(range 计 min/max 两条),得 %d", len(leaves))
@@ -248,8 +313,8 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 		path []string
 		want any
 	}{
-		{[]string{"master", "avoid_bad_frames"}, true},
-		{[]string{"master", "shuffle_align_shot"}, true},
+		{[]string{"master", "bad_frame_avoidance", "avoid_bad_frames"}, true},
+		{[]string{"master", "shot_alignment", "shuffle_align_shot"}, true},
 		{[]string{"dedup", "container_metadata", "metadata_jitter"}, true},
 		{[]string{"encoding", "gpu_color_pipeline", "enabled"}, true},
 		{[]string{"encoding", "automatic_encoding", "enabled"}, true},

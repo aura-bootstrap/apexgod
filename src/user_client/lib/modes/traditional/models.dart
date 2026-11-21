@@ -178,10 +178,13 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
     return true;
   }
   const badFrameKeys = {
-    'master.black_min_dur', 'master.black_pix_th',
-    'master.freeze_min_dur', 'master.seg_black_budget',
+    'master.bad_frame_avoidance.black_min_dur',
+    'master.bad_frame_avoidance.black_pix_th',
+    'master.bad_frame_avoidance.freeze_min_dur',
+    'master.bad_frame_avoidance.seg_black_budget',
   };
-  if (badFrameKeys.contains(key) && getPath(cfg, 'master.avoid_bad_frames') != true) {
+  if (badFrameKeys.contains(key) &&
+      getPath(cfg, 'master.bad_frame_avoidance.avoid_bad_frames') != true) {
     return true;
   }
   if (key.startsWith('concurrency.') &&

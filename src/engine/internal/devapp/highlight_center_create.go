@@ -23,8 +23,8 @@ import (
 type centerCapabilitiesReader func(context.Context) (integration.RuntimeCapabilities, error)
 type centerTimbreReader func(context.Context, json.RawMessage) (domain.CenterTimbreConfig, error)
 
-func centerTimbreSelection(cfg config.AudioTimbreCfg) domain.CenterTimbreConfig {
-	return domain.CenterTimbreConfig{Separate: cfg.NeedsSeparation(), Convert: cfg.Enabled && cfg.VoiceConversion.Enabled}
+func centerTimbreSelection(cfg config.DedupCfg) domain.CenterTimbreConfig {
+	return domain.CenterTimbreConfig{Separate: cfg.NeedsSeparation(), Convert: cfg.AudioTimbre.Enabled && cfg.VoiceConversion.Enabled}
 }
 
 // readCenterTimbre 与用户版同语义,只是参数来源换成本地参数库(用户版经
@@ -45,7 +45,7 @@ func (s *server) readCenterTimbre(ctx context.Context, info json.RawMessage) (do
 		return domain.CenterTimbreConfig{}, err
 	}
 	defer func() { *core = config.CoreProfile{} }()
-	return centerTimbreSelection(core.Dedup.AudioTimbre), nil
+	return centerTimbreSelection(core.Dedup), nil
 }
 
 // resolveCenterExportPolicy 就地签发导出策略:开发版没有远端策略签发方,

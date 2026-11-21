@@ -20,9 +20,9 @@ func TestGenParamsAudioTimbreColoring(t *testing.T) {
 	offCfg := config.Default()
 	onCfg := config.Default()
 	onCfg.Dedup.AudioTimbre.Enabled = true
-	onCfg.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1
-	onCfg.Dedup.AudioTimbre.DSPColoring.ChorusProbability = 1
-	onCfg.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "warm"
+	onCfg.Dedup.DSPColoring.ReverbProbability = 1
+	onCfg.Dedup.DSPColoring.ChorusProbability = 1
+	onCfg.Dedup.DSPColoring.EQTiltPreset = "warm"
 
 	off := GenParams(rand.New(rand.NewSource(42)), offCfg, 981.4, nil, nil, nil)
 	if off.ReverbDelay != 0 || off.ReverbDecay != 0 || off.Chorus || off.EQTilt != "" {
@@ -1416,8 +1416,8 @@ func TestGenParamsShotAlign(t *testing.T) {
 		cfg.Master.Cropping.Mode = "shuffle"
 		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
 		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-		cfg.Master.ShuffleAlignShot = align
-		cfg.Master.SceneThreshold = 0.3
+		cfg.Master.ShotAlignment.ShuffleAlignShot = align
+		cfg.Master.ShotAlignment.SceneThreshold = 0.3
 		return cfg
 	}
 	// 每 10s 一个镜头边界:avg=50 → segMin=35/segMax=65,吸附后 40/50/60s 合法,70s 回退
@@ -1487,7 +1487,7 @@ func TestGenParamsShotAlignFullRevert(t *testing.T) {
 	mk := func(align bool) *config.Config {
 		cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 		cfg.Master.Cropping.Mode = "shuffle"
-		cfg.Master.ShuffleAlignShot = align
+		cfg.Master.ShotAlignment.ShuffleAlignShot = align
 		return cfg
 	}
 	// 所有边界都在母带时长之外 → 每段必回退
@@ -1514,7 +1514,7 @@ func TestGenSegmentsWindowAttainment(t *testing.T) {
 	cfg.Master.Cropping.Mode = "shuffle"
 	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 11, Max: 11}
 	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 300, Max: 330}
-	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
 	// 类生产的不规则镜头边界(2~9s 间距)铺满母带
 	brng := rand.New(rand.NewSource(99))
 	var shots []ShotBoundary
@@ -1538,7 +1538,7 @@ func TestStoreReserveShotAlign(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.MergeCore(config.Default(), config.DefaultCoreProfile())
 	cfg.Master.Cropping.Mode = "shuffle"
-	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
 	s, err := OpenStore(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -1576,7 +1576,7 @@ func TestGenParamsAvoidBadFrames(t *testing.T) {
 		cfg.Master.Cropping.Mode = "shuffle"
 		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 4, Max: 4}
 		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-		cfg.Master.AvoidBadFrames = avoid
+		cfg.Master.BadFrameAvoidance.AvoidBadFrames = avoid
 		return cfg
 	}
 	bads := []BadInterval{{Start: 400, End: 600, Kind: "black", Dur: 200}}
@@ -1634,7 +1634,7 @@ func TestGenParamsAvoidBadFramesFallback(t *testing.T) {
 	cfg.Master.Cropping.Mode = "shuffle"
 	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 60, Max: 60}
-	cfg.Master.AvoidBadFrames = true
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = true
 	bads := []BadInterval{{Start: 0, End: 200, Kind: "black", Dur: 200}} // 整母带皆黑
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
@@ -1772,7 +1772,7 @@ func TestStoreReserveWithScanIsolatesSources(t *testing.T) {
 	cfg.Master.Cropping.Mode = "shuffle"
 	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 12, Max: 12}
 	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 200, Max: 200}
-	cfg.Master.ShuffleAlignShot = true
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
 	s, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -55,13 +55,13 @@ func TestDefaultAndLocalProjection(t *testing.T) {
 
 func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
 	cfg := Default()
-	at := cfg.Dedup.AudioTimbre
-	if at.Enabled || at.Fallback != "dsp" || at.DSPColoring.ReverbProbability != 0 ||
-		at.DSPColoring.EQTiltPreset != "off" || at.StemSeparation.Enabled ||
-		at.StemSeparation.Model != "htdemucs" ||
-		at.VoiceConversion.Enabled || at.VoiceConversion.Engine != "seed_vc" ||
-		at.VoiceConversion.VoicePick != "random" {
-		t.Fatalf("audio_timbre 默认值应全层关闭: %+v", at)
+	dc := cfg.Dedup
+	if dc.AudioTimbre.Enabled || dc.AudioTimbre.Fallback != "dsp" || dc.DSPColoring.ReverbProbability != 0 ||
+		dc.DSPColoring.EQTiltPreset != "off" || dc.StemSeparation.Enabled ||
+		dc.StemSeparation.Model != "htdemucs" ||
+		dc.VoiceConversion.Enabled || dc.VoiceConversion.Engine != "seed_vc" ||
+		dc.VoiceConversion.VoicePick != "random" {
+		t.Fatalf("音色默认值应全层关闭: %+v", dc)
 	}
 	if errs := cfg.Validate(); len(errs) != 0 {
 		t.Fatalf("默认 audio_timbre 不应产生校验错误: %+v", errs)
@@ -72,20 +72,20 @@ func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
 		bad   func(*Config)
 	}{
 		{"dedup.audio_timbre.fallback", func(c *Config) { c.Dedup.AudioTimbre.Fallback = "mute" }},
-		{"dedup.audio_timbre.dsp_coloring.reverb_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1.01 }},
-		{"dedup.audio_timbre.dsp_coloring.reverb_delay_ms", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS = RangeF{5, 600} }},
-		{"dedup.audio_timbre.dsp_coloring.reverb_decay", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDecay = RangeF{0.01, 1} }},
-		{"dedup.audio_timbre.dsp_coloring.chorus_probability", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.ChorusProbability = -0.01 }},
-		{"dedup.audio_timbre.dsp_coloring.eq_tilt_preset", func(c *Config) { c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "metallic" }},
-		{"dedup.audio_timbre.stem_separation.model", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.Model = "mdx" }},
-		{"dedup.audio_timbre.stem_separation.vocal_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.VocalGain = RangeF{0.1, 3} }},
-		{"dedup.audio_timbre.stem_separation.bgm_gain", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmGain = RangeF{2, 1} }},
-		{"dedup.audio_timbre.stem_separation.bgm_eq_tilt", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt = "radio" }},
-		{"dedup.audio_timbre.stem_separation.bgm_tempo_pct", func(c *Config) { c.Dedup.AudioTimbre.StemSeparation.BgmTempoPct = 15 }},
-		{"dedup.audio_timbre.voice_conversion.engine", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.Engine = "rvc" }},
-		{"dedup.audio_timbre.voice_conversion.voice_pick", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "weighted" }},
-		{"dedup.audio_timbre.voice_conversion.fixed_voice", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "fixed" }},
-		{"dedup.audio_timbre.voice_conversion.pitch_shift_semitones", func(c *Config) { c.Dedup.AudioTimbre.VoiceConversion.PitchShiftSemitones = 7 }},
+		{"dedup.dsp_coloring.reverb_probability", func(c *Config) { c.Dedup.DSPColoring.ReverbProbability = 1.01 }},
+		{"dedup.dsp_coloring.reverb_delay_ms", func(c *Config) { c.Dedup.DSPColoring.ReverbDelayMS = RangeF{5, 600} }},
+		{"dedup.dsp_coloring.reverb_decay", func(c *Config) { c.Dedup.DSPColoring.ReverbDecay = RangeF{0.01, 1} }},
+		{"dedup.dsp_coloring.chorus_probability", func(c *Config) { c.Dedup.DSPColoring.ChorusProbability = -0.01 }},
+		{"dedup.dsp_coloring.eq_tilt_preset", func(c *Config) { c.Dedup.DSPColoring.EQTiltPreset = "metallic" }},
+		{"dedup.stem_separation.model", func(c *Config) { c.Dedup.StemSeparation.Model = "mdx" }},
+		{"dedup.stem_separation.vocal_gain", func(c *Config) { c.Dedup.StemSeparation.VocalGain = RangeF{0.1, 3} }},
+		{"dedup.stem_separation.bgm_gain", func(c *Config) { c.Dedup.StemSeparation.BgmGain = RangeF{2, 1} }},
+		{"dedup.stem_separation.bgm_eq_tilt", func(c *Config) { c.Dedup.StemSeparation.BgmEqTilt = "radio" }},
+		{"dedup.stem_separation.bgm_tempo_pct", func(c *Config) { c.Dedup.StemSeparation.BgmTempoPct = 15 }},
+		{"dedup.voice_conversion.engine", func(c *Config) { c.Dedup.VoiceConversion.Engine = "rvc" }},
+		{"dedup.voice_conversion.voice_pick", func(c *Config) { c.Dedup.VoiceConversion.VoicePick = "weighted" }},
+		{"dedup.voice_conversion.fixed_voice", func(c *Config) { c.Dedup.VoiceConversion.VoicePick = "fixed" }},
+		{"dedup.voice_conversion.pitch_shift_semitones", func(c *Config) { c.Dedup.VoiceConversion.PitchShiftSemitones = 7 }},
 	}
 	for _, tt := range cases {
 		c := Default()
@@ -95,21 +95,21 @@ func TestAudioTimbreDefaultsValidationAndLinkage(t *testing.T) {
 		}
 	}
 
-	at = Default().Dedup.AudioTimbre
-	if at.NeedsSeparation() {
+	dc = Default().Dedup
+	if dc.NeedsSeparation() {
 		t.Fatal("总开关关闭时不得要求分离")
 	}
-	at.Enabled = true
-	if at.NeedsSeparation() {
+	dc.AudioTimbre.Enabled = true
+	if dc.NeedsSeparation() {
 		t.Fatal("仅总开关开启而两层皆关时不得要求分离")
 	}
-	at.VoiceConversion.Enabled = true
-	if !at.NeedsSeparation() {
+	dc.VoiceConversion.Enabled = true
+	if !dc.NeedsSeparation() {
 		t.Fatal("VC 开启须联动要求分离(AC4.5)")
 	}
-	at.VoiceConversion.Enabled = false
-	at.StemSeparation.Enabled = true
-	if !at.NeedsSeparation() {
+	dc.VoiceConversion.Enabled = false
+	dc.StemSeparation.Enabled = true
+	if !dc.NeedsSeparation() {
 		t.Fatal("分离层开启须要求分离")
 	}
 }
@@ -185,12 +185,12 @@ func TestValidateForHighlightSkipsMasterEditingDomain(t *testing.T) {
 	cfg.Master.Cropping.MicroSegmentCount = RangeF{Min: 0, Max: 5}
 	cfg.Master.Assembly.TargetDurationSec = 0.5
 	cfg.Master.Transition = TransitionCfg{Probability: 2, Kind: "invalid", Frames: RangeF{Min: 5, Max: 1}}
-	cfg.Master.SceneThreshold = 2
-	cfg.Master.AvoidBadFrames = true
-	cfg.Master.BlackMinDur = 0
-	cfg.Master.BlackPixTh = 1
-	cfg.Master.FreezeMinDur = 0
-	cfg.Master.SegBlackBudget = 31
+	cfg.Master.ShotAlignment.SceneThreshold = 2
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = true
+	cfg.Master.BadFrameAvoidance.BlackMinDur = 0
+	cfg.Master.BadFrameAvoidance.BlackPixTh = 1
+	cfg.Master.BadFrameAvoidance.FreezeMinDur = 0
+	cfg.Master.BadFrameAvoidance.SegBlackBudget = 31
 
 	if errs := cfg.ValidateForHighlight(); len(errs) != 0 {
 		t.Fatalf("高光不应校验已跳过的剪辑域: %+v", errs)

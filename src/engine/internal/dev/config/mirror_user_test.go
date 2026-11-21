@@ -244,13 +244,13 @@ func TestEditingFieldsLiveUnderMasterAcrossChannels(t *testing.T) {
 		"cropping.max_head_trim_sec",
 		"cropping.shuffle_segment_count",
 		"cropping.micro_segment_count",
-		"shuffle_align_shot",
-		"scene_threshold",
-		"avoid_bad_frames",
-		"black_min_dur",
-		"black_pix_th",
-		"freeze_min_dur",
-		"seg_black_budget",
+		"shot_alignment.shuffle_align_shot",
+		"shot_alignment.scene_threshold",
+		"bad_frame_avoidance.avoid_bad_frames",
+		"bad_frame_avoidance.black_min_dur",
+		"bad_frame_avoidance.black_pix_th",
+		"bad_frame_avoidance.freeze_min_dur",
+		"bad_frame_avoidance.seg_black_budget",
 		"bookends.intro_enabled",
 		"bookends.intro_path",
 		"bookends.outro_enabled",
@@ -441,7 +441,7 @@ func TestZeroizeCoreRetentionMirrorUser(t *testing.T) {
 		if !master.FieldByName("Assembly").IsZero() || !master.FieldByName("OverlapDetection").IsZero() {
 			t.Errorf("%s: 归零后 master 秘方组应为零值", c.name)
 		}
-		for _, f := range []string{"Transition", "ShuffleAlignShot", "SceneThreshold", "AvoidBadFrames", "BlackMinDur", "BlackPixTh", "FreezeMinDur", "SegBlackBudget"} {
+		for _, f := range []string{"Transition", "ShotAlignment", "BadFrameAvoidance"} {
 			if !master.FieldByName(f).IsZero() {
 				t.Errorf("%s: 归零后 master.%s 应为零值", c.name, f)
 			}

@@ -239,13 +239,13 @@ func TestCenterCreateTimbreAuthorizationFailsClosed(t *testing.T) {
 		t.Fatal("missing authorization admitted")
 	}
 	assertCenterNoWrites(t, s)
-	cfg := config.DefaultCoreProfile().Dedup.AudioTimbre
-	cfg.Enabled = false
+	cfg := config.DefaultCoreProfile().Dedup
+	cfg.AudioTimbre.Enabled = false
 	cfg.VoiceConversion.Enabled = true
 	if centerTimbreSelection(cfg) != (domain.CenterTimbreConfig{}) {
 		t.Fatal("disabled AI required bindings")
 	}
-	cfg.Enabled = true
+	cfg.AudioTimbre.Enabled = true
 	if centerTimbreSelection(cfg) != (domain.CenterTimbreConfig{Separate: true, Convert: true}) {
 		t.Fatal("conversion did not require separation")
 	}

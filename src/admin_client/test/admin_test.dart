@@ -494,7 +494,7 @@ void main() {
     expect(api.cardRequests, hasLength(2));
   });
 
-  test('配置 Schema 审计:154 字段/最多四级/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:154 字段/严格三级同构/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -511,7 +511,18 @@ void main() {
     final migrated = master.groups.skip(2).expand((group) => group.fields).toList();
     expect(migrated, hasLength(19));
     expect(migrated.every((field) => field.key.startsWith('master.')), isTrue);
-    expect(fields.every((field) => field.key.split('.').length <= 4), isTrue);
+    for (final page in configPages) {
+      for (final group in page.groups) {
+        expect(group.fields, isNotEmpty, reason: '${page.navId}/${group.title} 空栏目');
+        for (final field in group.fields) {
+          final parts = field.key.split('.');
+          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          expect(parts.first, page.navId, reason: '${field.key} 页面归属');
+        }
+        expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
+            hasLength(1), reason: '${page.navId}/${group.title} 必须同一栏目对象');
+      }
+    }
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
 

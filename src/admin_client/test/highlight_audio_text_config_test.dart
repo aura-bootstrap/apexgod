@@ -318,7 +318,7 @@ void main() {
       isFalse,
     );
     expect(
-      getPath(state.paramsV2.data, 'dedup.audio_timbre.stem_separation.device'),
+      getPath(state.paramsV2.data, 'dedup.stem_separation.device'),
       isNull,
     );
 
@@ -333,7 +333,7 @@ void main() {
     expect(getPath(payload, highlightSchemaPath), highlightAudioFeatureSchemaV1);
     expect((payload['highlight'] as Map).containsKey('scoring'), isFalse);
     expect(
-      getPath(payload, 'dedup.audio_timbre.stem_separation.device'),
+      getPath(payload, 'dedup.stem_separation.device'),
       isNull,
     );
     expect(state.paramsV2.version, 8);
@@ -563,7 +563,7 @@ void main() {
 
     // 分离设备改由中心绑定决定,显式提交同样拒绝。
     final withDevice = _copy(state.paramsV2.data);
-    setPath(withDevice, 'dedup.audio_timbre.stem_separation.device', 'cuda');
+    setPath(withDevice, 'dedup.stem_separation.device', 'cuda');
     await expectLater(
       api.putParams(withDevice, baseVersion: baseVersion),
       throwsA(isA<ApiException>()
@@ -659,7 +659,7 @@ class _FakeBilling {
     'master': {
       'marker': 'ordinary-master-unchanged',
       'nested': {'value': 7},
-      'avoid_bad_frames': true,
+      'bad_frame_avoidance': {'avoid_bad_frames': true},
     },
     'highlight': highlightDomainFixture(),
   };
@@ -696,10 +696,10 @@ class _FakeBilling {
       }
       final validation = _validateHighlight(payload['highlight']);
       if (validation != null) return _error(400, 'BAD_REQUEST', validation);
-      final stem = getPath(payload, 'dedup.audio_timbre.stem_separation');
+      final stem = getPath(payload, 'dedup.stem_separation');
       if (stem is Map && stem.containsKey('device')) {
         return _error(400, 'BAD_REQUEST',
-            'dedup.audio_timbre.stem_separation.device 已下线:分离设备由模型中心绑定决定');
+            'dedup.stem_separation.device 已下线:分离设备由模型中心绑定决定');
       }
       version++;
       current = _copy(payload);

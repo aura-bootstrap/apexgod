@@ -9,10 +9,10 @@ import (
 
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/shared/sysinfo"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/engine"
 	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
 	"fengshen-slicer/engine/internal/user/timbre"
 	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/modelclient/mediaclient"
@@ -160,7 +160,7 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	}
 	prepared := &prefetchedVerifier{delegate: vf, core: core, version: version}
 	defer prepared.zeroize(cfg)
-	if centerTimbreSelection(core.Dedup.AudioTimbre) != (domain.CenterTimbreConfig{Separate: snapshot.Separate, Convert: snapshot.Convert}) {
+	if centerTimbreSelection(core.Dedup) != (domain.CenterTimbreConfig{Separate: snapshot.Separate, Convert: snapshot.Convert}) {
 		return errors.New("center_timbre_configuration_changed")
 	}
 	journal, err := openCenterTimbreJournal(tk.WorkDir, fmt.Sprint(tk.ID), snapshot)

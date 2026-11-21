@@ -169,7 +169,7 @@ func TestHighlightDualModeCenterBindingGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		public.HighlightAnalysisCfg.Quality.ScoringSelectionDisabled = skipScoring
-		timbre := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre)
+		timbre := centerTimbreSelection(configfixture.FullConfig().Dedup)
 		if _, code := freezeCenterHighlight(public, policy, 60, caps, timbre); code != "" {
 			t.Fatalf("skip=%v 齐备绑定被拒: %s", skipScoring, code)
 		}

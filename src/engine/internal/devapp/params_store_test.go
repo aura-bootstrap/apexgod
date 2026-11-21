@@ -37,9 +37,15 @@ func paramsPayloadWithExtraClip(t *testing.T, targetSec float64) string {
 	}
 	master := object["master"].(map[string]any)
 	clip := map[string]any{}
-	for _, key := range []string{"cropping", "bookends", "transition", "shuffle_align_shot", "scene_threshold", "avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget"} {
+	for _, key := range []string{"cropping", "bookends", "transition"} {
 		clip[key] = master[key]
 		delete(master, key)
+	}
+	for _, group := range []string{"shot_alignment", "bad_frame_avoidance"} {
+		for key, value := range master[group].(map[string]any) {
+			clip[key] = value
+		}
+		delete(master, group)
 	}
 	object["clip"] = clip
 	raw, err := json.Marshal(object)

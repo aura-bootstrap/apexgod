@@ -31,8 +31,8 @@ func sourceTestConfig() *config.Config {
 	c.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
 	c.Master.Bookends = config.BookendsCfg{}
 	c.Master.Transition.Probability = 0
-	c.Master.ShuffleAlignShot = false
-	c.Master.AvoidBadFrames = false
+	c.Master.ShotAlignment.ShuffleAlignShot = false
+	c.Master.BadFrameAvoidance.AvoidBadFrames = false
 	c.Encoding.Encoder.Codec = "libx264"
 	c.Dedup.AudioTimbre = config.AudioTimbreCfg{}
 	c.Master.Cropping.WindowDurationSec.Min = 300

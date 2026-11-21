@@ -19,8 +19,8 @@ type highlightExportPolicyResolver func(context.Context, string, json.RawMessage
 type centerCapabilitiesReader func(context.Context) (integration.RuntimeCapabilities, error)
 type centerTimbreReader func(context.Context, json.RawMessage) (domain.CenterTimbreConfig, error)
 
-func centerTimbreSelection(cfg config.AudioTimbreCfg) domain.CenterTimbreConfig {
-	return domain.CenterTimbreConfig{Separate: cfg.NeedsSeparation(), Convert: cfg.Enabled && cfg.VoiceConversion.Enabled}
+func centerTimbreSelection(cfg config.DedupCfg) domain.CenterTimbreConfig {
+	return domain.CenterTimbreConfig{Separate: cfg.NeedsSeparation(), Convert: cfg.AudioTimbre.Enabled && cfg.VoiceConversion.Enabled}
 }
 
 func (s *server) readCenterTimbre(ctx context.Context, info json.RawMessage) (domain.CenterTimbreConfig, error) {
@@ -35,7 +35,7 @@ func (s *server) readCenterTimbre(ctx context.Context, info json.RawMessage) (do
 		return domain.CenterTimbreConfig{}, err
 	}
 	defer cardkey.Zeroize(core)
-	return centerTimbreSelection(core.Dedup.AudioTimbre), nil
+	return centerTimbreSelection(core.Dedup), nil
 }
 
 type taskCreateRequest struct {

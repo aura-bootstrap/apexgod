@@ -61,7 +61,7 @@ void main() {
     expect(highlight.overallPct, 0.75);
   });
 
-  test('字段定义覆盖:六个配置页 154 个字段,前段七组且并发/编码各带自动开关', () {
+  test('字段定义覆盖:六个配置页 154 个字段,严格三级同构且前段七组', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 154);
@@ -69,7 +69,18 @@ void main() {
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields.every((field) => field.key.split('.').length <= 4), isTrue);
+    for (final page in configPages) {
+      for (final group in page.groups) {
+        expect(group.fields, isNotEmpty, reason: '${page.navId}/${group.title} 空栏目');
+        for (final field in group.fields) {
+          final parts = field.key.split('.');
+          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          expect(parts.first, page.navId, reason: '${field.key} 页面归属');
+        }
+        expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
+            hasLength(1), reason: '${page.navId}/${group.title} 必须同一栏目对象');
+      }
+    }
     expect(fields.any((field) => field.key.endsWith('.min')), isFalse);
     expect(fields.any((field) => field.key.endsWith('.max')), isFalse);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
@@ -91,13 +102,13 @@ void main() {
       'master.cropping.max_head_trim_sec',
       'master.cropping.shuffle_segment_count',
       'master.cropping.micro_segment_count',
-      'master.shuffle_align_shot',
-      'master.scene_threshold',
-      'master.avoid_bad_frames',
-      'master.black_min_dur',
-      'master.black_pix_th',
-      'master.freeze_min_dur',
-      'master.seg_black_budget',
+      'master.shot_alignment.shuffle_align_shot',
+      'master.shot_alignment.scene_threshold',
+      'master.bad_frame_avoidance.avoid_bad_frames',
+      'master.bad_frame_avoidance.black_min_dur',
+      'master.bad_frame_avoidance.black_pix_th',
+      'master.bad_frame_avoidance.freeze_min_dur',
+      'master.bad_frame_avoidance.seg_black_budget',
       'master.bookends.intro_enabled',
       'master.bookends.intro_path',
       'master.bookends.outro_enabled',
@@ -187,8 +198,8 @@ void main() {
       'encoding.automatic_encoding.enabled',
       'encoding.encoder.codec',
       'encoding.encoder.preset',
-      'encoding.gpu_color_pipeline.enabled',
       'encoding.encoder.timeout_sec',
+      'encoding.gpu_color_pipeline.enabled',
     ]);
     final spec = configPages.singleWhere((p) => p.navId == 'spec');
     expect(spec.groups.expand((g) => g.fields).map((f) => f.key), [

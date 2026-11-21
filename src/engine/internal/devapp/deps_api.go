@@ -20,7 +20,6 @@ import (
 	"fengshen-slicer/engine/internal/dev/v3"
 )
 
-
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Mode string `json:"mode"`
@@ -112,8 +111,8 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 	// 音色开关在本地参数库(七域),不在 config.json 本地投影(loadConfig 秘方域恒清零);
 	// 取合成配置才反映当前真实开关,与 readCenterTimbre 的任务级判据同源。
 	if cfg, err := s.composedConfig(); err == nil && cfg != nil {
-		env.TimbreSeparationRequired = cfg.Dedup.AudioTimbre.NeedsSeparation()
-		env.TimbreConvertRequired = cfg.Dedup.AudioTimbre.Enabled && cfg.Dedup.AudioTimbre.VoiceConversion.Enabled
+		env.TimbreSeparationRequired = cfg.Dedup.NeedsSeparation()
+		env.TimbreConvertRequired = cfg.Dedup.AudioTimbre.Enabled && cfg.Dedup.VoiceConversion.Enabled
 	}
 	return env
 }

@@ -138,7 +138,7 @@ type Params struct {
 	StereoWidth float64   // extrastereo m 系数,0 或 ≈1=恒等
 	EqBands     []int     // 均衡频点 Hz,与 EqGains 等长对齐
 	EqGains     []float64 // 各频点增益 dB,|g|<0.5 视为零(全零=走既有 bass/treble 路径)
-	// 音色着色(audio_timbre.dsp_coloring 物化;零值=关闭,老 payload 天然兜底;全部时长中性)。
+	// 音色着色(dedup.dsp_coloring 物化;零值=关闭,老 payload 天然兜底;全部时长中性)。
 	ReverbDelay          float64 // aecho 延迟 ms,0=关闭
 	ReverbDecay          float64 // aecho 衰减 0~1
 	Chorus               bool    // 合唱着色
@@ -502,16 +502,17 @@ func GenParams(rng *rand.Rand, cfg *config.Config, masterDur float64, shots []Sh
 	}
 	// audio_timbre DSP 着色:追加在末尾不动既有抽参顺序;总开关关闭时零 rng 消耗,
 	// 关闭档与既有行为逐字一致;三件套均时长中性,不进 atempo 求解
-	if at := dc.AudioTimbre; at.Enabled {
-		if rng.Float64() < at.DSPColoring.ReverbProbability {
-			p.ReverbDelay = round(rf(rng, at.DSPColoring.ReverbDelayMS), 1)
-			p.ReverbDecay = round(rf(rng, at.DSPColoring.ReverbDecay), 2)
+	if dc.AudioTimbre.Enabled {
+		dsp := dc.DSPColoring
+		if rng.Float64() < dsp.ReverbProbability {
+			p.ReverbDelay = round(rf(rng, dsp.ReverbDelayMS), 1)
+			p.ReverbDecay = round(rf(rng, dsp.ReverbDecay), 2)
 		}
-		if rng.Float64() < at.DSPColoring.ChorusProbability {
+		if rng.Float64() < dsp.ChorusProbability {
 			p.Chorus = true
 		}
-		if at.DSPColoring.EQTiltPreset != "off" {
-			p.EQTilt = at.DSPColoring.EQTiltPreset
+		if dsp.EQTiltPreset != "off" {
+			p.EQTilt = dsp.EQTiltPreset
 		}
 	}
 	return p
@@ -599,9 +600,9 @@ func genSegments(rng *rand.Rand, c *config.Config, masterDur float64, shots []Sh
 	avg := target / float64(n)
 	segMin := math.Max(5, avg*0.7)
 	segMax := math.Max(segMin, avg*1.3)
-	align := c.Master.ShuffleAlignShot && len(shots) > 0
-	avoidBad := c.Master.AvoidBadFrames && len(BlackIntervals(bads)) > 0
-	budget := c.Master.SegBlackBudget
+	align := c.Master.ShotAlignment.ShuffleAlignShot && len(shots) > 0
+	avoidBad := c.Master.BadFrameAvoidance.AvoidBadFrames && len(BlackIntervals(bads)) > 0
+	budget := c.Master.BadFrameAvoidance.SegBlackBudget
 	segs := make([]Segment, 0, n)
 	remaining := target
 	for i := 0; i < n && remaining > 0; i++ {

@@ -205,7 +205,7 @@ func TestRangeFloat(t *testing.T) {
 
 func TestProcessDisabledPassthrough(t *testing.T) {
 	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
-	out, rep, err := ProcessWithModels(context.Background(), r, config.AudioTimbreCfg{Enabled: false}, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
+	out, rep, err := ProcessWithModels(context.Background(), r, config.DedupCfg{}, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
 	if err != nil || out != "m.mp4" || rep.Fallback != "" || len(rep.Layers) != 0 {
 		t.Fatalf("disabled want passthrough: %s %+v %v", out, rep, err)
 	}
@@ -213,7 +213,7 @@ func TestProcessDisabledPassthrough(t *testing.T) {
 
 // 中心唯一语义:抽取失败即中止任务,母带保持原路径,不再回落 dsp/original。
 func TestProcessExtractFailureIsFatal(t *testing.T) {
-	cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+	cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}}
 	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
 	out, rep, err := ProcessWithModels(context.Background(), r, cfg, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)
 	if err == nil {
@@ -229,7 +229,7 @@ func TestProcessExtractFailureIsFatal(t *testing.T) {
 
 // 需要分离/转换却没有中心模型时 fail-closed,绝不静默出片。
 func TestProcessMissingCenterModelsIsFatal(t *testing.T) {
-	cfg := config.AudioTimbreCfg{Enabled: true}
+	cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true}}
 	cfg.StemSeparation.Enabled = true
 	r := &ffmpeg.Runner{FFmpeg: "no-such-ffmpeg", FFprobe: "no-such-ffprobe"}
 	out, rep, err := ProcessWithModels(context.Background(), r, cfg, "m.mp4", t.TempDir(), "", func(string, ...any) {}, nil)

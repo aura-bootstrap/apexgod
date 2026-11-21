@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestMasterFieldsDecodeDirectly(t *testing.T) {
+func TestMasterFieldsDecodeFromNestedGroups(t *testing.T) {
 	want := MasterCfg{
 		Assembly:         MasterAssemblyCfg{TargetDurationSec: 901, MinimumOverlapSec: 2},
 		OverlapDetection: OverlapDetectionCfg{WindowSec: 121, SampleFPS: 3, HashSize: 9, MaxHammingDistance: 11},
@@ -18,14 +18,18 @@ func TestMasterFieldsDecodeDirectly(t *testing.T) {
 			Mode: "shuffle", WindowDurationSec: RangeF{Min: 12, Max: 34}, MaxHeadTrimSec: 1.25,
 			ShuffleSegmentCount: RangeF{Min: 2, Max: 4}, MicroSegmentCount: RangeF{Min: 1, Max: 3},
 		},
-		Transition:       TransitionCfg{Probability: 0.25, Kind: "fade", Frames: RangeF{Min: 2, Max: 8}},
-		ShuffleAlignShot: true,
-		SceneThreshold:   0.4,
-		AvoidBadFrames:   true,
-		BlackMinDur:      0.6,
-		BlackPixTh:       0.2,
-		FreezeMinDur:     1.5,
-		SegBlackBudget:   2.5,
+		Transition: TransitionCfg{Probability: 0.25, Kind: "fade", Frames: RangeF{Min: 2, Max: 8}},
+		ShotAlignment: ShotAlignmentCfg{
+			ShuffleAlignShot: true,
+			SceneThreshold:   0.4,
+		},
+		BadFrameAvoidance: BadFrameAvoidanceCfg{
+			AvoidBadFrames: true,
+			BlackMinDur:    0.6,
+			BlackPixTh:     0.2,
+			FreezeMinDur:   1.5,
+			SegBlackBudget: 2.5,
+		},
 	}
 	core := DefaultCoreProfile()
 	core.Master = want
@@ -34,14 +38,14 @@ func TestMasterFieldsDecodeDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := RequireFullSchema(raw); err != nil {
-		t.Fatalf("当前完整 Schema 应接受 master 直存字段: %v", err)
+		t.Fatalf("当前完整 Schema 应接受 master 嵌套分组: %v", err)
 	}
 	var got CoreProfile
 	if err := DecodeStrict(raw, &got); err != nil {
-		t.Fatalf("当前严格解码应直读 master: %v", err)
+		t.Fatalf("当前严格解码应读取 master 嵌套分组: %v", err)
 	}
 	if !reflect.DeepEqual(got.Master, want) {
-		t.Fatalf("master 直读往返不一致:\nwant=%+v\ngot=%+v", want, got.Master)
+		t.Fatalf("master 嵌套分组往返不一致:\nwant=%+v\ngot=%+v", want, got.Master)
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
@@ -86,6 +90,35 @@ func TestStrictDecodersRejectExtraClipWithoutMigration(t *testing.T) {
 	}
 	if _, err := DecodeLocal(withExtraClip(t, localRaw)); err == nil {
 		t.Fatal("本地投影必须拒绝 clip，不得把旧值迁入 master")
+	}
+}
+
+func TestStrictDecodersRejectFlatMasterWithoutMigration(t *testing.T) {
+	raw, err := json.Marshal(DefaultCoreProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]any
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	master := object["master"].(map[string]any)
+	for _, group := range []string{"shot_alignment", "bad_frame_avoidance"} {
+		for key, value := range master[group].(map[string]any) {
+			master[key] = value
+		}
+		delete(master, group)
+	}
+	flat, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RequireFullSchema(flat); err == nil {
+		t.Fatal("完整 Schema 必须拒绝旧 master 平铺字段")
+	}
+	var core CoreProfile
+	if err := DecodeStrict(flat, &core); err == nil {
+		t.Fatal("严格参数包解码必须拒绝旧 master 平铺字段")
 	}
 }
 

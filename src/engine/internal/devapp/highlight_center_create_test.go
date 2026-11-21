@@ -263,7 +263,7 @@ func TestCenterExportPolicyZeroRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local timbre read: %v", err)
 	}
-	if want := centerTimbreSelection(configfixture.FullConfig().Dedup.AudioTimbre); timbre != want {
+	if want := centerTimbreSelection(configfixture.FullConfig().Dedup); timbre != want {
 		t.Fatalf("音色选择须与本地参数库一致: got %+v want %+v", timbre, want)
 	}
 	if hits.Load() != 0 {
@@ -457,13 +457,13 @@ func TestCenterCreateTimbreAuthorizationFailsClosed(t *testing.T) {
 		t.Fatalf("missing authorization admitted: %d %s", w.Code, w.Body.String())
 	}
 	assertCenterNoWrites(t, s)
-	cfg := configfixture.FullConfig().Dedup.AudioTimbre
-	cfg.Enabled = false
+	cfg := configfixture.FullConfig().Dedup
+	cfg.AudioTimbre.Enabled = false
 	cfg.VoiceConversion.Enabled = true
 	if centerTimbreSelection(cfg) != (domain.CenterTimbreConfig{}) {
 		t.Fatal("disabled AI required bindings")
 	}
-	cfg.Enabled = true
+	cfg.AudioTimbre.Enabled = true
 	if centerTimbreSelection(cfg) != (domain.CenterTimbreConfig{Separate: true, Convert: true}) {
 		t.Fatal("conversion did not require separation")
 	}

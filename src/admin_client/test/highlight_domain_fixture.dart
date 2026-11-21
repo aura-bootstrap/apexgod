@@ -69,8 +69,6 @@ Map<String, dynamic> retiredModelFieldsPayload(Map<String, dynamic> domain) => {
         },
       },
       'dedup': {
-        'audio_timbre': {
-          'stem_separation': {'enabled': true, 'device': 'cuda'},
-        },
+        'stem_separation': {'enabled': true, 'device': 'cuda'},
       },
     };

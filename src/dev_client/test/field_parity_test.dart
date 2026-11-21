@@ -79,7 +79,7 @@ void main() {
     }
   });
 
-  test('共享键页面与分组归属一致,GPU 色彩流水线在编码器组', () {
+  test('共享键页面与分组归属一致,GPU 色彩流水线独立成组', () {
     final admin = _parseConfigPages(adminSrc);
     final dev = _parseConfigPages(devSrc);
     for (final entry in admin.entries) {
@@ -87,7 +87,7 @@ void main() {
       expect(dev[key]?.page, entry.value.page, reason: '$key 页面漂移');
       expect(dev[key]?.group, entry.value.group, reason: '$key 分组漂移');
     }
-    expect(dev['encoding.gpu_color_pipeline.enabled']?.group, '编码器');
+    expect(dev['encoding.gpu_color_pipeline.enabled']?.group, 'GPU 色彩流水线');
     expect(dev['encoding.gpu_color_pipeline.enabled']?.field.label,
         'GPU 色彩流水线');
   });
@@ -99,13 +99,13 @@ void main() {
       'master.cropping.max_head_trim_sec',
       'master.cropping.shuffle_segment_count',
       'master.cropping.micro_segment_count',
-      'master.shuffle_align_shot',
-      'master.scene_threshold',
-      'master.avoid_bad_frames',
-      'master.black_min_dur',
-      'master.black_pix_th',
-      'master.freeze_min_dur',
-      'master.seg_black_budget',
+      'master.shot_alignment.shuffle_align_shot',
+      'master.shot_alignment.scene_threshold',
+      'master.bad_frame_avoidance.avoid_bad_frames',
+      'master.bad_frame_avoidance.black_min_dur',
+      'master.bad_frame_avoidance.black_pix_th',
+      'master.bad_frame_avoidance.freeze_min_dur',
+      'master.bad_frame_avoidance.seg_black_budget',
       'master.bookends.intro_enabled',
       'master.bookends.intro_path',
       'master.bookends.outro_enabled',

@@ -273,7 +273,7 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 			return prepared, SourceStagePrepare, err
 		}
 		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
-		prepared.source.Path, _, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup.AudioTimbre, prepared.source.Path,
+		prepared.source.Path, _, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup, prepared.source.Path,
 			sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
 		if err != nil {
 			return prepared, SourceStagePrepare, err

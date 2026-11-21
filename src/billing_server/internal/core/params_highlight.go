@@ -164,7 +164,7 @@ func completeHighlightDomain(payload map[string]any) error {
 }
 
 // pruneLegacyModelFields 从已存 payload 摘掉模型直连字段。断代删除前的历史当前线仍带
-// highlight.scoring 与 stem_separation.device,而 fillMissing 会把已存值补进每一次新提交,
+// highlight.scoring 与 dedup.stem_separation.device,而 fillMissing 会把已存值补进每一次新提交,
 // 不先摘掉就会让白名单拒绝所有写入。摘掉后补全结果里仍出现这些键,只可能来自显式提交,
 // 由 completeHighlightDomain 与 rejectStemSeparationDevice 拒绝。
 // 入参是 decodeParamsObject 新解出的 map,不是共享只读源,可就地改写。
@@ -172,16 +172,16 @@ func pruneLegacyModelFields(stored map[string]any) {
 	if domain, ok := stored[highlightDomainKey].(map[string]any); ok {
 		delete(domain, "scoring")
 	}
-	if stem := objectAt(objectAt(objectAt(stored, "dedup"), "audio_timbre"), "stem_separation"); stem != nil {
+	if stem := objectAt(objectAt(stored, "dedup"), "stem_separation"); stem != nil {
 		delete(stem, "device")
 	}
 }
 
 // rejectStemSeparationDevice 拒绝显式提交音色分离设备:设备改由中心 BindingView.Device 承载。
 func rejectStemSeparationDevice(payload map[string]any) error {
-	stem := objectAt(objectAt(objectAt(payload, "dedup"), "audio_timbre"), "stem_separation")
+	stem := objectAt(objectAt(payload, "dedup"), "stem_separation")
 	if _, present := stem["device"]; present {
-		return fmt.Errorf("dedup.audio_timbre.stem_separation.device 已下线:分离设备由模型中心绑定决定")
+		return fmt.Errorf("dedup.stem_separation.device 已下线:分离设备由模型中心绑定决定")
 	}
 	return nil
 }

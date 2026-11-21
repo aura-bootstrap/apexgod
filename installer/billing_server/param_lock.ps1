@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   删除服务端下发字段(如「模型中心唯一入口」删 highlight.scoring 五字段与
-  dedup.audio_timbre.stem_separation.device)会让在网旧客户端读到零值静默失效
+  dedup.stem_separation.device)会让在网旧客户端读到零值静默失效
   ——即 v2.12.13 断供事故。本脚本按 POST /admin/params/locks 冻结历史版本,
   使旧客户端经 pickLock 闭区间上界继续取得它发布时那套 schema。
 

@@ -13,6 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"fengshen-slicer/engine/highlight/catalog"
+	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/highlight/duration"
+	"fengshen-slicer/engine/highlight/pipeline"
+	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/engine"
 	"fengshen-slicer/engine/internal/user/store"
@@ -21,11 +26,6 @@ import (
 	"fengshen-slicer/engine/modelclient/highlightclient"
 	"fengshen-slicer/engine/modelclient/mediaclient"
 	"fengshen-slicer/engine/modelclient/safefs"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/duration"
-	"fengshen-slicer/engine/highlight/pipeline"
-	"fengshen-slicer/engine/highlight/transcript"
 )
 
 func runCenterTaskToCompletion(events chan<- engine.Event, run func(chan<- engine.Event) error) error {
@@ -114,7 +114,7 @@ func (s *server) runCenterHighlightTask(
 	if err != nil {
 		return err
 	}
-	if core == nil || centerTimbreSelection(core.Dedup.AudioTimbre) != snapshot.Timbre {
+	if core == nil || centerTimbreSelection(core.Dedup) != snapshot.Timbre {
 		if core != nil {
 			*core = config.CoreProfile{}
 		}

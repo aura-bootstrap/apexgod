@@ -116,7 +116,7 @@ func (s *server) runCenterHighlightTask(
 	if err != nil {
 		return err
 	}
-	if core == nil || centerTimbreSelection(core.Dedup.AudioTimbre) != snapshot.Timbre {
+	if core == nil || centerTimbreSelection(core.Dedup) != snapshot.Timbre {
 		if core != nil {
 			*core = config.CoreProfile{}
 		}

@@ -38,8 +38,8 @@ func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {
 	cfg.Master.Cropping.MaxHeadTrimSec = 12
 	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
 	cfg.Master.Transition.Probability = 1
-	cfg.Master.ShuffleAlignShot = true
-	cfg.Master.AvoidBadFrames = true
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = true
 	before := cfg.Master
 	opts := withHighlightSourceConfig(engine.SourceOptions{})
 	if opts.PrepareConfig == nil {
@@ -51,7 +51,7 @@ func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {
 	}
 	if got.Master.Bookends != (config.BookendsCfg{}) || got.Master.Cropping.Mode != "full" ||
 		got.Master.Cropping.MaxHeadTrimSec != 0 || got.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) ||
-		got.Master.Transition.Probability != 0 || got.Master.ShuffleAlignShot || got.Master.AvoidBadFrames {
+		got.Master.Transition.Probability != 0 || got.Master.ShotAlignment.ShuffleAlignShot || got.Master.BadFrameAvoidance.AvoidBadFrames {
 		t.Fatalf("高光传统剪辑禁用不完整: %+v", got.Master)
 	}
 	if cfg.Master != before {
@@ -503,7 +503,7 @@ type fakeHighlightVerifier struct {
 	mu       sync.Mutex
 	checkErr error
 	fetchErr error
-	timbre   *config.AudioTimbreCfg
+	timbre   *config.DedupCfg
 }
 
 func (v *fakeHighlightVerifier) Check(context.Context) error {
@@ -525,14 +525,17 @@ func (v *fakeHighlightVerifier) Fetch(context.Context, json.RawMessage) (*config
 	// 只关选择位:生产核是完整合法配置,整份 AudioTimbre 清零会让 MergeCore 把
 	// fallback 抹成空串,真实传统链的 Validate 随即拒绝整集。
 	core.Dedup.AudioTimbre.Enabled = false
-	core.Dedup.AudioTimbre.StemSeparation.Enabled = false
-	core.Dedup.AudioTimbre.VoiceConversion.Enabled = false
+	core.Dedup.StemSeparation.Enabled = false
+	core.Dedup.VoiceConversion.Enabled = false
 	if v.timbre != nil {
 		timbre := *v.timbre
-		if timbre.Fallback == "" {
-			timbre.Fallback = core.Dedup.AudioTimbre.Fallback
+		if timbre.AudioTimbre.Fallback == "" {
+			timbre.AudioTimbre.Fallback = core.Dedup.AudioTimbre.Fallback
 		}
-		core.Dedup.AudioTimbre = timbre
+		core.Dedup.AudioTimbre = timbre.AudioTimbre
+		core.Dedup.DSPColoring = timbre.DSPColoring
+		core.Dedup.StemSeparation = timbre.StemSeparation
+		core.Dedup.VoiceConversion = timbre.VoiceConversion
 	}
 	return &core, 1, nil
 }

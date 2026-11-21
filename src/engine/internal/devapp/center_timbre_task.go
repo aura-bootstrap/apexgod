@@ -159,7 +159,7 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	}
 	prepared := &localParamsVerifier{check: vf.Check, core: core, version: version}
 	defer prepared.zeroize(cfg)
-	if centerTimbreSelection(core.Dedup.AudioTimbre) != (domain.CenterTimbreConfig{Separate: snapshot.Separate, Convert: snapshot.Convert}) {
+	if centerTimbreSelection(core.Dedup) != (domain.CenterTimbreConfig{Separate: snapshot.Separate, Convert: snapshot.Convert}) {
 		return errors.New("center_timbre_configuration_changed")
 	}
 	journal, err := openCenterTimbreJournal(tk.WorkDir, fmt.Sprint(tk.ID), snapshot)

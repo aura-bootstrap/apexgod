@@ -13,13 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/store"
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
@@ -31,6 +24,13 @@ import (
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
+	"fengshen-slicer/engine/internal/user/cardkey"
+	"fengshen-slicer/engine/internal/user/config"
+	"fengshen-slicer/engine/internal/user/dedup"
+	"fengshen-slicer/engine/internal/user/engine"
+	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"fengshen-slicer/engine/internal/user/store"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 func centerRunSnapshot(t *testing.T) config.FrozenCenterExecution {
@@ -645,7 +645,7 @@ func TestCenterRunRejectsChangedTimbreBeforeMediaAndSession(t *testing.T) {
 	snapshot := centerRunSnapshot(t)
 	core := config.DefaultCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = true
-	core.Dedup.AudioTimbre.StemSeparation.Enabled = true
+	core.Dedup.StemSeparation.Enabled = true
 	s := &server{guard: &cardkey.Guard{}}
 	err := s.runCenterHighlightTask(context.Background(), &store.Task{ID: 1}, config.DefaultLocal(), &centerTimbreVerifier{core: core}, nil, nil, nil, snapshot)
 	if err == nil || err.Error() != "center_timbre_configuration_changed" || !reflect.DeepEqual(*core, config.CoreProfile{}) {

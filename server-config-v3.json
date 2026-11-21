@@ -1,0 +1,538 @@
+{
+  "master": {
+    "assembly": {
+      "minimum_overlap_sec": 1,
+      "target_duration_sec": 900
+    },
+    "overlap_detection": {
+      "hash_size": 8,
+      "max_hamming_distance": 10,
+      "sample_fps": 2,
+      "window_sec": 120
+    },
+    "cropping": {
+      "max_head_trim_sec": 1.5,
+      "micro_segment_count": {
+        "max": 1,
+        "min": 1
+      },
+      "mode": "window",
+      "shuffle_segment_count": {
+        "max": 12,
+        "min": 6
+      },
+      "window_duration_sec": {
+        "max": 720,
+        "min": 600
+      }
+    },
+    "shot_alignment": {
+      "shuffle_align_shot": true,
+      "scene_threshold": 0.3
+    },
+    "bad_frame_avoidance": {
+      "avoid_bad_frames": true,
+      "black_min_dur": 0.5,
+      "black_pix_th": 0.1,
+      "freeze_min_dur": 1,
+      "seg_black_budget": 0
+    },
+    "bookends": {
+      "intro_enabled": false,
+      "intro_path": "",
+      "outro_enabled": false,
+      "outro_path": ""
+    },
+    "transition": {
+      "frames": {
+        "max": 9,
+        "min": 3
+      },
+      "kind": "random",
+      "probability": 0.5
+    }
+  },
+  "dedup": {
+    "geometry_transform": {
+      "crop_offset_jitter_px": {
+        "max": 8,
+        "min": 0
+      },
+      "drift_amplitude_px": {
+        "max": 3,
+        "min": 0
+      },
+      "drift_path": "lissajous",
+      "drift_speed_px_per_sec": {
+        "max": 2,
+        "min": 0.3
+      },
+      "mirror_probability": 0,
+      "pixel_shift_px": {
+        "max": 18,
+        "min": 10
+      },
+      "rotation_max_degrees": 0.3,
+      "rotation_overscan_ratio": 1.04,
+      "rotation_probability": 0.7,
+      "scale_jitter_ratio": 0.05,
+      "zoom_ease": "sine",
+      "zoom_keyframe_ratio": {
+        "max": 0.03,
+        "min": 0
+      }
+    },
+    "temporal_processing": {
+      "black_frame_ratio": {
+        "max": 0.005,
+        "min": 0.002
+      },
+      "drop_candidates_fps": [
+        "16.8",
+        "18.5",
+        "19.8",
+        "21.5"
+      ],
+      "drop_probability": 0.25,
+      "frame_rate_candidates_fps": [
+        "23.8",
+        "24.5",
+        "25.5",
+        "26.3",
+        "27.5",
+        "28.7",
+        "29.2",
+        "29.8"
+      ],
+      "interpolation_mode": "linear",
+      "interpolation_probability": 0.6
+    },
+    "color_adjustment": {
+      "drift_period_sec": {
+        "max": 12,
+        "min": 5
+      },
+      "eq_jitter_ratio": 0.02,
+      "exposure_drift": {
+        "max": 0.025,
+        "min": 0
+      },
+      "hue_drift_degrees": {
+        "max": 0.4,
+        "min": 0
+      },
+      "hue_max_degrees": 1.5,
+      "hue_probability": 0.7,
+      "temperature_kelvin": {
+        "max": 8000,
+        "min": 3000
+      },
+      "temperature_mix_ratio": {
+        "max": 0.7,
+        "min": 0.3
+      },
+      "temperature_probability": 0.4
+    },
+    "noise_disturbance": {
+      "hot_pixel_density": {
+        "max": 0.0003,
+        "min": 0.0001
+      },
+      "low_frequency_share": {
+        "max": 0.16,
+        "min": 0.1
+      },
+      "probability": 0.7,
+      "strength": {
+        "max": 3,
+        "min": 1
+      },
+      "temporal_bucket_frames": {
+        "max": 4,
+        "min": 1
+      }
+    },
+    "soft_glow": {
+      "blend_mode": "softlight",
+      "implementation": "tblend",
+      "opacity": {
+        "max": 0.3,
+        "min": 0.15
+      },
+      "probability": 0.5,
+      "sigma": {
+        "max": 8,
+        "min": 2
+      }
+    },
+    "audio_adjustment": {
+      "eq_bands": [
+        80,
+        250,
+        800,
+        2500,
+        8000
+      ],
+      "eq_gain": {
+        "max": 2,
+        "min": -2
+      },
+      "gain_db": {
+        "max": 3,
+        "min": -2
+      },
+      "pitch_semitone": {
+        "max": 0.3,
+        "min": -0.3
+      },
+      "stereo_width": {
+        "max": 1.1,
+        "min": 0.9
+      },
+      "tempo_jitter_ratio": 0.001
+    },
+    "audio_timbre": {
+      "enabled": false,
+      "fallback": "dsp"
+    },
+    "dsp_coloring": {
+      "chorus_probability": 0,
+      "eq_tilt_preset": "off",
+      "reverb_decay": {
+        "max": 0.5,
+        "min": 0.2
+      },
+      "reverb_delay_ms": {
+        "max": 90,
+        "min": 40
+      },
+      "reverb_probability": 0
+    },
+    "stem_separation": {
+      "bgm_eq_tilt": "off",
+      "bgm_gain": {
+        "max": 1,
+        "min": 0.85
+      },
+      "bgm_tempo_pct": 0,
+      "enabled": false,
+      "model": "htdemucs",
+      "vocal_gain": {
+        "max": 1.1,
+        "min": 0.9
+      }
+    },
+    "voice_conversion": {
+      "enabled": false,
+      "engine": "seed_vc",
+      "fixed_voice": "",
+      "pitch_shift_semitones": 0,
+      "voice_library_dir": "voices",
+      "voice_pick": "random"
+    },
+    "encoding_variation": {
+      "crf_candidates": [
+        27,
+        28
+      ],
+      "gop_jitter": {
+        "max": 96,
+        "min": 48
+      }
+    },
+    "curves_and_vibrance": {
+      "highlights_y": {
+        "max": 0.999,
+        "min": 0.9
+      },
+      "midtones_y": {
+        "max": 0.6,
+        "min": 0.4
+      },
+      "shadows_y": {
+        "max": 0.1,
+        "min": 0.001
+      },
+      "vibrance": {
+        "max": 0.5,
+        "min": -0.5
+      }
+    },
+    "color_balance": {
+      "strength": {
+        "max": 0.8,
+        "min": 0.3
+      }
+    },
+    "container_duration": {
+      "declared_duration_sec": {
+        "max": 0.0,
+        "min": 0.0
+      }
+    },
+    "container_metadata": {
+      "metadata_jitter": true
+    },
+    "display_matrix": {
+      "zero_key_values": false
+    },
+    "block_glitch": {
+      "count": {
+        "max": 6,
+        "min": 2
+      },
+      "frames": {
+        "max": 3,
+        "min": 1
+      },
+      "mode": "mosaic",
+      "probability": 0.4,
+      "size_ratio": {
+        "max": 0.08,
+        "min": 0.02
+      }
+    },
+    "vignette": {
+      "probability": 0.5,
+      "strength": {
+        "max": 0.15,
+        "min": 0
+      }
+    }
+  },
+  "overlay": {
+    "template_fusion": {
+      "enabled": true,
+      "mode": "mode1",
+      "opacity": 0.5,
+      "skip_seconds": 5
+    },
+    "top_band": {
+      "automatic_height": true,
+      "colors": [
+        "0x00FF00",
+        "0x33FF33",
+        "0x00DD00",
+        "0x22FF22",
+        "0x00CC00",
+        "0x44FF44"
+      ],
+      "enabled": true,
+      "height_px": {
+        "max": 18,
+        "min": 12
+      },
+      "opacity": {
+        "max": 0.12,
+        "min": 0.05
+      }
+    },
+    "bottom_band": {
+      "automatic_height": true,
+      "colors": [
+        "0x00FF00",
+        "0x33FF33",
+        "0x00DD00",
+        "0x22FF22",
+        "0x00CC00",
+        "0x44FF44"
+      ],
+      "enabled": true,
+      "height_px": {
+        "max": 18,
+        "min": 12
+      },
+      "opacity": {
+        "max": 0.12,
+        "min": 0.05
+      }
+    },
+    "title": {
+      "bottom_enabled": true,
+      "font_bold": false,
+      "font_colors": [
+        "white",
+        "0xFFFFAA",
+        "0xAAFFAA",
+        "0xAAAAFF",
+        "0xFFCCAA",
+        "0xFFAAFF"
+      ],
+      "font_file": "",
+      "font_size_px": {
+        "max": 16,
+        "min": 12
+      },
+      "font_stroke_px": {
+        "max": 0,
+        "min": 0
+      },
+      "scroll_speed_px_per_sec": {
+        "max": 0,
+        "min": 0
+      },
+      "texts": [
+        "[爆] 高能名场面",
+        "[对] 经典台词",
+        "[荐] 年度最佳",
+        "[笑] 笑到肚子疼",
+        "[泪] 眼泪止不住",
+        "[必] 千万别错过",
+        "[刷] 值得N刷",
+        "[神] 神级反转",
+        "[满] 满分推荐",
+        "[演] 全员在线",
+        "[赞] 太好看了",
+        "[藏] 建议收藏",
+        "高能名场面即将来袭",
+        "神仙阵容！全员演技在线",
+        "年度最佳实至名归"
+      ],
+      "top_enabled": true
+    },
+    "scrolling_text": {
+      "bottom_enabled": true,
+      "font_bold": true,
+      "font_colors": [
+        "white",
+        "0xFFFFAA",
+        "0xAAFFAA",
+        "0xAAAAFF",
+        "0xFFCCAA",
+        "0xFFAAFF"
+      ],
+      "font_file": "",
+      "font_size_px": {
+        "max": 17,
+        "min": 13
+      },
+      "font_stroke_px": {
+        "max": 0,
+        "min": 0
+      },
+      "speed_px_per_sec": {
+        "max": 180,
+        "min": 100
+      },
+      "texts": [
+        "谁懂啊！这段看的我眼泪止不住地流",
+        "高能名场面即将来袭",
+        "神仙阵容！全员演技在线",
+        "这才是真正的神剧",
+        "每一集都在破防",
+        "编剧你是懂观众的",
+        "经典台词句句扎心",
+        "看完彻底睡不着了",
+        "这部剧值得N刷",
+        "演技炸裂全场",
+        "神仙选角太绝了",
+        "全员下线预警",
+        "这个反转我看懵了",
+        "年度最佳实至名归",
+        "细节控狂喜"
+      ],
+      "top_enabled": true
+    }
+  },
+  "encoding": {
+    "automatic_encoding": {
+      "enabled": true
+    },
+    "encoder": {
+      "codec": "h264_nvenc",
+      "preset": "p6",
+      "timeout_sec": 1800
+    },
+    "gpu_color_pipeline": {
+      "enabled": true
+    }
+  },
+  "spec": {
+    "output_spec": {
+      "audio_bitrate": "128k",
+      "audio_sample_rate_hz": 44100,
+      "minimum_file_size_mb": 5,
+      "video_buffer_size": "8000k",
+      "video_max_bitrate": "4500k",
+      "video_target_bitrate": "4000k"
+    }
+  },
+  "concurrency": {
+    "automatic_concurrency": {
+      "enabled": true
+    },
+    "task_scheduling": {
+      "versions_per_task": 1,
+      "worker_count": 1
+    },
+    "ffmpeg_threads": {
+      "complex_filter_threads": 1,
+      "decoder_threads": 1,
+      "encoder_threads": 1,
+      "filter_threads": 1
+    }
+  },
+  "highlight": {
+    "analysis_chain": "audio_text_stream_v1",
+    "audio_feature_schema": "audio_features_v1",
+    "export": {
+      "export_duration_seconds": {
+        "default": 20,
+        "max": 20,
+        "min": 3
+      },
+      "schema": 1
+    },
+    "local_audio": {
+      "overlap_min_confidence": 0.6,
+      "overlap_min_consecutive_frames": 3,
+      "pitch_max_hz": 350,
+      "pitch_max_zero_crossing_rate": 0.3,
+      "pitch_min_confidence": 0.55,
+      "pitch_min_hz": 70,
+      "pitch_min_rms": 0.003,
+      "vad_absolute_enter_dbfs": -50,
+      "vad_absolute_exit_dbfs": -55,
+      "vad_enter_frames": 2,
+      "vad_enter_offset_db": 10,
+      "vad_exit_frames": 3,
+      "vad_exit_offset_db": 6,
+      "vad_merge_speech_gap_sec": 0.2,
+      "vad_min_speech_duration_sec": 0.06,
+      "vad_noise_floor_percentile": 20,
+      "vad_pause_threshold_sec": 0.35
+    },
+    "quality": {
+      "candidate_workers": 4,
+      "max_candidates_per_episode": 0,
+      "max_highlights_per_episode": 19,
+      "min_completeness_score": 0.7,
+      "min_highlight_score": 0.6,
+      "min_highlights_per_episode": 1,
+      "scoring_selection_disabled": true
+    },
+    "stream": {
+      "stream_finalize_delay_sec": 2,
+      "stream_stable_rounds": 2,
+      "stream_step_sec": 2,
+      "stream_timestamp_tolerance_sec": 0.2,
+      "stream_window_sec": 30
+    },
+    "window": {
+      "candidate_max_sec": 15,
+      "candidate_min_sec": 10,
+      "candidate_target_sec": 12,
+      "duplicate_overlap_ratio": 0.5,
+      "long_shot_step_sec": 10,
+      "max_context_expansion_sec": 8,
+      "max_event_duration_sec": 136,
+      "max_lead_sec": 0.12,
+      "max_trail_sec": 0.2,
+      "min_boundary_word_probability": 0.35,
+      "min_candidate_start_gap_sec": 5,
+      "min_mean_word_probability": 0.5,
+      "statement_pause_sec": 0.6
+    }
+  },
+  "versions_per_process": 30
+}

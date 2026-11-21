@@ -83,6 +83,17 @@ void main() {
       'spec.output_spec.audio_sample_rate_hz',
       'spec.output_spec.minimum_file_size_mb',
     ]);
+    for (final page in configPages) {
+      for (final group in page.groups.where((group) => group.fields.isNotEmpty)) {
+        for (final field in group.fields) {
+          final parts = field.key.split('.');
+          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          expect(parts.first, page.navId, reason: '${field.key} 页面归属');
+        }
+        expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
+            hasLength(1), reason: '${page.navId}/${group.title} 必须同一栏目对象');
+      }
+    }
     final master = configPages.singleWhere((p) => p.navId == 'master');
     expect(master.serverManaged, isFalse);
     expect(master.groups.map((g) => g.title), ['裁剪', '片头片尾拼接']);
@@ -92,7 +103,7 @@ void main() {
     expect(masterKeys, localMasterFieldPaths);
     expect(masterKeys, isNot(contains('master.cropping.max_head_trim_sec')));
     expect(masterKeys, isNot(contains('master.transition.probability')));
-    expect(masterKeys, isNot(contains('master.avoid_bad_frames')));
+    expect(masterKeys, isNot(contains('master.bad_frame_avoidance.avoid_bad_frames')));
     final texts = configPages.singleWhere((p) => p.navId == 'overlay');
     expect(texts.title, '蒙版');
     expect(texts.groups.expand((g) => g.fields).map((f) => f.key),
@@ -222,7 +233,7 @@ void main() {
         },
         'assembly': {'target_duration_sec': 900},
         'overlap_detection': {'window_sec': 8},
-        'avoid_bad_frames': true,
+        'bad_frame_avoidance': {'avoid_bad_frames': true},
         'transition': {'probability': 1},
       },
       'overlay': {
@@ -248,7 +259,7 @@ void main() {
     expect(getPath(normalized, 'master.overlap_detection'), isNull);
     expect(getPath(normalized, 'master.cropping.max_head_trim_sec'), isNull);
     expect(getPath(normalized, 'master.transition'), isNull);
-    expect(getPath(normalized, 'master.avoid_bad_frames'), isNull);
+    expect(getPath(normalized, 'master.bad_frame_avoidance'), isNull);
     expect(getPath(normalized, 'overlay.top_band.enabled'), isFalse);
     expect(normalizeVisibleConfig(normalized), normalized);
   });

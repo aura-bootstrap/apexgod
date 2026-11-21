@@ -39,18 +39,24 @@ type RangeF struct {
 	Max float64 `json:"max"`
 }
 type MasterCfg struct {
-	Assembly         MasterAssemblyCfg   `json:"assembly"`
-	OverlapDetection OverlapDetectionCfg `json:"overlap_detection"`
-	Bookends         BookendsCfg         `json:"bookends"`
-	Cropping         CroppingCfg         `json:"cropping"`
-	Transition       TransitionCfg       `json:"transition"`
-	ShuffleAlignShot bool                `json:"shuffle_align_shot"`
-	SceneThreshold   float64             `json:"scene_threshold"`
-	AvoidBadFrames   bool                `json:"avoid_bad_frames"`
-	BlackMinDur      float64             `json:"black_min_dur"`
-	BlackPixTh       float64             `json:"black_pix_th"`
-	FreezeMinDur     float64             `json:"freeze_min_dur"`
-	SegBlackBudget   float64             `json:"seg_black_budget"`
+	Assembly          MasterAssemblyCfg    `json:"assembly"`
+	OverlapDetection  OverlapDetectionCfg  `json:"overlap_detection"`
+	Bookends          BookendsCfg          `json:"bookends"`
+	Cropping          CroppingCfg          `json:"cropping"`
+	Transition        TransitionCfg        `json:"transition"`
+	ShotAlignment     ShotAlignmentCfg     `json:"shot_alignment"`
+	BadFrameAvoidance BadFrameAvoidanceCfg `json:"bad_frame_avoidance"`
+}
+type ShotAlignmentCfg struct {
+	ShuffleAlignShot bool    `json:"shuffle_align_shot"`
+	SceneThreshold   float64 `json:"scene_threshold"`
+}
+type BadFrameAvoidanceCfg struct {
+	AvoidBadFrames bool    `json:"avoid_bad_frames"`
+	BlackMinDur    float64 `json:"black_min_dur"`
+	BlackPixTh     float64 `json:"black_pix_th"`
+	FreezeMinDur   float64 `json:"freeze_min_dur"`
+	SegBlackBudget float64 `json:"seg_black_budget"`
 }
 type MasterAssemblyCfg struct {
 	TargetDurationSec float64 `json:"target_duration_sec"`
@@ -88,6 +94,9 @@ type DedupCfg struct {
 	SoftGlow           SoftGlowCfg           `json:"soft_glow"`
 	AudioAdjustment    AudioAdjustmentCfg    `json:"audio_adjustment"`
 	AudioTimbre        AudioTimbreCfg        `json:"audio_timbre"`
+	DSPColoring        DSPColoringCfg        `json:"dsp_coloring"`
+	StemSeparation     StemSeparationCfg     `json:"stem_separation"`
+	VoiceConversion    VoiceConversionCfg    `json:"voice_conversion"`
 	EncodingVariation  EncodingVariationCfg  `json:"encoding_variation"`
 	CurvesAndVibrance  CurvesAndVibranceCfg  `json:"curves_and_vibrance"`
 	ColorBalance       ColorBalanceCfg       `json:"color_balance"`
@@ -153,11 +162,8 @@ type AudioAdjustmentCfg struct {
 	EqGain           RangeF  `json:"eq_gain"`
 }
 type AudioTimbreCfg struct {
-	Enabled         bool               `json:"enabled"`
-	Fallback        string             `json:"fallback"`
-	DSPColoring     DSPColoringCfg     `json:"dsp_coloring"`
-	StemSeparation  StemSeparationCfg  `json:"stem_separation"`
-	VoiceConversion VoiceConversionCfg `json:"voice_conversion"`
+	Enabled  bool   `json:"enabled"`
+	Fallback string `json:"fallback"`
 }
 type DSPColoringCfg struct {
 	ReverbProbability float64 `json:"reverb_probability"`
@@ -184,8 +190,8 @@ type VoiceConversionCfg struct {
 }
 
 // NeedsSeparation VC 开启时联动要求分离层(AC4.5):人声干声是 VC 的输入。
-func (a AudioTimbreCfg) NeedsSeparation() bool {
-	return a.Enabled && (a.StemSeparation.Enabled || a.VoiceConversion.Enabled)
+func (d DedupCfg) NeedsSeparation() bool {
+	return d.AudioTimbre.Enabled && (d.StemSeparation.Enabled || d.VoiceConversion.Enabled)
 }
 
 type EncodingVariationCfg struct {
@@ -406,9 +412,11 @@ func DefaultConcurrency() ConcurrencyCfg {
 func DefaultCoreProfile() *CoreProfile {
 	return &CoreProfile{
 		Master: MasterCfg{Assembly: MasterAssemblyCfg{TargetDurationSec: 900, MinimumOverlapSec: 1}, OverlapDetection: OverlapDetectionCfg{WindowSec: 120, SampleFPS: 2, HashSize: 8, MaxHammingDistance: 10},
-			Cropping:   CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
-			Transition: TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: RangeF{3, 9}}, ShuffleAlignShot: true, SceneThreshold: 0.3,
-			AvoidBadFrames: true, BlackMinDur: 0.5, BlackPixTh: 0.10, FreezeMinDur: 1.0},
+			Cropping:      CroppingCfg{Mode: "shuffle", WindowDurationSec: RangeF{600, 720}, MaxHeadTrimSec: 1.5, ShuffleSegmentCount: RangeF{6, 12}, MicroSegmentCount: RangeF{1, 1}},
+			Transition:    TransitionCfg{Probability: 0.017452006980802817, Kind: "random", Frames: RangeF{3, 9}},
+			ShotAlignment: ShotAlignmentCfg{ShuffleAlignShot: true, SceneThreshold: 0.3},
+			BadFrameAvoidance: BadFrameAvoidanceCfg{AvoidBadFrames: true, BlackMinDur: 0.5,
+				BlackPixTh: 0.10, FreezeMinDur: 1.0}},
 		Dedup: DedupCfg{
 			GeometryTransform:  GeometryTransformCfg{RangeF{10, 18}, .05, 0.3, .7, RangeF{.2, 1.2}, RangeF{.3, 2}, "lissajous", RangeF{0, .03}, "sine", .15, RangeF{0, 8}, 1.04},
 			TemporalProcessing: TemporalProcessingCfg{[]string{"23.8", "24.5", "25.5", "26.3", "27.5", "28.7", "29.2", "29.8"}, .6, "linear", RangeF{.002, .005}, .25, []string{"16.8", "18.5", "19.8", "21.5"}},
@@ -416,19 +424,18 @@ func DefaultCoreProfile() *CoreProfile {
 			NoiseDisturbance:   NoiseDisturbanceCfg{.7, RangeF{1, 3}, RangeF{1, 4}, RangeF{.1, .16}, RangeF{.0001, .0003}},
 			SoftGlow:           SoftGlowCfg{.5, "softlight", RangeF{.15, .3}, "tblend", RangeF{2, 8}},
 			AudioAdjustment:    AudioAdjustmentCfg{.001, RangeF{-2, 3}, RangeF{-.3, .3}, RangeF{0.9, 1.1}, []int{80, 250, 800, 2500, 8000}, RangeF{-2, 2}},
-			AudioTimbre: AudioTimbreCfg{Enabled: false, Fallback: "dsp",
-				DSPColoring:    DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"},
-				StemSeparation: StemSeparationCfg{Enabled: false, Model: "htdemucs", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1}, BgmEqTilt: "off", BgmTempoPct: 0},
-				VoiceConversion: VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices",
-					VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0}},
-			EncodingVariation: EncodingVariationCfg{[]int{27, 28}, RangeF{48, 96}},
-			CurvesAndVibrance: CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}},
-			ColorBalance:      ColorBalanceCfg{RangeF{.3, .8}},
-			ContainerDuration: ContainerDurationCfg{RangeF{10800, 25200}},
-			ContainerMetadata: ContainerMetadataCfg{MetadataJitter: true},
-			DisplayMatrix:     DisplayMatrixCfg{ZeroKeyValues: false},
-			BlockGlitch:       BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"},
-			Vignette:          VignetteCfg{.5, RangeF{0, .15}},
+			AudioTimbre:        AudioTimbreCfg{Enabled: false, Fallback: "dsp"},
+			DSPColoring:        DSPColoringCfg{ReverbProbability: 0, ReverbDelayMS: RangeF{40, 90}, ReverbDecay: RangeF{0.2, 0.5}, ChorusProbability: 0, EQTiltPreset: "off"},
+			StemSeparation:     StemSeparationCfg{Enabled: false, Model: "htdemucs", VocalGain: RangeF{0.9, 1.1}, BgmGain: RangeF{0.85, 1}, BgmEqTilt: "off", BgmTempoPct: 0},
+			VoiceConversion:    VoiceConversionCfg{Enabled: false, Engine: "seed_vc", VoiceLibraryDir: "voices", VoicePick: "random", FixedVoice: "", PitchShiftSemitones: 0},
+			EncodingVariation:  EncodingVariationCfg{[]int{27, 28}, RangeF{48, 96}},
+			CurvesAndVibrance:  CurvesAndVibranceCfg{RangeF{.001, .1}, RangeF{.4, .6}, RangeF{.9, .999}, RangeF{-.5, .5}},
+			ColorBalance:       ColorBalanceCfg{RangeF{.3, .8}},
+			ContainerDuration:  ContainerDurationCfg{RangeF{10800, 25200}},
+			ContainerMetadata:  ContainerMetadataCfg{MetadataJitter: true},
+			DisplayMatrix:      DisplayMatrixCfg{ZeroKeyValues: false},
+			BlockGlitch:        BlockGlitchCfg{.4, RangeF{2, 6}, RangeF{1, 3}, RangeF{.02, .08}, "mosaic"},
+			Vignette:           VignetteCfg{.5, RangeF{0, .15}},
 		},
 		Overlay:     OverlayCfg{TemplateFusion: TemplateFusionCfg{Enabled: false, Mode: "mode1", SkipSeconds: 5, Opacity: 0.5}, TopBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, BottomBand: BandCfg{true, false, RangeF{12, 18}, RangeF{.05, .12}, bandColors()}, Title: TitleCfg{true, false, RangeF{12, 16}, "", false, RangeF{}, fontColors(), RangeF{}, titleTexts()}, ScrollingText: ScrollingTextCfg{false, true, RangeF{13, 17}, "", false, RangeF{}, fontColors(), RangeF{100, 180}, scrollTexts()}},
 		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{Enabled: true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{Enabled: true}},
@@ -473,13 +480,14 @@ var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "co
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var coreShape = map[string]any{
 	"master": map[string]any{
-		"assembly":           map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
-		"overlap_detection":  map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
-		"cropping":           map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
-		"bookends":           map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
-		"transition":         map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
-		"shuffle_align_shot": nil, "scene_threshold": nil,
-		"avoid_bad_frames": nil, "black_min_dur": nil, "black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil,
+		"assembly":          map[string]any{"target_duration_sec": nil, "minimum_overlap_sec": nil},
+		"overlap_detection": map[string]any{"window_sec": nil, "sample_fps": nil, "hash_size": nil, "max_hamming_distance": nil},
+		"cropping":          map[string]any{"mode": nil, "window_duration_sec": rangeShape, "max_head_trim_sec": nil, "shuffle_segment_count": rangeShape, "micro_segment_count": rangeShape},
+		"bookends":          map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
+		"transition":        map[string]any{"probability": nil, "kind": nil, "frames": rangeShape},
+		"shot_alignment":    map[string]any{"shuffle_align_shot": nil, "scene_threshold": nil},
+		"bad_frame_avoidance": map[string]any{"avoid_bad_frames": nil, "black_min_dur": nil,
+			"black_pix_th": nil, "freeze_min_dur": nil, "seg_black_budget": nil},
 	},
 	"dedup": map[string]any{
 		"geometry_transform":  map[string]any{"pixel_shift_px": rangeShape, "scale_jitter_ratio": nil, "rotation_max_degrees": nil, "rotation_probability": nil, "drift_amplitude_px": rangeShape, "drift_speed_px_per_sec": rangeShape, "drift_path": nil, "zoom_keyframe_ratio": rangeShape, "zoom_ease": nil, "mirror_probability": nil, "crop_offset_jitter_px": rangeShape, "rotation_overscan_ratio": nil},
@@ -488,7 +496,10 @@ var coreShape = map[string]any{
 		"noise_disturbance":   map[string]any{"probability": nil, "strength": rangeShape, "temporal_bucket_frames": rangeShape, "low_frequency_share": rangeShape, "hot_pixel_density": rangeShape},
 		"soft_glow":           map[string]any{"probability": nil, "blend_mode": nil, "opacity": rangeShape, "implementation": nil, "sigma": rangeShape},
 		"audio_adjustment":    map[string]any{"tempo_jitter_ratio": nil, "gain_db": rangeShape, "pitch_semitone": rangeShape, "stereo_width": rangeShape, "eq_bands": nil, "eq_gain": rangeShape},
-		"audio_timbre":        map[string]any{"enabled": nil, "fallback": nil, "dsp_coloring": map[string]any{"reverb_probability": nil, "reverb_delay_ms": rangeShape, "reverb_decay": rangeShape, "chorus_probability": nil, "eq_tilt_preset": nil}, "stem_separation": map[string]any{"enabled": nil, "model": nil, "vocal_gain": rangeShape, "bgm_gain": rangeShape, "bgm_eq_tilt": nil, "bgm_tempo_pct": nil}, "voice_conversion": map[string]any{"enabled": nil, "engine": nil, "voice_library_dir": nil, "voice_pick": nil, "fixed_voice": nil, "pitch_shift_semitones": nil}},
+		"audio_timbre":        map[string]any{"enabled": nil, "fallback": nil},
+		"dsp_coloring":        map[string]any{"reverb_probability": nil, "reverb_delay_ms": rangeShape, "reverb_decay": rangeShape, "chorus_probability": nil, "eq_tilt_preset": nil},
+		"stem_separation":     map[string]any{"enabled": nil, "model": nil, "vocal_gain": rangeShape, "bgm_gain": rangeShape, "bgm_eq_tilt": nil, "bgm_tempo_pct": nil},
+		"voice_conversion":    map[string]any{"enabled": nil, "engine": nil, "voice_library_dir": nil, "voice_pick": nil, "fixed_voice": nil, "pitch_shift_semitones": nil},
 		"encoding_variation":  map[string]any{"crf_candidates": nil, "gop_jitter": rangeShape},
 		"curves_and_vibrance": map[string]any{"shadows_y": rangeShape, "midtones_y": rangeShape, "highlights_y": rangeShape, "vibrance": rangeShape},
 		"color_balance":       map[string]any{"strength": rangeShape},
@@ -799,21 +810,21 @@ func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) [
 		if r := c.Master.Transition.Frames; r.Max > 0 && (r.Min < 1 || r.Max > 60) {
 			add("master.transition.frames", "转场帧数须在 1..60 之间({0,0}=不启用转场)")
 		}
-		if t := c.Master.SceneThreshold; t < 0.05 || t > 0.95 {
-			add("master.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
+		if t := c.Master.ShotAlignment.SceneThreshold; t < 0.05 || t > 0.95 {
+			add("master.shot_alignment.scene_threshold", "镜头边界检测阈值须在 0.05..0.95 之间")
 		}
-		if c.Master.AvoidBadFrames {
-			if d := c.Master.BlackMinDur; d < 0.1 || d > 10 {
-				add("master.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
+		if c.Master.BadFrameAvoidance.AvoidBadFrames {
+			if d := c.Master.BadFrameAvoidance.BlackMinDur; d < 0.1 || d > 10 {
+				add("master.bad_frame_avoidance.black_min_dur", "黑帧最短时长须在 0.1..10 秒之间")
 			}
-			if p := c.Master.BlackPixTh; p < 0.01 || p > 0.5 {
-				add("master.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
+			if p := c.Master.BadFrameAvoidance.BlackPixTh; p < 0.01 || p > 0.5 {
+				add("master.bad_frame_avoidance.black_pix_th", "黑帧亮度阈值须在 0.01..0.5 之间")
 			}
-			if d := c.Master.FreezeMinDur; d < 0.2 || d > 30 {
-				add("master.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
+			if d := c.Master.BadFrameAvoidance.FreezeMinDur; d < 0.2 || d > 30 {
+				add("master.bad_frame_avoidance.freeze_min_dur", "静帧最短时长须在 0.2..30 秒之间")
 			}
-			if b := c.Master.SegBlackBudget; b < 0 || b > 30 {
-				add("master.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
+			if b := c.Master.BadFrameAvoidance.SegBlackBudget; b < 0 || b > 30 {
+				add("master.bad_frame_avoidance.seg_black_budget", "单段黑帧预算须在 0..30 秒之间")
 			}
 		}
 	}
@@ -943,47 +954,47 @@ func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) [
 	if f := c.Dedup.AudioTimbre.Fallback; f != "dsp" && f != "original" {
 		add("dedup.audio_timbre.fallback", "回落策略只能是 dsp 或 original")
 	}
-	checkProbability("dedup.audio_timbre.dsp_coloring.reverb_probability", c.Dedup.AudioTimbre.DSPColoring.ReverbProbability)
-	checkRange("dedup.audio_timbre.dsp_coloring.reverb_delay_ms", c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS)
-	if r := c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS; r.Min < 10 || r.Max > 500 {
-		add("dedup.audio_timbre.dsp_coloring.reverb_delay_ms", "混响延迟须在 10..500 毫秒之间")
+	checkProbability("dedup.dsp_coloring.reverb_probability", c.Dedup.DSPColoring.ReverbProbability)
+	checkRange("dedup.dsp_coloring.reverb_delay_ms", c.Dedup.DSPColoring.ReverbDelayMS)
+	if r := c.Dedup.DSPColoring.ReverbDelayMS; r.Min < 10 || r.Max > 500 {
+		add("dedup.dsp_coloring.reverb_delay_ms", "混响延迟须在 10..500 毫秒之间")
 	}
-	checkRange("dedup.audio_timbre.dsp_coloring.reverb_decay", c.Dedup.AudioTimbre.DSPColoring.ReverbDecay)
-	if r := c.Dedup.AudioTimbre.DSPColoring.ReverbDecay; r.Min < 0.05 || r.Max > 0.9 {
-		add("dedup.audio_timbre.dsp_coloring.reverb_decay", "混响衰减须在 0.05..0.9 之间")
+	checkRange("dedup.dsp_coloring.reverb_decay", c.Dedup.DSPColoring.ReverbDecay)
+	if r := c.Dedup.DSPColoring.ReverbDecay; r.Min < 0.05 || r.Max > 0.9 {
+		add("dedup.dsp_coloring.reverb_decay", "混响衰减须在 0.05..0.9 之间")
 	}
-	checkProbability("dedup.audio_timbre.dsp_coloring.chorus_probability", c.Dedup.AudioTimbre.DSPColoring.ChorusProbability)
-	if p := c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset; p != "off" && p != "warm" && p != "bright" && p != "radio" {
-		add("dedup.audio_timbre.dsp_coloring.eq_tilt_preset", "EQ 预设只能是 off、warm、bright 或 radio")
+	checkProbability("dedup.dsp_coloring.chorus_probability", c.Dedup.DSPColoring.ChorusProbability)
+	if p := c.Dedup.DSPColoring.EQTiltPreset; p != "off" && p != "warm" && p != "bright" && p != "radio" {
+		add("dedup.dsp_coloring.eq_tilt_preset", "EQ 预设只能是 off、warm、bright 或 radio")
 	}
-	if m := c.Dedup.AudioTimbre.StemSeparation.Model; m != "htdemucs" && m != "htdemucs_ft" {
-		add("dedup.audio_timbre.stem_separation.model", "分离模型只能是 htdemucs 或 htdemucs_ft")
+	if m := c.Dedup.StemSeparation.Model; m != "htdemucs" && m != "htdemucs_ft" {
+		add("dedup.stem_separation.model", "分离模型只能是 htdemucs 或 htdemucs_ft")
 	}
-	checkRange("dedup.audio_timbre.stem_separation.vocal_gain", c.Dedup.AudioTimbre.StemSeparation.VocalGain)
-	if r := c.Dedup.AudioTimbre.StemSeparation.VocalGain; r.Min < 0.5 || r.Max > 2 {
-		add("dedup.audio_timbre.stem_separation.vocal_gain", "人声增益须在 0.5..2 之间")
+	checkRange("dedup.stem_separation.vocal_gain", c.Dedup.StemSeparation.VocalGain)
+	if r := c.Dedup.StemSeparation.VocalGain; r.Min < 0.5 || r.Max > 2 {
+		add("dedup.stem_separation.vocal_gain", "人声增益须在 0.5..2 之间")
 	}
-	checkRange("dedup.audio_timbre.stem_separation.bgm_gain", c.Dedup.AudioTimbre.StemSeparation.BgmGain)
-	if r := c.Dedup.AudioTimbre.StemSeparation.BgmGain; r.Min < 0.5 || r.Max > 2 {
-		add("dedup.audio_timbre.stem_separation.bgm_gain", "伴奏增益须在 0.5..2 之间")
+	checkRange("dedup.stem_separation.bgm_gain", c.Dedup.StemSeparation.BgmGain)
+	if r := c.Dedup.StemSeparation.BgmGain; r.Min < 0.5 || r.Max > 2 {
+		add("dedup.stem_separation.bgm_gain", "伴奏增益须在 0.5..2 之间")
 	}
-	if t := c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt; t != "off" && t != "warm" && t != "bright" {
-		add("dedup.audio_timbre.stem_separation.bgm_eq_tilt", "伴奏 EQ 倾斜只能是 off、warm 或 bright")
+	if t := c.Dedup.StemSeparation.BgmEqTilt; t != "off" && t != "warm" && t != "bright" {
+		add("dedup.stem_separation.bgm_eq_tilt", "伴奏 EQ 倾斜只能是 off、warm 或 bright")
 	}
-	if p := c.Dedup.AudioTimbre.StemSeparation.BgmTempoPct; p < -10 || p > 10 {
-		add("dedup.audio_timbre.stem_separation.bgm_tempo_pct", "伴奏微变速须在 ±10% 之间")
+	if p := c.Dedup.StemSeparation.BgmTempoPct; p < -10 || p > 10 {
+		add("dedup.stem_separation.bgm_tempo_pct", "伴奏微变速须在 ±10% 之间")
 	}
-	if e := c.Dedup.AudioTimbre.VoiceConversion.Engine; e != "seed_vc" {
-		add("dedup.audio_timbre.voice_conversion.engine", "语音转换引擎只能是 seed_vc")
+	if e := c.Dedup.VoiceConversion.Engine; e != "seed_vc" {
+		add("dedup.voice_conversion.engine", "语音转换引擎只能是 seed_vc")
 	}
-	if p := c.Dedup.AudioTimbre.VoiceConversion.VoicePick; p != "random" && p != "round_robin" && p != "fixed" {
-		add("dedup.audio_timbre.voice_conversion.voice_pick", "音色选取策略只能是 random、round_robin 或 fixed")
+	if p := c.Dedup.VoiceConversion.VoicePick; p != "random" && p != "round_robin" && p != "fixed" {
+		add("dedup.voice_conversion.voice_pick", "音色选取策略只能是 random、round_robin 或 fixed")
 	}
-	if c.Dedup.AudioTimbre.VoiceConversion.VoicePick == "fixed" && c.Dedup.AudioTimbre.VoiceConversion.FixedVoice == "" {
-		add("dedup.audio_timbre.voice_conversion.fixed_voice", "fixed 策略下 fixed_voice 不能为空")
+	if c.Dedup.VoiceConversion.VoicePick == "fixed" && c.Dedup.VoiceConversion.FixedVoice == "" {
+		add("dedup.voice_conversion.fixed_voice", "fixed 策略下 fixed_voice 不能为空")
 	}
-	if s := c.Dedup.AudioTimbre.VoiceConversion.PitchShiftSemitones; s < -6 || s > 6 {
-		add("dedup.audio_timbre.voice_conversion.pitch_shift_semitones", "音高偏移须在 ±6 半音之间")
+	if s := c.Dedup.VoiceConversion.PitchShiftSemitones; s < -6 || s > 6 {
+		add("dedup.voice_conversion.pitch_shift_semitones", "音高偏移须在 ±6 半音之间")
 	}
 	if len(c.Dedup.EncodingVariation.CRFCandidates) == 0 {
 		add("dedup.encoding_variation.crf_candidates", "CRF 选项不能为空")

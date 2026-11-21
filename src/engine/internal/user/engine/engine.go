@@ -321,7 +321,7 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 		stageProgress(events, -1)
 		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
 		var err error
-		masterPath, _, err = timbre.ProcessWithModels(ctx, r, cfg.Dedup.AudioTimbre, masterPath, workDir,
+		masterPath, _, err = timbre.ProcessWithModels(ctx, r, cfg.Dedup, masterPath, workDir,
 			cfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
 		if err != nil {
 			emit(events, Event{Type: EvError, Msg: err.Error()})
@@ -358,17 +358,17 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 	// 扫描失败降级为不吸附/不避开继续出片(不阻断生产),界面日志可见。
 	var shots []dedup.ShotBoundary
 	var bads []dedup.BadInterval
-	if cfg.Master.Cropping.Mode == "shuffle" && (cfg.Master.ShuffleAlignShot || cfg.Master.AvoidBadFrames) {
+	if cfg.Master.Cropping.Mode == "shuffle" && (cfg.Master.ShotAlignment.ShuffleAlignShot || cfg.Master.BadFrameAvoidance.AvoidBadFrames) {
 		emit(events, Event{Type: EvStage, Msg: "母带扫描"})
 		stageProgress(events, -1)
 		t0 := time.Now()
 		bd := master.BadDetect{
-			Enable:       cfg.Master.AvoidBadFrames,
-			BlackMinDur:  cfg.Master.BlackMinDur,
-			BlackPixTh:   cfg.Master.BlackPixTh,
-			FreezeMinDur: cfg.Master.FreezeMinDur,
+			Enable:       cfg.Master.BadFrameAvoidance.AvoidBadFrames,
+			BlackMinDur:  cfg.Master.BadFrameAvoidance.BlackMinDur,
+			BlackPixTh:   cfg.Master.BadFrameAvoidance.BlackPixTh,
+			FreezeMinDur: cfg.Master.BadFrameAvoidance.FreezeMinDur,
 		}
-		if an, err := master.Analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd); err != nil {
+		if an, err := master.Analyze(ctx, r, masterPath, cfg.Master.ShotAlignment.SceneThreshold, bd); err != nil {
 			logEv(events, "母带扫描失败,回退段级乱序: %v", err)
 		} else {
 			shots = an.Shots
@@ -384,12 +384,12 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 			logEv(events, "母带扫描: %d 个镜头边界,黑帧区间 %d 处,静帧区间 %d 处,耗时 %.1fs",
 				len(shots), nBlack, nFreeze, time.Since(t0).Seconds())
 			// R2.B 三级降级梯子(13.5,design §9.3):静态可行性不足逐级放宽,每级记日志,不得静默。
-			if cfg.Master.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
+			if cfg.Master.BadFrameAvoidance.AvoidBadFrames && len(dedup.BlackIntervals(bads)) > 0 {
 				need := cfg.Master.Cropping.WindowDurationSec.Min
 				if !dedup.AvoidFeasible(masterDur, bads, need) {
-					logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Master.BlackPixTh)
+					logEv(events, "帧缺陷避开降级 L1: 扣黑帧后剩余区间不足 %.0fs,放宽 black_pix_th %.2f→0.06 重扫", need, cfg.Master.BadFrameAvoidance.BlackPixTh)
 					bd.BlackPixTh = 0.06
-					if an2, err2 := master.Analyze(ctx, r, masterPath, cfg.Master.SceneThreshold, bd); err2 != nil {
+					if an2, err2 := master.Analyze(ctx, r, masterPath, cfg.Master.ShotAlignment.SceneThreshold, bd); err2 != nil {
 						logEv(events, "L1 重扫失败,沿用原缺陷清单: %v", err2)
 					} else {
 						bads = an2.Bads
@@ -397,8 +397,8 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 				}
 				if !dedup.AvoidFeasible(masterDur, bads, need) {
 					var dropped int
-					bads, dropped = dedup.DropShortBlack(bads, cfg.Master.BlackMinDur)
-					logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Master.BlackMinDur)
+					bads, dropped = dedup.DropShortBlack(bads, cfg.Master.BadFrameAvoidance.BlackMinDur)
+					logEv(events, "帧缺陷避开降级 L2: 允许短黑帧区间入段(剔除 %d 处 Dur<%.1fs)", dropped, cfg.Master.BadFrameAvoidance.BlackMinDur)
 				}
 				if !dedup.AvoidFeasible(masterDur, bads, need) {
 					logEv(events, "帧缺陷避开降级 L3: 仍凑不出目标时长,已放弃避开")

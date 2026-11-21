@@ -155,6 +155,6 @@ void pruneRetiredModelFields(Map<String, dynamic> data) {
   if (highlight is Map) {
     highlight.remove('scoring');
   }
-  final stem = getPath(data, 'dedup.audio_timbre.stem_separation');
+  final stem = getPath(data, 'dedup.stem_separation');
   if (stem is Map) stem.remove('device');
 }

@@ -115,7 +115,7 @@ func TestModelsWAVContract(t *testing.T) {
 func TestModelsDisabledAndDSP(t *testing.T) {
 	r := mediaRunner(t)
 	for _, enabled := range []bool{false, true} {
-		cfg := config.AudioTimbreCfg{Enabled: enabled, Fallback: "dsp"}
+		cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: enabled, Fallback: "dsp"}}
 		out, rep, err := ProcessWithModels(context.Background(), r, cfg, "master.mp4", t.TempDir(), "", quiet, nil)
 		if err != nil || rep.Stage != "" || rep.Fallback != "" || (out == "master.mp4") == enabled {
 			t.Fatalf("%s %+v %v", out, rep, err)
@@ -130,7 +130,7 @@ func TestModelsFailures(t *testing.T) {
 			r := mediaRunner(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+			cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}}
 			cfg.StemSeparation.Enabled = true
 			cfg.VoiceConversion.Enabled = mode == "convert" || mode == "bad-vc" || mode == "cancel-vc" || mode == "missing-vc" || mode == "voices"
 			cfg.VoiceConversion.VoiceLibraryDir = writeVoiceLib(t, `{"voices":[{"id":"va","file":"a.wav"}]}`)
@@ -214,7 +214,7 @@ func TestModelsReferencePitchAndMix(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "commands")
 	t.Setenv("TIMBRE_MEDIA_LOG", log)
-	cfg := config.AudioTimbreCfg{Enabled: true}
+	cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true}}
 	cfg.VoiceConversion.Enabled = true
 	cfg.VoiceConversion.PitchShiftSemitones = 3
 	cfg.VoiceConversion.VoiceLibraryDir = writeVoiceLib(t, `{"voices":[{"id":"va","file":"a.wav"}]}`)
@@ -251,7 +251,7 @@ func TestModelsFailureLeavesMasterBytesIntact(t *testing.T) {
 			if err := os.WriteFile(master, []byte(original), 0600); err != nil {
 				t.Fatal(err)
 			}
-			cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+			cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}}
 			cfg.StemSeparation.Enabled = true
 			if stage == "convert" {
 				cfg.VoiceConversion.Enabled = true

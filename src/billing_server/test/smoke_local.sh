@@ -337,7 +337,7 @@ assert canon(got['highlight']) != canon(submitted['highlight']), '当前线未�
 print('   旧客户端 highlight 域与锁定快照逐字节一致(scoring 随快照冻结)')
 " "$SNAP" "$NEWHL"
 
-# device 归 dedup.audio_timbre,而 adaptParamsForClient 对 <2.13.0 的客户端整块剥掉该域,
+# device 归 dedup.stem_separation,而 adaptParamsForClient 对 <2.13.0 的客户端剥掉音色配置,
 # 故须在 >=2.13.0 的阈值上另建一条锁定线才验得到。来源取刚推进的 HLVER(严格大于已锁的
 # LOCK_VER,满足服务端「来源须新于所有已锁版本」),阈值 2.14.4 与 2.12.16 不撞车。
 r=$(curl -s -X POST -H "$AUTH_ADMIN" "$BASE/admin/params/locks" \
@@ -367,8 +367,8 @@ submitted = json.loads(sys.argv[2])
 canon = lambda o: json.dumps(o, sort_keys=True, separators=(',',':'), ensure_ascii=False)
 assert canon(got['highlight']) == canon(snap['highlight']), 'highlight 域被当前线污染'
 assert canon(got['highlight']) != canon(submitted['highlight']), '取到的是当前线而非锁定快照'
-gs = got['dedup']['audio_timbre']['stem_separation']
-ss = snap['dedup']['audio_timbre']['stem_separation']
+gs = got['dedup']['stem_separation']
+ss = snap['dedup']['stem_separation']
 assert ('device' in gs) == ('device' in ss), 'device 存在性与快照不一致'
 if 'device' in ss:
     assert gs['device'] == ss['device'], 'device 取值被改写'

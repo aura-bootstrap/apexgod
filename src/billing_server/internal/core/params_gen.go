@@ -101,6 +101,9 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 	if err != nil {
 		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
+	if err := rejectLegacyParamsLayout(out); err != nil {
+		return nil, fmt.Errorf("参数库 payload 含已下线结构: %w", err)
+	}
 	band, _ := ti["band"].(bool)
 	if !band {
 		disableCurrentOverlay(out)
@@ -233,7 +236,10 @@ func nestedBool(m map[string]any, objectKey, boolKey string) bool {
 
 func adaptParamsForClient(out map[string]any, clientVersion string) {
 	if compareVersion(clientVersion, "2.13.0") < 0 {
-		delete(objectAt(out, "dedup"), "audio_timbre")
+		dedup := objectAt(out, "dedup")
+		for _, key := range []string{"audio_timbre", "dsp_coloring", "stem_separation", "voice_conversion"} {
+			delete(dedup, key)
+		}
 	}
 	if compareVersion(clientVersion, "2.12.24") < 0 {
 		delete(objectAt(out, "overlay"), "template_fusion")
@@ -558,10 +564,10 @@ func narrowCurrentDedupRanges(dedup map[string]any, cardKey string) {
 		{"audio_adjustment", "pitch_semitone"},
 		{"audio_adjustment", "stereo_width"},
 		{"audio_adjustment", "eq_gain"},
-		{"audio_timbre", "dsp_coloring", "reverb_delay_ms"},
-		{"audio_timbre", "dsp_coloring", "reverb_decay"},
-		{"audio_timbre", "stem_separation", "vocal_gain"},
-		{"audio_timbre", "stem_separation", "bgm_gain"},
+		{"dsp_coloring", "reverb_delay_ms"},
+		{"dsp_coloring", "reverb_decay"},
+		{"stem_separation", "vocal_gain"},
+		{"stem_separation", "bgm_gain"},
 		{"encoding_variation", "gop_jitter"},
 		{"curves_and_vibrance", "shadows_y"},
 		{"curves_and_vibrance", "midtones_y"},

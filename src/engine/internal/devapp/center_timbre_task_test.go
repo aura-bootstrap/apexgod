@@ -305,7 +305,7 @@ func TestDevStandardCenterRunConfigurationGateAndZeroize(t *testing.T) {
 	snapshot := highlight.FrozenCenterTimbre{Schema: 1, Bindings: []highlight.CenterExecutionBinding{}}
 	core := configfixture.FullCoreProfile()
 	core.Dedup.AudioTimbre.Enabled = true
-	core.Dedup.AudioTimbre.StemSeparation.Enabled = true
+	core.Dedup.StemSeparation.Enabled = true
 	cfg := config.DefaultLocal()
 	verifier := &localParamsVerifier{check: func(context.Context) error { return nil }, core: core, version: 1}
 	s := &server{}

@@ -119,20 +119,20 @@ func TestValidateFinalPathsAndBounds(t *testing.T) {
 		{"noise hot pixel", "dedup.noise_disturbance.hot_pixel_density", func(c *config.Config) { c.Dedup.NoiseDisturbance.HotPixelDensity = config.RangeF{0, .0011} }},
 		{"gain range", "dedup.audio_adjustment.gain_db", func(c *config.Config) { c.Dedup.AudioAdjustment.GainDB = config.RangeF{2, 1} }},
 		{"timbre fallback", "dedup.audio_timbre.fallback", func(c *config.Config) { c.Dedup.AudioTimbre.Fallback = "mute" }},
-		{"timbre reverb probability", "dedup.audio_timbre.dsp_coloring.reverb_probability", func(c *config.Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbProbability = 1.01 }},
-		{"timbre reverb delay", "dedup.audio_timbre.dsp_coloring.reverb_delay_ms", func(c *config.Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDelayMS = config.RangeF{5, 600} }},
-		{"timbre reverb decay", "dedup.audio_timbre.dsp_coloring.reverb_decay", func(c *config.Config) { c.Dedup.AudioTimbre.DSPColoring.ReverbDecay = config.RangeF{0.01, 1} }},
-		{"timbre chorus probability", "dedup.audio_timbre.dsp_coloring.chorus_probability", func(c *config.Config) { c.Dedup.AudioTimbre.DSPColoring.ChorusProbability = -0.01 }},
-		{"timbre eq preset", "dedup.audio_timbre.dsp_coloring.eq_tilt_preset", func(c *config.Config) { c.Dedup.AudioTimbre.DSPColoring.EQTiltPreset = "metallic" }},
-		{"timbre sep model", "dedup.audio_timbre.stem_separation.model", func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.Model = "mdx" }},
-		{"timbre vocal gain", "dedup.audio_timbre.stem_separation.vocal_gain", func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.VocalGain = config.RangeF{0.1, 3} }},
-		{"timbre bgm gain", "dedup.audio_timbre.stem_separation.bgm_gain", func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.BgmGain = config.RangeF{2, 1} }},
-		{"timbre bgm eq", "dedup.audio_timbre.stem_separation.bgm_eq_tilt", func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.BgmEqTilt = "radio" }},
-		{"timbre bgm tempo", "dedup.audio_timbre.stem_separation.bgm_tempo_pct", func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.BgmTempoPct = 15 }},
-		{"timbre vc engine", "dedup.audio_timbre.voice_conversion.engine", func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.Engine = "rvc" }},
-		{"timbre vc pick", "dedup.audio_timbre.voice_conversion.voice_pick", func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "weighted" }},
-		{"timbre vc fixed empty", "dedup.audio_timbre.voice_conversion.fixed_voice", func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.VoicePick = "fixed" }},
-		{"timbre vc semitones", "dedup.audio_timbre.voice_conversion.pitch_shift_semitones", func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.PitchShiftSemitones = 7 }},
+		{"timbre reverb probability", "dedup.dsp_coloring.reverb_probability", func(c *config.Config) { c.Dedup.DSPColoring.ReverbProbability = 1.01 }},
+		{"timbre reverb delay", "dedup.dsp_coloring.reverb_delay_ms", func(c *config.Config) { c.Dedup.DSPColoring.ReverbDelayMS = config.RangeF{5, 600} }},
+		{"timbre reverb decay", "dedup.dsp_coloring.reverb_decay", func(c *config.Config) { c.Dedup.DSPColoring.ReverbDecay = config.RangeF{0.01, 1} }},
+		{"timbre chorus probability", "dedup.dsp_coloring.chorus_probability", func(c *config.Config) { c.Dedup.DSPColoring.ChorusProbability = -0.01 }},
+		{"timbre eq preset", "dedup.dsp_coloring.eq_tilt_preset", func(c *config.Config) { c.Dedup.DSPColoring.EQTiltPreset = "metallic" }},
+		{"timbre sep model", "dedup.stem_separation.model", func(c *config.Config) { c.Dedup.StemSeparation.Model = "mdx" }},
+		{"timbre vocal gain", "dedup.stem_separation.vocal_gain", func(c *config.Config) { c.Dedup.StemSeparation.VocalGain = config.RangeF{0.1, 3} }},
+		{"timbre bgm gain", "dedup.stem_separation.bgm_gain", func(c *config.Config) { c.Dedup.StemSeparation.BgmGain = config.RangeF{2, 1} }},
+		{"timbre bgm eq", "dedup.stem_separation.bgm_eq_tilt", func(c *config.Config) { c.Dedup.StemSeparation.BgmEqTilt = "radio" }},
+		{"timbre bgm tempo", "dedup.stem_separation.bgm_tempo_pct", func(c *config.Config) { c.Dedup.StemSeparation.BgmTempoPct = 15 }},
+		{"timbre vc engine", "dedup.voice_conversion.engine", func(c *config.Config) { c.Dedup.VoiceConversion.Engine = "rvc" }},
+		{"timbre vc pick", "dedup.voice_conversion.voice_pick", func(c *config.Config) { c.Dedup.VoiceConversion.VoicePick = "weighted" }},
+		{"timbre vc fixed empty", "dedup.voice_conversion.fixed_voice", func(c *config.Config) { c.Dedup.VoiceConversion.VoicePick = "fixed" }},
+		{"timbre vc semitones", "dedup.voice_conversion.pitch_shift_semitones", func(c *config.Config) { c.Dedup.VoiceConversion.PitchShiftSemitones = 7 }},
 		{"crf", "dedup.encoding_variation.crf_candidates", func(c *config.Config) { c.Dedup.EncodingVariation.CRFCandidates = nil }},
 		{"shadows", "dedup.curves_and_vibrance.shadows_y", func(c *config.Config) { c.Dedup.CurvesAndVibrance.ShadowsY = config.RangeF{2, 1} }},
 		{"midtones", "dedup.curves_and_vibrance.midtones_y", func(c *config.Config) { c.Dedup.CurvesAndVibrance.MidtonesY = config.RangeF{2, 1} }},
@@ -186,12 +186,12 @@ func TestValidateForHighlightSkipsMasterEditingDomain(t *testing.T) {
 	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 0, Max: 5}
 	cfg.Master.Assembly.TargetDurationSec = 0.5
 	cfg.Master.Transition = config.TransitionCfg{Probability: 2, Kind: "invalid", Frames: config.RangeF{Min: 5, Max: 1}}
-	cfg.Master.SceneThreshold = 2
-	cfg.Master.AvoidBadFrames = true
-	cfg.Master.BlackMinDur = 0
-	cfg.Master.BlackPixTh = 1
-	cfg.Master.FreezeMinDur = 0
-	cfg.Master.SegBlackBudget = 31
+	cfg.Master.ShotAlignment.SceneThreshold = 2
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = true
+	cfg.Master.BadFrameAvoidance.BlackMinDur = 0
+	cfg.Master.BadFrameAvoidance.BlackPixTh = 1
+	cfg.Master.BadFrameAvoidance.FreezeMinDur = 0
+	cfg.Master.BadFrameAvoidance.SegBlackBudget = 31
 
 	if errs := cfg.ValidateForHighlight(); len(errs) != 0 {
 		t.Fatalf("高光不应校验已跳过的剪辑域: %+v", errs)
@@ -219,31 +219,29 @@ func TestValidateRejectsEmptyCropMode(t *testing.T) {
 
 func TestAudioTimbreDefaultsAndSeparationLinkage(t *testing.T) {
 	cfg := configfixture.FullConfig()
-	at := cfg.Dedup.AudioTimbre
+	dc := cfg.Dedup
 	// 旧完整配方的推荐态(2026-10-18 拍板):三层全开、轻混响必中、暖 EQ、
 	// htdemucs+auto、近单位增益区间随机、BGM +3% 变速、VC 轮播不变调。
 	// 该推荐态只存夹具,生产默认使用管理版的全关音色配置。
-	want := config.AudioTimbreCfg{
-		Enabled: true, Fallback: "dsp",
-		DSPColoring: config.DSPColoringCfg{ReverbProbability: 1.0, ReverbDelayMS: config.RangeF{40, 65},
-			ReverbDecay: config.RangeF{0.2, 0.35}, ChorusProbability: 0.3, EQTiltPreset: "warm"},
-		StemSeparation: config.StemSeparationCfg{Enabled: true, Model: "htdemucs",
-			VocalGain: config.RangeF{0.95, 1.05}, BgmGain: config.RangeF{0.88, 0.98}, BgmEqTilt: "off", BgmTempoPct: 3},
-		VoiceConversion: config.VoiceConversionCfg{Enabled: true, Engine: "seed_vc", VoiceLibraryDir: "voices",
-			VoicePick: "round_robin", FixedVoice: "", PitchShiftSemitones: 0},
-	}
-	if at != want {
-		t.Fatalf("audio_timbre 默认值应为推荐配置: got %+v", at)
+	wantTimbre := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+	wantDSP := config.DSPColoringCfg{ReverbProbability: 1.0, ReverbDelayMS: config.RangeF{40, 65},
+		ReverbDecay: config.RangeF{0.2, 0.35}, ChorusProbability: 0.3, EQTiltPreset: "warm"}
+	wantStem := config.StemSeparationCfg{Enabled: true, Model: "htdemucs",
+		VocalGain: config.RangeF{0.95, 1.05}, BgmGain: config.RangeF{0.88, 0.98}, BgmEqTilt: "off", BgmTempoPct: 3}
+	wantVoice := config.VoiceConversionCfg{Enabled: true, Engine: "seed_vc", VoiceLibraryDir: "voices",
+		VoicePick: "round_robin", FixedVoice: "", PitchShiftSemitones: 0}
+	if dc.AudioTimbre != wantTimbre || dc.DSPColoring != wantDSP || dc.StemSeparation != wantStem || dc.VoiceConversion != wantVoice {
+		t.Fatalf("音色默认值应为推荐配置: got %+v", dc)
 	}
 	if errs := cfg.Validate(); len(errs) != 0 {
-		t.Fatalf("默认 audio_timbre 不应产生校验错误: %+v", errs)
+		t.Fatalf("默认音色配置不应产生校验错误: %+v", errs)
 	}
-	if !at.NeedsSeparation() {
+	if !dc.NeedsSeparation() {
 		t.Fatal("默认推荐配置两层皆开,必须要求分离")
 	}
-	at.VoiceConversion.Enabled = false
-	at.StemSeparation.Enabled = true
-	if !at.NeedsSeparation() {
+	dc.VoiceConversion.Enabled = false
+	dc.StemSeparation.Enabled = true
+	if !dc.NeedsSeparation() {
 		t.Fatal("分离层开启须要求分离")
 	}
 	if config.Default().Dedup.AudioTimbre.Enabled {

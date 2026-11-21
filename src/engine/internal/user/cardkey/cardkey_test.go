@@ -554,7 +554,7 @@ func TestUnpackAndZeroize(t *testing.T) {
 		temporalProcessing["interpolation_probability"] = 0
 		temporalProcessing["interpolation_mode"] = "blend"
 		master := core["master"].(map[string]any)
-		master["avoid_bad_frames"] = false
+		master["bad_frame_avoidance"].(map[string]any)["avoid_bad_frames"] = false
 		master["cropping"].(map[string]any)["window_duration_sec"].(map[string]any)["min"] = 0
 	})
 	explicitPack := packForTest(t, key, explicit, aad)
@@ -563,15 +563,21 @@ func TestUnpackAndZeroize(t *testing.T) {
 		t.Fatal(err)
 	}
 	if explicitCP.Dedup.TemporalProcessing.InterpolationProbability != 0 || explicitCP.Dedup.TemporalProcessing.InterpolationMode != "blend" ||
-		explicitCP.Master.AvoidBadFrames || explicitCP.Master.Cropping.WindowDurationSec.Min != 0 {
+		explicitCP.Master.BadFrameAvoidance.AvoidBadFrames || explicitCP.Master.Cropping.WindowDurationSec.Min != 0 {
 		t.Fatalf("显式 false/0/range 不应被兜底覆盖: %+v", explicitCP)
 	}
 	legacy := coreForTest(t, func(core map[string]any) {
 		master := core["master"].(map[string]any)
 		clip := map[string]any{}
-		for _, key := range []string{"cropping", "bookends", "transition", "shuffle_align_shot", "scene_threshold", "avoid_bad_frames", "black_min_dur", "black_pix_th", "freeze_min_dur", "seg_black_budget"} {
+		for _, key := range []string{"cropping", "bookends", "transition"} {
 			clip[key] = master[key]
 			delete(master, key)
+		}
+		for _, group := range []string{"shot_alignment", "bad_frame_avoidance"} {
+			for key, value := range master[group].(map[string]any) {
+				clip[key] = value
+			}
+			delete(master, group)
 		}
 		core["clip"] = clip
 	})

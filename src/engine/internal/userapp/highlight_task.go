@@ -49,8 +49,8 @@ func disableTraditionalEditingForHighlight(cfg *config.Config) *config.Config {
 	out.Master.Cropping.MaxHeadTrimSec = 0
 	out.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 1, Max: 1}
 	out.Master.Transition.Probability = 0
-	out.Master.ShuffleAlignShot = false
-	out.Master.AvoidBadFrames = false
+	out.Master.ShotAlignment.ShuffleAlignShot = false
+	out.Master.BadFrameAvoidance.AvoidBadFrames = false
 	return &out
 }
 

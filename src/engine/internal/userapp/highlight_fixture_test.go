@@ -24,8 +24,8 @@ func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {
 	cfg.Master.Cropping.MaxHeadTrimSec = 12
 	cfg.Master.Cropping.MicroSegmentCount = config.RangeF{Min: 4, Max: 4}
 	cfg.Master.Transition.Probability = 1
-	cfg.Master.ShuffleAlignShot = true
-	cfg.Master.AvoidBadFrames = true
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
+	cfg.Master.BadFrameAvoidance.AvoidBadFrames = true
 	before := cfg.Master
 	opts := withHighlightSourceConfig(engine.SourceOptions{})
 	if opts.PrepareConfig == nil {
@@ -37,7 +37,7 @@ func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {
 	}
 	if got.Master.Bookends != (config.BookendsCfg{}) || got.Master.Cropping.Mode != "full" ||
 		got.Master.Cropping.MaxHeadTrimSec != 0 || got.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) ||
-		got.Master.Transition.Probability != 0 || got.Master.ShuffleAlignShot || got.Master.AvoidBadFrames {
+		got.Master.Transition.Probability != 0 || got.Master.ShotAlignment.ShuffleAlignShot || got.Master.BadFrameAvoidance.AvoidBadFrames {
 		t.Fatalf("高光传统剪辑禁用不完整: %+v", got.Master)
 	}
 	if cfg.Master != before {

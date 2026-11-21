@@ -324,7 +324,7 @@ func TestSourceQueuesApplyPrepareConfigAndPreserveSource(t *testing.T) {
 			}
 			if reserve.cfg == nil || reserve.cfg.Master.Cropping.Mode != "full" || reserve.cfg.Master.Cropping.MaxHeadTrimSec != 0 ||
 				reserve.cfg.Master.Cropping.MicroSegmentCount != (config.RangeF{Min: 1, Max: 1}) || reserve.cfg.Master.Transition.Probability != 0 ||
-				reserve.cfg.Master.ShuffleAlignShot || reserve.cfg.Master.AvoidBadFrames || reserve.cfg.Master.Bookends != (config.BookendsCfg{}) {
+				reserve.cfg.Master.ShotAlignment.ShuffleAlignShot || reserve.cfg.Master.BadFrameAvoidance.AvoidBadFrames || reserve.cfg.Master.Bookends != (config.BookendsCfg{}) {
 				t.Fatalf("预约未收到配置钩子的运行副本: %+v", reserve.cfg)
 			}
 			params := dedup.GenParams(rand.New(rand.NewSource(7)), reserve.cfg, reserve.dur, reserve.shots, reserve.bads, nil)

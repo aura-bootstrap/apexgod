@@ -34,7 +34,7 @@ func TestProcessMuxValidateIntegration(t *testing.T) {
 		t.Fatalf("源母带校验失败: %v", err)
 	}
 
-	cfg := config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}
+	cfg := config.DedupCfg{AudioTimbre: config.AudioTimbreCfg{Enabled: true, Fallback: "dsp"}}
 	out, rep, err := ProcessWithModels(ctx, r, cfg, src, dir, "128k", func(string, ...any) {}, nil)
 	if err != nil {
 		t.Fatalf("DSP 直通路径失败: %v", err)

@@ -34,13 +34,17 @@
         "max": 9
       }
     },
-    "shuffle_align_shot": true,
-    "scene_threshold": 0.3,
-    "avoid_bad_frames": true,
-    "black_min_dur": 0.5,
-    "black_pix_th": 0.1,
-    "freeze_min_dur": 1,
-    "seg_black_budget": 0,
+    "shot_alignment": {
+      "shuffle_align_shot": true,
+      "scene_threshold": 0.3
+    },
+    "bad_frame_avoidance": {
+      "avoid_bad_frames": true,
+      "black_min_dur": 0.5,
+      "black_pix_th": 0.1,
+      "freeze_min_dur": 1,
+      "seg_black_budget": 0
+    },
     "bookends": {
       "intro_enabled": false,
       "intro_path": "",
@@ -189,42 +193,42 @@
     },
     "audio_timbre": {
       "enabled": false,
-      "fallback": "dsp",
-      "dsp_coloring": {
-        "reverb_probability": 0,
-        "reverb_delay_ms": {
-          "min": 40,
-          "max": 90
-        },
-        "reverb_decay": {
-          "min": 0.2,
-          "max": 0.5
-        },
-        "chorus_probability": 0,
-        "eq_tilt_preset": "off"
+      "fallback": "dsp"
+    },
+    "dsp_coloring": {
+      "reverb_probability": 0,
+      "reverb_delay_ms": {
+        "min": 40,
+        "max": 90
       },
-      "stem_separation": {
-        "enabled": false,
-        "model": "htdemucs",
-        "vocal_gain": {
-          "min": 0.9,
-          "max": 1.1
-        },
-        "bgm_gain": {
-          "min": 0.85,
-          "max": 1
-        },
-        "bgm_eq_tilt": "off",
-        "bgm_tempo_pct": 0
+      "reverb_decay": {
+        "min": 0.2,
+        "max": 0.5
       },
-      "voice_conversion": {
-        "enabled": false,
-        "engine": "seed_vc",
-        "voice_library_dir": "voices",
-        "voice_pick": "random",
-        "fixed_voice": "",
-        "pitch_shift_semitones": 0
-      }
+      "chorus_probability": 0,
+      "eq_tilt_preset": "off"
+    },
+    "stem_separation": {
+      "enabled": false,
+      "model": "htdemucs",
+      "vocal_gain": {
+        "min": 0.9,
+        "max": 1.1
+      },
+      "bgm_gain": {
+        "min": 0.85,
+        "max": 1
+      },
+      "bgm_eq_tilt": "off",
+      "bgm_tempo_pct": 0
+    },
+    "voice_conversion": {
+      "enabled": false,
+      "engine": "seed_vc",
+      "voice_library_dir": "voices",
+      "voice_pick": "random",
+      "fixed_voice": "",
+      "pitch_shift_semitones": 0
     },
     "encoding_variation": {
       "crf_candidates": [

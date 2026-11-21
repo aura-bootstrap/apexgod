@@ -19,7 +19,7 @@ func paramsRow(t *testing.T, payload any) *ParamsRow {
 
 func testParamsPayload() map[string]any {
 	return map[string]any{
-		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600.0, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}, "cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}, "micro_segment_count": map[string]any{"min": 1.0, "max": 1.0}}, "transition": map[string]any{"probability": 0.4, "kind": "random", "frames": map[string]any{"min": 3.0, "max": 9.0}}, "shuffle_align_shot": false, "scene_threshold": 0.3, "avoid_bad_frames": false, "black_min_dur": 0.5, "black_pix_th": 0.1, "freeze_min_dur": 1.0, "seg_black_budget": 0.0},
+		"master": map[string]any{"assembly": map[string]any{"target_duration_sec": 3600.0, "minimum_overlap_sec": 1.0}, "overlap_detection": map[string]any{"window_sec": 120, "sample_fps": 2, "hash_size": 8, "max_hamming_distance": 10}, "cropping": map[string]any{"mode": "full", "window_duration_sec": map[string]any{"min": 600.0, "max": 720.0}, "max_head_trim_sec": 1.5, "shuffle_segment_count": map[string]any{"min": 6.0, "max": 12.0}, "micro_segment_count": map[string]any{"min": 1.0, "max": 1.0}}, "transition": map[string]any{"probability": 0.4, "kind": "random", "frames": map[string]any{"min": 3.0, "max": 9.0}}, "shot_alignment": map[string]any{"shuffle_align_shot": false, "scene_threshold": 0.3}, "bad_frame_avoidance": map[string]any{"avoid_bad_frames": false, "black_min_dur": 0.5, "black_pix_th": 0.1, "freeze_min_dur": 1.0, "seg_black_budget": 0.0}},
 		"dedup": map[string]any{
 			"geometry_transform":  map[string]any{"pixel_shift_px": map[string]any{"min": 10.0, "max": 18.0}, "scale_jitter_ratio": 0.03, "rotation_max_degrees": 0.3, "rotation_probability": 0.7, "drift_amplitude_px": map[string]any{"min": 0.2, "max": 1.2}, "drift_speed_px_per_sec": map[string]any{"min": 0.3, "max": 2.0}, "drift_path": "lissajous", "zoom_keyframe_ratio": map[string]any{"min": 0.0, "max": 0.03}, "zoom_ease": "sine", "mirror_probability": 0.15, "crop_offset_jitter_px": map[string]any{"min": 0.0, "max": 8.0}, "rotation_overscan_ratio": 1.04},
 			"temporal_processing": map[string]any{"frame_rate_candidates_fps": []any{"25"}, "interpolation_probability": 0.6, "interpolation_mode": "linear", "black_frame_ratio": map[string]any{"min": 0.002, "max": 0.005}, "drop_probability": 0.25, "drop_candidates_fps": []any{"16.8", "18.5", "19.8", "21.5"}},
@@ -109,6 +109,20 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	}
 	if _, err := GenerateParams(ti, &ParamsRow{Payload: json.RawMessage(`{} {}`)}, "AAAA"); err == nil {
 		t.Fatal("对象后尾随第二个 JSON 值不能作为配置下发")
+	}
+}
+
+func TestGenerateParamsRejectsLegacyLayout(t *testing.T) {
+	for _, tc := range legacyParamsLayoutCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := GenerateParams(
+				map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"},
+				paramsRow(t, tc.payload), "AAAA",
+			)
+			if err == nil || !strings.Contains(err.Error(), tc.oldPath) || out != nil {
+				t.Fatalf("最终下发应明确拒绝旧结构 %s: out=%v err=%v", tc.oldPath, out, err)
+			}
+		})
 	}
 }
 
@@ -321,19 +335,19 @@ func TestGenerateParamsV21217CurrentV23LeafContract(t *testing.T) {
 		}
 	}
 	addClass("remote-effective",
-		"master.avoid_bad_frames",
-		"master.black_min_dur",
-		"master.black_pix_th",
+		"master.bad_frame_avoidance.avoid_bad_frames",
+		"master.bad_frame_avoidance.black_min_dur",
+		"master.bad_frame_avoidance.black_pix_th",
+		"master.bad_frame_avoidance.freeze_min_dur",
+		"master.bad_frame_avoidance.seg_black_budget",
 		"master.cropping.max_head_trim_sec",
 		"master.cropping.micro_segment_count.max",
 		"master.cropping.micro_segment_count.min",
 		"master.cropping.mode",
 		"master.cropping.shuffle_segment_count.max",
 		"master.cropping.shuffle_segment_count.min",
-		"master.freeze_min_dur",
-		"master.scene_threshold",
-		"master.seg_black_budget",
-		"master.shuffle_align_shot",
+		"master.shot_alignment.scene_threshold",
+		"master.shot_alignment.shuffle_align_shot",
 		"master.transition.frames.max",
 		"master.transition.frames.min",
 		"master.transition.kind",
@@ -692,17 +706,17 @@ func TestGenerateParamsAutoSwitches(t *testing.T) {
 	}
 }
 
-// audio_timbre 版本门控:<2.13.0 客户端不下发(旧端不认识该节),>=2.13.0 原样透传。
+// 音色配置版本门控:<2.13.0 客户端不下发(旧端不认识这些节),>=2.13.0 原样透传。
 func TestGenerateParamsAudioTimbreVersionGate(t *testing.T) {
 	payload := map[string]any{
 		"dedup": map[string]any{
 			"audio_timbre": map[string]any{
 				"enabled":  true,
 				"fallback": "dsp",
-				"voice_conversion": map[string]any{
-					"enabled":    true,
-					"voice_pick": "round_robin",
-				},
+			},
+			"voice_conversion": map[string]any{
+				"enabled":    true,
+				"voice_pick": "round_robin",
 			},
 		},
 	}
@@ -711,8 +725,11 @@ func TestGenerateParamsAudioTimbreVersionGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if at := objectAt(objectAt(out, "dedup"), "audio_timbre"); at != nil {
-			t.Fatalf("ver=%q 不应下发 audio_timbre: %v", ver, at)
+		dedup := objectAt(out, "dedup")
+		for _, key := range []string{"audio_timbre", "dsp_coloring", "stem_separation", "voice_conversion"} {
+			if section := objectAt(dedup, key); section != nil {
+				t.Fatalf("ver=%q 不应下发 dedup.%s: %v", ver, key, section)
+			}
 		}
 	}
 	out, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"}, paramsRow(t, payload), "AAAA")
@@ -723,16 +740,16 @@ func TestGenerateParamsAudioTimbreVersionGate(t *testing.T) {
 	if at == nil || at["enabled"] != true {
 		t.Fatalf("ver=2.13.0 应透传 audio_timbre: %v", at)
 	}
-	vc := objectAt(at, "voice_conversion")
+	vc := objectAt(objectAt(out, "dedup"), "voice_conversion")
 	if vc == nil || vc["voice_pick"] != "round_robin" {
-		t.Fatalf("voice_conversion 子节应原样透传: %v", vc)
+		t.Fatalf("dedup.voice_conversion 子节应原样透传: %v", vc)
 	}
 }
 
-// audio_timbre 四个区间字段进入卡级缩窄白名单:缩窄后仍在原区间内且同卡可复现。
+// 音色处理四个区间字段进入卡级缩窄白名单:缩窄后仍在原区间内且同卡可复现。
 func TestNarrowAudioTimbreRanges(t *testing.T) {
 	payload := func() map[string]any {
-		return map[string]any{"dedup": map[string]any{"audio_timbre": map[string]any{
+		return map[string]any{"dedup": map[string]any{
 			"dsp_coloring": map[string]any{
 				"reverb_delay_ms": map[string]any{"min": 40.0, "max": 90.0},
 				"reverb_decay":    map[string]any{"min": 0.2, "max": 0.5},
@@ -741,7 +758,7 @@ func TestNarrowAudioTimbreRanges(t *testing.T) {
 				"vocal_gain": map[string]any{"min": 0.9, "max": 1.1},
 				"bgm_gain":   map[string]any{"min": 0.85, "max": 1.0},
 			},
-		}}}
+		}}
 	}
 	out1, err := GenerateParams(map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"}, paramsRow(t, payload()), "CARD1")
 	if err != nil {
@@ -767,10 +784,10 @@ func TestNarrowAudioTimbreRanges(t *testing.T) {
 		hi   float64
 		path []string
 	}{
-		{nil, 40, 90, []string{"dedup", "audio_timbre", "dsp_coloring", "reverb_delay_ms"}},
-		{nil, 0.2, 0.5, []string{"dedup", "audio_timbre", "dsp_coloring", "reverb_decay"}},
-		{nil, 0.9, 1.1, []string{"dedup", "audio_timbre", "stem_separation", "vocal_gain"}},
-		{nil, 0.85, 1.0, []string{"dedup", "audio_timbre", "stem_separation", "bgm_gain"}},
+		{nil, 40, 90, []string{"dedup", "dsp_coloring", "reverb_delay_ms"}},
+		{nil, 0.2, 0.5, []string{"dedup", "dsp_coloring", "reverb_decay"}},
+		{nil, 0.9, 1.1, []string{"dedup", "stem_separation", "vocal_gain"}},
+		{nil, 0.85, 1.0, []string{"dedup", "stem_separation", "bgm_gain"}},
 	}
 	for i := range bounds {
 		r1 := check(out1, bounds[i].path...)

@@ -153,8 +153,8 @@ func configureRealHighlightIntegrationConfig(cfg *config.Config) {
 	cfg.Dedup.AudioAdjustment.StereoWidth = config.RangeF{Min: 1, Max: 1}
 	cfg.Dedup.AudioAdjustment.EqGain = config.RangeF{}
 	cfg.Dedup.AudioTimbre.Enabled = false
-	cfg.Dedup.AudioTimbre.StemSeparation.Enabled = false
-	cfg.Dedup.AudioTimbre.VoiceConversion.Enabled = false
+	cfg.Dedup.StemSeparation.Enabled = false
+	cfg.Dedup.VoiceConversion.Enabled = false
 	cfg.Dedup.EncodingVariation.GopJitter = config.RangeF{}
 	cfg.Dedup.CurvesAndVibrance = config.CurvesAndVibranceCfg{}
 	cfg.Dedup.ColorBalance.Strength = config.RangeF{}

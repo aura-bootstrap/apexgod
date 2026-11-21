@@ -327,14 +327,14 @@ func TestDepsEnvTimbreFlagsFromParamsLibrary(t *testing.T) {
 			env.TimbreSeparationRequired, env.TimbreConvertRequired)
 	}
 
-	save(func(c *config.Config) { c.Dedup.AudioTimbre.VoiceConversion.Enabled = false })
+	save(func(c *config.Config) { c.Dedup.VoiceConversion.Enabled = false })
 	env = s.depsEnv(deps.EditionDev)
 	if !env.TimbreSeparationRequired || env.TimbreConvertRequired {
 		t.Fatalf("仅分离开启应 sep=true convert=false: sep=%v convert=%v",
 			env.TimbreSeparationRequired, env.TimbreConvertRequired)
 	}
 
-	save(func(c *config.Config) { c.Dedup.AudioTimbre.StemSeparation.Enabled = false })
+	save(func(c *config.Config) { c.Dedup.StemSeparation.Enabled = false })
 	env = s.depsEnv(deps.EditionDev)
 	if !env.TimbreSeparationRequired || !env.TimbreConvertRequired {
 		t.Fatalf("仅变声开启应联动分离(AC4.5),两旗 true: sep=%v convert=%v",

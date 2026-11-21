@@ -135,7 +135,7 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 	if err != nil {
 		return 0, err
 	}
-	// 断代前的旧快照带模型直连字段(highlight.scoring/stem_separation.device),显式提交会被白名单拒绝;
+	// 断代前的旧快照带模型直连字段(highlight.scoring/dedup.stem_separation.device),显式提交会被白名单拒绝;
 	// 回滚属隐式回填,先摘掉再提交,由 fillMissing 从当前线补回合法值。
 	stored, err := decodeParamsObject(d.Payload)
 	if err != nil {

@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/internal/shared/mediadur"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/diag"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/master"
-	"fengshen-slicer/engine/internal/shared/mediadur"
 )
 
 // probeDuration ffprobe 取指定流(v:0/a:0)时长(秒)。
@@ -1553,8 +1553,8 @@ func TestShotAlignEndToEnd(t *testing.T) {
 	cfg.Master.Cropping.Mode = "shuffle"
 	cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 	cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 30, Max: 30}
-	cfg.Master.ShuffleAlignShot = true
-	cfg.Master.SceneThreshold = 0.3
+	cfg.Master.ShotAlignment.ShuffleAlignShot = true
+	cfg.Master.ShotAlignment.SceneThreshold = 0.3
 	cfg.Master.Transition.Probability = 0 // 走 concat demuxer 既有通路
 
 	onBoundary := func(v float64) bool {
@@ -1683,7 +1683,7 @@ func TestAvoidBadFramesEndToEnd(t *testing.T) {
 		cfg.Master.Cropping.Mode = "shuffle"
 		cfg.Master.Cropping.ShuffleSegmentCount = config.RangeF{Min: 3, Max: 3}
 		cfg.Master.Cropping.WindowDurationSec = config.RangeF{Min: 18, Max: 18}
-		cfg.Master.AvoidBadFrames = avoid
+		cfg.Master.BadFrameAvoidance.AvoidBadFrames = avoid
 		cfg.Master.Transition.Probability = 0 // 走 concat demuxer 既有通路
 		return cfg
 	}
