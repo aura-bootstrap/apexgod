@@ -1,6 +1,6 @@
 {
     "schema":  1,
-    "generated_at_utc":  "2026-11-21T07:17:54.8824924Z",
+    "generated_at_utc":  "2026-11-21T11:38:03.4602070Z",
     "components":  [
                        {
                            "id":  "whisper-batch",
@@ -8,7 +8,7 @@
                            "files":  [
                                          {
                                              "path":  "build-evidence.json",
-                                             "sha256":  "6f69d3faec7678dffb3d7a2fa691df5e6ee788077a6f6c2c3ddd1b56adf2bca9",
+                                             "sha256":  "1c297b76794a2165ecb2df095f2ee1d3d2ce0f32d3ec7f3a04f7b7173c79a209",
                                              "bytes":  11639
                                          },
                                          {
@@ -18,7 +18,7 @@
                                          },
                                          {
                                              "path":  "manifest.json",
-                                             "sha256":  "1150eaf63602682339000de20dad090cd6fa56cb3a00558dfcb26580a8aff731",
+                                             "sha256":  "4b31e8889912b16294e0e0f0df04e1478d9f95f32c110c9e612bc286177d94d6",
                                              "bytes":  13514
                                          },
                                          {
@@ -28,27 +28,27 @@
                                          },
                                          {
                                              "path":  "metadata-smoke.json.command.json",
-                                             "sha256":  "cbda9a473ef553747487059e86ff08a41225c2375377c4d367cf36203b426dbf",
+                                             "sha256":  "89fcc0eba1f0a21dc2f655a75f78172b545382b78f5430bcbcdef052bc6774cb",
                                              "bytes":  223
                                          },
                                          {
                                              "path":  "pe-dependencies.txt",
-                                             "sha256":  "95b053f994b89ac2b244d4c1456e0c561a2c69067c5bb9bb790ba64d541a3f68",
+                                             "sha256":  "b52549d40f92c68fe6deb0434fb3dd99b1bf9323f7bd1dc357a69515289b64bc",
                                              "bytes":  394
                                          },
                                          {
                                              "path":  "pe-dependencies.txt.command.json",
-                                             "sha256":  "918bb016b84198af5d60428dcfa831f0f337091e10d4441d9877e29625e4a405",
+                                             "sha256":  "3dd6e574ea75d7b098e92559ceac7068ede8989c6abbf6e4680a09a014e73d86",
                                              "bytes":  405
                                          },
                                          {
                                              "path":  "startup-report.json",
-                                             "sha256":  "b2e4fe09b4aa4b017b9abdd6d74662b3c2eec22148d4a1861c65ec0bd6d81e1d",
+                                             "sha256":  "b815ce9142140515b7a8716748c2bb7346e7344c1093fb05cf3e403f953ebeb2",
                                              "bytes":  826
                                          },
                                          {
                                              "path":  "vulkan-1.dll",
-                                             "sha256":  "a02e8a5c5c01911ffcf094b961b6bc88285fb124513fa37ac62474c59553a02f",
+                                             "sha256":  "5133f26586dada379737c6d261d5709a5ab46eacf48a2877030349f52639aae3",
                                              "bytes":  836096
                                          },
                                          {
@@ -58,7 +58,7 @@
                                          },
                                          {
                                              "path":  "whisper-batch.exe",
-                                             "sha256":  "5742477c2b8f3e29674bff6bd40a19f897883311afeafb540da3a30e0723c80b",
+                                             "sha256":  "dc71fd383a4db4db1686776eb824f2d6ee3f91d5f19746c0486f0625754e6fa7",
                                              "bytes":  48773120
                                          },
                                          {
@@ -74,7 +74,7 @@
                            "files":  [
                                          {
                                              "path":  "build-evidence.json",
-                                             "sha256":  "2e9f6a844bd8e4f1d0f63ded29f40e9a2408f7084a3620c9d66bb73655a4a281",
+                                             "sha256":  "1c08ad1b8b5052b409cba43403f348af47152b2c3aa84ca01825f551086418df",
                                              "bytes":  11147
                                          },
                                          {
@@ -84,7 +84,7 @@
                                          },
                                          {
                                              "path":  "manifest.json",
-                                             "sha256":  "3371099b8e9359c356c4fcf87702f5a2c21d9da9ce17bf77830c322dc310cb41",
+                                             "sha256":  "6b3c187e8da0b85f33a39218fe233bd1cde5df11b49c2c4721b1f7872fdd9c72",
                                              "bytes":  13082
                                          },
                                          {
@@ -94,27 +94,27 @@
                                          },
                                          {
                                              "path":  "metadata-smoke.json.command.json",
-                                             "sha256":  "82924aa5c7278cfb684363b0fd675458fd5f9f4e5ef16be71a43d58d4178fd2a",
+                                             "sha256":  "e9b93ed4a43ad24361830dd7455f7cf87c395aeea2d501eb82095c0c012cee00",
                                              "bytes":  220
                                          },
                                          {
                                              "path":  "pe-dependencies.txt",
-                                             "sha256":  "d2323d32e70d252a2b68d701044bcd388957251253e6396d4a39d8a6abad9984",
+                                             "sha256":  "c5fdf67ab70cd2aeb39445f7ba9597f4720d464c30f51eed511ac7a667c66dd3",
                                              "bytes":  397
                                          },
                                          {
                                              "path":  "pe-dependencies.txt.command.json",
-                                             "sha256":  "95413672cdca2b3862620e1c3cc59691131f2460818796b20fac04b28305d923",
+                                             "sha256":  "8666141757149fd0406185ec888b6bf1a95585a5d1f25b72eb9c4c6184a1fbc5",
                                              "bytes":  408
                                          },
                                          {
                                              "path":  "startup-report.json",
-                                             "sha256":  "bb91e0be5c5047aa3785ba31b50321c5ef9605ca459a48937ec2c483c2b6eb9c",
+                                             "sha256":  "a33dffb33f86116d227151826d87b062e59a9289cdd43e00af06acdc69bf6c85",
                                              "bytes":  822
                                          },
                                          {
                                              "path":  "vulkan-1.dll",
-                                             "sha256":  "a02e8a5c5c01911ffcf094b961b6bc88285fb124513fa37ac62474c59553a02f",
+                                             "sha256":  "5133f26586dada379737c6d261d5709a5ab46eacf48a2877030349f52639aae3",
                                              "bytes":  836096
                                          },
                                          {
@@ -129,7 +129,7 @@
                                          },
                                          {
                                              "path":  "whisper-stream.exe",
-                                             "sha256":  "b0b0ea8aa500fdbaa53fb134581925884da122ec75de22a1ab5b357b63c1bd4d",
+                                             "sha256":  "b4d924eed44fc75c25bf572b4fe43695099d85b551dc142edfe8bbc1d5b25603",
                                              "bytes":  48828416
                                          }
                                      ]
@@ -140,17 +140,17 @@
                            "files":  [
                                          {
                                              "path":  "build-evidence.json",
-                                             "sha256":  "0cc842c1fb622fcd79786aef553a117a26b92fa608871106aa382315aad0e832",
+                                             "sha256":  "149f7c75230db7eb2c3b2cb13ab2161da9e3dccb7db99a762f5c4375d9c1602e",
                                              "bytes":  25763
                                          },
                                          {
                                              "path":  "internal/llama-server.exe",
-                                             "sha256":  "2d3c64af0d931dc2bf13983a5a4a34c23f28901f6208ce88932e4d4021267303",
+                                             "sha256":  "39d8f8a4d1cde47f6118ba339bdd16a4d044c9c0b27a95579f9dd24c9ee122a6",
                                              "bytes":  53144064
                                          },
                                          {
                                              "path":  "internal/vulkan-1.dll",
-                                             "sha256":  "a02e8a5c5c01911ffcf094b961b6bc88285fb124513fa37ac62474c59553a02f",
+                                             "sha256":  "5133f26586dada379737c6d261d5709a5ab46eacf48a2877030349f52639aae3",
                                              "bytes":  836096
                                          },
                                          {
@@ -315,12 +315,12 @@
                                          },
                                          {
                                              "path":  "llama-runtime.exe",
-                                             "sha256":  "7716224bb286e250b091ae93fd472ca7d1da344e6b5ba80bf8cf0d98345a7c1e",
+                                             "sha256":  "2ade6e209d51554d4b9779adaf6286f8fd566d6d69567b783c068aa3b787da00",
                                              "bytes":  113152
                                          },
                                          {
                                              "path":  "manifest.json",
-                                             "sha256":  "75b7e4725bd8927ec969e495641ecc4ddeeadf9674e991b0ebc0f562753468bd",
+                                             "sha256":  "9bd5647f24d04370592d6a8ca457a3b57295e123211702ebfc027a365c70b6ca",
                                              "bytes":  18538
                                          },
                                          {
@@ -330,7 +330,7 @@
                                          },
                                          {
                                              "path":  "pe-dependencies.txt",
-                                             "sha256":  "0470c3792b37061412b615f59c9b095ad7fcdd99a1826351c388f9bc1246c87b",
+                                             "sha256":  "fc0d2ee25930fdfe67ae9f9d0dfbd4df125f9661e139be3c321f00fee09e534b",
                                              "bytes":  797
                                          },
                                          {
@@ -340,7 +340,7 @@
                                          },
                                          {
                                              "path":  "startup-report.json",
-                                             "sha256":  "055a1e94539aee0dae9eb8d1135bdc4f55062ceab55d3ea8302d52f44d5f7d42",
+                                             "sha256":  "35fb6bc0ee324992d13a9201a0d7390aaca9e42ac55a446ff23a5723faab5b87",
                                              "bytes":  826
                                          },
                                          {
