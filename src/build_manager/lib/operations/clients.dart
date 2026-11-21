@@ -59,7 +59,7 @@ class ClientTarget {
   String get releaseSubdir => switch (channel) {
         ClientChannel.user => 'user_client',
         ClientChannel.dev => 'dev_client',
-        ClientChannel.admin => 'admin_client/windows',
+        ClientChannel.admin => 'admin_client',
       };
 
   String get outputSubdir => channel.name;

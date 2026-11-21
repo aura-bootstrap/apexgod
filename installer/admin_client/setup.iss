@@ -1,5 +1,5 @@
 ; 挂载生成器(管理版) Windows 安装包(Inno Setup 6)
-; 构建: 先组装 release\admin_client\windows\, 再跑本目录 make.ps1
+; 构建: 先组装 release\admin_client\, 再跑本目录 make.ps1
 ; 产物: installer\admin_client\output\挂载生成器-管理版-v3.0.0-installer.exe
 
 #define MyAppName "挂载生成器(管理版)"
@@ -8,7 +8,7 @@
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 #ifndef MyReleaseDir
-#define MyReleaseDir "release\admin_client\windows"
+#define MyReleaseDir "release\admin_client"
 #endif
 #ifndef MyOutputDir
 #define MyOutputDir "installer\admin_client\output"
@@ -35,7 +35,7 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=src\admin_client\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; 源目录:发布包 release\admin_client\windows\(相对本脚本所在 installer\admin_client\ 目录上溯两级到仓根)
+; 源目录:发布包 release\admin_client\(相对本脚本所在 installer\admin_client\ 目录上溯两级到仓根)
 SourceDir=..\..
 
 [Languages]

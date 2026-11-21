@@ -104,7 +104,7 @@ function Get-ComponentMatrix {
       DeployedUiName = 'fengshen_card_admin.exe'
       InternalFlavor = $false
       RequiresVolumes = $false
-      ReleaseSubdir = 'admin_client/windows'
+      ReleaseSubdir = 'admin_client'
       OutputSubdir = 'admin'
       SetupPath = Join-Path $repo 'installer/admin_client/setup.iss'
       MakeScript = Join-Path $repo 'installer/admin_client/make.ps1'

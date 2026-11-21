@@ -1,6 +1,6 @@
-﻿# Compile the Inno installer for admin_client from release\admin_client\windows\ (assemble the release folder first).
+﻿# Compile the Inno installer for admin_client from release\admin_client\ (assemble the release folder first).
 param(
-  [string]$ReleaseDir = 'release\admin_client\windows',
+  [string]$ReleaseDir = 'release\admin_client',
   [string]$OutputDir = 'installer\admin_client\output'
 )
 $ErrorActionPreference = 'Stop'

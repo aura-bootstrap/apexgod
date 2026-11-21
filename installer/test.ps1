@@ -1064,6 +1064,7 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
   }
   $admin = @($definitions | Where-Object { $_.Channel -ceq 'admin' })[0]
   Assert-Equal (Join-Path $script:RepoRoot 'src/engine') $admin.BackendDir 'Admin backend must use the unified engine.'
+  Assert-Equal (Join-Path $workRoot 'release/admin_client') $admin.ReleaseDir 'Admin release must not retain the legacy windows subdirectory.'
   Assert-True $admin.IncludeEngine 'Admin must include its local engine.'
   Assert-True (-not $admin.IncludeRuntimeAssets) 'Admin must not ship slicing runtime assets.'
   Assert-True (-not ($admin.PSObject.Properties.Name -contains 'IncludeV2')) 'Admin must not define a second track.'

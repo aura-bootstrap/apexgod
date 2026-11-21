@@ -38,6 +38,9 @@ void main() {
         expect(File(target.makeScript).existsSync(), isTrue,
             reason: '${ch.name} make.ps1');
       }
+      expect(clientTarget(repoRoot!, ClientChannel.admin).releaseSubdir,
+          'admin_client',
+          reason: '管理版仅发布 Windows，不再保留额外 windows 目录层级');
     });
 
     test('三端 CMake BINARY_NAME 与 runnerExeName 一致', () {
