@@ -1649,6 +1649,8 @@ Invoke-Test 'model center native lock pins the three carried components per file
   $buildText = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_center.ps1'))
   Assert-True ($buildText.Contains('model_center_native_lock.json')) 'build_model_center.ps1 no longer reads the committed native lock.'
   Assert-True ($buildText.Contains('Unpinned file')) 'build_model_center.ps1 no longer rejects unpinned native files.'
+  Assert-True ($buildText.Contains('Join-Path $NativeComponentsRoot $id')) 'Native components must be read directly from components/<id>.'
+  Assert-True (-not $buildText.Contains('Join-Path (Join-Path $NativeComponentsRoot $id) $version')) 'Native component version directories returned.'
 }
 
 Invoke-Test 'install manifest writer ships with the resource part and writes both manifests' {
@@ -1682,6 +1684,10 @@ Invoke-Test 'user and dev installers bundle weights and run the manifest writer 
     Assert-True ($text.Contains('Excludes: "manifest.json,manifest.json.bak"')) "$channel weights entry must only drop the dead root manifests."
     foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
+    }
+    foreach ($id in @('model-center', 'haar-consumer', 'whisper-batch', 'whisper-stream', 'llama-runtime')) {
+      $component = "{app}\assets\runtime_bins\model-center\components\$id"
+      Assert-True ($text.Contains("Type: filesandordirs; Name: `"$component`"")) "$channel setup.iss must remove the old component tree before upgrade: $id."
     }
     Assert-True ($text.Contains('[Code]')) "$channel setup.iss lost the install-time writer hook."
     Assert-True ($text.Contains('ssPostInstall')) "$channel writer must run at ssPostInstall, before the postinstall launch."

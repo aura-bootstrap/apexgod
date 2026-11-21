@@ -106,6 +106,11 @@ void main() {
       expect(script.contains("'official-build.log'"), isTrue);
       expect(script.contains("'build-results.json'"), isTrue);
       expect(script.contains("-PartDir 'model-center'"), isTrue);
+      expect(script.contains('Join-Path \$NativeComponentsRoot \$id'), isTrue);
+      expect(
+          script.contains(
+              'Join-Path (Join-Path \$NativeComponentsRoot \$id) \$version'),
+          isFalse);
       expect(script.contains('Running official center build:'), isTrue);
     });
   });

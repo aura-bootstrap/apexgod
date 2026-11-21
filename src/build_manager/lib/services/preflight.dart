@@ -324,7 +324,7 @@ class DefaultPreflightService implements PreflightService {
         location: path,
       );
     }
-    // 按仓库内提交的锁定清单核对 <root>/<id>/<version> 是否存在。
+    // 每个组件仅有 <root>/<id>，版本只存在于清单元数据中。
     final lockFile = repoRoot.isEmpty
         ? null
         : File(_join(repoRoot, 'installer/components/model_center_native_lock.json'));
@@ -340,20 +340,20 @@ class DefaultPreflightService implements PreflightService {
           final id = component['id'];
           final version = component['version'];
           if (id is! String || version is! String) continue;
-          if (!Directory(_join(path, '$id/$version')).existsSync()) {
-            missing.add('$id/$version');
+          if (!File(_join(path, '$id/manifest.json')).existsSync()) {
+            missing.add(id);
           }
         }
         if (missing.isNotEmpty) {
           return base.copyWith(
             status: CheckStatus.degraded,
-            detail: '锁定清单中的组件目录缺失: ${missing.join(', ')}',
+            detail: '锁定清单中的组件清单缺失: ${missing.join(', ')}',
             location: path,
           );
         }
         return base.copyWith(
           status: CheckStatus.ok,
-          detail: '锁定清单组件目录齐全',
+          detail: '锁定清单组件清单齐全',
           location: path,
         );
       } catch (_) {

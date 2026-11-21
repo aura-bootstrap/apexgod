@@ -14,7 +14,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Output,
   [string]$Version = '3.13.4',
   [string]$CenterRepo = 'W:\github.com\aura-bootstrap\fengshen_model_center',
-  [string]$CenterCommit = 'e78378b21cd3075c94ab6ed3b3ee8f7c2a7f057b',
+  [string]$CenterCommit = 'f2e8c7d578dc1a6a58c40d187c0dadd7900275a4',
   [string]$NativeComponentsRoot = ''
 )
 
@@ -99,7 +99,7 @@ try {
   # Copy-Item refuses to merge a directory into an existing same-named child.
   Copy-Item -Path (Join-Path $delivered '*') -Destination $payload -Recurse -Force
   foreach ($id in @('model-center', 'haar-consumer')) {
-    $componentDir = Join-Path $payload ('components\' + $id + '\' + $Version)
+    $componentDir = Join-Path $payload ('components\' + $id)
     $manifestPath = Join-Path $componentDir 'manifest.json'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Staged component is missing manifest.json: $componentDir" }
     $m = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
@@ -122,7 +122,7 @@ try {
   foreach ($component in @($lock.components)) {
     $id = [string]$component.id
     $version = [string]$component.version
-    $srcDir = Join-Path (Join-Path $NativeComponentsRoot $id) $version
+    $srcDir = Join-Path $NativeComponentsRoot $id
     if (-not (Test-Path -LiteralPath $srcDir -PathType Container)) {
       throw "Locked native component source is missing: $srcDir"
     }
@@ -148,9 +148,9 @@ try {
         throw "Native lock size mismatch for $id/${version}:$rel expected $($record.bytes), found $($file.Length)."
       }
     }
-    $destParent = Join-Path $payload ('components\' + $id)
-    New-Item -ItemType Directory -Path $destParent -Force | Out-Null
-    Copy-Item -LiteralPath $srcDir -Destination $destParent -Recurse
+    $destDir = Join-Path $payload ('components\' + $id)
+    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+    Copy-Item -Path (Join-Path $srcDir '*') -Destination $destDir -Recurse -Force
     $nativeSummary += [pscustomobject]@{ id = $id; version = $version; file_count = $actual.Count }
     Write-Output "  [native:$id] carried $version ($($actual.Count) file(s), lock-verified)"
   }

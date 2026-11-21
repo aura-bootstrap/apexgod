@@ -262,10 +262,17 @@ void main() {
     await service.checkAll(settings).drain<void>();
     var byId = {for (final r in service.latest) r.id: r};
     expect(byId['nativeComponentsRoot']!.status, CheckStatus.degraded);
-    expect(byId['nativeComponentsRoot']!.detail, contains('whisper-batch/v1'));
+    expect(byId['nativeComponentsRoot']!.detail, contains('whisper-batch'));
 
     Directory(_join(nativeRoot.path, 'whisper-batch/v1'))
         .createSync(recursive: true);
+    await service.checkAll(settings).drain<void>();
+    byId = {for (final r in service.latest) r.id: r};
+    expect(byId['nativeComponentsRoot']!.status, CheckStatus.degraded);
+
+    final manifest = File(_join(nativeRoot.path, 'whisper-batch/manifest.json'));
+    manifest.createSync(recursive: true);
+    manifest.writeAsStringSync('{}');
     await service.checkAll(settings).drain<void>();
     byId = {for (final r in service.latest) r.id: r};
     expect(byId['nativeComponentsRoot']!.status, CheckStatus.ok);

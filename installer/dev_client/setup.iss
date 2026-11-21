@@ -69,6 +69,11 @@ Source: "{#MyReleaseDir}\models\*"; DestDir: "{app}\models"; Flags: ignoreversio
 ; 引擎可执行文件已更名为 engine.exe，升级时删除旧名，避免同时存在两个引擎。
 Type: files; Name: "{app}\fengshen-engine.exe"
 Type: filesandordirs; Name: "{app}\model-center"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\model-center"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\haar-consumer"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\whisper-batch"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\whisper-stream"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\llama-runtime"
 Type: files; Name: "{app}\delivery.json"
 Type: files; Name: "{app}\resource-layout.json"
 Type: files; Name: "{app}\toolchain.json"
