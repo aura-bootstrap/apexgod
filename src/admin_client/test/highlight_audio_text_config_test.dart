@@ -449,6 +449,7 @@ void main() {
         anyOf(
           '/admin/login',
           '/admin/params',
+          '/admin/params/full',
           '/admin/params/history',
           startsWith('/admin/params/history/'),
           '/api/model-center/status',
@@ -686,7 +687,8 @@ class _FakeBilling {
     if (path == '/admin/params' && request.method == 'GET') {
       return _ok(current, version: version);
     }
-    if (path == '/admin/params' && request.method == 'PUT') {
+    if ((path == '/admin/params' || path == '/admin/params/full') &&
+        request.method == 'PUT') {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       final payload = _copy(body['payload'] as Map<String, dynamic>);
       final baseVersion = (body['base_version'] as num).toInt();

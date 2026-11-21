@@ -4,8 +4,13 @@ package core_test
 import (
 	"encoding/json"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 
+	redimo "github.com/aura-studio/redimo/v2"
+
+	"fengshen-slicer/billingserver/internal/core"
 	"fengshen-slicer/billingserver/internal/testutil"
 )
 
@@ -203,5 +208,103 @@ func TestPutParamsCompletionPreservesExtraKeys(t *testing.T) {
 	}
 	if _, exists := doc["clip"].(map[string]any)["cropping"]; exists {
 		t.Fatalf("clip 不得使用已删除的专用默认值补全: %v", doc["clip"])
+	}
+}
+
+// 全量新增与回滚共用同一条覆盖链:旧 current 只参与乐观锁,不参与内容补全。
+func TestFullParamsReplaceAndRollbackIgnoreCurrent(t *testing.T) {
+	s := testutil.NewServer(t)
+	admin := seedAdmin(t, s)
+
+	legacyCurrent := currentParamsPayload(900)
+	legacyCurrent["clip"] = map[string]any{"mode": "window", "bookends": map[string]any{"enabled": true}}
+	legacyCurrent["stale_domain"] = map[string]any{"old": true}
+	legacyCurrent["dedup"].(map[string]any)["audio_timbre"] = map[string]any{
+		"dsp_coloring": map[string]any{"reverb_probability": 0.4},
+	}
+	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
+	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(65, mustJSON(t, legacyCurrent))); err != nil {
+		t.Fatal(err)
+	}
+
+	desired := currentParamsPayload(1500)
+	desired["versions_per_process"] = 2.0
+	r := adminCall(t, s, "PUT", "/admin/params/full", admin, map[string]any{
+		"base_version": 65, "payload": desired,
+	})
+	if !r.OK || r.ParamVersion != 66 {
+		t.Fatalf("全量新增应由 v65 生成 v66: %+v", r)
+	}
+	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
+	if !r.OK || r.ParamVersion != 66 {
+		t.Fatalf("读取全量新版本: %+v", r)
+	}
+	current66 := paramsDoc(t, r.Message)
+	if v := paramsAt(t, current66, "master", "assembly", "target_duration_sec"); v != 1500.0 {
+		t.Errorf("显式全量值应保留,得 %#v", v)
+	}
+	if v := paramsAt(t, current66, "versions_per_process"); v != 2.0 {
+		t.Errorf("全量额外字段应保留,得 %#v", v)
+	}
+	for _, key := range []string{"clip", "stale_domain"} {
+		if _, exists := current66[key]; exists {
+			t.Errorf("旧 current 的 %s 不得回灌", key)
+		}
+	}
+	timbre := current66["dedup"].(map[string]any)["audio_timbre"].(map[string]any)
+	for _, key := range []string{"dsp_coloring", "stem_separation", "voice_conversion"} {
+		if _, exists := timbre[key]; exists {
+			t.Errorf("旧 current 的音色嵌套 %s 不得回灌", key)
+		}
+	}
+	paramsAssertCoversDefaults(t, current66)
+
+	r = adminCall(t, s, "GET", "/admin/params/history/66", admin, nil)
+	var detail66 struct {
+		Payload map[string]any `json:"payload"`
+	}
+	if !r.OK || json.Unmarshal([]byte(r.Message), &detail66) != nil || !reflect.DeepEqual(detail66.Payload, current66) {
+		t.Fatalf("v66 历史应与当前全量内容一致: %+v", r)
+	}
+	r = adminCall(t, s, "GET", "/admin/audit?card_key=__params__", admin, nil)
+	if !r.OK || !strings.Contains(r.Message, "params_update") || !strings.Contains(r.Message, `"version=66"`) {
+		t.Fatalf("全量新增应落版本审计: %+v", r)
+	}
+
+	stale := currentParamsPayload(1700)
+	r = adminCall(t, s, "PUT", "/admin/params/full", admin, map[string]any{
+		"base_version": 65, "payload": stale,
+	})
+	if r.OK || r.Code != core.CodeConflict {
+		t.Fatalf("全量接口陈旧 base_version 应 CONFLICT: %+v", r)
+	}
+	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
+	if r.ParamVersion != 66 || !strings.Contains(r.Message, `"target_duration_sec":1500`) {
+		t.Fatalf("冲突不得改写 v66: %+v", r)
+	}
+
+	next := currentParamsPayload(1600)
+	next["future_domain"] = map[string]any{"from_current": true}
+	r = adminCall(t, s, "PUT", "/admin/params/full", admin, map[string]any{
+		"base_version": 66, "payload": next,
+	})
+	if !r.OK || r.ParamVersion != 67 {
+		t.Fatalf("第二次全量新增应生成 v67: %+v", r)
+	}
+	r = adminCall(t, s, "POST", "/admin/params/rollback", admin, map[string]any{"version": 66})
+	if !r.OK || r.ParamVersion != 68 {
+		t.Fatalf("回滚 v66 应生成 v68: %+v", r)
+	}
+	r = adminCall(t, s, "GET", "/admin/params", admin, nil)
+	rolledBack := paramsDoc(t, r.Message)
+	if !reflect.DeepEqual(rolledBack, current66) {
+		t.Errorf("回滚应只恢复 v66,不得混入 v67:\n got=%v\nwant=%v", rolledBack, current66)
+	}
+	if _, exists := rolledBack["future_domain"]; exists {
+		t.Error("回滚不得保留当前 v67 的额外域")
+	}
+	r = adminCall(t, s, "GET", "/admin/audit?card_key=__params__", admin, nil)
+	if !r.OK || !strings.Contains(r.Message, "params_rollback") || !strings.Contains(r.Message, "from_version=66") {
+		t.Fatalf("全量回滚应落来源版本审计: %+v", r)
 	}
 }

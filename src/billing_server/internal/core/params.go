@@ -38,17 +38,22 @@ func (s *Server) GetParams(ctx context.Context) (*ParamsRow, error) {
 	return row, nil
 }
 
-// PutParams 保存补全 + 全量替换 + 版本自增 + 审计。
-// 补全:payload 缺项按「当前已存 payload → 内置默认值」补齐(见 completeParamsPayload),
-// 保证入库 payload 键完整——表单保存、粘贴新建、回滚三条写入路径都不留缺项。
+// PutParams 兼容旧调用方:保存补全 + 版本自增 + 审计。
+// 补全:payload 缺项按「当前已存 payload → 内置默认值」补齐(见 completeParamsPayload)。
 // 乐观锁:行已存在时 baseVersion 必须等于当前版本,否则 CONFLICT(不写,提示刷新后重试);
 // 首建行(baseVersion=0 且行不存在)走整值 CAS(oldExists=false)。
 // base_version=0 无豁免——管理端加载失败路径曾经以 0 静默覆盖既有参数库(审计发现 #6)。
 func (s *Server) PutParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
-	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "")
+	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "", false)
 }
 
-func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, action, detailExtra string) (int64, error) {
+// PutParamsFull 全量覆盖并生成新版本:本次 payload 的缺项只由内置默认值补齐,
+// 不读取或合并旧 current,避免已下线的 clip/音色嵌套等旧字段回灌。
+func (s *Server) PutParamsFull(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64) (int64, error) {
+	return s.putParams(ctx, payload, actor, baseVersion, "params_update", "", true)
+}
+
+func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor string, baseVersion int64, action, detailExtra string, fullReplace bool) (int64, error) {
 	trimmed := bytes.TrimSpace(payload)
 	if !json.Valid(trimmed) || len(trimmed) == 0 || trimmed[0] != '{' {
 		return 0, cerr(CodeBadRequest, "payload 须为合法 JSON 对象")
@@ -66,7 +71,7 @@ func (s *Server) putParams(ctx context.Context, payload json.RawMessage, actor s
 		version = cur.Version + 1
 	}
 	var prev json.RawMessage
-	if found {
+	if found && !fullReplace {
 		prev = cur.Payload
 	}
 	payload, err = completeParamsPayload(payload, prev)
@@ -128,15 +133,15 @@ func (s *Server) GetParamsHistoryDetail(ctx context.Context, version int64) (*Pa
 	return d, nil
 }
 
-// RollbackParams 回滚到历史版本:取历史 payload 走正常乐观锁写(基线=当前版本),
-// 产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
+// RollbackParams 回滚到历史版本:只取目标历史 payload 走全量覆盖与乐观锁写(基线=当前版本),
+// 不合并当前配置;产生新版本 + 新历史行 + 审计 params_rollback(from_version=N)。历史不存在即拒。
 func (s *Server) RollbackParams(ctx context.Context, version int64, actor string) (int64, error) {
 	d, err := s.GetParamsHistoryDetail(ctx, version)
 	if err != nil {
 		return 0, err
 	}
 	// 断代前的旧快照带模型直连字段(highlight.scoring/dedup.stem_separation.device),显式提交会被白名单拒绝;
-	// 回滚属隐式回填,先摘掉再提交,由 fillMissing 从当前线补回合法值。
+	// 回滚属隐式回填,先摘掉再提交,由内置默认表补回合法值;其余历史字段原样进入新版本。
 	stored, err := decodeParamsObject(d.Payload)
 	if err != nil {
 		return 0, cerr(CodeBadRequest, "历史快照解析失败: "+err.Error())
@@ -150,5 +155,5 @@ func (s *Server) RollbackParams(ctx context.Context, version int64, actor string
 	if err != nil {
 		return 0, err
 	}
-	return s.putParams(ctx, payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version))
+	return s.putParams(ctx, payload, actor, cur.Version, "params_rollback", " from_version="+itoa(version), true)
 }

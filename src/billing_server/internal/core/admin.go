@@ -202,6 +202,12 @@ func (s *Server) handleAdmin(ctx context.Context, req Request) Resp {
 			return toResp(err)
 		}
 		return Resp{OK: true}
+	case seg == "params" && len(parts) == 2 && parts[1] == "full" && req.Method == "PUT":
+		v, err := s.PutParamsFull(ctx, body.Payload, actor, body.BaseVersion)
+		if err != nil {
+			return toResp(err)
+		}
+		return Resp{OK: true, ParamVersion: v}
 	case seg == "params" && len(parts) == 1 && req.Method == "PUT":
 		v, err := s.PutParams(ctx, body.Payload, actor, body.BaseVersion)
 		if err != nil {

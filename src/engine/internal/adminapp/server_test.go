@@ -120,6 +120,7 @@ func TestAllAdminRoutesForwardThroughEngine(t *testing.T) {
 		{http.MethodPost, "/admin/cards/key/ban"},
 		{http.MethodGet, "/admin/params"},
 		{http.MethodPut, "/admin/params"},
+		{http.MethodPut, "/admin/params/full"},
 		{http.MethodGet, "/admin/params/history"},
 		{http.MethodGet, "/admin/params/history/2"},
 		{http.MethodPost, "/admin/params/rollback"},
@@ -252,33 +253,37 @@ func TestRememberedSessionSurvivesEngineRestartAndLogoutClearsIt(t *testing.T) {
 }
 
 func TestConfigConflictReturnsLatestSnapshotWithoutFlutterRecovery(t *testing.T) {
-	upstreamCalls := 0
-	putCalls := 0
-	s, local := testEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		upstreamCalls++
-		if r.URL.Path == "/admin/login" {
-			_, _ = io.WriteString(w, envelope(`{"token":"remote-session","username":"root","role":"root","remember_token":"remember-1"}`))
-			return
-		}
-		if r.Method == http.MethodPut {
-			putCalls++
-		}
-		_, _ = fmt.Fprintf(w, `{"ok":true,"message":"{\"marker\":\"latest\"}","param_version":%d}`, upstreamCalls+4)
-	}))
-	localSession := loginLocal(t, s, local)
-	res := localRequest(t, s, local, http.MethodGet, "/admin/params", localSession, nil)
-	res.Body.Close()
-	res = localRequest(t, s, local, http.MethodPut, "/admin/params", localSession, map[string]any{"payload": map[string]any{}, "base_version": 1})
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	var conflict struct {
-		Code          string `json:"code"`
-		LatestPayload string `json:"latest_payload"`
-		Version       int    `json:"param_version"`
-	}
-	_ = json.Unmarshal(body, &conflict)
-	if res.StatusCode != http.StatusConflict || putCalls != 0 || conflict.Code != "CONFLICT" || !strings.Contains(conflict.LatestPayload, "latest") || conflict.Version == 0 {
-		t.Fatalf("status=%d put=%d body=%s", res.StatusCode, putCalls, body)
+	for _, path := range []string{"/admin/params", "/admin/params/full"} {
+		t.Run(path, func(t *testing.T) {
+			upstreamCalls := 0
+			putCalls := 0
+			s, local := testEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				upstreamCalls++
+				if r.URL.Path == "/admin/login" {
+					_, _ = io.WriteString(w, envelope(`{"token":"remote-session","username":"root","role":"root","remember_token":"remember-1"}`))
+					return
+				}
+				if r.Method == http.MethodPut {
+					putCalls++
+				}
+				_, _ = fmt.Fprintf(w, `{"ok":true,"message":"{\"marker\":\"latest\"}","param_version":%d}`, upstreamCalls+4)
+			}))
+			localSession := loginLocal(t, s, local)
+			res := localRequest(t, s, local, http.MethodGet, "/admin/params", localSession, nil)
+			res.Body.Close()
+			res = localRequest(t, s, local, http.MethodPut, path, localSession, map[string]any{"payload": map[string]any{}, "base_version": 1})
+			defer res.Body.Close()
+			body, _ := io.ReadAll(res.Body)
+			var conflict struct {
+				Code          string `json:"code"`
+				LatestPayload string `json:"latest_payload"`
+				Version       int    `json:"param_version"`
+			}
+			_ = json.Unmarshal(body, &conflict)
+			if res.StatusCode != http.StatusConflict || putCalls != 0 || conflict.Code != "CONFLICT" || !strings.Contains(conflict.LatestPayload, "latest") || conflict.Version == 0 {
+				t.Fatalf("status=%d put=%d body=%s", res.StatusCode, putCalls, body)
+			}
+		})
 	}
 }
 

@@ -404,7 +404,7 @@ func (s *server) forward(ctx context.Context, incoming *http.Request, body []byt
 }
 
 func isConfigWrite(r *http.Request) bool {
-	return r.Method == http.MethodPut && r.URL.Path == "/admin/params"
+	return r.Method == http.MethodPut && (r.URL.Path == "/admin/params" || r.URL.Path == "/admin/params/full")
 }
 
 func (s *server) configConflict(r *http.Request, body []byte, entry *session) bool {
@@ -447,7 +447,8 @@ func (s *server) respondConfigConflict(w http.ResponseWriter, r *http.Request, e
 }
 
 func (s *server) trackConfig(r *http.Request, responseBody []byte, entry *session) {
-	if !((r.Method == http.MethodGet || r.Method == http.MethodPut) && r.URL.Path == "/admin/params") && !(r.Method == http.MethodPost && r.URL.Path == "/admin/params/rollback") {
+	isParamsRead := r.Method == http.MethodGet && r.URL.Path == "/admin/params"
+	if !isParamsRead && !isConfigWrite(r) && !(r.Method == http.MethodPost && r.URL.Path == "/admin/params/rollback") {
 		return
 	}
 	var envelope struct {

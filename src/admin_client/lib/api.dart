@@ -486,15 +486,15 @@ class AdminApi {
     );
   }
 
-  /// 更新参数(payload 必须是 JSON object),返回新版本号。
-  /// baseVersion=加载时的版本;服务端校验不一致 → 抛 CONFLICT(409),不写。
+  /// 全量覆盖参数并新增版本(payload 必须是 JSON object),返回新版本号。
+  /// 不合并旧 current;baseVersion=加载时的版本,不一致 → 抛 CONFLICT(409),不写。
   Future<int> putParams(
     Map<String, dynamic> payload, {
     required int baseVersion,
   }) async {
     final j = await _req(
       'PUT',
-      '/admin/params',
+      '/admin/params/full',
       body: {'payload': payload, 'base_version': baseVersion},
     );
     return (j['param_version'] as num?)?.toInt() ?? 0;

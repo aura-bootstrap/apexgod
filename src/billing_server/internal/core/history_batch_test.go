@@ -180,7 +180,7 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	}
 	paramsAssertCoversDefaults(t, doc)
 
-	// 原始历史 payload 逐字节保留;回滚时仅走通用「当前值 → 默认值」补全。
+	// 原始历史 payload 逐字节保留;回滚只用历史快照与默认值,不合并当前配置。
 	legacy := `{"concat":{"target_length":900},"clip":{"mode":"window","bookends":{"enabled":true,"head_sec":2},"future_clip":{"nested":[1,"two",true]}},"params":{"noise_strength":{"min":1,"max":3}},"unknown":{"enabled":true}}`
 	testutil.SeedParamsHist(t, s, 9, legacy, "admin")
 	locked, err := s.GetParamsHistoryDetail(ctx(), 9)
@@ -220,12 +220,15 @@ func TestParamsCompleteKeepsDynamicAndLegacyKeys(t *testing.T) {
 	if v := paramsAt(t, rdoc, "unknown", "enabled"); v != true {
 		t.Errorf("未知域应透传,得 %#v", v)
 	}
-	// master 缺项取当前值或通用默认值;clip 不做专用补全,也不与 master 互转。
+	// master 缺项只取通用默认值;clip 不做专用补全,也不与 master 互转。
 	if v := paramsAt(t, rdoc, "master", "assembly", "target_duration_sec"); v != 900.0 {
-		t.Errorf("缺项应取当前值,得 %#v", v)
+		t.Errorf("缺项应取通用默认值,得 %#v", v)
 	}
-	if v := paramsAt(t, rdoc, "master", "cropping", "mode"); v != "full" {
-		t.Errorf("master 缺项应优先取当前值而非 clip 或默认值,得 %#v", v)
+	if v := paramsAt(t, rdoc, "master", "cropping", "mode"); v != "shuffle" {
+		t.Errorf("master 缺项应取通用默认值而非当前值或 clip,得 %#v", v)
+	}
+	if _, exists := rdoc["future_domain"]; exists {
+		t.Error("回滚不得把当前配置的额外域并入历史快照")
 	}
 	if _, exists := rdoc["clip"].(map[string]any)["cropping"]; exists {
 		t.Fatalf("历史 clip 不得使用已删除的专用默认值补全: %v", rdoc["clip"])
