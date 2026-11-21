@@ -101,9 +101,6 @@ func GenerateParams(ti map[string]any, row *ParamsRow, cardKey string) (map[stri
 	if err != nil {
 		return nil, fmt.Errorf("参数库 payload 须为 JSON 对象")
 	}
-	if err := rejectLegacyParamsLayout(out); err != nil {
-		return nil, fmt.Errorf("参数库 payload 含已下线结构: %w", err)
-	}
 	band, _ := ti["band"].(bool)
 	if !band {
 		disableCurrentOverlay(out)

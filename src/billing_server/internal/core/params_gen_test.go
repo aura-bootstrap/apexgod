@@ -112,15 +112,19 @@ func TestGenerateParamsAcceptsDynamicJSON(t *testing.T) {
 	}
 }
 
-func TestGenerateParamsRejectsLegacyLayout(t *testing.T) {
+func TestGenerateParamsPreservesHistoricalLegacyLayout(t *testing.T) {
 	for _, tc := range legacyParamsLayoutCases() {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.payload["future_unknown"] = map[string]any{"keep": []any{1.0, "two", true}}
 			out, err := GenerateParams(
 				map[string]any{"band": true, "target": 100.0, "ver": "2.13.0"},
 				paramsRow(t, tc.payload), "AAAA",
 			)
-			if err == nil || !strings.Contains(err.Error(), tc.oldPath) || out != nil {
-				t.Fatalf("最终下发应明确拒绝旧结构 %s: out=%v err=%v", tc.oldPath, out, err)
+			if err != nil {
+				t.Fatalf("历史旧结构 %s 不得被当前 Schema 阻断: %v", tc.oldPath, err)
+			}
+			if !reflect.DeepEqual(out, tc.payload) {
+				t.Fatalf("历史旧结构及未知字段应原样下发:\n got=%v\nwant=%v", out, tc.payload)
 			}
 		})
 	}

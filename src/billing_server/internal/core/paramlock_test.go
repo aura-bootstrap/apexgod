@@ -5,6 +5,7 @@ package core_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -474,5 +475,54 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 		t.Fatalf("锁 2 缺失不得影响锁 1 路由: v%d", ver)
 	} else {
 		assertModelSchemaShape(t, got, true)
+	}
+}
+
+func TestHistoricalLayoutReadLockAndEncryptedDelivery(t *testing.T) {
+	s := testutil.NewServer(t)
+	const payload = `{"master":{"scene_threshold":0.3,"legacy_master_unknown":"kept"},"dedup":{"audio_timbre":{"enabled":true,"fallback":"dsp","dsp_coloring":{"legacy_dsp_unknown":"kept"}},"future_dedup":{"keep":true}},"future_domain":{"nested":[1,"two",true]}}`
+	testutil.SeedParamsHist(t, s, 4, payload, "legacy-admin")
+
+	history, err := s.GetParamsHistoryDetail(ctx(), 4)
+	if err != nil || string(history.Payload) != payload {
+		t.Fatalf("历史详情应保留原始内容: detail=%+v err=%v", history, err)
+	}
+	if _, err := s.CreateParamLock(ctx(), 4, "2.14.4", "admin"); err != nil {
+		t.Fatalf("旧结构历史快照应可锁定: %v", err)
+	}
+	locked, err := s.GetParamLock(ctx(), 1)
+	if err != nil || string(locked.Payload) != payload {
+		t.Fatalf("锁定快照应保留原始内容: detail=%+v err=%v", locked, err)
+	}
+	row, err := s.GetParamsForClient(ctx(), "2.14.4")
+	if err != nil || row.Version != 4 || string(row.Payload) != payload {
+		t.Fatalf("老客户端应命中原始锁定快照: row=%+v err=%v", row, err)
+	}
+	generated, err := core.GenerateParams(map[string]any{
+		"band": true, "target": 100.0, "ver": "2.14.4",
+	}, row, "AAAA")
+	if err != nil {
+		t.Fatalf("旧结构历史快照应可生成下发参数: %v", err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal([]byte(payload), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(generated, want) {
+		t.Fatalf("下发内容不得按当前 UI 清洗或迁移:\n got=%v\nwant=%v", generated, want)
+	}
+
+	key := []byte("0123456789abcdef0123456789abcdef")
+	aad := core.ParamAAD("AAAA", "nonce", row.Version)
+	pack, err := core.PackParams(key, generated, aad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unpacked map[string]any
+	if err := core.UnpackParams(key, pack, aad, &unpacked); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(unpacked, want) {
+		t.Fatalf("ParamPack 加密封装前后内容应一致:\n got=%v\nwant=%v", unpacked, want)
 	}
 }

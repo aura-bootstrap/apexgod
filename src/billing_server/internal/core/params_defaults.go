@@ -65,8 +65,8 @@ var legacyMasterParamKeys = []struct {
 
 var legacyAudioTimbreObjectKeys = []string{"dsp_coloring", "stem_separation", "voice_conversion"}
 
-// rejectLegacyParamsLayout 只拒绝已断代的确定路径,不扫描或限制其他动态字段。
-// 调用方须在任何版本适配前调用,避免旧结构被删除后静默放行。
+// rejectLegacyParamsLayout 只用于当前配置写入,拒绝已断代的确定路径,不扫描或限制其他动态字段。
+// 已入库历史快照的读取、锁定与下发不得调用当前结构门禁。
 func rejectLegacyParamsLayout(payload map[string]any) error {
 	if master := objectAt(payload, "master"); master != nil {
 		for _, legacy := range legacyMasterParamKeys {
