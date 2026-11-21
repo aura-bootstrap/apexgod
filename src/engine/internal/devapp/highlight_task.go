@@ -475,7 +475,6 @@ func highlightOutputState(tk *store.Task, outDir string) (bool, error) {
 	for _, path := range []string{
 		filepath.Join(tk.WorkDir, "store"),
 		filepath.Join(tk.WorkDir, "highlight_sources"),
-		filepath.Join(outDir, "highlights.json"),
 	} {
 		if _, err := os.Lstat(path); err == nil {
 			return true, nil
@@ -483,5 +482,20 @@ func highlightOutputState(tk *store.Task, outDir string) (bool, error) {
 			return false, err
 		}
 	}
-	return false, nil
+	manifestPath := filepath.Join(outDir, "highlights.json")
+	raw, err := os.ReadFile(manifestPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var identity struct {
+		TaskID string `json:"task_id"`
+	}
+	if json.Unmarshal(raw, &identity) != nil || strings.TrimSpace(identity.TaskID) == "" {
+		// Unknown state must stay blocking rather than risk overwriting it.
+		return true, nil
+	}
+	return identity.TaskID == fmt.Sprint(tk.ID), nil
 }
