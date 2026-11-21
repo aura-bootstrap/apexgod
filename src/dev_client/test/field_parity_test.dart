@@ -136,7 +136,7 @@ void main() {
     }
   });
 
-  test('高光 38 分析键(含 23 流式扩展键)与导出默认同 admin,编辑面全覆盖', () {
+  test('高光 38 分析键与 2 媒体键(含 23 流式扩展键)同 admin,编辑面全覆盖', () {
     final src = _readRepoFile('../admin_client/lib/highlight_params.dart');
     final adminDefaults = _parseNumMap(src, 'highlightAnalysisDefaults');
     final adminExtended = _parseStringList(src, 'highlightExtendedConfigKeys');
@@ -166,12 +166,22 @@ void main() {
     }
     expect(ai.highlightExtendedConfigKeys, adminExtended);
     expect(ai.highlightExportDefaults, adminExport);
+    expect(ai.highlightMediaDefaults, {
+      'subtitle_enabled': true,
+      'scene_threshold': 0.3,
+    });
+    expect(ai.highlightGroupOf['subtitle_enabled'], 'media');
+    expect(ai.highlightGroupOf['scene_threshold'], 'media');
+    expect(ai.highlightGroupFields['media'], 'media');
+    expect(src.contains("'subtitle_enabled': true"), isTrue);
+    expect(src.contains("'scene_threshold': 0.3"), isTrue);
 
     final section = _readRepoFile(
         'lib/modes/ai/widgets/highlight_config_section.dart');
-    for (final key in adminDefaults.keys) {
+    for (final key in [...adminDefaults.keys, ...ai.highlightMediaDefaults.keys]) {
       expect(section.contains("'$key'"), isTrue, reason: '编辑面缺 $key');
     }
+    expect(section.contains("'master.shot_alignment.scene_threshold'"), isFalse);
     final export = _readRepoFile(
         'lib/modes/ai/widgets/highlight_export_section.dart');
     expect(export.contains("_exportValue('min')"), isTrue);

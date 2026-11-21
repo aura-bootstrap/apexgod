@@ -37,6 +37,7 @@ func TestLegacyFlatConfigMigratesOnceWithoutChangingValues(t *testing.T) {
 	want := DefaultConfig()
 	want.Version = 10
 	want.Local.SceneThreshold = 0.42
+	want.Media.SceneThreshold = 0.42
 	want.Quality.MinHighlightScore = 0.73
 	legacy := legacyStoredConfig{
 		Version: want.Version,

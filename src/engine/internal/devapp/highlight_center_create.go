@@ -133,7 +133,7 @@ func (s *server) readCenterCapabilities(ctx context.Context) (integration.Runtim
 func freezeCenterHighlight(public highlight.Config, policy highlightapi.ExportPolicyResolveResponse, seconds int, caps integration.RuntimeCapabilities, timbre domain.CenterTimbreConfig) (highlight.FrozenCenterExecution, string) {
 	// 独立本地视觉直连已整域删除;音频文本链恒不启用视觉复核(服务端亦拒绝
 	// vision_enabled),中心 highlight.vision 绑定与 pipeline 复核路径保留不变。
-	frozen := highlight.FrozenCenterExecution{Schema: 2, AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion, ModelExecution: "center", ScoreRoute: "center", Analysis: public.HighlightAnalysisCfg, Media: highlight.CenterMediaConfig{SubtitleEnabled: public.Local.SubtitleEnabled, SceneThreshold: public.Local.SceneThreshold}, VisionEnabled: false, Export: domain.FrozenExport{DurationSec: seconds, Policy: policy.Policy, PolicyRef: policy.PolicyRef}}
+	frozen := highlight.FrozenCenterExecution{Schema: 2, AnalysisChain: public.AnalysisChain, AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion, ModelExecution: "center", ScoreRoute: "center", Analysis: public.HighlightAnalysisCfg, Media: highlight.CenterMediaConfig{SubtitleEnabled: public.Media.SubtitleEnabled, SceneThreshold: public.Media.SceneThreshold}, VisionEnabled: false, Export: domain.FrozenExport{DurationSec: seconds, Policy: policy.Policy, PolicyRef: policy.PolicyRef}}
 	frozen.Timbre = timbre
 	if public.Export != nil {
 		override := public.Export.ExportDurationSeconds
@@ -216,7 +216,7 @@ func freezeCenterHighlight(public highlight.Config, policy highlightapi.ExportPo
 // prepareCenterHighlight 与用户版逐字同构,仅两处本地化接缝:
 //  1. 策略来自 resolveCenterExportPolicy(本机 config.json highlight.export);
 //  2. public 直接取 ConfigManager.LoadPublic()——本地配置即唯一真值,没有
-//     「服务器基 + 本地覆盖」双层(用户版 highlightAnalysisBase/applyLocalHighlightOverlay
+//     「服务器基 + 本地覆盖」双层(用户版 highlightServerBase/applyLocalHighlightOverlay
 //     的服务器基语义在开发版不存在)。
 func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, req devTaskCreateRequest) (*highlight.FrozenCenterExecution, bool) {
 	if req.ExportPolicyRef == nil || req.ExportPolicyRef.Validate() != nil {

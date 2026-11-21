@@ -7,7 +7,7 @@ import '../theme.dart';
 import '../widgets/param_field.dart';
 
 /// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
-enum HighlightConfigGroup { quality, window, stream, localAudio }
+enum HighlightConfigGroup { quality, window, stream, localAudio, media }
 
 const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   HighlightConfigGroup.quality: [
@@ -37,6 +37,7 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
     'stream_timestamp_tolerance_sec',
     'stream_finalize_delay_sec',
   ],
+  HighlightConfigGroup.media: ['scene_threshold'],
   HighlightConfigGroup.localAudio: [
     'vad_noise_floor_percentile',
     'vad_enter_offset_db',
@@ -138,6 +139,9 @@ const highlightFieldDefs = <String, FieldDef>{
       sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 120, unit: '帧', rangeInteger: true),
   'overlap_min_confidence': FieldDef('overlap_min_confidence', '重叠最小置信度', FieldKind.slider,
       sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'scene_threshold': FieldDef('scene_threshold', '场景切换阈值', FieldKind.slider,
+      sliderMin: 0.05, sliderMax: 0.95, hardMin: 0.05, hardMax: 0.95,
+      hint: 'scene_score 阈值(0.05~0.95)，越小检出边界越多；推荐 0.3'),
 };
 
 /// 传统轨道 params 的 highlight 域投影：编辑即写统一 JSON，自动保存与版本由 ConfigStore 承担。
@@ -190,6 +194,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget build(BuildContext context) {
     return switch (widget.group) {
       HighlightConfigGroup.quality => _qualityGroup(),
+      HighlightConfigGroup.media => _mediaGroup(),
       _ => _fields([
           for (final key in _groupFieldKeys[widget.group]!) _numberField(key),
         ]),
@@ -241,6 +246,45 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
       highlightChainPath: highlightAnalysisChainAudioTextStreamV1,
       highlightSchemaPath: highlightAudioFeatureSchemaV1,
     });
+  }
+
+  Widget _mediaGroup() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _subtitleToggle(),
+          const SizedBox(height: 16),
+          _fields([_numberField('scene_threshold')]),
+        ],
+      );
+
+  /// 字幕开关独立落在 highlight.media，缺项按默认 true 回显，显式 false 原样保存。
+  Widget _subtitleToggle() {
+    final path = highlightAnalysisPath('subtitle_enabled');
+    final enabled = !highlightIsLegacy(store.data);
+    final value = highlightAnalysisValue(store.data, 'subtitle_enabled') == true;
+    return FieldShell(
+      def: const FieldDef(
+        'subtitle_enabled',
+        '启用字幕',
+        FieldKind.bool,
+        caption: '控制高光成片是否生成字幕。',
+      ),
+      child: Row(children: [
+        Switch(
+          key: const Key('highlight-field-subtitle_enabled'),
+          value: value,
+          onChanged: enabled
+              ? (next) => store.editFromForm(path, next)
+              : null,
+        ),
+        const SizedBox(width: 4),
+        Text(value ? '已开启' : '已关闭',
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: context.tokens.dim)),
+      ]),
+    );
   }
 
   /// 评分选择开关：不在 41 项分析指标默认表内，服务端关闭态直接省略该键，

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/store"
 	"fengshen-slicer/engine/highlight/domain"
+	"fengshen-slicer/engine/internal/user/store"
 )
 
 // 升级前保存的文件不含任何新字段；omitempty 必须保证 canonical 字节不变。
@@ -139,19 +139,19 @@ func TestStreamConfigHashStabilityAndSecretExclusion(t *testing.T) {
 		t.Fatal("每集最少高光数未纳入 Ref() 哈希")
 	}
 	sceneChanged := stream
-	sceneChanged.Local.SceneThreshold = 0.4
+	sceneChanged.Media.SceneThreshold = 0.4
 	if sceneChanged.Ref().SHA256 == baseline {
 		t.Fatal("本机场景阈值未纳入 Ref() 哈希")
 	}
 }
 
-func TestStreamSnapshotFreezesLocalMediaSettings(t *testing.T) {
+func TestStreamSnapshotFreezesMediaSettings(t *testing.T) {
 	saved := validStreamHighlightConfig()
 	saved.Version = 4
 	saved.Quality.MinHighlightsPerEpisode = 2
-	saved.Local = HighlightLocalCfg{SubtitleEnabled: false, SceneThreshold: 0.42}
+	saved.Media = HighlightMediaCfg{SubtitleEnabled: false, SceneThreshold: 0.42}
 	if err := saved.Validate(); err != nil {
-		t.Fatalf("携带本机媒体设置的配置必须合法: %v", err)
+		t.Fatalf("携带媒体设置的配置必须合法: %v", err)
 	}
 	params, err := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 2)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestStreamSnapshotFreezesLocalMediaSettings(t *testing.T) {
 	if err != nil || snapshot == nil {
 		t.Fatalf("流式任务快照不可读: %+v err=%v", snapshot, err)
 	}
-	if snapshot.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || snapshot.Local != saved.Local {
+	if snapshot.AnalysisChain != string(domain.AnalysisChainAudioTextStreamV1) || snapshot.Media != saved.Media {
 		t.Fatalf("流式执行身份未固化: %+v", snapshot)
 	}
 	if snapshot.Analysis.Quality.MinHighlightsPerEpisode != 2 {
@@ -255,7 +255,10 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 		{"enter offset above max", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterOffsetDB = 121 }, "vad_enter_offset_db"},
 		{"exit offset above enter", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterOffsetDB = 10; a.LocalAudio.VADExitOffsetDB = 11 }, "vad_enter_offset_db"},
 		{"absolute enter below min", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADAbsoluteEnterDBFS = -121 }, "vad_absolute_enter_dbfs"},
-		{"absolute exit above enter", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADAbsoluteEnterDBFS = -50; a.LocalAudio.VADAbsoluteExitDBFS = -40 }, "vad_absolute_enter_dbfs"},
+		{"absolute exit above enter", func(a *HighlightAnalysisCfg) {
+			a.LocalAudio.VADAbsoluteEnterDBFS = -50
+			a.LocalAudio.VADAbsoluteExitDBFS = -40
+		}, "vad_absolute_enter_dbfs"},
 		{"enter frames zero", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADEnterFrames = 0 }, "vad_enter_frames"},
 		{"exit frames above max", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADExitFrames = 1001 }, "vad_enter_frames"},
 		{"min speech negative", func(a *HighlightAnalysisCfg) { a.LocalAudio.VADMinSpeechDurationSec = -1 }, "vad_min_speech_duration_sec"},
@@ -273,7 +276,9 @@ func TestStreamAnalysisValidationBoundaries(t *testing.T) {
 		{"candidates above max", func(a *HighlightAnalysisCfg) { a.Quality.MaxCandidatesPerEpisode = 10000 }, "max_candidates_per_episode"},
 		{"minimum negative", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = -1 }, "min_highlights_per_episode"},
 		{"minimum above max range", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = 10000 }, "min_highlights_per_episode"},
-		{"minimum exceeds maximum", func(a *HighlightAnalysisCfg) { a.Quality.MinHighlightsPerEpisode = a.Quality.MaxHighlightsPerEpisode + 1 }, "min_highlights_per_episode"},
+		{"minimum exceeds maximum", func(a *HighlightAnalysisCfg) {
+			a.Quality.MinHighlightsPerEpisode = a.Quality.MaxHighlightsPerEpisode + 1
+		}, "min_highlights_per_episode"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := validStreamHighlightConfig()

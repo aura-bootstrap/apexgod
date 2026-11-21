@@ -40,6 +40,7 @@ void main() {
     const wire = {
       'version': 7,
       'local': {'subtitle_enabled': false, 'scene_threshold': 0.4},
+      'media': {'subtitle_enabled': false, 'scene_threshold': 0.4},
       'quality': {'candidate_workers': 3, 'min_highlights_per_episode': 0},
       'export': {
         'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
@@ -174,7 +175,7 @@ void main() {
     }
   });
 
-  test('四分组原始 JSON 直读直写,显式零值与导出域完整保留', () {
+  test('五分组原始 JSON 直读直写,显式零值与导出域完整保留', () {
     const fresh = HighlightConfig(
       quality: {
         'min_highlights_per_episode': 0,
@@ -183,6 +184,7 @@ void main() {
       window: {'candidate_target_sec': 60},
       stream: {'stream_window_sec': 0},
       localAudio: {'vad_enter_frames': 0},
+      media: {'subtitle_enabled': false, 'scene_threshold': 0.95},
       export: {
         'export_duration_seconds': {'min': 5, 'max': 30, 'default': 30},
       },
@@ -192,7 +194,30 @@ void main() {
     expect(json['window'], fresh.window);
     expect(json['stream'], fresh.stream);
     expect(json['local_audio'], fresh.localAudio);
+    expect(json['media'], fresh.media);
     expect(json['export'], fresh.export);
     expect(HighlightConfig.fromJson(json).toJson(), json);
+    expect(HighlightConfig.fromJson(json).group('media'), fresh.media);
+  });
+
+  test('旧高光 JSON 缺 media 时使用默认值,copyWith 保留显式媒体值', () {
+    final old = HighlightConfig.fromJson(const {
+      'version': 7,
+      'analysis_chain': 'audio_text_stream_v1',
+    });
+    expect(old.media, isEmpty);
+    expect(highlightAnalysisDefault('subtitle_enabled'), isTrue);
+    expect(highlightAnalysisDefault('scene_threshold'), 0.3);
+
+    final explicit = old.copyWith(media: const {
+      'subtitle_enabled': false,
+      'scene_threshold': 0.05,
+    });
+    expect(explicit.media, {
+      'subtitle_enabled': false,
+      'scene_threshold': 0.05,
+    });
+    expect(explicit.toJson()['media'], explicit.media);
+    expect(old.media, isEmpty);
   });
 }

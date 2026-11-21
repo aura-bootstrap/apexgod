@@ -124,15 +124,15 @@ func CenterHighlightExecutionFromTask(paramsJSON string) (json.RawMessage, error
 	return raw, nil
 }
 
-// CenterMediaProjection 是 schema2 冻结媒体允许清单(字幕/场景阈值),与用户版
-// HighlightLocalCfg 的媒体字段同构;开发版以原始 JSON 传递,不落本机路径。
+// CenterMediaProjection 是 schema2 冻结媒体允许清单(字幕/场景阈值),与开发版
+// highlight.media 同构;开发版以原始 JSON 传递,不落本机路径。
 type CenterMediaProjection struct {
 	SubtitleEnabled bool    `json:"subtitle_enabled"`
 	SceneThreshold  float64 `json:"scene_threshold"`
 }
 
 // DecodeCenterTaskLocal 从中心高光任务快照还原本地投影:剥除中心契约键,用冻结
-// Media 允许清单注入 highlight.local,env 置空(与用户版同构)。七域参数仍由
+// Media 允许清单注入 highlight.media,env 置空(与用户版同构)。七域参数仍由
 // startTaskRun 运行时从本地参数库取回,快照绝不携带秘方域。
 func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 	centerRaw, err := CenterHighlightExecutionFromTask(string(data))
@@ -160,8 +160,8 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 	}
 	delete(object, "highlight_center_execution")
 	object["highlight"], err = json.Marshal(struct {
-		Local CenterMediaProjection `json:"local"`
-	}{Local: frozen.Media})
+		Media CenterMediaProjection `json:"media"`
+	}{Media: frozen.Media})
 	if err != nil {
 		return nil, err
 	}

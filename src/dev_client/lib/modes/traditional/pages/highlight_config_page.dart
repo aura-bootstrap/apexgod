@@ -12,7 +12,7 @@ import '../widgets/highlight_config_section.dart';
 import '../widgets/highlight_config_store.dart';
 import '../widgets/highlight_export_section.dart';
 
-/// 高光配置页:与管理版同构的 ConfigWorkspace 五区块 + 自动保存;
+/// 高光配置页:与管理版同构的 ConfigWorkspace 六区块 + 自动保存;
 /// 数据源是本机引擎(无乐观锁),模型推理入口保留为模型中心动作。
 class HighlightConfigPage extends StatefulWidget {
   final AppState state;
@@ -83,6 +83,17 @@ class _HighlightConfigPageState extends State<HighlightConfigPage> {
                   group: HighlightConfigGroup.quality,
                 ),
               ],
+            ),
+          ),
+          ConfigWorkspaceSection(
+            id: 'highlight-media',
+            title: '媒体与字幕',
+            caption: '字幕生成与场景切换检测',
+            icon: Icons.subtitles_outlined,
+            accent: AppAccent.slot2,
+            child: HighlightConfigSection(
+              store: store,
+              group: HighlightConfigGroup.media,
             ),
           ),
           ConfigWorkspaceSection(

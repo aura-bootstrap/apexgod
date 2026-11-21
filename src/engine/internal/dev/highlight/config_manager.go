@@ -39,12 +39,19 @@ func (m *ConfigManager) Path() string { return m.path }
 // 形态即嵌套 Config,无历史线型投影;omitempty 字段零值省略、解码回零值,旧链
 // 配置不被补写流式默认值。
 func decodeStored(data []byte) (Config, error) {
-	// 分析分组零值基线:不给批处理档补流式默认值;local 本机媒体设置缺省回落出厂默认。
-	c := Config{Local: DefaultConfig().Local}
+	// 分析分组零值基线:不给批处理档补流式默认值;media/local 缺省分别回落出厂默认。
+	c := Config{Local: DefaultConfig().Local, Media: DefaultConfig().Media}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {
 		return Config{}, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return Config{}, err
+	}
+	if _, present := fields["media"]; !present {
+		c.Media = CenterMediaConfig{SubtitleEnabled: c.Local.SubtitleEnabled, SceneThreshold: c.Local.SceneThreshold}
 	}
 	var extra any
 	if err := d.Decode(&extra); err != io.EOF {
@@ -119,6 +126,10 @@ func decodeLegacyStored(data []byte) (Config, error) {
 	return Config{
 		Version: legacy.Version,
 		Local:   legacy.Local.LocalConfig,
+		Media: CenterMediaConfig{
+			SubtitleEnabled: legacy.Local.SubtitleEnabled,
+			SceneThreshold:  legacy.Local.SceneThreshold,
+		},
 		HighlightAnalysisCfg: HighlightAnalysisCfg{
 			Quality: legacy.Analysis.QualityConfig, Window: legacy.Analysis.WindowConfig,
 			Stream: legacy.Analysis.StreamConfig, LocalAudio: legacy.Analysis.LocalAudioConfig,
@@ -229,6 +240,9 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 	if old.Local != incoming.Local {
 		probe.Local = incoming.Local
 	}
+	if old.Media != incoming.Media {
+		probe.Media = incoming.Media
+	}
 	if old.HighlightAnalysisCfg != incoming.HighlightAnalysisCfg || old.AnalysisChain != incoming.AnalysisChain || old.AudioFeatureSchema != incoming.AudioFeatureSchema || old.PromptVersion != incoming.PromptVersion {
 		probe.HighlightAnalysisCfg = incoming.HighlightAnalysisCfg
 		probe.AnalysisChain = incoming.AnalysisChain
@@ -241,7 +255,8 @@ func (m *ConfigManager) SaveIndependentSettings(incoming Config) (Config, error)
 	if err := probe.Validate(); err != nil {
 		return Config{}, err
 	}
-	old.Local, old.HighlightAnalysisCfg = incoming.Local, incoming.HighlightAnalysisCfg
+	old.Local, old.Media = incoming.Local, incoming.Media
+	old.HighlightAnalysisCfg = incoming.HighlightAnalysisCfg
 	old.AnalysisChain, old.AudioFeatureSchema, old.PromptVersion = incoming.AnalysisChain, incoming.AudioFeatureSchema, incoming.PromptVersion
 	// 执行身份是代码常量,不接受请求改写,也不再存在翻档重置。
 	old.ModelExecution, old.ScoreRoute = string(domain.ModelExecutionCenter), string(domain.ScoreRouteCenter)

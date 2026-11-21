@@ -10,7 +10,7 @@ import (
 
 // highlight 域并入传统 params payload：高光配置与导出时长策略和其余参数共用
 // 一个 JSON、一条历史与一把乐观锁，版本管理由既有 params 路由统一承担。
-// 存储域、下发 wire、客户端本地 JSON 同构:quality/window/stream/local_audio
+// 存储域、下发 wire、客户端本地 JSON 同构:media/quality/window/stream/local_audio
 // 嵌套分组直读直写,不做扁平化投影。秘密材料永不进入 payload。
 const highlightDomainKey = "highlight"
 
@@ -18,9 +18,9 @@ var highlightRootFields = map[string]bool{
 	"analysis_chain": true, "audio_feature_schema": true,
 }
 
-// highlightGroups 是存储域四个分组,与管理版高光页卡片一一对应(导出时长策略
+// highlightGroups 是存储域五个分组,与管理版高光页卡片一一对应(导出时长策略
 // 独立为 export 子域,身份字段挂域根)。
-var highlightGroups = []string{"quality", "window", "stream", "local_audio"}
+var highlightGroups = []string{"media", "quality", "window", "stream", "local_audio"}
 
 func highlightDomainValue(raw json.RawMessage) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -68,7 +68,7 @@ func highlightDomainOf(payload map[string]any) (map[string]any, bool, error) {
 	return domain, true, nil
 }
 
-// highlightConfigFromDomain 从嵌套存储域严格解码公开配置；export 与本机 local 不参与。
+// highlightConfigFromDomain 从嵌套存储域严格解码公开配置；export 不参与。
 func highlightConfigFromDomain(domain map[string]any) (HighlightConfig, error) {
 	public := map[string]any{}
 	for name, value := range domain {
@@ -131,7 +131,7 @@ func completeHighlightDomain(payload map[string]any) error {
 	if err != nil || !present {
 		return err
 	}
-	// 域根只允许身份字段、四个分组子域与 export。
+	// 域根只允许身份字段、五个分组子域与 export。
 	for name := range domain {
 		if highlightRootFields[name] || name == "export" {
 			continue

@@ -57,7 +57,7 @@ func WithCenterSnapshotHighlightExecution(paramsJSON string, public HighlightCon
 	}
 	ref := public.Ref()
 	return withHighlightExecution(paramsJSON, HighlightExecutionSnapshot{
-		Local: public.Local, Analysis: public.HighlightAnalysisCfg,
+		Local: public.Local, Media: public.Media, Analysis: public.HighlightAnalysisCfg,
 		ConfigRef: ref, AnalysisChain: public.AnalysisChain,
 		AudioFeatureSchema: public.AudioFeatureSchema, PromptVersion: public.PromptVersion,
 		ModelExecution: public.ModelExecution, ScoreRoute: public.ScoreRoute,
@@ -164,26 +164,30 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 	}
 	delete(object, "highlight_center_execution")
 	local := HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold}
+	media := HighlightMediaCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold}
 	// 本地覆盖层(analysis/export)随快照持久化,运行时「服务器全量+本地恒胜」
-	// 叠加需要它;local 以冻结 Media 为准,块内 local 必须一致。旧快照无此块,
-	// 覆盖层为零,由调用方回落当前 config.json。model 等未知键一律拒绝。
+	// 叠加需要它;local 仅保留历史快照兼容,media 以冻结 Media 为准,块内已存在的
+	// local/media 必须一致。旧快照无此块,覆盖层为零,由调用方回落当前 config.json。
+	// model 等未知键一律拒绝。
 	block := struct {
-		Local   HighlightLocalCfg             `json:"local"`
-		Quality *HighlightQualityOverrideCfg  `json:"quality,omitempty"`
-		Window  *HighlightWindowOverrideCfg   `json:"window,omitempty"`
-		Export  *HighlightExportCfg           `json:"export,omitempty"`
-	}{Local: local}
+		Local   HighlightLocalCfg            `json:"local"`
+		Media   HighlightMediaCfg            `json:"media"`
+		Quality *HighlightQualityOverrideCfg `json:"quality,omitempty"`
+		Window  *HighlightWindowOverrideCfg  `json:"window,omitempty"`
+		Export  *HighlightExportCfg          `json:"export,omitempty"`
+	}{Local: local, Media: media}
 	if raw, exists := object["highlight"]; exists {
 		var persisted struct {
-			Local   HighlightLocalCfg             `json:"local"`
-			Quality *HighlightQualityOverrideCfg  `json:"quality,omitempty"`
-			Window  *HighlightWindowOverrideCfg   `json:"window,omitempty"`
-			Export  *HighlightExportCfg           `json:"export,omitempty"`
+			Local   HighlightLocalCfg            `json:"local"`
+			Media   HighlightMediaCfg            `json:"media"`
+			Quality *HighlightQualityOverrideCfg `json:"quality,omitempty"`
+			Window  *HighlightWindowOverrideCfg  `json:"window,omitempty"`
+			Export  *HighlightExportCfg          `json:"export,omitempty"`
 		}
 		if err := DecodeStrict(raw, &persisted); err != nil {
 			return nil, domain.ErrCenterExecutionInvalid
 		}
-		if persisted.Local != local {
+		if persisted.Local != local || (persisted.Media != (HighlightMediaCfg{}) && persisted.Media != media) {
 			return nil, domain.ErrCenterExecutionInvalid
 		}
 		block.Quality, block.Window, block.Export = persisted.Quality, persisted.Window, persisted.Export
@@ -205,6 +209,7 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 		return nil, err
 	}
 	cfg.Highlight.Local = local
+	cfg.Highlight.Media = media
 	return cfg, nil
 }
 

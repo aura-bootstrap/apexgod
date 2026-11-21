@@ -47,13 +47,12 @@ func validUserHighlightConfig() HighlightConfig {
 
 func centerHighlightSnapshot(config HighlightConfig) HighlightExecutionSnapshot {
 	return HighlightExecutionSnapshot{
-		Local: config.Local, Analysis: config.HighlightAnalysisCfg,
+		Local: config.Local, Media: config.Media, Analysis: config.HighlightAnalysisCfg,
 		ConfigRef: config.Ref(), AnalysisChain: config.AnalysisChain,
 		AudioFeatureSchema: config.AudioFeatureSchema, PromptVersion: config.PromptVersion,
 		ModelExecution: config.ModelExecution, ScoreRoute: config.ScoreRoute,
 	}
 }
-
 
 func TestHighlightConfigDefaultOnlyForMissingFile(t *testing.T) {
 	ctx := context.Background()
@@ -163,7 +162,6 @@ func TestHighlightConfigKeyLifecycleCanonicalVersionAndFixedSnapshot(t *testing.
 		}
 	}
 }
-
 
 func TestHighlightExecutionRejectsAmbiguousAndNonCenterRoutes(t *testing.T) {
 	params, _ := MarshalTaskSnapshot(DefaultLocal(), store.TaskModeHighlight, 1)

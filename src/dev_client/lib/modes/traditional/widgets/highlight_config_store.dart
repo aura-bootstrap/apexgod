@@ -91,6 +91,7 @@ class HighlightConfigStore extends ChangeNotifier {
       window: {...highlightWindowDefaults, ...config.window},
       stream: {...highlightStreamDefaults, ...config.stream},
       localAudio: {...highlightLocalAudioDefaults, ...config.localAudio},
+      media: {...highlightMediaDefaults, ...config.media},
     ));
   }
 

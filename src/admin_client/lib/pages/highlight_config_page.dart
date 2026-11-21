@@ -46,6 +46,17 @@ class HighlightConfigPage extends StatelessWidget {
             ),
           ),
           ConfigWorkspaceSection(
+            id: 'highlight-media',
+            title: '媒体与字幕',
+            caption: '字幕生成与场景切换检测',
+            icon: Icons.subtitles_outlined,
+            accent: AppAccent.slot2,
+            child: HighlightConfigSection(
+              store: store,
+              group: HighlightConfigGroup.media,
+            ),
+          ),
+          ConfigWorkspaceSection(
             id: 'highlight-window',
             title: '音频候选窗口与安全边界',
             caption: '停顿切分、上下文外扩与安全边界；候选窗口上下限由导出区间推算',

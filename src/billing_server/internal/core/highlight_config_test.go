@@ -119,6 +119,47 @@ func TestHighlightConfigDefaultsAndCanonicalHash(t *testing.T) {
 	}
 }
 
+func TestHighlightMediaDecodeDefaultsAndStrictValidation(t *testing.T) {
+	cfg := DefaultStreamHighlightConfig()
+	if cfg.Media != (HighlightMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3}) {
+		t.Fatalf("媒体默认值错误: %+v", cfg.Media)
+	}
+	payload, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]any
+	if err := json.Unmarshal(payload, &object); err != nil {
+		t.Fatal(err)
+	}
+	delete(object, "media")
+	withoutMedia, _ := json.Marshal(object)
+	decoded, err := DecodeHighlightConfig(withoutMedia)
+	if err != nil || decoded.Media != cfg.Media {
+		t.Fatalf("旧配置缺少 media 应补默认值: %+v err=%v", decoded.Media, err)
+	}
+	object["media"] = map[string]any{"subtitle_enabled": false, "scene_threshold": 0.42}
+	explicit, _ := json.Marshal(object)
+	decoded, err = DecodeHighlightConfig(explicit)
+	if err != nil || decoded.Media != (HighlightMediaConfig{SubtitleEnabled: false, SceneThreshold: 0.42}) {
+		t.Fatalf("显式媒体值未原样保留: %+v err=%v", decoded.Media, err)
+	}
+	for _, raw := range []string{`null`, `false`, `{"subtitle_enabled":false,"unknown":1}`} {
+		object["media"] = json.RawMessage(raw)
+		invalid, _ := json.Marshal(object)
+		if _, err := DecodeHighlightConfig(invalid); err == nil {
+			t.Errorf("非法 media 应拒绝: %s", raw)
+		}
+	}
+	for _, threshold := range []float64{0, 0.049999, 0.950001, 1, math.NaN(), math.Inf(1)} {
+		candidate := DefaultStreamHighlightConfig()
+		candidate.Media.SceneThreshold = threshold
+		if err := candidate.Validate(); err == nil || !strings.Contains(err.Error(), "media.scene_threshold") {
+			t.Errorf("媒体阈值 %v 应指出字段: %v", threshold, err)
+		}
+	}
+}
+
 func TestHighlightConfigStrictValidation(t *testing.T) {
 	cfg := DefaultHighlightConfig()
 	payload, _, _ := CanonicalHighlightConfig(cfg)
@@ -382,7 +423,9 @@ func TestStreamHighlightConfigRejectsNonFiniteAndCrossFieldConflicts(t *testing.
 		{name: "stream step exceeds window", mutate: func(cfg *HighlightConfig) { cfg.Stream.StreamWindowSec, cfg.Stream.StreamStepSec = 5, 10 }},
 		{name: "long shot gap", mutate: func(cfg *HighlightConfig) { cfg.Window.LongShotStepSec = cfg.Window.CandidateTargetSec + 1 }},
 		{name: "VAD offsets reversed", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.VADExitOffsetDB = cfg.LocalAudio.VADEnterOffsetDB + 1 }},
-		{name: "VAD absolute thresholds reversed", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.VADAbsoluteExitDBFS = cfg.LocalAudio.VADAbsoluteEnterDBFS + 1 }},
+		{name: "VAD absolute thresholds reversed", mutate: func(cfg *HighlightConfig) {
+			cfg.LocalAudio.VADAbsoluteExitDBFS = cfg.LocalAudio.VADAbsoluteEnterDBFS + 1
+		}},
 		{name: "pitch bounds equal", mutate: func(cfg *HighlightConfig) { cfg.LocalAudio.PitchMaxHz = cfg.LocalAudio.PitchMinHz }},
 		{name: "invalid candidate limit", mutate: func(cfg *HighlightConfig) { cfg.Quality.MaxCandidatesPerEpisode = -1 }},
 		{name: "invalid stable rounds", mutate: func(cfg *HighlightConfig) { cfg.Stream.StreamStableRounds = 0 }},

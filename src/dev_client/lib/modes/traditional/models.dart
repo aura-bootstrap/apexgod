@@ -1083,12 +1083,18 @@ const highlightLocalAudioDefaults = <String, Object>{
   'overlap_min_confidence': 0.60,
 };
 
+const highlightMediaDefaults = <String, Object>{
+  'subtitle_enabled': true,
+  'scene_threshold': 0.3,
+};
+
 /// 缺项回显:分组默认表按键名直查(与 highlightGroupOf 同覆盖集)。
 Object? highlightAnalysisDefault(String key) => switch (highlightGroupOf[key]) {
       'quality' => highlightQualityDefaults[key],
       'window' => highlightWindowDefaults[key],
       'stream' => highlightStreamDefaults[key],
       'local_audio' => highlightLocalAudioDefaults[key],
+      'media' => highlightMediaDefaults[key],
       _ => null,
     };
 
@@ -1164,6 +1170,8 @@ const highlightGroupOf = <String, String>{
   'pitch_max_zero_crossing_rate': 'local_audio',
   'overlap_min_consecutive_frames': 'local_audio',
   'overlap_min_confidence': 'local_audio',
+  'subtitle_enabled': 'media',
+  'scene_threshold': 'media',
 };
 
 /// 分组 wire 键 → Dart 字段名。
@@ -1172,9 +1180,10 @@ const highlightGroupFields = <String, String>{
   'window': 'window',
   'stream': 'stream',
   'local_audio': 'localAudio',
+  'media': 'media',
 };
 
-/// 版本化高光公开配置,与服务端/引擎 wire 同构:quality/window/stream/local_audio
+/// 版本化高光公开配置,与服务端/引擎 wire 同构:quality/window/stream/local_audio/media
 /// 顶级嵌套分组直读,无扁平 analysis 中间视图。密钥只通过独立请求字段提交。
 class HighlightConfig {
   final int version;
@@ -1183,6 +1192,7 @@ class HighlightConfig {
   final Map<String, dynamic> window;
   final Map<String, dynamic> stream;
   final Map<String, dynamic> localAudio;
+  final Map<String, dynamic> media;
   final Map<String, dynamic> export;
   final String secretRevision;
   final String analysisChain;
@@ -1196,6 +1206,7 @@ class HighlightConfig {
     this.window = const {},
     this.stream = const {},
     this.localAudio = const {},
+    this.media = const {},
     this.export = const {},
     this.secretRevision = '',
     this.analysisChain = highlightAudioTextStreamChain,
@@ -1213,6 +1224,7 @@ class HighlightConfig {
       window: (j['window'] as Map? ?? const {}).cast<String, dynamic>(),
       stream: (j['stream'] as Map? ?? const {}).cast<String, dynamic>(),
       localAudio: (j['local_audio'] as Map? ?? const {}).cast<String, dynamic>(),
+      media: (j['media'] as Map? ?? const {}).cast<String, dynamic>(),
       export: (j['export'] as Map? ?? const {}).cast<String, dynamic>(),
       secretRevision: j['secret_revision'] as String? ?? '',
       analysisChain: j['analysis_chain'] as String? ??
@@ -1230,6 +1242,7 @@ class HighlightConfig {
         'window' => window,
         'stream' => stream,
         'local_audio' => localAudio,
+        'media' => media,
         _ => const {},
       };
 
@@ -1240,6 +1253,7 @@ class HighlightConfig {
         'window': window,
         'stream': stream,
         'local_audio': localAudio,
+        'media': media,
         if (export.isNotEmpty) 'export': export,
         'secret_revision': secretRevision,
         if (analysisChain.isNotEmpty) 'analysis_chain': analysisChain,
@@ -1264,6 +1278,7 @@ class HighlightConfig {
     Map<String, dynamic>? window,
     Map<String, dynamic>? stream,
     Map<String, dynamic>? localAudio,
+    Map<String, dynamic>? media,
     Map<String, dynamic>? export,
     String? analysisChain,
     String? audioFeatureSchema,
@@ -1277,6 +1292,7 @@ class HighlightConfig {
         window: window ?? this.window,
         stream: stream ?? this.stream,
         localAudio: localAudio ?? this.localAudio,
+        media: media ?? this.media,
         export: export ?? this.export,
         secretRevision: secretRevision ?? this.secretRevision,
         analysisChain: analysisChain ?? this.analysisChain,

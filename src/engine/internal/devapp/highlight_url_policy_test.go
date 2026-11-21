@@ -90,7 +90,7 @@ func TestURLPolicySaveProtection(t *testing.T) {
 			t.Fatal("rejected save changed public config")
 		}
 	}
-	w := putHighlightPatch(s, `{"config":{"local":{"subtitle_enabled":false}}}`)
+	w := putHighlightPatch(s, `{"config":{"media":{"subtitle_enabled":false}}}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("unrelated partial save: %d %s", w.Code, w.Body.String())
 	}
@@ -98,7 +98,7 @@ func TestURLPolicySaveProtection(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Config.Local.SubtitleEnabled || envelope.Config.Local.SceneThreshold != saved.Local.SceneThreshold ||
+	if envelope.Config.Media.SubtitleEnabled || envelope.Config.Media.SceneThreshold != saved.Media.SceneThreshold ||
 		envelope.Config.SecretRevision != saved.SecretRevision || !envelope.APIKeySet || envelope.APIKey != "" ||
 		envelope.Config.Version != saved.Version+1 || envelope.ConfigRef == nil || envelope.ConfigRef.SHA256 != envelope.Config.Ref().SHA256 {
 		t.Fatalf("partial save: %+v", envelope)

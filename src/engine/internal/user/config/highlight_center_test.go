@@ -173,8 +173,9 @@ func TestCenterTaskLocalRestoration(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := HighlightLocalCfg{SubtitleEnabled: frozen.Media.SubtitleEnabled, SceneThreshold: frozen.Media.SceneThreshold}
-	if cfg.Highlight.Local != want || cfg.Env != (EnvCfg{}) {
-		t.Fatalf("legacy settings restored: %+v %+v", cfg.Highlight.Local, cfg.Env)
+	wantMedia := HighlightMediaCfg{SubtitleEnabled: frozen.Media.SubtitleEnabled, SceneThreshold: frozen.Media.SceneThreshold}
+	if cfg.Highlight.Local != want || cfg.Highlight.Media != wantMedia || cfg.Env != (EnvCfg{}) {
+		t.Fatalf("media settings restored: %+v %+v %+v", cfg.Highlight.Local, cfg.Highlight.Media, cfg.Env)
 	}
 	if _, err := DecodeLocal([]byte(params)); err == nil {
 		t.Fatal("legacy decoder accepted center snapshot")

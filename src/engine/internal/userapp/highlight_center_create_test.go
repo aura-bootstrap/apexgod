@@ -92,7 +92,7 @@ func TestCenterCreateFreeze(t *testing.T) {
 			if err != nil {
 				t.Fatalf("created center task cannot restore runtime config: %v", err)
 			}
-			if cfg.SrcDir != tasks[0].SrcDir || cfg.OutDir != tasks[0].OutDir || cfg.Highlight.Local.SubtitleEnabled != frozen.Media.SubtitleEnabled || cfg.Highlight.Local.SceneThreshold != frozen.Media.SceneThreshold {
+			if cfg.SrcDir != tasks[0].SrcDir || cfg.OutDir != tasks[0].OutDir || cfg.Highlight.Media.SubtitleEnabled != frozen.Media.SubtitleEnabled || cfg.Highlight.Media.SceneThreshold != frozen.Media.SceneThreshold {
 				t.Fatal("restored center task lost frozen media or task fields")
 			}
 			if cfg.Env != (config.EnvCfg{}) {
@@ -335,12 +335,12 @@ func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public.Local.SceneThreshold = 0.42
+	public.Media.SceneThreshold = 0.42
 	frozen, code := freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{})
 	if code != "" || frozen.VADEnabled || len(frozen.Bindings) != 2 {
 		t.Fatalf("%s %+v", code, frozen)
 	}
-	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Local.SubtitleEnabled {
+	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Media.SubtitleEnabled {
 		t.Fatalf("冻结媒体设置与公开档不一致: %+v", frozen.Media)
 	}
 	if frozen.VisionEnabled {

@@ -194,6 +194,7 @@ void main() {
       expect((saved[group] as Map)[key], highlightAnalysisDefault(key),
           reason: key);
     }
+    expect(saved['media'], highlightMediaDefaults);
     expect(find.text('● 保存失败'), findsNothing);
   });
 
@@ -205,7 +206,9 @@ void main() {
     expect(fake.puts, isEmpty);
 
     const switchKey = Key('highlight-field-scoring_selection_disabled');
+    const subtitleKey = Key('highlight-field-subtitle_enabled');
     expect(t.widget<Switch>(find.byKey(switchKey)).onChanged, isNull);
+    expect(t.widget<Switch>(find.byKey(subtitleKey)).onChanged, isNull);
     final guard = find
         .descendant(
             of: find.byKey(const Key('highlight-field-candidate_workers')),
@@ -220,6 +223,7 @@ void main() {
     await _flushSave(t);
     expect(find.byKey(const Key('highlight-legacy-readonly')), findsNothing);
     expect(t.widget<Switch>(find.byKey(switchKey)).onChanged, isNotNull);
+    expect(t.widget<Switch>(find.byKey(subtitleKey)).onChanged, isNotNull);
     expect(t.widget<IgnorePointer>(guard).ignoring, isFalse);
     expect(fake.puts.single['config']['analysis_chain'], 'audio_text_stream_v1');
   });
@@ -248,7 +252,7 @@ void main() {
     await t.tap(find.byKey(switchKey));
     await t.pump();
     expect(scoringSwitch().value, isTrue);
-    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('已开启'), findsNWidgets(2));
 
     await _flushSave(t);
     final quality =

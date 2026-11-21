@@ -16,6 +16,7 @@ var ErrHighlightAmbiguousExecution = errors.New("HIGHLIGHT_AMBIGUOUS_EXECUTION")
 // 上下限（整数秒）。它覆盖服务器下发策略的对应上下限，但绝不改写哈希锁定的
 // 服务器 Export.Policy；冻结为快照 ExportOverride 后仅供运行时变长导出使用。
 type HighlightExportCfg struct {
+	Schema                int                          `json:"schema,omitempty"`
 	ExportDurationSeconds domain.ExportDurationSeconds `json:"export_duration_seconds"`
 }
 
@@ -24,6 +25,9 @@ func DefaultHighlightExport() HighlightExportCfg {
 }
 
 func (e HighlightExportCfg) Validate() error {
+	if e.Schema != 0 && e.Schema != 1 {
+		return FieldError{Field: "export.schema", Msg: "导出策略版本须为 1"}
+	}
 	d := e.ExportDurationSeconds
 	if d.Min < 3 || d.Min > d.Default || d.Default > d.Max || d.Max > 900 {
 		return FieldError{Field: "export.export_duration_seconds", Msg: "整数秒须满足 3 <= min <= default <= max <= 900"}
@@ -35,28 +39,30 @@ func (e HighlightExportCfg) Validate() error {
 // device. SecretRevision contains only an opaque local DPAPI revision, never a
 // server secret identifier or plaintext credential.
 type HighlightConfig struct {
-	Version            int64                `json:"version"`
-	Local              HighlightLocalCfg    `json:"local"`
+	Version int64             `json:"version"`
+	Local   HighlightLocalCfg `json:"local"`
+	Media   HighlightMediaCfg `json:"media,omitzero"`
 	HighlightAnalysisCfg
-	SecretRevision     string               `json:"secret_revision,omitempty"`
-	AnalysisChain      string               `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema string               `json:"audio_feature_schema,omitempty"`
-	PromptVersion      string               `json:"prompt_version,omitempty"`
-	ModelExecution     string               `json:"model_execution,omitempty"`
-	ScoreRoute         string               `json:"score_route,omitempty"`
-	Export             *HighlightExportCfg  `json:"export,omitempty"`
+	SecretRevision     string              `json:"secret_revision,omitempty"`
+	AnalysisChain      string              `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string              `json:"audio_feature_schema,omitempty"`
+	PromptVersion      string              `json:"prompt_version,omitempty"`
+	ModelExecution     string              `json:"model_execution,omitempty"`
+	ScoreRoute         string              `json:"score_route,omitempty"`
+	Export             *HighlightExportCfg `json:"export,omitempty"`
 }
 
 func DefaultHighlightConfig() HighlightConfig {
 	core := DefaultHighlightCore()
 	return HighlightConfig{
-		Local:              DefaultHighlightLocal(),
+		Local:                DefaultHighlightLocal(),
+		Media:                DefaultHighlightMedia(),
 		HighlightAnalysisCfg: DefaultHighlightStreamAnalysis(core.HighlightAnalysisCfg),
-		AnalysisChain:      string(domain.AnalysisChainAudioTextStreamV1),
-		AudioFeatureSchema: domain.AudioFeatureSchemaV1,
-		PromptVersion:      domain.AudioTextPromptV1,
-		ModelExecution:     string(domain.ModelExecutionCenter),
-		ScoreRoute:         string(domain.ScoreRouteCenter),
+		AnalysisChain:        string(domain.AnalysisChainAudioTextStreamV1),
+		AudioFeatureSchema:   domain.AudioFeatureSchemaV1,
+		PromptVersion:        domain.AudioTextPromptV1,
+		ModelExecution:       string(domain.ModelExecutionCenter),
+		ScoreRoute:           string(domain.ScoreRouteCenter),
 	}
 }
 
@@ -112,7 +118,7 @@ func (c HighlightConfig) Ref() HighlightConfigRef {
 }
 
 func (c HighlightConfig) Public() HighlightCfg {
-	return HighlightCfg{Local: c.Local, HighlightAnalysisCfg: c.HighlightAnalysisCfg}
+	return HighlightCfg{Local: c.Local, Media: c.Media, HighlightAnalysisCfg: c.HighlightAnalysisCfg}
 }
 
 func (c HighlightConfig) Validate() error {
@@ -123,7 +129,7 @@ func (c HighlightConfig) Validate() error {
 	if c.Version < 0 {
 		return FieldError{Field: "version", Msg: "不能为负数"}
 	}
-	base := Config{Highlight: HighlightCfg{Local: c.Local, HighlightAnalysisCfg: c.HighlightAnalysisCfg}}
+	base := Config{Highlight: HighlightCfg{Local: c.Local, Media: c.Media, HighlightAnalysisCfg: c.HighlightAnalysisCfg}}
 	if errs := base.validateHighlight(); len(errs) > 0 {
 		return errs[0]
 	}
@@ -157,7 +163,7 @@ func (c HighlightConfig) Validate() error {
 
 func (s HighlightExecutionSnapshot) modelConfig() HighlightConfig {
 	config := HighlightConfig{
-		Local: s.Local, HighlightAnalysisCfg: s.Analysis,
+		Local: s.Local, Media: s.Media, HighlightAnalysisCfg: s.Analysis,
 		AnalysisChain: s.AnalysisChain, AudioFeatureSchema: s.AudioFeatureSchema,
 		PromptVersion: s.PromptVersion, ModelExecution: s.ModelExecution, ScoreRoute: s.ScoreRoute,
 	}

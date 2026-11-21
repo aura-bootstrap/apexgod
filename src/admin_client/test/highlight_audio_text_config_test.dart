@@ -119,6 +119,9 @@ bool _fieldEnabled(WidgetTester tester, String key) => !tester
 Switch _scoringSwitch(WidgetTester tester) => tester.widget<Switch>(
     find.byKey(const Key('highlight-field-scoring_selection_disabled')));
 
+Switch _subtitleSwitch(WidgetTester tester) => tester.widget<Switch>(
+    find.byKey(const Key('highlight-field-subtitle_enabled')));
+
 Object? _savedAnalysis(Map<String, dynamic> payload, String key) =>
     getPath(payload, highlightAnalysisPath(key));
 
@@ -399,6 +402,7 @@ void main() {
     expect(firstPayload['highlight']['audio_feature_schema'],
         highlightAudioFeatureSchemaV1);
     expect((firstPayload['highlight'] as Map).containsKey('scoring'), isFalse);
+    expect(firstPayload['highlight']['media'], highlightMediaDefaults);
     expect(firstPayload['highlight']['export'], {
       'schema': 1,
       'export_duration_seconds': {'min': 3, 'max': 60, 'default': 60},
@@ -491,7 +495,12 @@ void main() {
     );
     expect(find.byKey(const Key('highlight-analysis_chain')), findsNothing);
     expect(find.byKey(const Key('highlight-stream-only-hidden')), findsNothing);
-    for (final id in ['highlight-stream', 'highlight-local-audio', 'highlight-quality']) {
+    for (final id in [
+      'highlight-stream',
+      'highlight-local-audio',
+      'highlight-quality',
+      'highlight-media',
+    ]) {
       expect(
         find.byKey(Key('config-section-nav-$id')),
         findsOneWidget,
@@ -581,6 +590,54 @@ void main() {
     expect(billing.version, baseVersion + 1);
   });
 
+  testWidgets('媒体与字幕：旧 JSON 缺项取默认，编辑写精确路径且显式值保留', (tester) async {
+    final api = HighlightParamsApi();
+    final oldDomain = highlightDomainFixture()..remove('media');
+    api.value = (4, jsonEncode({'highlight': oldDomain}));
+    final state = await highlightLoggedState(api);
+    addTearDown(state.dispose);
+    await _pumpSection(tester, state.paramsV2);
+    await tester.pumpAndSettle();
+
+    expect(highlightAnalysisPath('subtitle_enabled'),
+        'highlight.media.subtitle_enabled');
+    expect(highlightAnalysisPath('scene_threshold'),
+        'highlight.media.scene_threshold');
+    expect(_subtitleSwitch(tester).value, isTrue);
+    expect(_fieldText(tester, 'scene_threshold'), '0.3');
+    final sceneDef = highlightFieldDefs['scene_threshold']!;
+    expect((sceneDef.sliderMin, sceneDef.sliderMax), (0.05, 0.95));
+    expect((sceneDef.hardMin, sceneDef.hardMax), (0.05, 0.95));
+
+    await tester.ensureVisible(find.byKey(
+        const Key('highlight-field-subtitle_enabled')));
+    await tester.tap(find.byKey(const Key('highlight-field-subtitle_enabled')));
+    await tester.enterText(_box('scene_threshold'), '0.65');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(api.putRequests, hasLength(1));
+    final saved = api.putRequests.single.payload;
+    expect(getPath(saved, 'highlight.media.subtitle_enabled'), isFalse);
+    expect(getPath(saved, 'highlight.media.scene_threshold'), 0.65);
+    expect(getPath(saved, 'highlight.local.subtitle_enabled'), isNull);
+    expect(getPath(saved, 'highlight.local.scene_threshold'), isNull);
+
+    api.value = (
+      6,
+      jsonEncode({
+        'highlight': highlightDomainFixture(overrides: {
+          'subtitle_enabled': false,
+          'scene_threshold': 0.4,
+        }),
+      }),
+    );
+    await state.paramsV2.load();
+    await tester.pumpAndSettle();
+    expect(_subtitleSwitch(tester).value, isFalse);
+    expect(_fieldText(tester, 'scene_threshold'), '0.4');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('评分选择开关：缺项即关闭，开启随统一自动保存下发', (tester) async {
     const switchKey = Key('highlight-field-scoring_selection_disabled');
     final api = HighlightParamsApi();
@@ -610,7 +667,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(_scoringSwitch(tester).value, isTrue);
-    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('已开启'), findsNWidgets(2));
     expect(api.putRequests, hasLength(1));
     expect(api.putRequests.single.baseVersion, 4);
     expect(
@@ -751,6 +808,7 @@ class _FakeBilling {
         'window',
         'stream',
         'local_audio',
+        'media',
       }.contains(key)) {
         return 'highlight 域含未知字段 $key';
       }
@@ -770,6 +828,23 @@ class _FakeBilling {
           return 'highlight.$group 含未知字段 ${entry.key}';
         }
         analysis[entry.key] = entry.value;
+      }
+    }
+    final media = domain['media'];
+    if (media != null) {
+      if (media is! Map<String, dynamic>) return 'highlight.media 须为对象';
+      for (final entry in media.entries) {
+        if (!highlightMediaDefaults.containsKey(entry.key)) {
+          return 'highlight.media 含未知字段 ${entry.key}';
+        }
+      }
+      final subtitle = media['subtitle_enabled'];
+      if (subtitle != null && subtitle is! bool) {
+        return 'subtitle_enabled 须为布尔';
+      }
+      final scene = media['scene_threshold'];
+      if (scene != null && (scene is! num || scene < 0.05 || scene > 0.95)) {
+        return 'scene_threshold 须在 0.05..0.95 之间';
       }
     }
     final workers = analysis['candidate_workers'];

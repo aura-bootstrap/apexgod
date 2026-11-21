@@ -16,9 +16,9 @@ import (
 )
 
 // HighlightConfigManager 管理版本化高光执行档:唯一落点是同目录 config.json 的
-// highlight.model 子域(执行身份/调参/本机凭据指针)。本机环境(local)与成片时长
-// 覆盖(export)的唯一真值源是 config.json 的 highlight.local / highlight.export,
-// 模型子域落盘时恒剥离这两组,读取时统一读穿叠加。明文密钥只存在于 Store。
+// highlight.model 子域(执行身份/调参/本机凭据指针)。服务器媒体(media)与本机历史
+// 环境(local)、成片时长覆盖(export)都不是模型子域的真值源；模型落盘时恒剥离这三组。
+// 新任务媒体由服务器 Resolve/verify-task 下发。明文密钥只存在于 Store。
 // 旧 highlight-config.json 档案只在首次读取时一次性并入并删除,此后不再读写。
 type HighlightConfigManager struct {
 	path        string
@@ -70,7 +70,9 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	if cfg.HighlightModel != nil {
 		// 迁移已完成;残留档案(如备份还原)不再被读取,直接清除。
 		_ = os.Remove(m.archivePath)
-		return *cfg.HighlightModel, nil
+		stored := *cfg.HighlightModel
+		stored.Media = HighlightMediaCfg{}
+		return stored, nil
 	}
 	data, err := os.ReadFile(m.archivePath)
 	if os.IsNotExist(err) {
@@ -92,6 +94,7 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	foldArchiveLocalEnv(cfg, archived)
 	stored := archived
 	stored.Local = HighlightLocalCfg{}
+	stored.Media = HighlightMediaCfg{}
 	stored.Export = nil
 	cfg.HighlightModel = &stored
 	if err := cfg.Save(m.path); err != nil {
@@ -103,8 +106,8 @@ func (m *HighlightConfigManager) loadModelLocked() (HighlightConfig, error) {
 	return stored, nil
 }
 
-// saveModelLocked 把执行档写回 config.json highlight.model:剥离本机环境与
-// 成片时长覆盖(它们的唯一真值源是 highlight.local / highlight.export)。
+// saveModelLocked 把执行档写回 config.json highlight.model:剥离服务器媒体、本机
+// 历史环境与成片时长覆盖,避免模型子域形成第二真值源。
 func (m *HighlightConfigManager) saveModelLocked(model HighlightConfig) error {
 	cfg, err := Load(m.path)
 	if err != nil {
@@ -112,6 +115,7 @@ func (m *HighlightConfigManager) saveModelLocked(model HighlightConfig) error {
 	}
 	stored := model
 	stored.Local = HighlightLocalCfg{}
+	stored.Media = HighlightMediaCfg{}
 	stored.Export = nil
 	cfg.HighlightModel = &stored
 	return cfg.Save(m.path)
@@ -130,6 +134,9 @@ func (m *HighlightConfigManager) loadPublicLocked() (HighlightConfig, error) {
 		return HighlightConfig{}, err
 	}
 	c.Local, c.Export = m.localEnv()
+	// 模型子域不保存服务器媒体；读取时用代码默认作为离线底值，在线创建/运行
+	// 会再由 Resolve 与 verify-task 的服务器 media 覆盖。
+	c.Media = DefaultHighlightMedia()
 	return c, nil
 }
 
@@ -215,6 +222,7 @@ func (m *HighlightConfigManager) Save(ctx context.Context, incoming HighlightCon
 	}
 	incoming.Version = existing.Version + 1
 	incoming.Local, incoming.Export = existing.Local, existing.Export
+	incoming.Media = HighlightMediaCfg{}
 	incoming.SecretRevision = existing.SecretRevision
 	if !domain.IsAudioTextAnalysis(domain.AnalysisChain(incoming.AnalysisChain)) {
 		return HighlightConfig{}, false, fmt.Errorf("新任务必须显式保存 audio_text_v1 或 audio_text_stream_v1 配置")

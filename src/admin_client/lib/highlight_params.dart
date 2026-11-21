@@ -1,7 +1,7 @@
 import 'config_def.dart';
 
 /// 高光配置已并入传统轨道 params 的 highlight 域：链标识挂域根，公开指标按 UI
-/// 卡片分组嵌套存储（quality/window/stream/local_audio），成片时长在 export。
+/// 卡片分组嵌套存储（quality/window/stream/local_audio/media），成片时长在 export。
 /// 模型推理一律经客户端模型中心，下发面不再有任何模型字段。
 /// 版本、乐观锁与历史全部由 ConfigStore 统一承担，这里只放投影落点与显示默认值。
 const highlightAnalysisChainAudioTextStreamV1 = 'audio_text_stream_v1';
@@ -56,6 +56,8 @@ const highlightGroupOf = <String, String>{
   'pitch_max_zero_crossing_rate': 'local_audio',
   'overlap_min_consecutive_frames': 'local_audio',
   'overlap_min_confidence': 'local_audio',
+  'subtitle_enabled': 'media',
+  'scene_threshold': 'media',
 };
 
 String highlightAnalysisPath(String key) =>
@@ -131,11 +133,18 @@ const highlightAnalysisDefaults = <String, Object>{
   'overlap_min_confidence': 0.60,
 };
 
+const highlightMediaDefaults = <String, Object>{
+  'subtitle_enabled': true,
+  'scene_threshold': 0.3,
+};
+
 const highlightExportDefaults = <String, Object>{'min': 3, 'max': 60};
 
 /// 读取公开指标:只读当前嵌套分组,缺项使用显示默认值。
 Object? highlightAnalysisValue(Map<String, dynamic> data, String key) =>
-    getPath(data, highlightAnalysisPath(key)) ?? highlightAnalysisDefaults[key];
+    getPath(data, highlightAnalysisPath(key)) ??
+    highlightAnalysisDefaults[key] ??
+    highlightMediaDefaults[key];
 
 String highlightChainOf(Map<String, dynamic> data) {
   final value = getPath(data, highlightChainPath);

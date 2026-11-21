@@ -117,14 +117,14 @@ var centerMirrors = []centerMirror{
 				{"// 与用户版逐字同构;public 源是本机 ConfigManager(配置逻辑=管理版),不含服务器基。\n", "", "本地化接缝说明注释"},
 			},
 			"server.prepareCenterHighlight": {
-				{"// prepareCenterHighlight 与用户版逐字同构,仅两处本地化接缝:\n//  1. 策略来自 resolveCenterExportPolicy(本机 config.json highlight.export);\n//  2. public 直接取 ConfigManager.LoadPublic()——本地配置即唯一真值,没有\n//     「服务器基 + 本地覆盖」双层(用户版 highlightAnalysisBase/applyLocalHighlightOverlay\n//     的服务器基语义在开发版不存在)。\n", "", "本地化接缝说明注释"},
+				{"// prepareCenterHighlight 与用户版逐字同构,仅两处本地化接缝:\n//  1. 策略来自 resolveCenterExportPolicy(本机 config.json highlight.export);\n//  2. public 直接取 ConfigManager.LoadPublic()——本地配置即唯一真值,没有\n//     「服务器基 + 本地覆盖」双层(用户版 highlightServerBase/applyLocalHighlightOverlay\n//     的服务器基语义在开发版不存在)。\n", "", "本地化接缝说明注释"},
 				{"req devTaskCreateRequest", "req taskCreateRequest", "既有 dev/user 创建请求类型命名差异(task_v2.go),非本次引入"},
 			},
 		},
 		declInserts: map[string][]mirrorInsert{
 			"server.prepareCenterHighlight": {{
 				anchor: "\tpublic, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\twriteHighlightConfigError(w, err)\n\t\treturn nil, false\n\t}\n",
-				text:   "\t// 调参项 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。\n\tpublic.HighlightAnalysisCfg = s.highlightAnalysisBase(r.Context(), id, info)\n\tpublic = s.applyLocalHighlightOverlay(public)\n",
+				text:   "\t// 调参与媒体 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。\n\tpublic.HighlightAnalysisCfg, public.Media = s.highlightServerBase(r.Context(), id, info)\n\tpublic = s.applyLocalHighlightOverlay(public)\n",
 				reason: "配置源:开发版本地配置即唯一真值,不存在「服务器基+本地覆盖」双层,故该三行整段缺失",
 			}},
 		},

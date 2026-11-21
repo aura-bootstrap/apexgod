@@ -475,6 +475,10 @@
   "highlight": {
     "analysis_chain": "audio_text_stream_v1",
     "audio_feature_schema": "audio_features_v1",
+    "media": {
+      "subtitle_enabled": true,
+      "scene_threshold": 0.3
+    },
     "quality": {
       "min_highlight_score": 0.6,
       "min_completeness_score": 0.7,

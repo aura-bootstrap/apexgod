@@ -14,6 +14,9 @@ import (
 
 func TestDefaultConfigAndValidation(t *testing.T) {
 	config := DefaultConfig()
+	if config.Media != (CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3}) {
+		t.Fatalf("media defaults: %+v", config.Media)
+	}
 	if config.Local != (LocalConfig{SubtitleEnabled: true, SceneThreshold: 0.3}) {
 		t.Fatalf("local defaults: %+v", config.Local)
 	}
@@ -32,7 +35,7 @@ func TestDefaultConfigAndValidation(t *testing.T) {
 		mutate func(*Config)
 		field  string
 	}{
-		{"scene threshold", func(c *Config) { c.Local.SceneThreshold = 0 }, "local.scene_threshold"},
+		{"scene threshold", func(c *Config) { c.Media.SceneThreshold = 0 }, "media.scene_threshold"},
 		{"identity", func(c *Config) { c.ModelExecution = "cloud" }, "model_execution"},
 		{"chain", func(c *Config) { c.AnalysisChain = "" }, "analysis_chain"},
 	} {
@@ -55,16 +58,16 @@ func TestHighlightLocalValidationBoundaries(t *testing.T) {
 	}{
 		{"minimum scene threshold", 0.05, ""},
 		{"maximum scene threshold", 0.95, ""},
-		{"scene threshold below minimum", 0.049999, "local.scene_threshold"},
-		{"scene threshold above maximum", 0.950001, "local.scene_threshold"},
-		{"zero scene threshold", 0, "local.scene_threshold"},
-		{"one scene threshold", 1, "local.scene_threshold"},
-		{"NaN scene threshold", math.NaN(), "local.scene_threshold"},
-		{"infinite scene threshold", math.Inf(1), "local.scene_threshold"},
+		{"scene threshold below minimum", 0.049999, "media.scene_threshold"},
+		{"scene threshold above maximum", 0.950001, "media.scene_threshold"},
+		{"zero scene threshold", 0, "media.scene_threshold"},
+		{"one scene threshold", 1, "media.scene_threshold"},
+		{"NaN scene threshold", math.NaN(), "media.scene_threshold"},
+		{"infinite scene threshold", math.Inf(1), "media.scene_threshold"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			candidate := localTestConfig()
-			candidate.Local.SceneThreshold = test.threshold
+			candidate.Media.SceneThreshold = test.threshold
 			err := candidate.Validate()
 			if test.wantField != "" {
 				if err == nil || !strings.Contains(err.Error(), test.wantField) {
@@ -84,8 +87,8 @@ func TestHighlightLocalValidationBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("合法本地边界值无法从快照解析: %v", err)
 			}
-			if snapshot.Local != candidate.Local {
-				t.Fatalf("快照本地配置改变: got=%+v want=%+v", snapshot.Local, candidate.Local)
+			if snapshot.Media != candidate.Media {
+				t.Fatalf("快照媒体配置改变: got=%+v want=%+v", snapshot.Media, candidate.Media)
 			}
 		})
 	}
@@ -191,7 +194,7 @@ func TestConfigManagerFailureDoesNotPartiallyUpdate(t *testing.T) {
 	}
 	before := readManagerConfig(t, manager)
 	invalid := localTestConfig()
-	invalid.Local.SceneThreshold = 0
+	invalid.Media.SceneThreshold = 0
 	if _, _, err := manager.Save(ctx, invalid, "sk-new"); err == nil {
 		t.Fatal("invalid local media saved")
 	}
@@ -252,7 +255,7 @@ func TestInvalidConfigWritesNoSecret(t *testing.T) {
 	}
 	beforePuts := secrets.puts
 	invalid := localTestConfig()
-	invalid.Local.SceneThreshold = 0
+	invalid.Media.SceneThreshold = 0
 	if err := invalid.Validate(); err == nil {
 		t.Fatal("非法本机媒体配置未被拒绝")
 	}

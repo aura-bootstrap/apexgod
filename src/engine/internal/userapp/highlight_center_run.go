@@ -230,6 +230,9 @@ func (s *server) applyRuntimeHighlightOverrides(snapshot *config.FrozenCenterExe
 		}
 	}
 	snapshot.Analysis = config.ApplyHighlightLocalOverride(core.Highlight.HighlightAnalysisCfg, override)
+	if core.Highlight.Media != (config.HighlightMediaCfg{}) {
+		snapshot.Media = config.CenterMediaConfig{SubtitleEnabled: core.Highlight.Media.SubtitleEnabled, SceneThreshold: core.Highlight.Media.SceneThreshold}
+	}
 	if export != nil {
 		limits := export.ExportDurationSeconds
 		snapshot.ExportOverride = &limits

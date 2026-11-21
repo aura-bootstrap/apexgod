@@ -13,7 +13,11 @@ Map<String, dynamic> highlightDomainFixture({
     'analysis_chain': chain,
     'audio_feature_schema': schema,
   };
-  for (final entry in {...highlightAnalysisDefaults, ...overrides}.entries) {
+  for (final entry in {
+    ...highlightAnalysisDefaults,
+    ...highlightMediaDefaults,
+    ...overrides,
+  }.entries) {
     final group = highlightGroupOf[entry.key] ?? 'quality';
     final fields =
         domain.putIfAbsent(group, () => <String, dynamic>{}) as Map<String, dynamic>;

@@ -533,6 +533,81 @@ func packRawForTest(t *testing.T, key, pt []byte, aad string) *ParamPack {
 	}
 }
 
+func TestUnpackCoreProfileServerHighlightWire(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	aad := ParamAAD("AAAA-BBBB-CCCC-DDDD", "nonce-highlight-wire", 69)
+	unpack := func(payload any) (*config.CoreProfile, error) {
+		return UnpackCoreProfile(key, packForTest(t, key, payload, aad), "AAAA-BBBB-CCCC-DDDD", "nonce-highlight-wire", 69)
+	}
+
+	server := coreForTest(t, func(core map[string]any) {
+		highlight := core["highlight"].(map[string]any)
+		delete(highlight, "local")
+		highlight["analysis_chain"] = "audio_text_stream_v1"
+		highlight["audio_feature_schema"] = "audio_features_v1"
+		highlight["media"] = map[string]any{"subtitle_enabled": false, "scene_threshold": 0.42}
+		highlight["export"] = map[string]any{"schema": 1, "export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60}}
+	})
+	decoded, err := unpack(server)
+	if err != nil {
+		t.Fatalf("服务器高光公开协议字段与 media 应兼容: %v", err)
+	}
+	if decoded.Highlight.AnalysisChain != "audio_text_stream_v1" || decoded.Highlight.AudioFeatureSchema != "audio_features_v1" {
+		t.Fatalf("公开协议身份字段丢失: %+v", decoded.Highlight)
+	}
+	wantMedia := config.HighlightMediaCfg{SubtitleEnabled: false, SceneThreshold: 0.42}
+	if decoded.Highlight.Media != wantMedia {
+		t.Fatalf("服务器 media 未原样解包: %+v", decoded.Highlight.Media)
+	}
+	if decoded.Highlight.Export == nil || decoded.Highlight.Export.Schema != 1 {
+		t.Fatalf("服务器导出策略版本未保留: %+v", decoded.Highlight.Export)
+	}
+
+	// v69 之前没有 media，旧 local 也不再是服务器必填域；仅缺省 media 时补默认值。
+	legacy := coreForTest(t, func(core map[string]any) {
+		highlight := core["highlight"].(map[string]any)
+		delete(highlight, "local")
+		delete(highlight, "media")
+		highlight["analysis_chain"] = "audio_text_stream_v1"
+		highlight["audio_feature_schema"] = "audio_features_v1"
+	})
+	decoded, err = unpack(legacy)
+	if err != nil || decoded.Highlight.Media != config.DefaultHighlightMedia() {
+		t.Fatalf("旧服务器配置缺省 media 应使用默认值: %+v err=%v", decoded.Highlight.Media, err)
+	}
+
+	for name, mutate := range map[string]func(map[string]any){
+		"未知高光字段": func(core map[string]any) {
+			core["highlight"].(map[string]any)["future_server_field"] = true
+		},
+		"显式 null media": func(core map[string]any) {
+			core["highlight"].(map[string]any)["media"] = nil
+		},
+		"非法链身份类型": func(core map[string]any) {
+			core["highlight"].(map[string]any)["analysis_chain"] = true
+		},
+		"非法音频 schema 类型": func(core map[string]any) {
+			core["highlight"].(map[string]any)["audio_feature_schema"] = 1
+		},
+		"非法导出策略版本类型": func(core map[string]any) {
+			core["highlight"].(map[string]any)["export"] = map[string]any{"schema": "1", "export_duration_seconds": map[string]any{"min": 3, "max": 60, "default": 60}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := coreForTest(t, func(core map[string]any) {
+				highlight := core["highlight"].(map[string]any)
+				delete(highlight, "local")
+				highlight["analysis_chain"] = "audio_text_stream_v1"
+				highlight["audio_feature_schema"] = "audio_features_v1"
+				mutate(core)
+			})
+			if _, err := unpack(invalid); err == nil {
+				t.Fatal("严格校验不得因公开协议兼容而放宽")
+			}
+		})
+	}
+}
+
 func TestUnpackAndZeroize(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	core := coreForTest(t, nil)

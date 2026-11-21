@@ -13,9 +13,15 @@ import (
 	integration "fengshen-slicer/engine/modelclient"
 )
 
-// HighlightLocalCfg 仅包含用户设备上的媒体与字幕设置。转写/评分/视觉模型一律经
-// 客户端模型中心,本机不再承载任何模型路径、线程数或缓存目录。
+// HighlightLocalCfg 是旧版本地媒体设置的兼容读取结构。新任务不再以它为真值源；
+// 字幕与镜头阈值统一由服务器 highlight.media 下发并冻结进执行快照。
 type HighlightLocalCfg struct {
+	SubtitleEnabled bool    `json:"subtitle_enabled"`
+	SceneThreshold  float64 `json:"scene_threshold"`
+}
+
+// HighlightMediaCfg 是服务器统一管理、在用户设备执行的媒体与字幕参数。
+type HighlightMediaCfg struct {
 	SubtitleEnabled bool    `json:"subtitle_enabled"`
 	SceneThreshold  float64 `json:"scene_threshold"`
 }
@@ -91,7 +97,11 @@ type HighlightLocalAudioCfg struct {
 }
 
 type HighlightCfg struct {
+	AnalysisChain      string `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
+	// Local 仅用于读取旧 config.json；新任务执行使用 Media。
 	Local HighlightLocalCfg `json:"local"`
+	Media HighlightMediaCfg `json:"media"`
 	HighlightAnalysisCfg
 	Export *HighlightExportCfg `json:"export,omitempty"`
 }
@@ -188,6 +198,7 @@ func (r HighlightConfigRef) Validate() error {
 // 它只能由已知非秘密字段构造；原子落库由 store.UpdateParamsJSON 负责。
 type HighlightExecutionSnapshot struct {
 	Local     HighlightLocalCfg    `json:"local"`
+	Media     HighlightMediaCfg    `json:"media,omitzero"`
 	Analysis  HighlightAnalysisCfg `json:"analysis"`
 	ConfigRef HighlightConfigRef   `json:"config_ref"`
 
@@ -286,8 +297,13 @@ func DefaultHighlightLocal() HighlightLocalCfg {
 	return HighlightLocalCfg{SubtitleEnabled: true, SceneThreshold: 0.3}
 }
 
+func DefaultHighlightMedia() HighlightMediaCfg {
+	return HighlightMediaCfg{SubtitleEnabled: true, SceneThreshold: 0.3}
+}
+
 func DefaultHighlightCore() HighlightCfg {
 	return HighlightCfg{
+		Media: DefaultHighlightMedia(),
 		HighlightAnalysisCfg: HighlightAnalysisCfg{
 			Quality: HighlightQualityCfg{
 				MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
@@ -314,6 +330,12 @@ func (c *Config) validateHighlight() []FieldError {
 	if local != (HighlightLocalCfg{}) {
 		if !finite(local.SceneThreshold) || local.SceneThreshold < 0.05 || local.SceneThreshold > 0.95 {
 			add("highlight.local.scene_threshold", "镜头阈值须为 0.05..0.95 的有限数")
+		}
+	}
+	media := c.Highlight.Media
+	if media != (HighlightMediaCfg{}) {
+		if !finite(media.SceneThreshold) || media.SceneThreshold < 0.05 || media.SceneThreshold > 0.95 {
+			add("highlight.media.scene_threshold", "镜头阈值须为 0.05..0.95 的有限数")
 		}
 	}
 

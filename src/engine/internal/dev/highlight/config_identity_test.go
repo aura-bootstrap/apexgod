@@ -50,14 +50,14 @@ func TestIndependentSettingsNeverAdoptsNonCenterIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	incoming := saved
-	incoming.Local.SceneThreshold = 0.42
+	incoming.Media.SceneThreshold = 0.42
 	incoming.HighlightAnalysisCfg.Window.CandidateTargetSec = 14
 	incoming.ModelExecution, incoming.ScoreRoute = "cloud", "direct"
 	out, err := manager.SaveIndependentSettings(incoming)
 	if err != nil {
 		t.Fatalf("独立设置入口保存失败: %v", err)
 	}
-	if out.Local.SceneThreshold != 0.42 || out.HighlightAnalysisCfg.Window.CandidateTargetSec != 14 {
+	if out.Media.SceneThreshold != 0.42 || out.HighlightAnalysisCfg.Window.CandidateTargetSec != 14 {
 		t.Fatalf("独立设置入口丢弃了白名单内的调参: %+v", out)
 	}
 	if out.ModelExecution != string(domain.ModelExecutionCenter) || out.ScoreRoute != string(domain.ModelExecutionCenter) {
@@ -67,7 +67,7 @@ func TestIndependentSettingsNeverAdoptsNonCenterIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Local != out.Local || loaded.HighlightAnalysisCfg != out.HighlightAnalysisCfg || loaded.ModelExecution != string(domain.ModelExecutionCenter) || loaded.ScoreRoute != string(domain.ModelExecutionCenter) {
+	if loaded.Media != out.Media || loaded.HighlightAnalysisCfg != out.HighlightAnalysisCfg || loaded.ModelExecution != string(domain.ModelExecutionCenter) || loaded.ScoreRoute != string(domain.ModelExecutionCenter) {
 		t.Fatalf("回读态与落盘态不一致: %+v", loaded)
 	}
 }

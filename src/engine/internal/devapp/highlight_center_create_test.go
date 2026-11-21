@@ -90,7 +90,7 @@ func TestCenterExportPolicyLocalBounds(t *testing.T) {
 func TestCenterExportPolicyInitializesExistingUnsavedConfig(t *testing.T) {
 	s := newHighlightTestServer(t)
 	existing := highlight.DefaultConfig()
-	existing.Local.SceneThreshold = 0.42
+	existing.Media.SceneThreshold = 0.42
 	raw, err := json.Marshal(existing)
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestCenterExportPolicyInitializesExistingUnsavedConfig(t *testing.T) {
 		t.Fatalf("existing config initialization: %d %+v %s", w.Code, policy, w.Body.String())
 	}
 	got, err := s.highlightManager().LoadPublic()
-	if err != nil || got.Version != 1 || got.Local.SceneThreshold != 0.42 {
+	if err != nil || got.Version != 1 || got.Media.SceneThreshold != 0.42 {
 		t.Fatalf("existing config changed: %+v err=%v", got, err)
 	}
 }
@@ -356,12 +356,12 @@ func TestCenterCreateFreeze(t *testing.T) {
 				t.Fatalf("created center task cannot restore runtime config: %v", err)
 			}
 			var media struct {
-				Local config.CenterMediaProjection `json:"local"`
+				Media config.CenterMediaProjection `json:"media"`
 			}
 			if err := json.Unmarshal(cfg.Highlight, &media); err != nil {
 				t.Fatalf("restored media projection: %v", err)
 			}
-			if cfg.SrcDir != tasks[0].SrcDir || cfg.OutDir != tasks[0].OutDir || media.Local.SubtitleEnabled != frozen.Media.SubtitleEnabled || media.Local.SceneThreshold != frozen.Media.SceneThreshold {
+			if cfg.SrcDir != tasks[0].SrcDir || cfg.OutDir != tasks[0].OutDir || media.Media.SubtitleEnabled != frozen.Media.SubtitleEnabled || media.Media.SceneThreshold != frozen.Media.SceneThreshold {
 				t.Fatal("restored center task lost frozen media or task fields")
 			}
 			if cfg.Env != (config.EnvCfg{}) {
@@ -587,12 +587,12 @@ func TestCenterFreezeStreamMediaAndLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public.Local.SceneThreshold = 0.42
+	public.Media.SceneThreshold = 0.42
 	frozen, code := freezeCenterHighlight(public, p, 37, caps, domain.CenterTimbreConfig{})
 	if code != "" || frozen.VADEnabled || len(frozen.Bindings) != 2 {
 		t.Fatalf("%s %+v", code, frozen)
 	}
-	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Local.SubtitleEnabled {
+	if frozen.Media.SceneThreshold != 0.42 || frozen.Media.SubtitleEnabled != public.Media.SubtitleEnabled {
 		t.Fatalf("冻结媒体未取本机值: %+v", frozen.Media)
 	}
 	// 视觉复核开关是代码常量:本机配置已无独立视觉直连子域,不得再被请求开启。

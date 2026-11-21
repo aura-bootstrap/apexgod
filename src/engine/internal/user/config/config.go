@@ -387,7 +387,7 @@ func (c *Config) CoreEmpty() bool {
 	return reflect.ValueOf(CoreProfile{
 		Master: master, Dedup: c.Dedup, Overlay: OverlayCfg{},
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
-		Highlight: HighlightCfg{HighlightAnalysisCfg: c.Highlight.HighlightAnalysisCfg, Export: c.Highlight.Export},
+		Highlight: HighlightCfg{AnalysisChain: c.Highlight.AnalysisChain, AudioFeatureSchema: c.Highlight.AudioFeatureSchema, Media: c.Highlight.Media, HighlightAnalysisCfg: c.Highlight.HighlightAnalysisCfg, Export: c.Highlight.Export},
 	}).IsZero()
 }
 func DefaultConcurrency() ConcurrencyCfg {
@@ -438,7 +438,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), HighlightAnalysisCfg: p.Highlight.HighlightAnalysisCfg}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Media: p.Highlight.Media, HighlightAnalysisCfg: p.Highlight.HighlightAnalysisCfg}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
@@ -573,6 +573,9 @@ var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
 	"subtitle_enabled": nil, "scene_threshold": nil,
 }
+var highlightMediaShape = map[string]any{
+	"subtitle_enabled": nil, "scene_threshold": nil,
+}
 var highlightQualityShape = map[string]any{
 	"min_highlight_score": nil, "min_completeness_score": nil,
 	"min_highlights_per_episode": nil, "max_highlights_per_episode": nil,
@@ -611,7 +614,7 @@ var highlightWindowOverrideShape = map[string]any{
 	"candidate_min_sec": nil, "candidate_target_sec": nil, "candidate_max_sec": nil,
 }
 var highlightExportShape = map[string]any{
-	"export_duration_seconds": map[string]any{"min": nil, "max": nil, "default": nil},
+	"schema": optionalValue{}, "export_duration_seconds": map[string]any{"min": nil, "max": nil, "default": nil},
 }
 
 // highlightModelShape 是版本化高光执行档(config.json highlight.model)的键集。
@@ -622,6 +625,7 @@ var highlightModelShape = optionalShape(map[string]any{
 	"analysis_chain": nil, "audio_feature_schema": nil, "prompt_version": nil,
 	"model_execution": nil, "score_route": nil,
 	"local":       optionalShape(highlightLocalShape),
+	"media":       optionalShape(highlightMediaShape),
 	"quality":     optionalShape(highlightQualityShape),
 	"window":      optionalShape(highlightWindowShape),
 	"stream":      optionalShape(highlightStreamShape),
@@ -669,8 +673,10 @@ var coreShape = map[string]any{
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
 	"highlight": map[string]any{
-		"local": highlightLocalShape, "quality": optionalShape(highlightQualityShape),
-		"window": optionalShape(highlightWindowShape), "stream": optionalShape(highlightStreamShape),
+		"analysis_chain": optionalValue{}, "audio_feature_schema": optionalValue{},
+		"local": optionalShape(highlightLocalShape), "media": highlightMediaShape,
+		"quality": optionalShape(highlightQualityShape),
+		"window":  optionalShape(highlightWindowShape), "stream": optionalShape(highlightStreamShape),
 		"local_audio": optionalShape(highlightLocalAudioShape), "export": optionalShape(highlightExportShape),
 	},
 }
@@ -679,6 +685,10 @@ var coreShape = map[string]any{
 // 必须落在形状内(拒绝未知键),但不要求键集完整。用于用户版本地高光覆盖层。
 type optionalShape map[string]any
 
+// optionalValue 标记可选标量，例如服务器高光协议身份字段；存在时仍由严格
+// JSON decoder 校验类型，缺失时不触发“字段不完整”。
+type optionalValue struct{}
+
 func validateShape(raw json.RawMessage, shape map[string]any, path string) error {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
@@ -686,7 +696,10 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	}
 	required := 0
 	for _, child := range shape {
-		if _, ok := child.(optionalShape); !ok {
+		switch child.(type) {
+		case optionalShape, optionalValue:
+			continue
+		default:
 			required++
 		}
 	}
@@ -696,7 +709,8 @@ func validateShape(raw json.RawMessage, shape map[string]any, path string) error
 	for key, child := range shape {
 		value, ok := object[key]
 		if !ok {
-			if _, isOptional := child.(optionalShape); isOptional {
+			switch child.(type) {
+			case optionalShape, optionalValue:
 				continue
 			}
 			return fmt.Errorf("缺少配置字段 %s.%s", path, key)
@@ -816,7 +830,22 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if _, exists := object["highlight"]; !exists {
+	if raw, exists := object["highlight"]; exists {
+		var highlight map[string]json.RawMessage
+		if json.Unmarshal(raw, &highlight) == nil && highlight != nil {
+			if _, present := highlight["media"]; !present {
+				media, err := json.Marshal(DefaultHighlightMedia())
+				if err != nil {
+					return nil, err
+				}
+				highlight["media"] = media
+				object["highlight"], err = json.Marshal(highlight)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	} else {
 		highlight := DefaultHighlightCore()
 		highlight.Local = DefaultHighlightLocal()
 		value, err := json.Marshal(highlight)

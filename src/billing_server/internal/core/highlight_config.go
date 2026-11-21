@@ -25,17 +25,23 @@ const (
 var highlightSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // HighlightConfig 只含可公开下发的执行参数。秘密材料与 SecretARN 永远不属于该结构。
-// 嵌套分组与存储域、下发 wire、客户端本地 JSON 同构:quality/window/stream/local_audio
+// 嵌套分组与存储域、下发 wire、客户端本地 JSON 同构:media/quality/window/stream/local_audio
 // 顶级命名子域,不做任何扁平化投影。min_highlights_per_episode 不带 omitempty
 // (0=不保底是合法显式值);stream/local_audio 字段带 omitempty,批处理链零值分组
 // 不产生多余字节。
 type HighlightConfig struct {
-	AnalysisChain      string `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
+	AnalysisChain      string                    `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string                    `json:"audio_feature_schema,omitempty"`
+	Media              HighlightMediaConfig      `json:"media"`
 	Quality            HighlightQualityConfig    `json:"quality"`
 	Window             HighlightWindowConfig     `json:"window"`
 	Stream             HighlightStreamConfig     `json:"stream"`
 	LocalAudio         HighlightLocalAudioConfig `json:"local_audio"`
+}
+
+type HighlightMediaConfig struct {
+	SubtitleEnabled bool    `json:"subtitle_enabled"`
+	SceneThreshold  float64 `json:"scene_threshold"`
 }
 
 type HighlightQualityConfig struct {
@@ -97,6 +103,7 @@ type HighlightLocalAudioConfig struct {
 func DefaultHighlightConfig() HighlightConfig {
 	return HighlightConfig{
 		AnalysisChain: HighlightAnalysisChainAudioTextV1, AudioFeatureSchema: HighlightAudioFeatureSchemaV1,
+		Media: HighlightMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
 		Quality: HighlightQualityConfig{
 			MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
 			MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
@@ -159,6 +166,9 @@ func DecodeHighlightConfig(payload json.RawMessage) (HighlightConfig, error) {
 	}
 	if _, present := fields["audio_feature_schema"]; !present {
 		return HighlightConfig{}, fmt.Errorf("audio_feature_schema 必填且须为 audio_features_v1")
+	}
+	if media, present := fields["media"]; present && bytes.Equal(bytes.TrimSpace(media), []byte("null")) {
+		return HighlightConfig{}, fmt.Errorf("media 须为 JSON 对象")
 	}
 	cfg := DefaultHighlightConfig()
 	if identity.AnalysisChain == HighlightAnalysisChainAudioTextStreamV1 {
@@ -235,6 +245,9 @@ func (c HighlightConfig) validateAudioText() error {
 	}
 	if c.AudioFeatureSchema != HighlightAudioFeatureSchemaV1 {
 		return fmt.Errorf("audio_feature_schema 须为 audio_features_v1")
+	}
+	if math.IsNaN(c.Media.SceneThreshold) || math.IsInf(c.Media.SceneThreshold, 0) || c.Media.SceneThreshold < 0.05 || c.Media.SceneThreshold > 0.95 {
+		return fmt.Errorf("media.scene_threshold 须为 0.05..0.95 的有限数")
 	}
 	if c.Quality.MinHighlightsPerEpisode < 0 || c.Quality.MinHighlightsPerEpisode > 9999 {
 		return fmt.Errorf("min_highlights_per_episode 须为 0..9999 的整数(0=不保底)")

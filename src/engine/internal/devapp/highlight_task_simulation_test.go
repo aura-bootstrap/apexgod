@@ -622,15 +622,15 @@ func assertHighlightSimMediaOnlyDomain(t *testing.T, task *store.Task, calls []f
 	}
 	for _, call := range calls {
 		var projection struct {
-			Local config.CenterMediaProjection `json:"local"`
+			Media config.CenterMediaProjection `json:"media"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(call.highlightDomain))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&projection); err != nil {
 			t.Fatalf("传统合成收到非媒体投影的高光域: %s (%v)", call.highlightDomain, err)
 		}
-		if projection.Local.SubtitleEnabled != frozen.Media.SubtitleEnabled || projection.Local.SceneThreshold != frozen.Media.SceneThreshold {
-			t.Fatalf("媒体投影与冻结快照不一致: %+v vs %+v", projection.Local, frozen.Media)
+		if projection.Media.SubtitleEnabled != frozen.Media.SubtitleEnabled || projection.Media.SceneThreshold != frozen.Media.SceneThreshold {
+			t.Fatalf("媒体投影与冻结快照不一致: %+v vs %+v", projection.Media, frozen.Media)
 		}
 	}
 }

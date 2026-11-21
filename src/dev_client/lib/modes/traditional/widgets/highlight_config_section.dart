@@ -7,7 +7,7 @@ import 'highlight_config_store.dart';
 import 'param_field.dart';
 
 /// 高光配置的子块分组；每个分组独立成卡，由配置页导航索引串联。
-enum HighlightConfigGroup { quality, window, stream, localAudio }
+enum HighlightConfigGroup { quality, window, stream, localAudio, media }
 
 const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
   HighlightConfigGroup.quality: [
@@ -37,6 +37,7 @@ const _groupFieldKeys = <HighlightConfigGroup, List<String>>{
     'stream_timestamp_tolerance_sec',
     'stream_finalize_delay_sec',
   ],
+  HighlightConfigGroup.media: ['scene_threshold'],
   HighlightConfigGroup.localAudio: [
     'vad_noise_floor_percentile',
     'vad_enter_offset_db',
@@ -138,6 +139,9 @@ const highlightFieldDefs = <String, FieldDef>{
       sliderMin: 1, sliderMax: 10, hardMin: 0, hardMax: 120, unit: '帧', rangeInteger: true),
   'overlap_min_confidence': FieldDef('overlap_min_confidence', '重叠最小置信度', FieldKind.slider,
       sliderMin: 0, sliderMax: 1, hardMin: 0, hardMax: 1),
+  'scene_threshold': FieldDef('scene_threshold', '场景切换阈值', FieldKind.slider,
+      sliderMin: 0.05, sliderMax: 0.95, hardMin: 0.05, hardMax: 0.95,
+      hint: 'scene_score 阈值(0.05~0.95)，越小检出边界越多；推荐 0.3'),
 };
 
 /// 高光分析指标的分组投影：编辑即整包写回存储，自动保存与版本由 HighlightConfigStore 承担。
@@ -190,6 +194,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
   Widget build(BuildContext context) {
     return switch (widget.group) {
       HighlightConfigGroup.quality => _qualityGroup(),
+      HighlightConfigGroup.media => _mediaGroup(),
       _ => _fields([
           for (final key in _groupFieldKeys[widget.group]!) _numberField(key),
         ]),
@@ -240,6 +245,50 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         icon: const Icon(Icons.edit_note),
         label: const Text('显式新建音频文本版本'),
       );
+
+  Widget _mediaGroup() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _subtitleToggle(),
+          const SizedBox(height: 16),
+          _fields([_numberField('scene_threshold')]),
+        ],
+      );
+
+  /// 字幕开关独立落在 highlight.media，缺项按默认 true 回显，显式 false 原样保存。
+  Widget _subtitleToggle() {
+    final enabled = !store.config.isLegacy;
+    final value = store.config.media['subtitle_enabled'] ??
+        highlightMediaDefaults['subtitle_enabled'];
+    return FieldShell(
+      def: const FieldDef(
+        'subtitle_enabled',
+        '启用字幕',
+        FieldKind.bool,
+        caption: '控制高光成片是否生成字幕。',
+      ),
+      child: Row(children: [
+        Switch(
+          key: const Key('highlight-field-subtitle_enabled'),
+          value: value == true,
+          onChanged: enabled
+              ? (next) => store.update(store.config.copyWith(
+                    media: {
+                      ...store.config.media,
+                      'subtitle_enabled': next,
+                    },
+                  ))
+              : null,
+        ),
+        const SizedBox(width: 4),
+        Text(value == true ? '已开启' : '已关闭',
+            style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: context.tokens.dim)),
+      ]),
+    );
+  }
 
   /// 评分选择开关：不在 38 项分析指标默认表内，关闭态由后端 omitempty 省略，
   /// 因此这里只认显式 true，缺项即关闭。
@@ -311,6 +360,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
               : null,
           localAudio: group == 'local_audio'
               ? {...store.config.localAudio, key: def.rangeInteger ? v.round() : v}
+              : null,
+          media: group == 'media'
+              ? {...store.config.media, key: def.rangeInteger ? v.round() : v}
               : null,
         )),
       ),

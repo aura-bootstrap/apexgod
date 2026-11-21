@@ -8,8 +8,8 @@ import (
 	"math"
 	"regexp"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/domain"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 const (
@@ -17,8 +17,8 @@ const (
 	ConfigTrack = "traditional"
 )
 
-// LocalConfig 仅包含本机媒体与字幕设置。转写/评分/视觉模型一律经客户端模型
-// 中心,本机不再承载任何模型路径、线程数或缓存目录。
+// LocalConfig 是旧版本地媒体与字幕设置的兼容读取结构。新任务统一使用 Media；
+// 转写/评分/视觉模型一律经客户端模型中心,本机不再承载模型路径、线程数或缓存目录。
 type LocalConfig struct {
 	SubtitleEnabled bool    `json:"subtitle_enabled"`
 	SceneThreshold  float64 `json:"scene_threshold"`
@@ -118,12 +118,13 @@ func (e ExportConfig) Validate() error {
 
 // Config is a versioned, non-secret local highlight execution snapshot.
 // 内联 HighlightAnalysisCfg 使 config.json 的 highlight 域顶级即 quality/window/stream/
-// local_audio 四分组,与服务端存储域同构;version/local/export/secret_revision 等
-// 本地执行字段并列,服务端域是其公开子集。canonical 字节与 Ref() 身份直接基于
-// 这一嵌套形态,不再需要旧扁平兼容线型。
+// local_audio 四分组,与服务端存储域同构;media 独立为媒体与字幕分组,version/local/
+// export/secret_revision 等本地执行字段并列,服务端域是其公开子集。canonical 字节与
+// Ref() 身份直接基于这一嵌套形态,不再需要旧扁平兼容线型。
 type Config struct {
-	Version        int64       `json:"version"`
-	Local          LocalConfig `json:"local"`
+	Version int64             `json:"version"`
+	Local   LocalConfig       `json:"local"`
+	Media   CenterMediaConfig `json:"media"`
 	HighlightAnalysisCfg
 	Export             *ExportConfig `json:"export,omitempty"`
 	SecretRevision     string        `json:"secret_revision"`
@@ -253,14 +254,15 @@ func streamAnalysisDefaults(base HighlightAnalysisCfg) HighlightAnalysisCfg {
 func DefaultConfig() Config {
 	export := DefaultExportConfig()
 	return Config{
-		Local:              LocalConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
-		HighlightAnalysisCfg:     StreamAnalysisDefaults(),
-		Export:             &export,
-		AnalysisChain:      string(domain.AnalysisChainAudioTextStreamV1),
-		AudioFeatureSchema: domain.AudioFeatureSchemaV1,
-		PromptVersion:      domain.AudioTextPromptV1,
-		ModelExecution:     string(domain.ModelExecutionCenter),
-		ScoreRoute:         string(domain.ScoreRouteCenter),
+		Local:                LocalConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
+		Media:                CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
+		HighlightAnalysisCfg: StreamAnalysisDefaults(),
+		Export:               &export,
+		AnalysisChain:        string(domain.AnalysisChainAudioTextStreamV1),
+		AudioFeatureSchema:   domain.AudioFeatureSchemaV1,
+		PromptVersion:        domain.AudioTextPromptV1,
+		ModelExecution:       string(domain.ModelExecutionCenter),
+		ScoreRoute:           string(domain.ScoreRouteCenter),
 	}
 }
 
@@ -314,8 +316,8 @@ func (c Config) Validate() error {
 	if c.Version < 0 {
 		return fieldError("version", "不能为负数")
 	}
-	if !finite(c.Local.SceneThreshold) || c.Local.SceneThreshold < 0.05 || c.Local.SceneThreshold > 0.95 {
-		return fieldError("local.scene_threshold", "须为 0.05..0.95 的有限数")
+	if !finite(c.Media.SceneThreshold) || c.Media.SceneThreshold < 0.05 || c.Media.SceneThreshold > 0.95 {
+		return fieldError("media.scene_threshold", "须为 0.05..0.95 的有限数")
 	}
 	q, w := c.Quality, c.Window
 	for field, value := range map[string]float64{

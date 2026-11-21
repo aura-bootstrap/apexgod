@@ -97,7 +97,7 @@ func TestHighlightConfigAPIKeyStatusAndLeakGuard(t *testing.T) {
 		t.Fatalf("saved response: %d %+v", status.Code, saved)
 	}
 
-	saved.Config.Local.SceneThreshold = 0.42
+	saved.Config.Media.SceneThreshold = 0.42
 	blankBody, _ := json.Marshal(highlightConfigEnvelope{Config: saved.Config})
 	blank := httptest.NewRecorder()
 	s.routes().ServeHTTP(blank, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(blankBody))))
@@ -106,12 +106,12 @@ func TestHighlightConfigAPIKeyStatusAndLeakGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if blank.Code != http.StatusOK || retained.Config.Version != 2 || retained.Config.SecretRevision != seeded.SecretRevision ||
-		!retained.APIKeySet || retained.APIKey != "" || retained.Config.Local.SceneThreshold != 0.42 {
+		!retained.APIKeySet || retained.APIKey != "" || retained.Config.Media.SceneThreshold != 0.42 {
 		t.Fatalf("blank key update: %d %+v", blank.Code, retained)
 	}
 
 	invalid := retained.Config
-	invalid.Local.SceneThreshold = 0
+	invalid.Media.SceneThreshold = 0
 	invalidBody, _ := json.Marshal(highlightConfigEnvelope{Config: invalid, APIKey: "sk-should-not-be-written"})
 	rejected := httptest.NewRecorder()
 	s.routes().ServeHTTP(rejected, httptest.NewRequest(http.MethodPut, "/api/highlight-config", strings.NewReader(string(invalidBody))))
@@ -119,7 +119,7 @@ func TestHighlightConfigAPIKeyStatusAndLeakGuard(t *testing.T) {
 		t.Fatalf("invalid save: %d %s", rejected.Code, rejected.Body.String())
 	}
 	current, _, err := s.highlightManager().Load(context.Background())
-	if err != nil || current.Version != 2 || current.SecretRevision != seeded.SecretRevision || current.Local.SceneThreshold != 0.42 {
+	if err != nil || current.Version != 2 || current.SecretRevision != seeded.SecretRevision || current.Media.SceneThreshold != 0.42 {
 		t.Fatalf("failed save partially updated config: %+v err=%v", current, err)
 	}
 	disk, err := os.ReadFile(s.highlightManager().Path())

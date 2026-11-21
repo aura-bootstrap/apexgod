@@ -53,25 +53,26 @@ func (r ConfigRef) Validate() error {
 
 // PublicConfig mirrors the billing traditional-highlight wire contract. Secret
 // material and Secret Manager identifiers deliberately have no representation.
-// 嵌套分组与服务端存储、客户端本地 JSON 同构:quality/window/stream/local_audio
+// 嵌套分组与服务端存储、客户端本地 JSON 同构:media/quality/window/stream/local_audio
 // 顶级内联,不做任何扁平化投影。流式与本地音频分组字段带 omitempty,批处理链
 // 的零值分组不产生多余字节。
 type PublicConfig struct {
-	AnalysisChain      string `json:"analysis_chain,omitempty"`
-	AudioFeatureSchema string `json:"audio_feature_schema,omitempty"`
-	Quality            QualityConfig    `json:"quality"`
-	Window             WindowConfig     `json:"window"`
-	Stream             StreamConfig     `json:"stream"`
-	LocalAudio         LocalAudioConfig `json:"local_audio"`
+	AnalysisChain      string                   `json:"analysis_chain,omitempty"`
+	AudioFeatureSchema string                   `json:"audio_feature_schema,omitempty"`
+	Media              domain.CenterMediaConfig `json:"media"`
+	Quality            QualityConfig            `json:"quality"`
+	Window             WindowConfig             `json:"window"`
+	Stream             StreamConfig             `json:"stream"`
+	LocalAudio         LocalAudioConfig         `json:"local_audio"`
 }
 
 type QualityConfig struct {
-	MinHighlightScore     float64 `json:"min_highlight_score"`
-	MinCompletenessScore  float64 `json:"min_completeness_score"`
-	MinHighlightsPerEpisode int   `json:"min_highlights_per_episode"`
-	MaxHighlightsPerEpisode int   `json:"max_highlights_per_episode"`
-	MaxCandidatesPerEpisode int   `json:"max_candidates_per_episode"`
-	CandidateWorkers        int   `json:"candidate_workers"`
+	MinHighlightScore       float64 `json:"min_highlight_score"`
+	MinCompletenessScore    float64 `json:"min_completeness_score"`
+	MinHighlightsPerEpisode int     `json:"min_highlights_per_episode"`
+	MaxHighlightsPerEpisode int     `json:"max_highlights_per_episode"`
+	MaxCandidatesPerEpisode int     `json:"max_candidates_per_episode"`
+	CandidateWorkers        int     `json:"candidate_workers"`
 	// ScoringSelectionDisabled 由管理版下发：开启后跳过评分，把每个候选窗口直裁当
 	// 高光。候选窗口上下限统一由导出时长区间推算，与是否直裁无关。
 	ScoringSelectionDisabled bool `json:"scoring_selection_disabled,omitempty"`
@@ -124,6 +125,7 @@ type LocalAudioConfig struct {
 func DefaultPublicConfig() PublicConfig {
 	return PublicConfig{
 		AnalysisChain: AnalysisChainAudioTextV1, AudioFeatureSchema: AudioFeatureSchemaV1,
+		Media: domain.CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
 		Quality: QualityConfig{
 			MinHighlightScore: 0.70, MinCompletenessScore: 0.80,
 			MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 3, CandidateWorkers: 2,
@@ -214,6 +216,9 @@ func (c PublicConfig) Validate() error {
 		}
 	default:
 		return errors.New("highlight analysis chain is invalid")
+	}
+	if !inRange(c.Media.SceneThreshold, 0.05, 0.95) {
+		return errors.New("highlight media scene threshold is invalid")
 	}
 	for name, value := range map[string]float64{
 		"min_highlight_score": c.Quality.MinHighlightScore, "min_completeness_score": c.Quality.MinCompletenessScore,

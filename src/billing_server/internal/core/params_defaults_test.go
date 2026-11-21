@@ -305,8 +305,9 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	// 257 → 251:模型中心唯一入口断代删除 highlight.scoring 五字段与
 	// dedup.stem_separation.device 共六条叶路径;后续三级同构仅移动路径,叶数不变。
 	// 285 → 251:generation/V3 下线,generation 域 34 条叶路径退出默认表。
-	if len(leaves) != 251 {
-		t.Errorf("默认值表叶路径应 251 条(range 计 min/max 两条),得 %d", len(leaves))
+	// 251 → 253:highlight.media 新增字幕开关与镜头阈值两条叶路径。
+	if len(leaves) != 253 {
+		t.Errorf("默认值表叶路径应 253 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {

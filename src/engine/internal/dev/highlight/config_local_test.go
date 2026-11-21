@@ -71,9 +71,9 @@ func TestPublicConfigHashExcludesSecretRevision(t *testing.T) {
 		t.Fatal("public analysis change did not change hash")
 	}
 	config.HighlightAnalysisCfg.Window.CandidateTargetSec = StreamAnalysisDefaults().Window.CandidateTargetSec
-	config.Local.SceneThreshold = 0.42
+	config.Media.SceneThreshold = 0.42
 	if got := config.Ref().SHA256; got == baseline {
-		t.Fatal("local media change did not change hash")
+		t.Fatal("media change did not change hash")
 	}
 	encoded, err := json.Marshal(config)
 	if err != nil {

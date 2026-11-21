@@ -474,31 +474,35 @@ func highlightConfigClient() (*highlightapi.Client, error) {
 	return client, nil
 }
 
-// highlightAnalysisBase 取创建时冻结记录的高光调参 base：服务器下发优先，离线或
-// 解析失败回落代码默认流式档。档案不再作为调参源；执行身份与 scoring 由渠道代码
-// 常量决定。服务器若仍下发批处理档分析值，只取其共享调参项并补齐流式指标。
-// 运行时调参不以此为准:applyRuntimeHighlightOverrides 每次运行按 verify-task
-// 全量下发重新叠加本地覆盖层。
-func (s *server) highlightAnalysisBase(ctx context.Context, taskID string, info json.RawMessage) config.HighlightAnalysisCfg {
-	base := config.DefaultHighlightConfig().HighlightAnalysisCfg
+// highlightServerBase 取创建时冻结记录的高光调参与媒体 base：服务器下发优先，
+// 离线或解析失败回落代码默认流式档。档案不再作为调参或媒体真值源；执行身份与
+// scoring 由渠道代码常量决定。服务器若仍下发批处理档分析值，只取其共享调参项并
+// 补齐流式指标。运行时调参与媒体不以此为准:applyRuntimeHighlightOverrides 每次
+// 运行按 verify-task 全量下发重新叠加本地覆盖层。
+func (s *server) highlightServerBase(ctx context.Context, taskID string, info json.RawMessage) (config.HighlightAnalysisCfg, config.HighlightMediaCfg) {
+	defaults := config.DefaultHighlightConfig()
+	base, media := defaults.HighlightAnalysisCfg, defaults.Media
 	if s.guard == nil {
-		return base
+		return base, media
 	}
 	client, err := highlightConfigClient()
 	if err != nil {
-		return base
+		return base, media
 	}
 	resolved, err := client.Resolve(ctx, taskID, appVersion, nil, func(ctx context.Context) (json.RawMessage, error) {
 		return s.guard.HighlightEnvelope(ctx, info)
 	})
 	if err != nil {
-		return base
+		return base, media
 	}
 	analysis := publicHighlightAnalysis(resolved.Config)
-	if domain.AnalysisChain(resolved.Config.AnalysisChain) != domain.AnalysisChainAudioTextStreamV1 {
-		return config.DefaultHighlightStreamAnalysis(analysis)
+	if resolved.Config.Media != (domain.CenterMediaConfig{}) {
+		media = config.HighlightMediaCfg{SubtitleEnabled: resolved.Config.Media.SubtitleEnabled, SceneThreshold: resolved.Config.Media.SceneThreshold}
 	}
-	return analysis
+	if domain.AnalysisChain(resolved.Config.AnalysisChain) != domain.AnalysisChainAudioTextStreamV1 {
+		return config.DefaultHighlightStreamAnalysis(analysis), media
+	}
+	return analysis, media
 }
 
 func userHighlightEpisodes(tk *store.Task) ([]domain.Episode, error) {

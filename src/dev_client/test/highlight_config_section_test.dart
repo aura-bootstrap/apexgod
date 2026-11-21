@@ -5,6 +5,7 @@ import 'package:fengshen_dev_client/modes/ai/app_state.dart';
 import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart';
 import 'package:fengshen_dev_client/modes/ai/pages/highlight_config_page.dart';
+import 'package:fengshen_dev_client/modes/ai/widgets/highlight_config_section.dart';
 import 'package:fengshen_dev_client/modes/traditional/widgets/param_field.dart';
 import 'package:fengshen_dev_client/theme.dart';
 import 'package:flutter/material.dart';
@@ -50,6 +51,7 @@ Future<_Fake> _pumpPage(
   WidgetTester t, {
   String chain = highlightAudioTextStreamChain,
   Map<String, dynamic> quality = const {},
+  Map<String, dynamic>? media,
 }) async {
   t.view.physicalSize = const Size(1400, 3200);
   t.view.devicePixelRatio = 1;
@@ -61,6 +63,7 @@ Future<_Fake> _pumpPage(
     'audio_feature_schema': 'audio_features_v1',
     'prompt_version': 'audio_text_prompt_v1',
     'quality': quality,
+    if (media != null) 'media': media,
   });
   final state = AppState(fake.client, enablePolling: false);
   addTearDown(state.dispose);
@@ -142,7 +145,7 @@ void main() {
     expect(exportText(t, 'max'), '60');
   });
 
-  testWidgets('流式链显示全部 38 个滑杆数值字段 + 1 个时长区间', (t) async {
+  testWidgets('流式链显示全部 39 个滑杆数值字段 + 1 个时长区间', (t) async {
     await _pumpPage(t, chain: highlightAudioTextStreamChain);
     expect(find.byKey(const Key('highlight-field-max_candidates_per_episode')),
         findsOneWidget);
@@ -150,7 +153,7 @@ void main() {
         findsOneWidget);
     expect(find.byKey(const Key('highlight-field-overlap_min_confidence')),
         findsOneWidget);
-    expect(find.byType(SliderNumberField), findsNWidgets(38));
+    expect(find.byType(SliderNumberField), findsNWidgets(39));
     expect(find.byType(RangeField), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
   });
@@ -178,6 +181,41 @@ void main() {
     await editField(t, 'candidate_workers', '9');
     await _flushSave(t);
     expect(fake.puts.last['config']['quality']['candidate_workers'], 4);
+  });
+
+  testWidgets('媒体缺项回显默认值，字幕与场景阈值自动保存到 media', (t) async {
+    final fake = await _pumpPage(t);
+    const subtitleKey = Key('highlight-field-subtitle_enabled');
+    Switch subtitleSwitch() => t.widget<Switch>(find.byKey(subtitleKey));
+    expect(subtitleSwitch().value, isTrue);
+    expect(fieldText(t, 'scene_threshold'), '0.3');
+    expect(highlightGroupOf['subtitle_enabled'], 'media');
+    expect(highlightGroupOf['scene_threshold'], 'media');
+
+    await t.ensureVisible(find.byKey(subtitleKey));
+    await t.tap(find.byKey(subtitleKey));
+    await editField(t, 'scene_threshold', '0.65');
+    await _flushSave(t);
+    final config = fake.puts.single['config'];
+    expect(config['media'], {
+      'subtitle_enabled': false,
+      'scene_threshold': 0.65,
+    });
+    expect(config.containsKey('analysis'), isFalse);
+  });
+
+  testWidgets('媒体显式 false 与边界阈值不被默认值覆盖', (t) async {
+    await _pumpPage(t, media: {
+      'subtitle_enabled': false,
+      'scene_threshold': 0.05,
+    });
+    final subtitle = t.widget<Switch>(
+        find.byKey(const Key('highlight-field-subtitle_enabled')));
+    expect(subtitle.value, isFalse);
+    expect(fieldText(t, 'scene_threshold'), '0.05');
+    final def = highlightFieldDefs['scene_threshold']!;
+    expect((def.sliderMin, def.sliderMax), (0.05, 0.95));
+    expect((def.hardMin, def.hardMax), (0.05, 0.95));
   });
 
   testWidgets('成片时长编辑联动 default=max,硬限位 3–900', (t) async {
