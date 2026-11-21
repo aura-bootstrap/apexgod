@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"fengshen-slicer/engine/internal/dev/config"
@@ -42,35 +43,48 @@ func TestFixtureFullRecipe(t *testing.T) {
 	}
 }
 
-// 生产默认按「用户版 UI 可见集」划分(2026-11-17 拍板):UI 有的保留,
-// UI 没有的秘方域必须全零——即便二进制被破解也拿不到出厂调参。
-func TestProductionDefaultKeepsUIVisibleAndClearsSecret(t *testing.T) {
+// 开发版空参数库直接使用管理版完整默认,六域逐字段以服务端权威表为准。
+func TestProductionDefaultMatchesAdmin(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "billing_server", "internal", "core", "params_defaults.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var domains map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &domains); err != nil {
+		t.Fatal(err)
+	}
+	delete(domains, "highlight")
+	raw, err = json.Marshal(domains)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want config.CoreProfile
+	if err := config.DecodeStrict(raw, &want); err != nil {
+		t.Fatalf("管理版默认表应通过开发版六域 Schema: %v", err)
+	}
+	if got := config.DefaultCoreProfile(); !reflect.DeepEqual(*got, want) {
+		t.Fatalf("DefaultCoreProfile 未逐字段对齐管理版\n got=%+v\nwant=%+v", *got, want)
+	}
+	encoded, err := json.Marshal(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got config.CoreProfile
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("Default 未使用管理版六域默认")
+	}
+	if got.SecretEmpty() {
+		t.Fatal("管理版完整默认不得被空核门禁拒绝")
+	}
 	cfg := config.Default()
-	if cfg.Master.Cropping.Mode != "shuffle" || cfg.Master.Cropping.WindowDurationSec != (config.RangeF{600, 720}) {
-		t.Fatalf("用户版 UI 可见的裁剪默认应保留: %+v", cfg.Master.Cropping)
-	}
-	if !cfg.Overlay.TopBand.Enabled || len(cfg.Overlay.Title.Texts) != 15 || len(cfg.Overlay.ScrollingText.Texts) != 15 {
-		t.Fatal("用户版 UI 可见的 overlay 整组默认应保留")
-	}
 	if cfg.Project == "" || cfg.OutName == "" || cfg.VersionsPerProcess != 30 {
-		t.Fatal("用户版任务向导可见的任务级标量应保留")
-	}
-	core := config.DefaultCoreProfile()
-	if core.Concurrency != config.DefaultConcurrency() {
-		t.Fatalf("并发应使用 1..64 内的安全默认值: %+v", core.Concurrency)
-	}
-	if core.Overlay.TemplateFusion.Enabled {
-		t.Fatal("出厂模板融合默认必须关闭")
-	}
-	if !core.SecretEmpty() || !cfg.CoreEmpty() {
-		t.Fatalf("安全并发默认值不得绕过空参数库门禁: %+v", core)
+		t.Fatal("任务级标量默认应保持不变")
 	}
 	if cfg.Env.Font != "" {
-		t.Fatalf("env 不进用户版界面,默认应清空: %+v", cfg.Env)
-	}
-	if cfg.Master.Transition.Probability != 0 || cfg.Master.SceneThreshold != 0 || cfg.Master.AvoidBadFrames ||
-		cfg.Master.Cropping.MaxHeadTrimSec != 0 || cfg.Master.Cropping.ShuffleSegmentCount != (config.RangeF{}) {
-		t.Fatal("master 非 UI 子字段必须清零")
+		t.Fatalf("管理版默认表不含 env,开发版默认应保持空值: %+v", cfg.Env)
 	}
 }
 
@@ -208,7 +222,7 @@ func TestAudioTimbreDefaultsAndSeparationLinkage(t *testing.T) {
 	at := cfg.Dedup.AudioTimbre
 	// 旧完整配方的推荐态(2026-10-18 拍板):三层全开、轻混响必中、暖 EQ、
 	// htdemucs+auto、近单位增益区间随机、BGM +3% 变速、VC 轮播不变调。
-	// 2026-11-17 起生产默认清空秘方,推荐态只存夹具。
+	// 该推荐态只存夹具,生产默认使用管理版的全关音色配置。
 	want := config.AudioTimbreCfg{
 		Enabled: true, Fallback: "dsp",
 		DSPColoring: config.DSPColoringCfg{ReverbProbability: 1.0, ReverbDelayMS: config.RangeF{40, 65},
@@ -233,7 +247,7 @@ func TestAudioTimbreDefaultsAndSeparationLinkage(t *testing.T) {
 		t.Fatal("分离层开启须要求分离")
 	}
 	if config.Default().Dedup.AudioTimbre.Enabled {
-		t.Fatal("生产默认音色必须关闭(秘方清空)")
+		t.Fatal("生产默认音色必须与管理版一致保持关闭")
 	}
 }
 

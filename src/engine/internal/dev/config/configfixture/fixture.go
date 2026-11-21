@@ -1,7 +1,6 @@
-// Package configfixture 承载开发版旧完整出厂配方,只供测试引用。
-// 生产默认已按「用户版 UI 可见集」清空秘方域(见 config.DefaultCoreProfile 注释),
-// 本包不被任何非 _test.go 文件引用,故不进引擎二进制。
-// 字面量与清空前的 DefaultCoreProfile/Default 逐字一致(位置构造),不得改值。
+// Package configfixture 承载开发版旧推荐配方,只供测试引用。
+// 生产默认逐字段对齐管理版 params_defaults.json;本夹具保留另一组历史推荐值,
+// 不被任何非 _test.go 文件引用,故不进引擎二进制。
 package configfixture
 
 import "fengshen-slicer/engine/internal/dev/config"

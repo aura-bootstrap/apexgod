@@ -111,7 +111,7 @@ func TestMergeCoreLocalPriority(t *testing.T) {
 	core.Master.Cropping.Mode = "full"
 	core.Master.Cropping.WindowDurationSec = RangeF{600, 720}
 	core.Master.Assembly.TargetDurationSec = 1234
-	// 生产默认秘方已清空,这里显式灌非零值,避免「零==零」恒真断言
+	// 显式灌入区分值,避免「默认值==默认值」恒真断言。
 	core.Dedup.GeometryTransform.PixelShiftPX = RangeF{10, 18}
 	core.Concurrency.TaskScheduling.WorkerCount = 3
 

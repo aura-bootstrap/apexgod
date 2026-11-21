@@ -71,12 +71,12 @@ func TestCurrentParamsStartsFromDefault(t *testing.T) {
 			if err != nil || v != 0 {
 				t.Fatalf("无历史应以默认起步 version=0: %d %v", v, err)
 			}
-			// 2026-11-17 拍板:出厂默认已瘦身,秘方域必须为空(UI 可见件仍在)
-			if !c.SecretEmpty() {
-				t.Fatal("默认参数秘方域必须为空")
+			if c.SecretEmpty() {
+				t.Fatal("空参数库应回退管理版完整默认,不得返回空核")
 			}
-			if !c.Overlay.TopBand.Enabled || c.Master.Cropping.Mode != "shuffle" {
-				t.Fatal("默认参数仍应保留 UI 可见件(overlay/master)")
+			if c.Master.Assembly.TargetDurationSec != 900 || !c.Encoding.AutomaticEncoding.Enabled ||
+				!c.Overlay.TopBand.Enabled || c.Master.Cropping.Mode != "shuffle" {
+				t.Fatal("默认参数未对齐管理版")
 			}
 		})
 	}

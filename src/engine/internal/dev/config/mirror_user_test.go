@@ -1,9 +1,8 @@
 // 镜像守护:开发版执行链与用户版在「合并语义 + 归零保留集 + 域字段表」上同构。
 // 刻意不对称(不得当成漂移去"修"):
-//   - 默认值按渠道分化:2026-11-17 起开发版出厂默认按「用户版 UI 可见集」划分,
-//     秘方域(master 非 UI 子字段/dedup/encoding/spec/concurrency)全零,
-//     完整配方只存测试夹具 configfixture;用户版出厂仍是服务端下发前的保守默认
-//     (full/音色关),两侧默认值不可互比,本守护只比语义与字段表;
+//   - 默认值按渠道分化:开发版出厂默认逐字段对齐管理版 params_defaults.json;
+//     用户版出厂仍是服务端下发前的保守默认(full/音色关),两侧默认值不可互比,
+//     本守护只比语义与字段表;
 //   - highlight 域为用户版独有;
 //   - env.ffmpeg_url 已下线,开发版迁移时精确剥除(本地化红线),用户版仍保留。
 //
@@ -122,9 +121,9 @@ func mergePatch(dst map[string]any, patch map[string]any) {
 	}
 }
 
-// sameInputs 造一组两渠道逐字节相同的输入:以用户版 Default() 为共同基线
-// (开发版生产默认已清空秘方,不再能当基线),跨类型灌进开发版 Config
-// (highlight/env.ffmpeg_url 等用户版独有键被忽略或落 RawMessage,均不入比对)。
+// sameInputs 造一组两渠道逐字节相同的输入:以用户版 Default() 为共同基线,
+// 跨类型灌进开发版 Config(highlight/env.ffmpeg_url 等用户版独有键被忽略或落
+// RawMessage,均不入比对)。
 func sameInputs(t *testing.T) (*Config, *userconfig.Config, *CoreProfile, *userconfig.CoreProfile) {
 	t.Helper()
 	devLocal := Default()

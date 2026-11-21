@@ -238,11 +238,12 @@ func TestConfigGetFallsBackToDefaultOnCorruptParams(t *testing.T) {
 	if err := config.DecodeStrict(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.SecretEmpty() {
-		t.Fatal("应回退内置瘦身默认(秘方域为空)")
+	if got.SecretEmpty() {
+		t.Fatal("应回退管理版完整默认,不得返回空核")
 	}
-	if !got.Overlay.TopBand.Enabled || got.Master.Cropping.Mode != "shuffle" {
-		t.Fatal("回退默认仍应保留 UI 可见件(overlay/clip 三件)")
+	if got.Master.Assembly.TargetDurationSec != 900 || !got.Encoding.AutomaticEncoding.Enabled ||
+		!got.Overlay.TopBand.Enabled || got.Master.Cropping.Mode != "shuffle" {
+		t.Fatal("回退默认未对齐管理版")
 	}
 	logs := strings.Join(drainLogs(events), "\n")
 	if !strings.Contains(logs, "本地参数库读取失败,配置页按内置默认参数展示") {
