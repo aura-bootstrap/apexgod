@@ -14,7 +14,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Output,
   [string]$Version = '3.13.4',
   [string]$CenterRepo = 'W:\github.com\aura-bootstrap\fengshen_model_center',
-  [string]$CenterCommit = 'ab0f04cb278520e9b3eb13dca6c19d35ec0b6b4e',
+  [string]$CenterCommit = 'e0589d8cdf89a028c667834e9cde50cf48ae89e5',
   [string]$NativeComponentsRoot = ''
 )
 
