@@ -1,354 +1,354 @@
 {
-  "schema": 1,
-  "generated_at_utc": "2026-11-20T20:32:03.085332Z",
-  "components": [
-    {
-      "id": "whisper-batch",
-      "version": "4979e04-batch-v3-vulkan",
-      "files": [
-        {
-          "path": "build-evidence.json",
-          "sha256": "8d10864eac818f6395e28ac6b0fecb26f5239587682a060f7cd4b8eb4a865d8a",
-          "bytes": 10616
-        },
-        {
-          "path": "json-LICENSE.MIT",
-          "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
-          "bytes": 1076
-        },
-        {
-          "path": "manifest.json",
-          "sha256": "a71c5238e9fe4d2039ceba7a7f121e1c8c202483c1ec0812b17164da4585f270",
-          "bytes": 12664
-        },
-        {
-          "path": "metadata-smoke.json",
-          "sha256": "ad77d8ffa958166f8fa61181cafefb7a17062bb18809f698f5537ac22d43f0e0",
-          "bytes": 361
-        },
-        {
-          "path": "metadata-smoke.json.command.json",
-          "sha256": "ac4aa32e59da2b016044ec5258f908b85f0f2590c0a09312a5e17d21e23c9247",
-          "bytes": 252
-        },
-        {
-          "path": "pe-dependencies.txt",
-          "sha256": "3adcee63d27ac1ca2298487962d8bae8f24fafee175e582e2460d56235fc0cd3",
-          "bytes": 423
-        },
-        {
-          "path": "pe-dependencies.txt.command.json",
-          "sha256": "dc25f5e4c462f659658cf71a53867ace6698684e141dc20d85efc19188fc8f47",
-          "bytes": 434
-        },
-        {
-          "path": "startup-report.json",
-          "sha256": "e380f765e3750ec1c3ab7e94d035413cdd94fabbac7b06aec614b9310dba125f",
-          "bytes": 826
-        },
-        {
-          "path": "vulkan-1.dll",
-          "sha256": "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
-          "bytes": 836096
-        },
-        {
-          "path": "Vulkan-Loader-LICENSE.txt",
-          "sha256": "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
-          "bytes": 11868
-        },
-        {
-          "path": "whisper-batch.exe",
-          "sha256": "9e6ccc6954561969f3fcd12e7833b786a876ad63f816e1f28235d842f53c1df4",
-          "bytes": 48773632
-        },
-        {
-          "path": "whisper-LICENSE",
-          "sha256": "e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d",
-          "bytes": 1078
-        }
-      ]
-    },
-    {
-      "id": "whisper-stream",
-      "version": "4979e04-stream-v2-vulkan",
-      "files": [
-        {
-          "path": "build-evidence.json",
-          "sha256": "e36430019301316b2a0bac7f8f503975c3d02e467056083522dc8c13006fc19c",
-          "bytes": 10124
-        },
-        {
-          "path": "json-LICENSE.MIT",
-          "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
-          "bytes": 1076
-        },
-        {
-          "path": "manifest.json",
-          "sha256": "a4db30bec9a9c02b7e0d20cf00292a0d17211457948a04c1f4a8e78b877d59c7",
-          "bytes": 12232
-        },
-        {
-          "path": "metadata-smoke.json",
-          "sha256": "a6fbd2a66d1f0e70a486c88ce97d89d4f5bbaf0a6d2dd66c7ab55f997b5c56e8",
-          "bytes": 244
-        },
-        {
-          "path": "metadata-smoke.json.command.json",
-          "sha256": "d8183ea398f4b62a6ebeb58c50678f89245c59c9c0807ba1721761ac6d553a1b",
-          "bytes": 250
-        },
-        {
-          "path": "pe-dependencies.txt",
-          "sha256": "0e73a3033a0a165bf54c0fe10b05356e261be048d7c9d56328b1b0c967f9b316",
-          "bytes": 427
-        },
-        {
-          "path": "pe-dependencies.txt.command.json",
-          "sha256": "d50d9d968b2c8b431c10dcd7ad892ced6b528a4538daa9b6a27508750effff8a",
-          "bytes": 438
-        },
-        {
-          "path": "startup-report.json",
-          "sha256": "bd2bf940ba50d902e7df67e0c7b886ccce3c021e469b552bb185a35b32f00392",
-          "bytes": 822
-        },
-        {
-          "path": "vulkan-1.dll",
-          "sha256": "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
-          "bytes": 836096
-        },
-        {
-          "path": "Vulkan-Loader-LICENSE.txt",
-          "sha256": "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
-          "bytes": 11868
-        },
-        {
-          "path": "whisper-LICENSE",
-          "sha256": "e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d",
-          "bytes": 1078
-        },
-        {
-          "path": "whisper-stream.exe",
-          "sha256": "f86e94980d8a547dcec8cd66396343fc47aaed79db20aefdd1dda92e58e0d2fc",
-          "bytes": 48827392
-        }
-      ]
-    },
-    {
-      "id": "llama-runtime",
-      "version": "b12182-fengshen3-vulkan",
-      "files": [
-        {
-          "path": "build-evidence.json",
-          "sha256": "3b16d9a1e2f7551531886a8f1167cfae45f5122ab9cdc257b77eb94a8bfb23b6",
-          "bytes": 24750
-        },
-        {
-          "path": "internal/llama-server.exe",
-          "sha256": "782d070ac39c88be4cf25cff49a6a7762a7615b62198f11006f1e83701d9202c",
-          "bytes": 53146112
-        },
-        {
-          "path": "internal/vulkan-1.dll",
-          "sha256": "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
-          "bytes": 836096
-        },
-        {
-          "path": "licenses/llama-LICENSE",
-          "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-          "bytes": 1078
-        },
-        {
-          "path": "licenses/SPIRV-Headers-LICENSE",
-          "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
-          "bytes": 23503
-        },
-        {
-          "path": "licenses/upstream/LICENSE-jsonhpp",
-          "sha256": "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86",
-          "bytes": 1075
-        },
-        {
-          "path": "licenses/vendor/CMakeLists.txt",
-          "sha256": "97242b05cf7d56231b05afa991036260025b9d6fe4f003dbc997dd7f5d2be06b",
-          "bytes": 265
-        },
-        {
-          "path": "licenses/vendor/cpp-httplib/CMakeLists.txt",
-          "sha256": "ff0584d4cd0d9715348805b0b4cc86bd6b4ce8a549e2af1331c886be7730e29f",
-          "bytes": 6813
-        },
-        {
-          "path": "licenses/vendor/cpp-httplib/httplib.cpp",
-          "sha256": "0dab47b72d124ebc33fb61d5e020d3bc8b542df18155f8ded678315d1a4b8547",
-          "bytes": 671116
-        },
-        {
-          "path": "licenses/vendor/cpp-httplib/httplib.h",
-          "sha256": "a1e19ffaa8509c92fe9b29a1ade08ccfe296eb53ad6379e53f3d281268fd0aa1",
-          "bytes": 181900
-        },
-        {
-          "path": "licenses/vendor/cpp-httplib/LICENSE",
-          "sha256": "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b",
-          "bytes": 1075
-        },
-        {
-          "path": "licenses/vendor/hash/CMakeLists.txt",
-          "sha256": "80d1dd6d096d84375b94290ce75e447a8ba5ce2d6664e4cc3104eb1f0ff02919",
-          "bytes": 1010
-        },
-        {
-          "path": "licenses/vendor/hash/hash.cpp",
-          "sha256": "083a5a64f04667a78a03d09ce3e8499defa88f7b0aedace049749c97366d8b47",
-          "bytes": 581
-        },
-        {
-          "path": "licenses/vendor/hash/hash.h",
-          "sha256": "63f7f0f5c1e8f1d98187af2dc37ad938863730fad59bca1f0d0573ad7272b549",
-          "bytes": 216
-        },
-        {
-          "path": "licenses/vendor/hash/rotate-bits/LICENSE.md",
-          "sha256": "ca0b44aec101afb6b46f4c39b23369fa06a64fb9c0add37c2689d702156fee55",
-          "bytes": 1088
-        },
-        {
-          "path": "licenses/vendor/hash/rotate-bits/rotate-bits.h",
-          "sha256": "4a100f5e9b6bdc3e780bec38caeaec7f0edc87cf06b69b5bc1f87c2c867bdf23",
-          "bytes": 1017
-        },
-        {
-          "path": "licenses/vendor/hash/sha1/sha1.c",
-          "sha256": "6de78afb7c2e54ccbd742c0307015db4dceaa64d85533709f99de05074d639e4",
-          "bytes": 7676
-        },
-        {
-          "path": "licenses/vendor/hash/sha1/sha1.h",
-          "sha256": "aded220220587c5a409dfa04f4bc2e760bd5bc81ac74af830aceb5bde7bc43e6",
-          "bytes": 689
-        },
-        {
-          "path": "licenses/vendor/hash/sha256/LICENSE",
-          "sha256": "b81d0022ca6367918c67b57e9647d3513ee58809fd4b0ef0b3492f1356bced25",
-          "bytes": 41
-        },
-        {
-          "path": "licenses/vendor/hash/sha256/sha256.c",
-          "sha256": "ba7a8ea69ad125385db28ef17e77be4a09dfdc30bb9532c30b259baaf670129c",
-          "bytes": 5282
-        },
-        {
-          "path": "licenses/vendor/hash/sha256/sha256.h",
-          "sha256": "6086b0330eafe9ddef74072738290bc268b2dcccae16bc6d6cde84dc7585ca07",
-          "bytes": 549
-        },
-        {
-          "path": "licenses/vendor/hash/xxhash/LICENSE",
-          "sha256": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
-          "bytes": 1389
-        },
-        {
-          "path": "licenses/vendor/hash/xxhash/xxhash.c",
-          "sha256": "5c3591fe6e6c86a619eb26760e9520e37a6fd5152882ab5ad93f912e2a855966",
-          "bytes": 1855
-        },
-        {
-          "path": "licenses/vendor/hash/xxhash/xxhash.h",
-          "sha256": "1d5a18c925f71a9c2d8424742df47492f846f9890e3e8c55d201e4729d9e3d6d",
-          "bytes": 264750
-        },
-        {
-          "path": "licenses/vendor/miniaudio/CMakeLists.txt",
-          "sha256": "9a3543fefb18a888e3da5ef0d4d50a0cb966e6805b3be6dfbfe807bf481ea1ad",
-          "bytes": 245
-        },
-        {
-          "path": "licenses/vendor/miniaudio/miniaudio.h",
-          "sha256": "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e",
-          "bytes": 4161918
-        },
-        {
-          "path": "licenses/vendor/nlohmann/CMakeLists.txt",
-          "sha256": "1b8d383ce777413f3659548cd51b48af094b39134622ed08bbc474c406b621ce",
-          "bytes": 237
-        },
-        {
-          "path": "licenses/vendor/nlohmann/json-deep-nesting.patch",
-          "sha256": "d90e5df602d01cc18101b594d03dcdb352ea03b63d8bf17d590b228233cb7a62",
-          "bytes": 48037
-        },
-        {
-          "path": "licenses/vendor/nlohmann/json.hpp",
-          "sha256": "08f19bbcc66ff3082f5caf58867b1232987dba98d82e2b29d870722fce42776b",
-          "bytes": 987455
-        },
-        {
-          "path": "licenses/vendor/nlohmann/json_fwd.hpp",
-          "sha256": "fb6aa70cbece087f37ab4685c182b287c53be54f785f981b9db9d30d2d028b37",
-          "bytes": 6656
-        },
-        {
-          "path": "licenses/vendor/sheredom/CMakeLists.txt",
-          "sha256": "a3fa72186159c3fe9760756f58563e4c7d653e5dc9f188be3e1ca254174ca34c",
-          "bytes": 241
-        },
-        {
-          "path": "licenses/vendor/sheredom/subprocess.h",
-          "sha256": "ddec448cb93c2a5096f914a5b796f707dcf0a9e91591ca13000d210200160cb1",
-          "bytes": 68500
-        },
-        {
-          "path": "licenses/vendor/stb/CMakeLists.txt",
-          "sha256": "02786b5b71407d289165dc70e23c710e40fe2f7c98fb0900ed0940ac51938c54",
-          "bytes": 333
-        },
-        {
-          "path": "licenses/vendor/stb/stb_image.h",
-          "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
-          "bytes": 283010
-        },
-        {
-          "path": "licenses/Vulkan-Loader-LICENSE.txt",
-          "sha256": "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
-          "bytes": 11868
-        },
-        {
-          "path": "llama-runtime.exe",
-          "sha256": "563b74249fe1bef2310d2e8e23c3bbe8225438f46252d5d9769e5a23c85456b1",
-          "bytes": 113152
-        },
-        {
-          "path": "manifest.json",
-          "sha256": "9b49d96511e787dd7bce7ec139c192ff37f6f07f51eaa375882a0a59a6dcfa1c",
-          "bytes": 17698
-        },
-        {
-          "path": "metadata-smoke.json",
-          "sha256": "c3104caa5ff38d0b236b108a87c03f626232aa795a1788e36a6ca8659d2e8612",
-          "bytes": 578
-        },
-        {
-          "path": "pe-dependencies.txt",
-          "sha256": "a42ad69c99ab0b2be227032f807823e28bcb8ff729bc97deb014f29197bf4faf",
-          "bytes": 855
-        },
-        {
-          "path": "source-lock.json",
-          "sha256": "aafae6efc3d11038f7bd7bf5e7c4e2ca68c38322126f97b6ff69db2ae74a1aa8",
-          "bytes": 2874
-        },
-        {
-          "path": "startup-report.json",
-          "sha256": "48d3a161d50fc08c185199bfca01de2bfa282fb3122e76bf1f56b98ad3a3cb0e",
-          "bytes": 826
-        },
-        {
-          "path": "supervisor-contract.json",
-          "sha256": "8ee6176669ceab2357832d1258d93774eea1d94e95469e21bb04e8be85be5658",
-          "bytes": 1942
-        }
-      ]
-    }
-  ]
+    "schema":  1,
+    "generated_at_utc":  "2026-11-21T05:50:04.2308167Z",
+    "components":  [
+                       {
+                           "id":  "whisper-batch",
+                           "version":  "4979e04-batch-v3-vulkan",
+                           "files":  [
+                                         {
+                                             "path":  "build-evidence.json",
+                                             "sha256":  "aed0a00901c81643f7db1c389dcbc66a17273add76353f569871ed4cb28cc493",
+                                             "bytes":  10626
+                                         },
+                                         {
+                                             "path":  "json-LICENSE.MIT",
+                                             "sha256":  "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+                                             "bytes":  1076
+                                         },
+                                         {
+                                             "path":  "manifest.json",
+                                             "sha256":  "460b49311d9d95c34102217c24c85ea9f2f83b536bc5a2a81bab420d7a37c036",
+                                             "bytes":  12674
+                                         },
+                                         {
+                                             "path":  "metadata-smoke.json",
+                                             "sha256":  "ad77d8ffa958166f8fa61181cafefb7a17062bb18809f698f5537ac22d43f0e0",
+                                             "bytes":  361
+                                         },
+                                         {
+                                             "path":  "metadata-smoke.json.command.json",
+                                             "sha256":  "75fff4e01622c3b3293c5bae47919cafdd12cbf805716aed117799f84236424e",
+                                             "bytes":  262
+                                         },
+                                         {
+                                             "path":  "pe-dependencies.txt",
+                                             "sha256":  "d8c6ef0f81cb1681379b92666e2e56784d569472a18f9f4342c0a5c98b18ca24",
+                                             "bytes":  432
+                                         },
+                                         {
+                                             "path":  "pe-dependencies.txt.command.json",
+                                             "sha256":  "b527e84c1f937b1126533eb7db6289d660e640f5032fa330978c7501a842dbf8",
+                                             "bytes":  444
+                                         },
+                                         {
+                                             "path":  "startup-report.json",
+                                             "sha256":  "9480ac41f3c3a1a901686b6b4cc408226ee4b8565faaf8b2a74eba887cc54e72",
+                                             "bytes":  826
+                                         },
+                                         {
+                                             "path":  "vulkan-1.dll",
+                                             "sha256":  "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
+                                             "bytes":  836096
+                                         },
+                                         {
+                                             "path":  "Vulkan-Loader-LICENSE.txt",
+                                             "sha256":  "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
+                                             "bytes":  11868
+                                         },
+                                         {
+                                             "path":  "whisper-batch.exe",
+                                             "sha256":  "943f5f3127d549fcf7c467d53a32bdca954f084a17cffd4b63d7c14f5cbbd1d7",
+                                             "bytes":  48773632
+                                         },
+                                         {
+                                             "path":  "whisper-LICENSE",
+                                             "sha256":  "e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d",
+                                             "bytes":  1078
+                                         }
+                                     ]
+                       },
+                       {
+                           "id":  "whisper-stream",
+                           "version":  "4979e04-stream-v3-vulkan",
+                           "files":  [
+                                         {
+                                             "path":  "build-evidence.json",
+                                             "sha256":  "bb7593ca8e55b70e5f82eb176ec4896c7b344a99dcc4c8dbe07015f6ba952d2e",
+                                             "bytes":  10134
+                                         },
+                                         {
+                                             "path":  "json-LICENSE.MIT",
+                                             "sha256":  "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+                                             "bytes":  1076
+                                         },
+                                         {
+                                             "path":  "manifest.json",
+                                             "sha256":  "b1a8aac0263a110ece476639f77bf430460a574539f18910f1f3bbc39a53daaf",
+                                             "bytes":  12242
+                                         },
+                                         {
+                                             "path":  "metadata-smoke.json",
+                                             "sha256":  "a6fbd2a66d1f0e70a486c88ce97d89d4f5bbaf0a6d2dd66c7ab55f997b5c56e8",
+                                             "bytes":  244
+                                         },
+                                         {
+                                             "path":  "metadata-smoke.json.command.json",
+                                             "sha256":  "b2241936084e6472e608e8ef6c38ff49ec5364ebadd0136caceb38f97c2ca241",
+                                             "bytes":  260
+                                         },
+                                         {
+                                             "path":  "pe-dependencies.txt",
+                                             "sha256":  "474b16208c488ba1288a7a2ecefcf73a1fb785ae55636c7286fabe411eaca50a",
+                                             "bytes":  436
+                                         },
+                                         {
+                                             "path":  "pe-dependencies.txt.command.json",
+                                             "sha256":  "70f8f78b431f0c03f257f470b8739f620a82b9625290f7d405f160f318cc917d",
+                                             "bytes":  448
+                                         },
+                                         {
+                                             "path":  "startup-report.json",
+                                             "sha256":  "977aa84f2fce95a14e0d11675b0cb62042817ad740e99ea8e719d8f5a70f723f",
+                                             "bytes":  822
+                                         },
+                                         {
+                                             "path":  "vulkan-1.dll",
+                                             "sha256":  "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
+                                             "bytes":  836096
+                                         },
+                                         {
+                                             "path":  "Vulkan-Loader-LICENSE.txt",
+                                             "sha256":  "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
+                                             "bytes":  11868
+                                         },
+                                         {
+                                             "path":  "whisper-LICENSE",
+                                             "sha256":  "e562a2ddfaf8280537795ac5ecd34e3012b6582a147ef69ba6a6a5c08c84757d",
+                                             "bytes":  1078
+                                         },
+                                         {
+                                             "path":  "whisper-stream.exe",
+                                             "sha256":  "5c7ad90a3a67b85ca759c287d51687cf8bd1b5680dda6d0538c2078b5c342b25",
+                                             "bytes":  48828416
+                                         }
+                                     ]
+                       },
+                       {
+                           "id":  "llama-runtime",
+                           "version":  "b12182-fengshen3-vulkan",
+                           "files":  [
+                                         {
+                                             "path":  "build-evidence.json",
+                                             "sha256":  "3b16d9a1e2f7551531886a8f1167cfae45f5122ab9cdc257b77eb94a8bfb23b6",
+                                             "bytes":  24750
+                                         },
+                                         {
+                                             "path":  "internal/llama-server.exe",
+                                             "sha256":  "7e25099bd9b490fb56485b115583a849b1bd50531a64d1a666d455b5e60faa55",
+                                             "bytes":  53148160
+                                         },
+                                         {
+                                             "path":  "internal/vulkan-1.dll",
+                                             "sha256":  "e92f4f39ca91ac7d8823a90e39359fa319b471a48ac9344f4797ee19ec09feb7",
+                                             "bytes":  836096
+                                         },
+                                         {
+                                             "path":  "licenses/llama-LICENSE",
+                                             "sha256":  "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+                                             "bytes":  1078
+                                         },
+                                         {
+                                             "path":  "licenses/SPIRV-Headers-LICENSE",
+                                             "sha256":  "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
+                                             "bytes":  23503
+                                         },
+                                         {
+                                             "path":  "licenses/upstream/LICENSE-jsonhpp",
+                                             "sha256":  "c0d068392ea65358b798b8c165103560f06e9e3b38c4ab4e2d8810a7b931af86",
+                                             "bytes":  1075
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/CMakeLists.txt",
+                                             "sha256":  "97242b05cf7d56231b05afa991036260025b9d6fe4f003dbc997dd7f5d2be06b",
+                                             "bytes":  265
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/cpp-httplib/CMakeLists.txt",
+                                             "sha256":  "ff0584d4cd0d9715348805b0b4cc86bd6b4ce8a549e2af1331c886be7730e29f",
+                                             "bytes":  6813
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/cpp-httplib/httplib.cpp",
+                                             "sha256":  "0dab47b72d124ebc33fb61d5e020d3bc8b542df18155f8ded678315d1a4b8547",
+                                             "bytes":  671116
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/cpp-httplib/httplib.h",
+                                             "sha256":  "a1e19ffaa8509c92fe9b29a1ade08ccfe296eb53ad6379e53f3d281268fd0aa1",
+                                             "bytes":  181900
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/cpp-httplib/LICENSE",
+                                             "sha256":  "4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b",
+                                             "bytes":  1075
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/CMakeLists.txt",
+                                             "sha256":  "80d1dd6d096d84375b94290ce75e447a8ba5ce2d6664e4cc3104eb1f0ff02919",
+                                             "bytes":  1010
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/hash.cpp",
+                                             "sha256":  "083a5a64f04667a78a03d09ce3e8499defa88f7b0aedace049749c97366d8b47",
+                                             "bytes":  581
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/hash.h",
+                                             "sha256":  "63f7f0f5c1e8f1d98187af2dc37ad938863730fad59bca1f0d0573ad7272b549",
+                                             "bytes":  216
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/rotate-bits/LICENSE.md",
+                                             "sha256":  "ca0b44aec101afb6b46f4c39b23369fa06a64fb9c0add37c2689d702156fee55",
+                                             "bytes":  1088
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/rotate-bits/rotate-bits.h",
+                                             "sha256":  "4a100f5e9b6bdc3e780bec38caeaec7f0edc87cf06b69b5bc1f87c2c867bdf23",
+                                             "bytes":  1017
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/sha1/sha1.c",
+                                             "sha256":  "6de78afb7c2e54ccbd742c0307015db4dceaa64d85533709f99de05074d639e4",
+                                             "bytes":  7676
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/sha1/sha1.h",
+                                             "sha256":  "aded220220587c5a409dfa04f4bc2e760bd5bc81ac74af830aceb5bde7bc43e6",
+                                             "bytes":  689
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/sha256/LICENSE",
+                                             "sha256":  "b81d0022ca6367918c67b57e9647d3513ee58809fd4b0ef0b3492f1356bced25",
+                                             "bytes":  41
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/sha256/sha256.c",
+                                             "sha256":  "ba7a8ea69ad125385db28ef17e77be4a09dfdc30bb9532c30b259baaf670129c",
+                                             "bytes":  5282
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/sha256/sha256.h",
+                                             "sha256":  "6086b0330eafe9ddef74072738290bc268b2dcccae16bc6d6cde84dc7585ca07",
+                                             "bytes":  549
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/xxhash/LICENSE",
+                                             "sha256":  "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
+                                             "bytes":  1389
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/xxhash/xxhash.c",
+                                             "sha256":  "5c3591fe6e6c86a619eb26760e9520e37a6fd5152882ab5ad93f912e2a855966",
+                                             "bytes":  1855
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/hash/xxhash/xxhash.h",
+                                             "sha256":  "1d5a18c925f71a9c2d8424742df47492f846f9890e3e8c55d201e4729d9e3d6d",
+                                             "bytes":  264750
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/miniaudio/CMakeLists.txt",
+                                             "sha256":  "9a3543fefb18a888e3da5ef0d4d50a0cb966e6805b3be6dfbfe807bf481ea1ad",
+                                             "bytes":  245
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/miniaudio/miniaudio.h",
+                                             "sha256":  "6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e",
+                                             "bytes":  4161918
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/nlohmann/CMakeLists.txt",
+                                             "sha256":  "1b8d383ce777413f3659548cd51b48af094b39134622ed08bbc474c406b621ce",
+                                             "bytes":  237
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/nlohmann/json.hpp",
+                                             "sha256":  "08f19bbcc66ff3082f5caf58867b1232987dba98d82e2b29d870722fce42776b",
+                                             "bytes":  987455
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/nlohmann/json_fwd.hpp",
+                                             "sha256":  "fb6aa70cbece087f37ab4685c182b287c53be54f785f981b9db9d30d2d028b37",
+                                             "bytes":  6656
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/nlohmann/json-deep-nesting.patch",
+                                             "sha256":  "d90e5df602d01cc18101b594d03dcdb352ea03b63d8bf17d590b228233cb7a62",
+                                             "bytes":  48037
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/sheredom/CMakeLists.txt",
+                                             "sha256":  "a3fa72186159c3fe9760756f58563e4c7d653e5dc9f188be3e1ca254174ca34c",
+                                             "bytes":  241
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/sheredom/subprocess.h",
+                                             "sha256":  "ddec448cb93c2a5096f914a5b796f707dcf0a9e91591ca13000d210200160cb1",
+                                             "bytes":  68500
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/stb/CMakeLists.txt",
+                                             "sha256":  "02786b5b71407d289165dc70e23c710e40fe2f7c98fb0900ed0940ac51938c54",
+                                             "bytes":  333
+                                         },
+                                         {
+                                             "path":  "licenses/vendor/stb/stb_image.h",
+                                             "sha256":  "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+                                             "bytes":  283010
+                                         },
+                                         {
+                                             "path":  "licenses/Vulkan-Loader-LICENSE.txt",
+                                             "sha256":  "557bd2cc07eff373f3f26c8d5726fefe8e7fc4add97796c2fbf24f74a200214a",
+                                             "bytes":  11868
+                                         },
+                                         {
+                                             "path":  "llama-runtime.exe",
+                                             "sha256":  "3a0047584950bcb5c531b121218cbf90cde31d5be116d6fd2a2cfcd51fc0a08c",
+                                             "bytes":  113152
+                                         },
+                                         {
+                                             "path":  "manifest.json",
+                                             "sha256":  "c78015615adf5f2fed70be73e32990f8b46a36ad611a5b0ed65047c6ca093ba5",
+                                             "bytes":  17698
+                                         },
+                                         {
+                                             "path":  "metadata-smoke.json",
+                                             "sha256":  "c3104caa5ff38d0b236b108a87c03f626232aa795a1788e36a6ca8659d2e8612",
+                                             "bytes":  578
+                                         },
+                                         {
+                                             "path":  "pe-dependencies.txt",
+                                             "sha256":  "1d9ba5fcdb5c5ac4fee336d22d6ea2b924804cc445b01202de2be7af6038c39b",
+                                             "bytes":  873
+                                         },
+                                         {
+                                             "path":  "source-lock.json",
+                                             "sha256":  "aafae6efc3d11038f7bd7bf5e7c4e2ca68c38322126f97b6ff69db2ae74a1aa8",
+                                             "bytes":  2874
+                                         },
+                                         {
+                                             "path":  "startup-report.json",
+                                             "sha256":  "8643e0ce159e3306ad219c8ffcfa8de50348729fb498f3f5d3fc0148846fb901",
+                                             "bytes":  826
+                                         },
+                                         {
+                                             "path":  "supervisor-contract.json",
+                                             "sha256":  "8ee6176669ceab2357832d1258d93774eea1d94e95469e21bb04e8be85be5658",
+                                             "bytes":  1942
+                                         }
+                                     ]
+                       }
+                   ]
 }
