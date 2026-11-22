@@ -62,11 +62,16 @@ try {
 
   $artifactPaths = @()
   $modelSummary = @()
+  $excludedInstallerTempFiles = @()
   $totalBytes = [long]0
   $totalCount = 0
   foreach ($dir in $rootDirs) {
     if ($dir.LinkType) { throw "Symlinked model directory: $($dir.FullName)" }
-    $files = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force | Sort-Object FullName)
+    $allFiles = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force | Sort-Object FullName)
+    $files = @($allFiles | Where-Object { $_.Name -notlike 'is-*.tmp' })
+    $excludedInstallerTempFiles += @($allFiles | Where-Object { $_.Name -like 'is-*.tmp' } | ForEach-Object {
+      $dir.Name + '/' + $_.FullName.Substring($dir.FullName.Length + 1).Replace('\', '/')
+    })
     if ($files.Count -eq 0) { throw "Model directory '$($dir.Name)' is empty: $($dir.FullName)" }
     $modelBytes = [long]0
     foreach ($file in $files) {
@@ -92,6 +97,7 @@ try {
   $extra = [pscustomobject]@{
     weights_root = $WeightsRoot
     excluded_root_files = @($excludedRootFiles)
+    excluded_installer_temp_files = @($excludedInstallerTempFiles)
     models = @($modelSummary)
     total_file_count = $totalCount
     total_bytes = $totalBytes

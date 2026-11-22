@@ -1317,6 +1317,23 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
   Assert-Equal 'ui,engine,resource_center,dev_server,model_center,model_weights' ((Get-ScriptValidateSet -Path $script:MakeAllScript -ParameterName 'SkipComponents') -join ',') 'SkipComponents ValidateSet.'
 }
 
+Invoke-Test 'model weights staging excludes Inno Setup temporary files' {
+  $fixture = New-FixtureRoot
+  $weightsRoot = Join-Path $fixture 'weights'
+  $modelNames = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'seed-vc', 'seed-whisper', 'whisper-asr', 'whisper-vad')
+  foreach ($modelName in $modelNames) {
+    Write-TestFile -Path (Join-Path $weightsRoot "$modelName/model.bin") -Text "synthetic-$modelName"
+  }
+  Write-TestFile -Path (Join-Path $weightsRoot 'whisper-asr/is-AB12.tmp') -Text 'partial-installer-payload'
+  $output = Join-Path $fixture 'output'
+  & (Join-Path $script:ComponentsRoot 'build_model_weights.ps1') -Channel user -Output $output -WeightsRoot $weightsRoot -Version '3.13.9' | Out-Null
+  $manifest = Get-Content -LiteralPath (Join-Path $output 'component-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  Assert-Equal 11 ([int]$manifest.extra.total_file_count) 'Only real model files are staged.'
+  Assert-Equal 11 @($manifest.artifacts).Count 'Only real model files are manifested.'
+  Assert-Equal 'whisper-asr/is-AB12.tmp' ([string]$manifest.extra.excluded_installer_temp_files[0]) 'The excluded installer temp file is audited.'
+  Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/models/whisper-asr/is-AB12.tmp'))) 'Installer temp file reached the staged model tree.'
+}
+
 Invoke-Test 'component output is kept outside the repository before any build work' {
   Assert-Throws { Assert-ComponentOutputOutsideRepo -Root $script:RepoRoot -Output (Join-Path $script:RepoRoot 'installer\user_client\output') } 'outside the repository'
   Assert-Throws { Assert-ComponentOutputOutsideRepo -Root $script:RepoRoot -Output $script:RepoRoot } 'outside the repository'
