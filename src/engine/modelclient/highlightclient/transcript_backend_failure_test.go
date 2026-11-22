@@ -12,7 +12,6 @@ import (
 func TestStreamingBackendJobFailureIsFatal(t *testing.T) {
 	for _, code := range []string{
 		"center_result_invalid",
-		"center_whisper_failed",
 		"center_model_incompatible",
 		"center_binding_stale",
 		"center_component_missing",
@@ -28,6 +27,21 @@ func TestStreamingBackendJobFailureIsFatal(t *testing.T) {
 				t.Fatalf("job failure %s with err=%v must be a backend-unavailable failure", code, err)
 			}
 		})
+	}
+}
+
+func TestStreamingWhisperJobFailureStaysPerEpisode(t *testing.T) {
+	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	episode, audio := prepared(t)
+	runtime.state = "failed"
+	runtime.code = "center_whisper_failed"
+	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if err == nil || errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("single-episode Whisper failure must not stop the whole task: %v", err)
+	}
+	var failure *jobFailure
+	if !errors.As(err, &failure) || failure.FailureCode() != "center_whisper_failed" {
+		t.Fatalf("Whisper failure lost its stable episode diagnostic: %v", err)
 	}
 }
 

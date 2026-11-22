@@ -256,9 +256,9 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 	return nil
 }
 
-// streamingBackendFailure promotes only model/component/protocol-level center
-// job failures to the pipeline's fatal streaming-backend class. A single
-// episode's media and result problems stay per-episode failures.
+// streamingBackendFailure promotes only model/binding/component/protocol-level
+// center job failures to the pipeline's fatal streaming-backend class. A single
+// episode's Whisper execution, media and result problems stay per-episode failures.
 func streamingBackendFailure(err error) error {
 	var failure *jobFailure
 	if errors.As(err, &failure) {
@@ -269,7 +269,6 @@ func streamingBackendFailure(err error) error {
 			"center_binding_stale",
 			"center_component_missing",
 			"center_protocol_unsupported",
-			"center_whisper_failed",
 			"center_result_invalid":
 			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
 		}
