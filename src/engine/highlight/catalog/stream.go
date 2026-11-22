@@ -219,10 +219,10 @@ func (s *StreamStore) AppendSelected(item Selected) (Selected, error) {
 	}
 	info, err := os.Lstat(item.SourcePath)
 	if err != nil {
-		return Selected{}, err
+		return Selected{}, fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
 	if !info.Mode().IsRegular() {
-		return Selected{}, fmt.Errorf("%w: selected source is not a regular file", ErrInvalid)
+		return Selected{}, fmt.Errorf("%w: selected source is not a regular file", ErrSourceUnavailable)
 	}
 	item.Seq = len(value.Selected) + 1
 	item.HighlightID = fmt.Sprintf("E%03d-%04d", item.EpisodeNumber, item.Seq)

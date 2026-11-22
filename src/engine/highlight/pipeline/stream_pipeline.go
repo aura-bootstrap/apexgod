@@ -458,6 +458,13 @@ episodeLoop:
 				}
 			}
 		}
+		if result.status == streamEpisodeProcessed {
+			if diagnostic, failed := coordinator.SourceFailure(currentEpisode.EpisodeNumber); failed {
+				outcome.ProcessedEpisodes--
+				outcome.EpisodeFailures++
+				outcome.EpisodeErrors = append(outcome.EpisodeErrors, diagnostic)
+			}
+		}
 		if loopStopped {
 			break
 		}
@@ -652,8 +659,7 @@ func (r *streamEpisodeRunner) prepareEpisode(ctx context.Context, currentEpisode
 	}
 	episodeNumber := currentEpisode.EpisodeNumber
 	if err := os.MkdirAll(episodeDir, 0o700); err != nil {
-		preparedEpisode.result = &streamEpisodeResult{status: streamEpisodeFatal, err: err}
-		return preparedEpisode
+		return fail(errors.New("创建工作目录失败"))
 	}
 	duration, err := r.dependencies.Media.Duration(ctx, currentEpisode.VideoPath)
 	if err != nil || !domain.Finite(duration) || duration <= 0 {

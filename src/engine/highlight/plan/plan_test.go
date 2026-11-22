@@ -214,7 +214,7 @@ func TestBuildCatalogSelectsBatchOrStreamSchema(t *testing.T) {
 	request, _ := newTestRequest(t)
 	fingerprint := strings.Repeat("a", 64)
 	analyzed := pipeline.AnalysisResult{Summary: domain.NewAnalysisSummary(1, 0.7, 0.8)}
-	batch, err := buildCatalog(request.TaskID, fingerprint, request.Execution, analyzed)
+	batch, err := buildCatalog(request.TaskID, fingerprint, request.Execution, &analyzed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,12 +222,85 @@ func TestBuildCatalogSelectsBatchOrStreamSchema(t *testing.T) {
 		t.Fatalf("batch execution produced schema %d", batch.SchemaVersion)
 	}
 	stream, err := buildCatalog(request.TaskID, fingerprint,
-		centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1), analyzed)
+		centerExecutionFixture(domain.AnalysisChainAudioTextStreamV1), &analyzed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stream.SchemaVersion != catalog.StreamSchemaVersion {
 		t.Fatalf("stream execution produced schema %d", stream.SchemaVersion)
+	}
+}
+
+func TestBuildCatalogSkipsUnavailableSourceAndRenumbers(t *testing.T) {
+	request, _ := newTestRequest(t)
+	analyzed := pipeline.AnalysisResult{
+		Selected: []pipeline.SelectedSource{}, EpisodeErrors: []string{"既有诊断"},
+		Summary: domain.NewAnalysisSummary(3, 0.7, 0.8),
+	}
+	analyzed.Summary.ProcessedEpisodes = 3
+	analyzed.Summary.SelectedEvents = 3
+	analyzed.Summary.Target = 2
+	for episode := 1; episode <= 3; episode++ {
+		source := filepath.Join(request.SourceFolder, fmt.Sprintf("E%03d.mp4", episode))
+		if episode != 2 {
+			if err := os.WriteFile(source, []byte(fmt.Sprintf("source-%d", episode)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		analyzed.Selected = append(analyzed.Selected, pipeline.SelectedSource{
+			SourcePath: source,
+			Highlight: domain.HighlightSegment{
+				EpisodeNumber: episode, StartSec: 5, EndSec: 15, FinalScore: 0.9,
+				Title: fmt.Sprintf("第%d集高光", episode), Reason: "完整冲突", Tags: []string{},
+			},
+		})
+	}
+
+	value, err := buildCatalog(request.TaskID, strings.Repeat("a", 64), request.Execution, &analyzed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := value.Validate(); err != nil {
+		t.Fatalf("compacted catalog is invalid: %v", err)
+	}
+	if len(value.Selected) != 2 || value.Selected[0].EpisodeNumber != 1 || value.Selected[1].EpisodeNumber != 3 ||
+		value.Selected[0].Seq != 1 || value.Selected[1].Seq != 2 {
+		t.Fatalf("unavailable episode was not removed and renumbered: %+v", value.Selected)
+	}
+	if len(analyzed.Selected) != 2 || len(analyzed.EpisodeErrors) != 2 || !strings.Contains(analyzed.EpisodeErrors[1], "第 2 集") {
+		t.Fatalf("source failure was not recorded exactly once: selected=%+v errors=%v", analyzed.Selected, analyzed.EpisodeErrors)
+	}
+	if strings.Contains(analyzed.EpisodeErrors[1], request.SourceFolder) {
+		t.Fatalf("source failure leaked a local path: %v", analyzed.EpisodeErrors[1])
+	}
+	summary := analyzed.Summary
+	if summary.ProcessedEpisodes != 2 || summary.EpisodeFailures != 1 || summary.SelectedEvents != 2 ||
+		summary.TargetShortfall != 0 || summary.ZeroOutput || summary.PreparationFailure != "" {
+		t.Fatalf("partial source failure summary is inconsistent: %+v", summary)
+	}
+}
+
+func TestBuildCatalogMarksAllSourcesUnavailableAsPreparationFailure(t *testing.T) {
+	request, _ := newTestRequest(t)
+	analyzed := pipeline.AnalysisResult{
+		Selected: []pipeline.SelectedSource{{
+			SourcePath: filepath.Join(request.SourceFolder, "missing.mp4"),
+			Highlight: domain.HighlightSegment{
+				EpisodeNumber: 1, StartSec: 5, EndSec: 15, FinalScore: 0.9,
+				Title: "唯一高光", Reason: "完整冲突", Tags: []string{},
+			},
+		}},
+		Summary: domain.NewAnalysisSummary(1, 0.7, 0.8),
+	}
+	analyzed.Summary.ProcessedEpisodes = 1
+	analyzed.Summary.SelectedEvents = 1
+	value, err := buildCatalog(request.TaskID, strings.Repeat("a", 64), request.Execution, &analyzed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(value.Selected) != 0 || analyzed.Summary.PreparationFailure != "all_episodes_failed" ||
+		analyzed.Summary.ProcessedEpisodes != 0 || analyzed.Summary.EpisodeFailures != 1 || analyzed.Summary.ZeroOutput {
+		t.Fatalf("all sources unavailable must fail the task: selected=%+v summary=%+v", value.Selected, analyzed.Summary)
 	}
 }
 

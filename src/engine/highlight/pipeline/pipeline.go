@@ -437,7 +437,9 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		state.progress.report(StagePrepare, fmt.Sprintf("正在准备第 %d 集", currentEpisode.EpisodeNumber), basePercent)
 		episodeDir := filepath.Join(task.Dir(), fmt.Sprintf("E%03d", currentEpisode.EpisodeNumber))
 		if err := os.MkdirAll(episodeDir, 0o700); err != nil {
-			return analysisState{}, err
+			summary.EpisodeFailures++
+			state.result.EpisodeErrors = append(state.result.EpisodeErrors, fmt.Sprintf("第 %d 集分析失败：创建工作目录失败", currentEpisode.EpisodeNumber))
+			continue
 		}
 		var duration float64
 		var currentTranscript domain.Transcript

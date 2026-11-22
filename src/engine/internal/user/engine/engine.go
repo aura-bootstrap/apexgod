@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -176,6 +177,73 @@ func Run(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, bat
 	return RunWithOptions(ctx, cfg, r, workDir, batch, vf, taskInfo, events, RunOptions{})
 }
 
+// runMasterWithEpisodeSkip 在重叠检测和母带分段任一单集失败后，剔除该集并重算计划。
+// 成功分段与重叠结果继续复用；非单集错误、取消及全部剧集失败仍中止任务。
+func runMasterWithEpisodeSkip(
+	ctx context.Context,
+	eps []scan.Episode,
+	durs map[int]float64,
+	target float64,
+	events chan<- Event,
+	detect func([]scan.Episode) (map[string]float64, error),
+	buildMaster func([]scan.Episode, map[string]float64) (string, error),
+) (string, error) {
+	skipped := make(map[int]bool)
+	var lastEpisodeErr error
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		candidates := make([]scan.Episode, 0, len(eps))
+		for _, ep := range eps {
+			if !skipped[ep.Num] {
+				candidates = append(candidates, ep)
+			}
+		}
+		plan := scan.Plan(candidates, durs, target)
+		if len(plan) == 0 {
+			if lastEpisodeErr != nil {
+				return "", fmt.Errorf("所有剧集均处理失败，无法构建母带: %w", lastEpisodeErr)
+			}
+			return "", fmt.Errorf("拼接计划为空")
+		}
+		total := 0.0
+		for _, ep := range plan {
+			total += ep.Dur
+		}
+		logEv(events, "拼接计划: %d 集（第%d集~第%d集），累计 %.0fs", len(plan), plan[0].Num, plan[len(plan)-1].Num, total)
+
+		overlaps, err := detect(plan)
+		masterPath := ""
+		if err == nil {
+			masterPath, err = buildMaster(plan, overlaps)
+		}
+		if err == nil {
+			return masterPath, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		var failure *scan.EpisodeFailure
+		if !errors.As(err, &failure) {
+			return "", err
+		}
+		inPlan := false
+		for _, ep := range plan {
+			if ep.Num == failure.Num {
+				inPlan = true
+				break
+			}
+		}
+		if !inPlan || skipped[failure.Num] {
+			return "", err
+		}
+		skipped[failure.Num] = true
+		lastEpisodeErr = err
+		logWarn(events, "%v；已跳过该集，继续后续剧集", err)
+	}
+}
+
 // RunWithOptions 保留 Run 的授权、断点和取消语义，仅显式绑定时禁止音色降级。
 func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir, batch string, vf Verifier, taskInfo json.RawMessage, events chan<- Event, opts RunOptions) error {
 	if vf != nil {
@@ -279,37 +347,25 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 			return err
 		}
 
-		plan := scan.Plan(eps, durs, cfg.Master.Assembly.TargetDurationSec)
-		if len(plan) == 0 {
-			err := fmt.Errorf("拼接计划为空")
-			emit(events, Event{Type: EvError, Msg: err.Error()})
-			return err
-		}
-		total := 0.0
-		for _, ep := range plan {
-			total += ep.Dur
-		}
-		logEv(events, "拼接计划: %d 集（第%d集~第%d集），累计 %.0fs", len(plan), plan[0].Num, plan[len(plan)-1].Num, total)
-
-		emit(events, Event{Type: EvStage, Msg: "重叠检测"})
-		opts := fingerprint.Opts{
-			Window: cfg.Master.OverlapDetection.WindowSec, SampleFPS: cfg.Master.OverlapDetection.SampleFPS,
-			HashSize: cfg.Master.OverlapDetection.HashSize, HammingMax: cfg.Master.OverlapDetection.MaxHammingDistance,
-			MinOverlap: cfg.Master.Assembly.MinimumOverlapSec,
-		}
-		overlaps, err := fingerprint.DetectOverlaps(ctx, r, plan, opts,
-			filepath.Join(workDir, "overlap_cache.json"),
-			func(msg string) { logEv(events, "%s", msg) },
-			func(pct float64) { stageProgress(events, pct) })
-		if err != nil {
-			emit(events, Event{Type: EvError, Msg: "重叠检测失败: " + err.Error()})
-			return err
-		}
-
-		emit(events, Event{Type: EvStage, Msg: "母带构建"})
-		masterPath, err = master.Build(ctx, r, plan, overlaps, cfg.Encoding, cfg.Spec, workDir,
-			func(msg string) { logEv(events, "%s", msg) },
-			func(pct float64) { stageProgress(events, pct) })
+		masterPath, err = runMasterWithEpisodeSkip(ctx, eps, durs, cfg.Master.Assembly.TargetDurationSec, events,
+			func(plan []scan.Episode) (map[string]float64, error) {
+				emit(events, Event{Type: EvStage, Msg: "重叠检测"})
+				overlapOpts := fingerprint.Opts{
+					Window: cfg.Master.OverlapDetection.WindowSec, SampleFPS: cfg.Master.OverlapDetection.SampleFPS,
+					HashSize: cfg.Master.OverlapDetection.HashSize, HammingMax: cfg.Master.OverlapDetection.MaxHammingDistance,
+					MinOverlap: cfg.Master.Assembly.MinimumOverlapSec,
+				}
+				return fingerprint.DetectOverlaps(ctx, r, plan, overlapOpts,
+					filepath.Join(workDir, "overlap_cache.json"),
+					func(msg string) { logEv(events, "%s", msg) },
+					func(pct float64) { stageProgress(events, pct) })
+			},
+			func(plan []scan.Episode, overlaps map[string]float64) (string, error) {
+				emit(events, Event{Type: EvStage, Msg: "母带构建"})
+				return master.Build(ctx, r, plan, overlaps, cfg.Encoding, cfg.Spec, workDir,
+					func(msg string) { logEv(events, "%s", msg) },
+					func(pct float64) { stageProgress(events, pct) })
+			})
 		if err != nil {
 			emit(events, Event{Type: EvError, Msg: err.Error()})
 			return err

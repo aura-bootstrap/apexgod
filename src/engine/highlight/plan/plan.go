@@ -103,6 +103,10 @@ func Run(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	value, err := buildCatalog(request.TaskID, fingerprint, request.Execution, &analyzed)
+	if err != nil {
+		return Result{}, err
+	}
 	if request.Execution.AnalysisChain == domain.AnalysisChainAudioTextV1 {
 		if err := writeAudioTextDiagnostics(request.WorkDir, analyzed); err != nil {
 			return Result{}, err
@@ -110,10 +114,6 @@ func Run(ctx context.Context, request Request) (Result, error) {
 	}
 	if failure := analyzed.Summary.PreparationFailure; failure != "" {
 		return Result{}, fmt.Errorf("%w: %s", ErrPreparationFailed, failure)
-	}
-	value, err := buildCatalog(request.TaskID, fingerprint, request.Execution, analyzed)
-	if err != nil {
-		return Result{}, err
 	}
 	if err := store.Create(value); err != nil {
 		return Result{}, err
@@ -137,22 +137,34 @@ func resumedResult(value catalog.Catalog) Result {
 	return Result{Catalog: value, Selected: cloneSelected(value.Selected), Resumed: true}
 }
 
-func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analyzed pipeline.AnalysisResult) (catalog.Catalog, error) {
+func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analyzed *pipeline.AnalysisResult) (catalog.Catalog, error) {
 	schemaVersion, err := catalog.SchemaVersionForExecution(execution)
 	if err != nil {
 		return catalog.Catalog{}, err
 	}
 	selected := make([]catalog.Selected, 0, len(analyzed.Selected))
-	for index, source := range analyzed.Selected {
-		info, err := os.Stat(source.SourcePath)
-		if err != nil {
-			return catalog.Catalog{}, fmt.Errorf("stat selected source %q: %w", source.SourcePath, err)
+	available := make([]pipeline.SelectedSource, 0, len(analyzed.Selected))
+	failedEpisodes := map[int]bool{}
+	for _, source := range analyzed.Selected {
+		info, sourceErr := os.Stat(source.SourcePath)
+		if sourceErr == nil && !info.Mode().IsRegular() {
+			sourceErr = fmt.Errorf("来源不是普通文件")
 		}
-		if !info.Mode().IsRegular() {
-			return catalog.Catalog{}, fmt.Errorf("selected source is not a regular file: %q", source.SourcePath)
-		}
-		seq := index + 1
 		highlight := source.Highlight
+		if sourceErr != nil {
+			episode := highlight.EpisodeNumber
+			if !failedEpisodes[episode] {
+				failedEpisodes[episode] = true
+				analyzed.EpisodeErrors = append(analyzed.EpisodeErrors, fmt.Sprintf("第 %d 集选片来源不可用，已跳过该集", episode))
+				analyzed.Summary.EpisodeFailures++
+				if analyzed.Summary.ProcessedEpisodes > 0 {
+					analyzed.Summary.ProcessedEpisodes--
+				}
+			}
+			continue
+		}
+		available = append(available, source)
+		seq := len(selected) + 1
 		selected = append(selected, catalog.Selected{
 			Seq:               seq,
 			HighlightID:       fmt.Sprintf("E%03d-%04d", highlight.EpisodeNumber, seq),
@@ -170,6 +182,19 @@ func buildCatalog(taskID, fingerprint string, execution catalog.Execution, analy
 			Tags:              append([]string{}, highlight.Tags...),
 			RawRelativePath:   fmt.Sprintf("highlight_sources/E%03d_%04d.mp4", highlight.EpisodeNumber, seq),
 		})
+	}
+	analyzed.Selected = available
+	analyzed.Summary.SelectedEvents = len(selected)
+	if analyzed.Summary.Target > len(selected) {
+		analyzed.Summary.TargetShortfall = analyzed.Summary.Target - len(selected)
+	} else {
+		analyzed.Summary.TargetShortfall = 0
+	}
+	analyzed.Summary.ZeroOutput = len(selected) == 0 && analyzed.Summary.PreparationFailure == ""
+	if analyzed.Summary.RequestedEpisodes > 0 && analyzed.Summary.ProcessedEpisodes == 0 &&
+		analyzed.Summary.EpisodeFailures >= analyzed.Summary.RequestedEpisodes {
+		analyzed.Summary.PreparationFailure = "all_episodes_failed"
+		analyzed.Summary.ZeroOutput = false
 	}
 	return catalog.Catalog{
 		SchemaVersion:    schemaVersion,

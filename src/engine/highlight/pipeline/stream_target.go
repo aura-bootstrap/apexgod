@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -22,21 +23,22 @@ type TargetCoordinatorOptions struct {
 }
 
 type TargetCoordinator struct {
-	mu            sync.Mutex
-	store         *catalog.StreamStore
-	target        int
-	episodeCount  int
-	minPerEpisode int
-	maxPerEpisode int
-	analysis      analysis.Options
-	onSelected    func(context.Context, catalog.Selected) error
-	onTarget      func()
-	next          uint64
-	pending       map[uint64]ReviewResult
-	selected      []domain.HighlightSegment
-	perEpisode    map[int]int
-	summary       domain.AnalysisSummary
-	reached       bool
+	mu             sync.Mutex
+	store          *catalog.StreamStore
+	target         int
+	episodeCount   int
+	minPerEpisode  int
+	maxPerEpisode  int
+	analysis       analysis.Options
+	onSelected     func(context.Context, catalog.Selected) error
+	onTarget       func()
+	next           uint64
+	pending        map[uint64]ReviewResult
+	selected       []domain.HighlightSegment
+	perEpisode     map[int]int
+	sourceFailures map[int]string
+	summary        domain.AnalysisSummary
+	reached        bool
 }
 
 func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorOptions) (*TargetCoordinator, error) {
@@ -56,7 +58,7 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 		store: store, target: options.Target, episodeCount: options.EpisodeCount,
 		minPerEpisode: options.MinHighlightsPerEpisode, maxPerEpisode: options.MaxHighlightsPerEpisode,
 		analysis: resolvedAnalysis, onSelected: options.OnSelected, onTarget: options.OnTargetReached,
-		pending: map[uint64]ReviewResult{}, perEpisode: map[int]int{}, summary: options.Summary,
+		pending: map[uint64]ReviewResult{}, perEpisode: map[int]int{}, sourceFailures: map[int]string{}, summary: options.Summary,
 	}
 	if coordinator.summary.RejectedEvents == nil {
 		coordinator.summary.RejectedEvents = map[string]int{}
@@ -96,6 +98,9 @@ func (c *TargetCoordinator) targetSlotUnavailableLocked(episode int) bool {
 	}
 	reserved := 0
 	for other := 1; other <= c.episodeCount; other++ {
+		if _, failed := c.sourceFailures[other]; failed {
+			continue
+		}
 		if other != episode && c.perEpisode[other] < c.minPerEpisode {
 			reserved += c.minPerEpisode - c.perEpisode[other]
 		}
@@ -168,6 +173,9 @@ func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]
 // single highlight and, when admitted, appends it to the catalog and notifies
 // the output queue. The caller holds c.mu.
 func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain.HighlightSegment, sourcePath string, episode int) (catalog.Selected, bool, error) {
+	if _, failed := c.sourceFailures[episode]; failed {
+		return catalog.Selected{}, false, nil
+	}
 	if err := highlight.Validate(); err != nil || highlight.EpisodeNumber != episode {
 		c.summary.RejectedEvents["invalid_event"]++
 		return catalog.Selected{}, false, nil
@@ -193,6 +201,10 @@ func (c *TargetCoordinator) considerLocked(ctx context.Context, highlight domain
 		Score: highlight.FinalScore, Reason: highlight.Reason, Tags: append([]string{}, highlight.Tags...),
 	})
 	if err != nil {
+		if errors.Is(err, catalog.ErrSourceUnavailable) {
+			c.sourceFailures[episode] = fmt.Sprintf("第 %d 集分析失败：来源文件不可用，已跳过该集", episode)
+			return catalog.Selected{}, false, nil
+		}
 		return catalog.Selected{}, false, err
 	}
 	c.selected = append(c.selected, highlight)
@@ -304,11 +316,21 @@ func (c *TargetCoordinator) SelectedCount() int {
 	return len(c.selected)
 }
 
+func (c *TargetCoordinator) SourceFailure(episode int) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	diagnostic, ok := c.sourceFailures[episode]
+	return diagnostic, ok
+}
+
 func (c *TargetCoordinator) EpisodeMinimumShortfalls() map[int]int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	shortfalls := map[int]int{}
 	for episode := 1; episode <= c.episodeCount; episode++ {
+		if _, failed := c.sourceFailures[episode]; failed {
+			continue
+		}
 		if missing := c.minPerEpisode - c.perEpisode[episode]; missing > 0 {
 			shortfalls[episode] = missing
 		}

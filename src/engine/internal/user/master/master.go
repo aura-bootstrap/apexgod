@@ -16,6 +16,15 @@ import (
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
 
+func segmentEpisodeNumber(path string) (int, bool) {
+	name := filepath.Base(path)
+	if !strings.HasPrefix(name, "seg_") || !strings.HasSuffix(name, ".mp4") {
+		return 0, false
+	}
+	num, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(name, "seg_"), ".mp4"))
+	return num, err == nil
+}
+
 // Build 构建母带：分段（裁重叠、统一重编码）→ concat 重编码合成。
 // 分段/母带已存在且有效则复用。返回母带路径。
 // onPct 上报整体进度 0~1（分段数 + concat 共 len(plan)+1 步），可为 nil。
@@ -39,7 +48,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 	}
 	w, h, fps, err := r.ProbeVideoStream(ctx, plan[0].Path)
 	if err != nil {
-		return "", fmt.Errorf("读取首集视频参数失败: %v", err)
+		return "", &scan.EpisodeFailure{Num: plan[0].Num, Stage: "视频参数读取", Err: err}
 	}
 	if onLog != nil {
 		// 去敏:分辨率/帧率等参数不进运行日志(仅作进度展示)
@@ -107,7 +116,7 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 				onLog(fmt.Sprintf("分段 第%d集 第 %d 次失败,以最低并发重试: %v", ep.Num, n, e))
 			}
 		}); err != nil {
-			return "", fmt.Errorf("分段 第%d集 失败: %v", ep.Num, err)
+			return "", &scan.EpisodeFailure{Num: ep.Num, Stage: "分段转码", Err: err}
 		}
 		done++
 		report(0)
@@ -140,7 +149,10 @@ func concatSegments(ctx context.Context, r *ffmpeg.Runner, segs []string, enc co
 	for _, s := range segs {
 		vd, ad, serr := streamDurations(ctx, r, s)
 		if serr != nil {
-			return "", fmt.Errorf("读取分段音视时长失败: %v", serr)
+			if num, ok := segmentEpisodeNumber(s); ok {
+				return "", &scan.EpisodeFailure{Num: num, Stage: "分段音视时长读取", Err: serr}
+			}
+			return "", fmt.Errorf("读取分段音视时长失败: %w", serr)
 		}
 		clampDur += math.Max(vd, ad)
 	}

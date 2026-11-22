@@ -228,11 +228,11 @@ func DetectOverlaps(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, 
 		if err := ffmpeg.RunWithMinRetry(ctx, func(actx context.Context) error {
 			tail, err := ExtractFrames(actx, r, prev.Path, prev.Dur-spanP, spanP, opts)
 			if err != nil {
-				return err
+				return &scan.EpisodeFailure{Num: prev.Num, Stage: "重叠检测尾部抽帧", Err: err}
 			}
 			head, err := ExtractFrames(actx, r, next.Path, 0, spanN, opts)
 			if err != nil {
-				return err
+				return &scan.EpisodeFailure{Num: next.Num, Stage: "重叠检测片头抽帧", Err: err}
 			}
 			secs = float64(AlignMasked(tail, head, LowInfoMask(tail), LowInfoMask(head), opts.HammingMax)) / float64(opts.SampleFPS)
 			return nil

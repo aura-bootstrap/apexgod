@@ -10,10 +10,10 @@ import (
 	"reflect"
 	"strings"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/transcript"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // BatchTranscriber also exposes Identity for the existing transcript cache.
@@ -268,8 +268,7 @@ func streamingBackendFailure(err error) error {
 		case "center_model_incompatible",
 			"center_binding_stale",
 			"center_component_missing",
-			"center_protocol_unsupported",
-			"center_result_invalid":
+			"center_protocol_unsupported":
 			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
 		}
 		return err

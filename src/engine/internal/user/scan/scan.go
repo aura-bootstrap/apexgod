@@ -20,6 +20,23 @@ type Episode struct {
 	Dur  float64
 }
 
+// EpisodeFailure 把可隔离的处理错误归属到具体剧集，供上层跳过该集并重新规划。
+// 配置、授权、取消及持久化等任务级错误不得包装成此类型。
+type EpisodeFailure struct {
+	Num   int
+	Stage string
+	Err   error
+}
+
+func (e *EpisodeFailure) Error() string {
+	if e.Stage == "" {
+		return fmt.Sprintf("第%d集处理失败: %v", e.Num, e.Err)
+	}
+	return fmt.Sprintf("第%d集%s失败: %v", e.Num, e.Stage, e.Err)
+}
+
+func (e *EpisodeFailure) Unwrap() error { return e.Err }
+
 // Episodes 按正则扫描目录，提取集数并按数字升序。
 func Episodes(srcDir, pattern string) ([]Episode, error) {
 	re, err := regexp.Compile(pattern)

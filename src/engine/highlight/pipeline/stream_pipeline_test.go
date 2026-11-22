@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -411,6 +412,53 @@ func assertNoStreamGoroutineLeak(t *testing.T, baseline int) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("goroutine leak: baseline=%d current=%d", baseline, runtime.NumGoroutine())
+}
+
+func TestStreamEpisodeDirectoryFailureStaysPerEpisode(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "E002")
+	if err := os.WriteFile(blocked, []byte("blocks episode directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := streamEpisodeRunner{}
+	prepared := runner.prepareEpisode(context.Background(), domain.Episode{EpisodeNumber: 2}, blocked, 0)
+	if prepared.result == nil || prepared.result.status != streamEpisodeFailed {
+		t.Fatalf("directory creation failure must stay per-episode: %+v", prepared.result)
+	}
+	if strings.Contains(prepared.result.err.Error(), blocked) {
+		t.Fatalf("directory failure leaked a local path: %v", prepared.result.err)
+	}
+}
+
+func TestAnalyzeStreamingSourceFailureContinuesWithLaterEpisodes(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, workers: 1})
+	if err := os.Remove(h.episodes[1].VideoPath); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := h.run()
+	if err != nil {
+		t.Fatalf("one episode failure stopped streaming analysis: %v", err)
+	}
+	if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 2 ||
+		outcome.EpisodeFailures != 1 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
+		t.Fatalf("unexpected partial-failure outcome: %+v", outcome)
+	}
+	if len(outcome.EpisodeErrors) != 1 || !strings.Contains(outcome.EpisodeErrors[0], "第 2 集") {
+		t.Fatalf("episode diagnostic missing or duplicated: %v", outcome.EpisodeErrors)
+	}
+	selected := h.selectedItems()
+	if len(selected) == 0 {
+		t.Fatal("later episodes produced no selections")
+	}
+	episodes := map[int]bool{}
+	for _, item := range selected {
+		episodes[item.EpisodeNumber] = true
+		if item.EpisodeNumber == 2 {
+			t.Fatalf("failed episode was persisted: %+v", item)
+		}
+	}
+	if !episodes[1] || !episodes[3] {
+		t.Fatalf("analysis did not continue through later episodes: episodes=%v selected=%+v", episodes, selected)
+	}
 }
 
 func TestAnalyzeStreamingFirstHighlightSelectedBeforeTranscriptionCompletes(t *testing.T) {
