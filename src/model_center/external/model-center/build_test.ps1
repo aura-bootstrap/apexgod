@@ -23,7 +23,7 @@ foreach ($required in @(
     '-X main.buildVersion=$Version',
     "[string]`$StartupReportRef = 'startup-report.json'",
     'startup_report_ref=$StartupReportRef',
-    'model-center\components\model-center\',
+    'model-center\components\model-center',
     "'-X fengshen-slicer/internal/build.Flavor=internal'",
     "startup_test='passed'; metadata_only=",
     "clean_environment='not_verified'",
@@ -55,7 +55,7 @@ foreach ($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.Fu
 foreach ($required in @('[switch]$BuildWhisperStream','[switch]$BuildLlamaRuntime','external\whisper\stream\build.ps1','external\llama\runtime\build.ps1',"Move-Item -LiteralPath `$from -Destination `$destination",'Shared facehaar is embedded','same-byte center copy')) {
     if (-not $source.Contains($required)) { throw "Missing native/embedded integration gate: $required" }
 }
-foreach ($required in @("[ValidateSet('baseline','avx2')][string]`$LlamaProfile = 'baseline'", "'-Profile',`$LlamaProfile", '$nativeLock.profiles.$LlamaProfile.version')) {
+foreach ($required in @("[ValidateSet('baseline','avx2','vulkan')][string]`$LlamaProfile = 'baseline'", "'-Profile',`$LlamaProfile", '$nativeLock.profiles.$LlamaProfile.version')) {
     if (-not $source.Contains($required)) { throw "Missing explicit llama profile integration: $required" }
 }
 $batchPath = Join-Path $repo 'external/whisper/batch/build.ps1'
@@ -72,7 +72,7 @@ $streamTokens=$null; $streamErrors=$null
 $streamAst = [Management.Automation.Language.Parser]::ParseFile($streamPath,[ref]$streamTokens,[ref]$streamErrors)
 if ($streamErrors.Count) { throw ($streamErrors | Out-String) }
 $stream = [IO.File]::ReadAllText($streamPath)
-foreach ($required in @('Build directory must not exist','W:\QoderCN\','Native metadata identity/protocol/VAD mismatch',"@('--metadata')",'fengshen.whispercpp.stream/v1','Unclosed non-system DLL dependency','manifest.json','startup-report.json','delivery-index.json',"'-j', '4'","vad_supported=`$true","inference='not_tested'")) {
+foreach ($required in @('Build directory must not exist','W:\QoderCN\','Native metadata identity/protocol/VAD/GPU mismatch',"@('--metadata')",'fengshen.whispercpp.stream/v1','Unclosed non-system DLL dependency','manifest.json','startup-report.json','delivery-index.json',"'-j', '4'","vad_supported=`$true","inference='not_tested'")) {
     if (-not $stream.Contains($required)) { throw "Missing strict native stream gate: $required" }
 }
 $streamManifests = @($streamAst.FindAll({param($n) $n -is [Management.Automation.Language.HashtableAst] -and @($n.KeyValuePairs | Where-Object { $_.Item1.Extent.Text -ceq 'component_id' -and $_.Item2.Extent.Text -ceq "'whisper-stream'" }).Count -eq 1 -and @($n.KeyValuePairs | Where-Object { $_.Item1.Extent.Text -ceq 'protocols' }).Count -eq 1},$true))
