@@ -3,6 +3,7 @@
 bin/
 workspace/
 !src/engine/highlight/workspace/
+!src/model_center/internal/upstream/highlight/workspace/
 output/
 app.lock
 config.json
