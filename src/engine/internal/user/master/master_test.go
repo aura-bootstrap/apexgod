@@ -229,11 +229,11 @@ func TestAnalyzeBadIntervals(t *testing.T) {
 // 回归:concat demuxer 按每段最长流对齐偏移,AAC 补帧逐段累积进母带时间轴。
 // 钳制目标须 Σmax(v,a):旧口径 Σvd 使音频比视频短 Σ补帧,8 段必超 0.1s 校验线。
 func TestConcatClampAACPadding(t *testing.T) {
-	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`
+	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg`
 	if _, err := os.Stat(filepath.Join(binDir, "ffmpeg.exe")); err != nil {
 		if configRoot, cfgErr := dataroot.ConfigRoot(channel.User); cfgErr == nil {
 			if assets, loadErr := assetclient.LoadDefault(configRoot); loadErr == nil {
-				binDir = assets.RuntimeBinDir
+				binDir = assets.FFmpegBinDir
 			}
 		}
 	}

@@ -36,6 +36,11 @@ bool looksLikeRepoRoot(String path) {
   return true;
 }
 
+/// 模型中心源码固定位于主仓内,不再接受独立仓库路径设置。
+String modelCenterSource(String repoRoot) => repoRoot.isEmpty
+    ? ''
+    : '$repoRoot${Platform.pathSeparator}src${Platform.pathSeparator}model_center';
+
 /// 从 [start] 逐级向上寻找仓库根;找不到返回 null。
 String? detectRepoRoot(String start) {
   var dir = Directory(start).absolute;

@@ -27,7 +27,7 @@ type Runner struct {
 	FFmpeg  string
 	FFprobe string
 	Source  string // 自检通过的来源:"内置" | "系统 PATH"(未自检为空)
-	binDir  string // 内置对所在目录(assets runtime_bins),重检时始终先查内置
+	binDir  string // 内置对所在目录(assets runtime_bins/ffmpeg;便携为 exeDir/bin),重检时始终先查内置
 
 	mu            sync.Mutex           // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
 	codecCap      map[string]bool      // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
@@ -57,7 +57,7 @@ type Runner struct {
 	validateFn func(ctx context.Context, file string, totalSec float64) error
 }
 
-// NewRunner 解析路径：优先 binDir（assets runtime_bins），兜底给定目录。
+// NewRunner 固定使用 binDir（assets runtime_bins/ffmpeg；便携为 exeDir/bin）。
 func NewRunner(binDir string) *Runner {
 	return &Runner{
 		FFmpeg:       filepath.Join(binDir, "ffmpeg.exe"),
@@ -126,7 +126,7 @@ func (r *Runner) releaseGPUSlot(ch chan struct{}) {
 }
 
 // Exist 自检:ffmpeg 与 ffprobe 成对执行 --version 检查,且仅接受 requiredMajorVersion 数字大版本。
-// 内置对(exe 旁 bin\)失败则整对回退系统 PATH;两类候选都必须满足数字大版本要求。
+// 内置对(资源 FFmpeg 目录;便携为 exe 旁 bin\)失败则整对回退系统 PATH;两类候选都必须满足数字大版本要求。
 // 成功时 Runner 路径固定为通过检查的那一套,Source 记录来源;可重复调用(重检)。
 func (r *Runner) Exist() error {
 	r.mu.Lock()

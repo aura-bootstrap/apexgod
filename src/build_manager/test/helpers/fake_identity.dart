@@ -24,7 +24,7 @@ class FakeIdentity implements ProcessIdentity {
 class OkPreflight implements PreflightService {
   static const _ids = [
     'repoRoot', 'powershell', 'git', 'go', 'flutter', 'python',
-    'aws', 'sam', 'inno', 'centerRepo', 'assetsSource',
+    'aws', 'sam', 'inno', 'modelCenterSource', 'assetsSource',
     'nativeComponentsRoot', 'scripts',
   ];
 

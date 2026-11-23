@@ -1,10 +1,9 @@
-// Package integration is the local client for the separately deployed model
-// center started by fengshen_model_center/scripts/run.bat.
+// Package modelclient is the local client for the in-tree model center started
+// by src/model_center/scripts/run.bat.
 //
-// The center is an external, read-only service on a loopback address: nothing
-// here spawns it, verifies its binary, or shares a descriptor with it. The
-// package is called "integration" only to keep the engine call sites stable
-// while the in-tree model_center module is retired.
+// The center is a read-only service on a loopback address: nothing here spawns
+// it, verifies its binary, or shares a descriptor with it. The package name keeps
+// the engine call sites stable while the center remains an independent Go module.
 package modelclient
 
 import (

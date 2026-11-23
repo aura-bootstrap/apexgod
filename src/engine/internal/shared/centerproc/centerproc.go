@@ -1,6 +1,6 @@
 // Package centerproc 按渠道拉起独立模型中心:客户端只共用中心二进制,进程不共用。
-// 中心带 --channel/--state-dir 启动,PID 带渠道后缀落该端配置根;引擎退出经 Job
-// 连中心带 shim/组件整树回收。
+// 中心带 --channel/--state-dir 启动;user PID 落配置根 pids/model-center.pid,
+// dev/admin 保留配置根带渠道后缀文件。引擎退出经 Job 连中心带 shim/组件整树回收。
 package centerproc
 
 import (

@@ -43,6 +43,12 @@ String resolveAssetsSource(AppSettings settings) => settings.assetsSource.isNotE
     ? settings.assetsSource
     : (settings.repoRoot.isEmpty ? '' : '${settings.repoRoot}\\assets');
 
+String _assetCategoryPath(String root, String category) {
+  final relative = kAssetCategoryRelativePaths[category]!;
+  final windowsRelative = relative.replaceAll('/', '\\');
+  return root.isEmpty ? windowsRelative : '$root\\$windowsRelative';
+}
+
 /// 清单写入位置,优先级与脚本一致:显式覆盖 > 已安装客户端配置根 >
 /// FENGSHEN_DATA_DIR > user 配置根。
 List<String> resolveAssetsManifestPaths(
@@ -124,8 +130,8 @@ class AssetsPreview {
     final rows = <AssetCategoryPreview>[];
     final targetDirs = <String, String>{};
     for (final category in kAssetCategories) {
-      final sourcePath = source.isEmpty ? category : '$source\\$category';
-      final targetDir = '$root\\$category';
+      final sourcePath = _assetCategoryPath(source, category);
+      final targetDir = _assetCategoryPath(root, category);
       targetDirs[category] = targetDir;
       final dir = Directory(sourcePath);
       final exists = source.isNotEmpty && dir.existsSync();

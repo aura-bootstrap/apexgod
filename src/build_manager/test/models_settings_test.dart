@@ -7,19 +7,32 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('模型 JSON 往返', () {
-    test('AppSettings 往返并保留未知字段', () {
+    test('AppSettings 往返保留未知字段并丢弃废弃中心设置', () {
       final settings = AppSettings(
         repoRoot: r'W:\repo 中文\项目',
-        centerCommit: 'a' * 40,
         aws: const AwsSettings(profile: 'prod', region: 'ap-east-1'),
         extras: {'futureField': 42},
       );
-      final decoded =
-          AppSettings.fromJson(jsonDecode(jsonEncode(settings.toJson())));
+      final decoded = AppSettings.fromJson({
+        ...settings.toJson(),
+        'centerRepo': r'W:\legacy\model-center',
+        'centerCommit': 'legacy-commit',
+      });
       expect(decoded.repoRoot, settings.repoRoot);
-      expect(decoded.centerCommit, settings.centerCommit);
       expect(decoded.aws.profile, 'prod');
       expect(decoded.extras['futureField'], 42);
+      expect(decoded.extras, isNot(contains('centerRepo')));
+      expect(decoded.extras, isNot(contains('centerCommit')));
+      final output = jsonDecode(jsonEncode(decoded.toJson()));
+      expect(output, isNot(contains('centerRepo')));
+      expect(output, isNot(contains('centerCommit')));
+      expect(output['futureField'], 42);
+      final manualExtras = const AppSettings(extras: {
+        'centerRepo': 'legacy',
+        'centerCommit': 'legacy',
+      }).toJson();
+      expect(manualExtras, isNot(contains('centerRepo')));
+      expect(manualExtras, isNot(contains('centerCommit')));
     });
 
     test('TaskRecord 往返保留状态/产物/remoteEffect/未知字段', () {
@@ -105,14 +118,14 @@ void main() {
       expect(kAssetCategories.length, 5);
     });
 
-    test('AppSettings.validate 字段级报错', () {
-      const bad = AppSettings(
-        centerCommit: 'short',
-        localBilling: LocalBillingSettings(address: 'no-port'),
-      );
+    test('AppSettings.validate 字段级报错且忽略旧 commit 设置', () {
+      final bad = AppSettings.fromJson({
+        'centerCommit': 'short',
+        'localBilling': const LocalBillingSettings(address: 'no-port').toJson(),
+      });
       final issues = bad.validate();
       expect(issues.any((i) => i.contains('仓库根')), isTrue);
-      expect(issues.any((i) => i.contains('40 位 hex')), isTrue);
+      expect(issues.any((i) => i.contains('40 位 hex')), isFalse);
       expect(issues.any((i) => i.contains('监听地址')), isTrue);
     });
   });

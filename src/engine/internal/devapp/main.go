@@ -93,17 +93,7 @@ func Run() {
 		assets = assetclient.Fallback(exeDir)
 		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
 	}
-	injected := v3.Toolchain{FFmpegPath: *ffmpegFlag, FFprobePath: *ffprobeFlag}
-	if injected.FFmpegPath == "" {
-		if path := filepath.Join(assets.RuntimeBinDir, "ffmpeg.exe"); fileExists(path) {
-			injected.FFmpegPath = path
-		}
-	}
-	if injected.FFprobePath == "" {
-		if path := filepath.Join(assets.RuntimeBinDir, "ffprobe.exe"); fileExists(path) {
-			injected.FFprobePath = path
-		}
-	}
+	injected := discoverBundledToolchain(assets, v3.Toolchain{FFmpegPath: *ffmpegFlag, FFprobePath: *ffprobeFlag})
 	if *headless {
 		fmt.Fprintln(os.Stderr, "V3 headless is unsupported; use -serve and the local task API")
 		os.Exit(2)
@@ -292,6 +282,23 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// discoverBundledToolchain keeps explicit flags authoritative and otherwise
+// checks only the resolved FFmpeg directory. The later exeDir/bin and PATH
+// fallback in v3.ResolveToolchain remains the portable-development behavior.
+func discoverBundledToolchain(assets assetclient.Assets, injected v3.Toolchain) v3.Toolchain {
+	if injected.FFmpegPath == "" {
+		if path := filepath.Join(assets.FFmpegBinDir, "ffmpeg.exe"); fileExists(path) {
+			injected.FFmpegPath = path
+		}
+	}
+	if injected.FFprobePath == "" {
+		if path := filepath.Join(assets.FFmpegBinDir, "ffprobe.exe"); fileExists(path) {
+			injected.FFprobePath = path
+		}
+	}
+	return injected
+}
+
 func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolchain, assets assetclient.Assets, assetsErr error) (*server, error) {
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
@@ -317,10 +324,10 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 		exeDir: exeDir, dataRoot: dataRoot, configRoot: configRoot, injected: injected, repository: repository,
 		assets: assets, assetsErr: assetsErr,
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
-		runner: ffmpeg.NewRunner(assets.RuntimeBinDir), unlock: unlock,
+		runner: ffmpeg.NewRunner(assets.FFmpegBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
 		// 传统模式(V2 切片链)底座:配置根=~/.fengshen/slicer/dev,首启模式由 -mode 旗标决定
-		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.RuntimeBinDir,
+		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.FFmpegBinDir,
 		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
 		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}

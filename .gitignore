@@ -46,6 +46,6 @@ assets/fonts/*.ttf
 assets/fonts/*.otf
 assets/fonts/*.ttc
 
-# 模板素材在 assets/template_fusion_assets 本地维护，不提交二进制；.csj 母版仍留档在仓外。
+# 模板素材在 assets/templates/template_fusion_assets 本地维护，不提交二进制；.csj 母版仍留档在仓外。
 *.csj
 【特制模版】*.png

@@ -29,7 +29,11 @@ void main() {
   setUp(() async {
     tempDir = Directory.systemTemp.createTempSync('bm_settings_');
     File('${tempDir.path}${Platform.pathSeparator}settings.json')
-        .writeAsStringSync(jsonEncode({'repoRoot': ''}));
+        .writeAsStringSync(jsonEncode({
+      'repoRoot': '',
+      'centerRepo': r'W:\legacy\model-center',
+      'centerCommit': 'legacy-commit',
+    }));
     app = AppState(dataRoot: tempDir.path, runner: FakeProcessRunner());
     await app.init();
   });
@@ -62,6 +66,14 @@ void main() {
     await tester.tap(find.text('打开设置'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('不再显示独立模型中心仓库与 commit 设置', (tester) async {
+    await openDialog(tester);
+    expect(find.widgetWithText(TextField, 'model-center 仓库'), findsNothing);
+    expect(find.widgetWithText(TextField, 'model-center Commit'), findsNothing);
+    expect(app.settings.extras, isNot(contains('centerRepo')));
+    expect(app.settings.extras, isNot(contains('centerCommit')));
+  });
 
   testWidgets('无效仓库根与监听地址显示校验错误且不保存', (tester) async {
     final notRepo = Directory(_join(tempDir.path, 'empty'))
@@ -108,6 +120,8 @@ void main() {
     ) as Map<String, Object?>;
     expect(saved['repoRoot'], repo.path);
     expect((saved['aws'] as Map)['region'], 'us-east-1');
+    expect(saved, isNot(contains('centerRepo')));
+    expect(saved, isNot(contains('centerCommit')));
   });
 
   testWidgets('正式发版持锁时禁止保存', (tester) async {

@@ -497,7 +497,7 @@ function Build-WindowsChannel {
 
   # model_center ---------------------------------------------------------------
   # The packaged center exe/shim/delivery plus the lock-pinned native component
-  # library. Built from the center repository at its pinned commit, not here.
+  # library. Built from src/model_center at the main repository HEAD.
   if ($components -ccontains 'model_center') {
     if ($skip -ccontains 'model_center') {
       $modelCenterManifest = Read-ComponentPartManifest -Component 'model_center' -PartOutput $modelCenterPart `

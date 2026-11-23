@@ -11,11 +11,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/config/configfixture"
 	"fengshen-slicer/engine/internal/dev/deps"
@@ -79,6 +81,62 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 		})
 	}
 	return reg
+}
+
+func TestNewServerWithAssetsUsesFFmpegBinDir(t *testing.T) {
+	t.Setenv(generationURLEnv, "")
+	root := t.TempDir()
+	assets := assetclient.Fallback(root)
+	assets.RuntimeBinDir = filepath.Join(root, "runtime_bins")
+	assets.FFmpegBinDir = filepath.Join(root, "runtime_bins", "ffmpeg")
+	srv, err := newServerWithAssets(root, filepath.Join(root, "v3"), root, v3.Toolchain{}, assets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.close)
+	ffmpegPath, ffprobePath, _ := srv.runner.Snapshot()
+	if srv.binDir != assets.FFmpegBinDir ||
+		ffmpegPath != filepath.Join(assets.FFmpegBinDir, "ffmpeg.exe") ||
+		ffprobePath != filepath.Join(assets.FFmpegBinDir, "ffprobe.exe") {
+		t.Fatalf("FFmpeg wiring uses the wrong directory: binDir=%q ffmpeg=%q ffprobe=%q", srv.binDir, ffmpegPath, ffprobePath)
+	}
+}
+
+func TestDiscoverBundledToolchainDoesNotUseRuntimeBinRoot(t *testing.T) {
+	root := t.TempDir()
+	assets := assetclient.Assets{
+		RuntimeBinDir: filepath.Join(root, "runtime_bins"),
+		FFmpegBinDir:  filepath.Join(root, "runtime_bins", "ffmpeg"),
+	}
+	for _, name := range []string{"ffmpeg.exe", "ffprobe.exe"} {
+		if err := os.MkdirAll(assets.RuntimeBinDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(assets.RuntimeBinDir, name), []byte("legacy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := discoverBundledToolchain(assets, v3.Toolchain{})
+	if got.FFmpegPath != "" || got.FFprobePath != "" {
+		t.Fatalf("legacy runtime_bins root was used as a fallback: %+v", got)
+	}
+	for _, name := range []string{"ffmpeg.exe", "ffprobe.exe"} {
+		if err := os.MkdirAll(assets.FFmpegBinDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(assets.FFmpegBinDir, name), []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = discoverBundledToolchain(assets, v3.Toolchain{})
+	if got.FFmpegPath != filepath.Join(assets.FFmpegBinDir, "ffmpeg.exe") ||
+		got.FFprobePath != filepath.Join(assets.FFmpegBinDir, "ffprobe.exe") {
+		t.Fatalf("new FFmpeg directory was not selected: %+v", got)
+	}
+	explicit := v3.Toolchain{FFmpegPath: "flag-ffmpeg", FFprobePath: "flag-ffprobe"}
+	if got = discoverBundledToolchain(assets, explicit); got != explicit {
+		t.Fatalf("explicit tools must remain authoritative: %+v", got)
+	}
 }
 
 func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {

@@ -3,15 +3,9 @@ import 'dart:io';
 
 import '../models.dart';
 
-enum FengshenManifestKind { assets, model }
+const String _assetsManifestFileName = 'assets_manifest.json';
 
-String _fileName(FengshenManifestKind kind) => switch (kind) {
-      FengshenManifestKind.assets => 'assets_manifest.json',
-      FengshenManifestKind.model => 'model_manifest.json',
-    };
-
-List<String> fengshenManifestCandidates(
-  FengshenManifestKind kind, {
+List<String> fengshenManifestCandidates({
   String? manifestOverride,
   Map<String, String>? environment,
 }) {
@@ -20,28 +14,25 @@ List<String> fengshenManifestCandidates(
     return [File(manifestOverride.trim()).absolute.path];
   }
   final assetsOverride = env['FENGSHEN_ASSETS_MANIFEST'];
-  if (kind == FengshenManifestKind.assets &&
-      assetsOverride != null &&
-      assetsOverride.trim().isNotEmpty) {
+  if (assetsOverride != null && assetsOverride.trim().isNotEmpty) {
     return [File(assetsOverride.trim()).absolute.path];
   }
   final dataDir = env['FENGSHEN_DATA_DIR'];
   if (dataDir != null && dataDir.trim().isNotEmpty) {
-    return ['${dataDir.trim()}\\${_fileName(kind)}'];
+    return ['${dataDir.trim()}\\$_assetsManifestFileName'];
   }
   final home = env['USERPROFILE'] ?? env['HOME'] ?? '.';
   return [
     for (final channel in const ['user', 'dev', 'admin'])
-      '$home\\.fengshen\\slicer\\$channel\\${_fileName(kind)}',
+      '$home\\.fengshen\\slicer\\$channel\\$_assetsManifestFileName',
   ];
 }
 
-String? resolveFengshenManifestRoot(
-  FengshenManifestKind kind, {
+String? resolveFengshenManifestRoot({
   String? manifestOverride,
   Map<String, String>? environment,
 }) {
-  final paths = fengshenManifestCandidates(kind,
+  final paths = fengshenManifestCandidates(
       manifestOverride: manifestOverride, environment: environment);
   for (final path in paths) {
     final file = File(path);
@@ -66,16 +57,15 @@ String? resolveFengshenManifestRoot(
   return null;
 }
 
-String requireFengshenManifestRoot(
-  FengshenManifestKind kind, {
+String requireFengshenManifestRoot({
   String? manifestOverride,
   Map<String, String>? environment,
 }) {
-  final root = resolveFengshenManifestRoot(kind,
+  final root = resolveFengshenManifestRoot(
       manifestOverride: manifestOverride, environment: environment);
   if (root != null) return root;
   throw StateError(
-      '未找到 ${_fileName(kind)}（~/.fengshen/slicer/user→dev→admin）');
+      '未找到 $_assetsManifestFileName（~/.fengshen/slicer/user→dev→admin）');
 }
 
 String resolveAssetsRoot(
@@ -86,8 +76,18 @@ String resolveAssetsRoot(
   if (settings.assetsRoot.trim().isNotEmpty) {
     return File(settings.assetsRoot.trim()).absolute.path;
   }
-  return requireFengshenManifestRoot(FengshenManifestKind.assets,
+  return requireFengshenManifestRoot(
       manifestOverride: manifestOverride, environment: environment);
+}
+
+String resolveModelWeightsRoot(
+  AppSettings settings, {
+  String? manifestOverride,
+  Map<String, String>? environment,
+}) {
+  final root = resolveAssetsRoot(settings,
+      manifestOverride: manifestOverride, environment: environment);
+  return '$root\\models';
 }
 
 String resolveNativeComponentsRoot(
@@ -97,6 +97,6 @@ String resolveNativeComponentsRoot(
   if (settings.nativeComponentsRoot.trim().isNotEmpty) {
     return File(settings.nativeComponentsRoot.trim()).absolute.path;
   }
-  return '${requireFengshenManifestRoot(FengshenManifestKind.assets, environment: environment)}'
+  return '${requireFengshenManifestRoot(environment: environment)}'
       '\\runtime_bins\\model-center\\components';
 }

@@ -16,7 +16,7 @@ import 'settings.dart';
 
 /// 预检服务契约。检查项 id 与 OperationSpec.requiredChecks 对应:
 /// repoRoot/powershell/git/go/flutter/python/aws/sam/inno/
-/// centerRepo/assetsSource/nativeComponentsRoot/scripts
+/// modelCenterSource/assetsSource/nativeComponentsRoot/scripts
 abstract interface class PreflightService implements PreflightGate {
   /// 并发执行全部检查,逐项回流结果。
   Stream<CheckResult> checkAll(AppSettings settings);

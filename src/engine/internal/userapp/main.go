@@ -110,8 +110,8 @@ func Run() {
 	}
 	defer unlock()
 
-	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。
-	pidPath := filepath.Join(configRoot, "engine-user.pid")
+	// user PID 集中落配置根 pids 子目录;pidfile.Write 自动创建父目录。
+	pidPath := filepath.Join(configRoot, "pids", "engine.pid")
 	if err := pidfile.Write(pidPath); err != nil {
 		fmt.Fprintln(os.Stderr, "PID 文件写入失败:", err)
 	}
@@ -332,7 +332,7 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
 	timbre.SetVoicesRoot(assets.VoicesDir)
-	binDir := assets.RuntimeBinDir
+	binDir := assets.FFmpegBinDir
 	dataRoot := resolveV3DataRoot(exeDir)
 	configRoot := filepath.Dir(cfgPath)
 	s := &server{

@@ -1,11 +1,11 @@
 # Resource center component build (static resources).
 #
 # The repository assets/ tree is the single source of truth. Each group below
-# maps one top-level assets directory to its release destination under assets/,
+# maps a logical resource category to its explicit source and release destination,
 # matching the category layout assetclient.Load derives from the manifest root.
 # The heavy fusion PNGs are referenced, not staged: assembly copies them
 # straight from assets/ and checks the recorded file count. The install-time
-# manifest writer is staged alongside so the installer can run it post-copy.
+# manifest writer and safe layout migration are staged for post-copy execution.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
@@ -37,15 +37,15 @@ try {
       include = @('manifest.json', '*.ttf', '*.otf', '*.ttc')
     },
     [pscustomobject]@{
-      id = 'template_fusion_metadata'; source = 'template_fusion_metadata'; dest = 'assets/template_fusion_metadata'
+      id = 'template_fusion_metadata'; source = 'templates/template_fusion_metadata'; dest = 'assets/templates/template_fusion_metadata'
       verification = 'sha256'; include = @('README.md', 'manifest.json')
     },
     [pscustomobject]@{
-      id = 'template_fusion_assets'; source = 'template_fusion_assets'; dest = 'assets/template_fusion_assets'
+      id = 'template_fusion_assets'; source = 'templates/template_fusion_assets'; dest = 'assets/templates/template_fusion_assets'
       verification = 'filecount'; fusion = $true
     },
     [pscustomobject]@{
-      id = 'runtime_bins'; source = 'runtime_bins'; dest = 'assets/runtime_bins'; verification = 'sha256'
+      id = 'runtime_bins'; source = 'runtime_bins/ffmpeg'; dest = 'assets/runtime_bins/ffmpeg'; verification = 'sha256'
       include = @('ffmpeg.exe', 'ffprobe.exe')
     }
   )
@@ -145,11 +145,24 @@ try {
   $stagedBytes += (Get-Item -LiteralPath $writerTarget).Length
   Write-Output "  [install_writer] staged write_install_manifests.ps1 -> assets/"
 
+  $migrationSource = Join-Path $repo 'installer\migrate_assets_layout.ps1'
+  if (-not (Test-Path -LiteralPath $migrationSource -PathType Leaf)) {
+    throw "Asset layout migration is missing: $migrationSource"
+  }
+  $migrationTarget = Join-Path $partRoot 'assets\migrate_assets_layout.ps1'
+  Copy-Item -LiteralPath $migrationSource -Destination $migrationTarget -Force
+  $migrationSha = Get-ComponentSha256 -Path $migrationTarget
+  $artifactPaths += Get-RelativeComponentPath -Base $outputRoot -Target $migrationTarget
+  $stagedCount++
+  $stagedBytes += (Get-Item -LiteralPath $migrationTarget).Length
+  Write-Output "  [layout_migration] staged migrate_assets_layout.ps1 -> assets/"
+
   $extra = [pscustomobject]@{
     assets_root = $assetsRoot
     staged_file_count = $stagedCount
     staged_bytes = $stagedBytes
     install_writer_sha256 = $writerSha
+    layout_migration_sha256 = $migrationSha
     groups = @($bomGroups)
   }
 

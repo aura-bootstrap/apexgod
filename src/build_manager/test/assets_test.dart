@@ -32,7 +32,7 @@ class _FakeIdentity implements ProcessIdentity {
 class _OkPreflight implements PreflightService {
   static const _ids = [
     'repoRoot', 'powershell', 'git', 'go', 'flutter', 'python',
-    'aws', 'sam', 'inno', 'centerRepo', 'assetsSource',
+    'aws', 'sam', 'inno', 'modelCenterSource', 'assetsSource',
     'nativeComponentsRoot', 'scripts',
   ];
 
@@ -65,12 +65,15 @@ String argAfter(CommandSpec cmd, String name) {
   return cmd.arguments[index + 1];
 }
 
+String categoryPath(String root, String category) =>
+    '$root\\${kAssetCategoryRelativePaths[category]!.replaceAll('/', '\\')}';
+
 const _counts = {
   'voices': 2,
   'fonts': 1,
   'template_fusion_metadata': 1,
   'template_fusion_assets': 1,
-  'runtime_bins': 1,
+  'runtime_bins': 2,
 };
 
 void writeSourceFixture(String source, {bool withFonts = true}) {
@@ -84,9 +87,10 @@ void writeSourceFixture(String source, {bool withFonts = true}) {
   put('voices\\b.wav', 'b');
   put('voices\\.hidden', 'skip');
   if (withFonts) put('fonts\\f.ttf', 'f');
-  put('template_fusion_metadata\\m.json', '{}');
-  put('template_fusion_assets\\sub\\x.png', 'x');
-  put('runtime_bins\\r.bin', 'r');
+  put('templates\\template_fusion_metadata\\m.json', '{}');
+  put('templates\\template_fusion_assets\\sub\\x.png', 'x');
+  put('runtime_bins\\ffmpeg\\ffmpeg.exe', 'f');
+  put('runtime_bins\\ffmpeg\\ffprobe.exe', 'p');
 }
 
 void main() {
@@ -152,12 +156,13 @@ void main() {
       expect(byName['fonts']!.exists, isFalse);
       expect(byName['fonts']!.fileCount, 0);
       expect(byName['template_fusion_assets']!.fileCount, 1);
+      expect(byName['runtime_bins']!.fileCount, 2);
       expect(preview.complete, isFalse);
       expect(preview.targetRoot, root);
       for (final category in kAssetCategories) {
-        expect(preview.targetDirs[category], '$root\\$category');
-        expect(byName[category]!.targetDir, '$root\\$category');
-        expect(byName[category]!.sourcePath, '$source\\$category');
+        expect(preview.targetDirs[category], categoryPath(root, category));
+        expect(byName[category]!.targetDir, categoryPath(root, category));
+        expect(byName[category]!.sourcePath, categoryPath(source, category));
       }
       expect(preview.manifestPath,
           '${env['USERPROFILE']}\\.fengshen\\slicer\\user\\assets_manifest.json');
@@ -171,7 +176,7 @@ void main() {
       final summary = assetsInstallSummary(preview);
       expect(summary, contains('保留多余与陈旧文件'));
       for (final category in kAssetCategories) {
-        expect(summary, contains('$root\\$category'));
+        expect(summary, contains(categoryPath(root, category)));
       }
     });
 
@@ -179,7 +184,7 @@ void main() {
       final preview = await AssetsPreview.inspect(settings, environment: env);
       final summary = assetsInstallSummary(preview);
       for (final category in kAssetCategories) {
-        expect(summary, contains('$root\\$category'));
+        expect(summary, contains(categoryPath(root, category)));
       }
       expect(summary, contains('整体替换'));
       expect(summary, contains(preview.manifestPath));
@@ -233,35 +238,31 @@ void main() {
           repoRoot: '${tmp.path}\\repo', assetsSource: source);
       final preview = AssetsPreview.previewSync(fromManifest, environment: env);
       expect(preview.targetRoot, root);
+      expect(resolveModelWeightsRoot(fromManifest, environment: env),
+          '$root\\models');
       expect(resolveNativeComponentsRoot(fromManifest, environment: env),
           '$root\\runtime_bins\\model-center\\components');
     });
 
-    test('清单显式覆盖与环境隔离优先于渠道目录', () {
+    test('统一清单显式覆盖与环境隔离优先于渠道目录', () {
       final overrideRoot = '${tmp.path}\\override-root';
       final override = File('${tmp.path}\\override.json')
         ..writeAsStringSync(jsonEncode({'schema': 1, 'root': overrideRoot}));
       final dataRoot = '${tmp.path}\\data-root';
-      File('$dataRoot\\model_manifest.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync(jsonEncode({'schema': 1, 'root': root}));
       final isolated = {
         ...env,
         'FENGSHEN_ASSETS_MANIFEST': override.path,
         'FENGSHEN_DATA_DIR': dataRoot,
       };
+      expect(resolveFengshenManifestRoot(environment: isolated), overrideRoot);
       expect(
-          resolveFengshenManifestRoot(FengshenManifestKind.assets,
-              environment: isolated),
-          overrideRoot);
-      expect(
-          resolveFengshenManifestRoot(FengshenManifestKind.model,
-              environment: isolated),
-          root);
-      expect(
-          fengshenManifestCandidates(FengshenManifestKind.model,
+          fengshenManifestCandidates(
               manifestOverride: override.path, environment: isolated),
           [override.path]);
+      final fromManifest = AppSettings(
+          repoRoot: '${tmp.path}\\repo', assetsSource: source);
+      expect(resolveModelWeightsRoot(fromManifest, environment: isolated),
+          '$overrideRoot\\models');
     });
   });
 
@@ -318,7 +319,8 @@ void main() {
       runner.onStart = (cmd, h) {
         final targetRoot = argAfter(cmd, '-Root');
         for (final entry in _counts.entries) {
-          Directory('$targetRoot\\${entry.key}').createSync(recursive: true);
+          Directory(categoryPath(targetRoot, entry.key))
+              .createSync(recursive: true);
           h.emit('${entry.key}: ${entry.value} file(s)');
         }
         if (writeManifest && cmd.arguments.contains('-Manifest')) {
@@ -486,7 +488,7 @@ void main() {
       await tester.pumpAndSettle();
 
       for (final category in kAssetCategories) {
-        expect(find.textContaining('$root\\$category'), findsWidgets,
+        expect(find.textContaining(categoryPath(root, category)), findsWidgets,
             reason: '确认框必须列出目标目录 $category');
       }
       expect(find.textContaining('整体替换'), findsWidgets);

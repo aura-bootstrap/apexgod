@@ -1,16 +1,13 @@
 function Get-FengshenManifestRoot {
   [CmdletBinding()]
-  param(
-    [Parameter(Mandatory = $true)][ValidateSet('assets', 'model')][string]$Kind,
-    [string]$Manifest = ''
-  )
+  param([string]$Manifest = '')
 
-  $fileName = if ($Kind -eq 'assets') { 'assets_manifest.json' } else { 'model_manifest.json' }
+  $fileName = 'assets_manifest.json'
   $path = ''
   if (-not [string]::IsNullOrWhiteSpace($Manifest)) {
     $path = [IO.Path]::GetFullPath($Manifest)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist: $path" }
-  } elseif ($Kind -eq 'assets' -and -not [string]::IsNullOrWhiteSpace($env:FENGSHEN_ASSETS_MANIFEST)) {
+  } elseif (-not [string]::IsNullOrWhiteSpace($env:FENGSHEN_ASSETS_MANIFEST)) {
     $path = [IO.Path]::GetFullPath($env:FENGSHEN_ASSETS_MANIFEST)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist: $path" }
   } elseif (-not [string]::IsNullOrWhiteSpace($env:FENGSHEN_DATA_DIR)) {

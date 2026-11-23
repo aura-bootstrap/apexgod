@@ -8,7 +8,7 @@ import (
 )
 
 // TestLiveExternalCenter reads the center started by
-// fengshen_model_center/scripts/run.bat. It is skipped unless MODEL_CENTER_LIVE=1
+// src/model_center/scripts/run.bat. It is skipped unless MODEL_CENTER_LIVE=1
 // so the suite stays offline; it never writes to the service.
 func TestLiveExternalCenter(t *testing.T) {
 	if os.Getenv("MODEL_CENTER_LIVE") != "1" {

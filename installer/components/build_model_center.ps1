@@ -1,8 +1,8 @@
 ﻿# Model center component build (center binary + shim + component library).
 #
 # The center's official build.ps1 owns compilation and its own test/vet gates;
-# this script only pins its source commit, collects the delivered tree and adds
-# the three native components carried by the committed per-file sha256 lock.
+# this script builds the in-repository source, collects the delivered tree and
+# adds the three native components carried by the committed per-file sha256 lock.
 # Nothing here recompiles a native binary: a lock mismatch fails the build.
 #
 # Stage layout mirrors the installed runtime layout exactly: the payload under
@@ -13,8 +13,6 @@ param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
   [Parameter(Mandatory = $true)][string]$Output,
   [string]$Version = '3.13.4',
-  [string]$CenterRepo = 'W:\github.com\aura-bootstrap\fengshen_model_center',
-  [string]$CenterCommit = 'f2e8c7d578dc1a6a58c40d187c0dadd7900275a4',
   [string]$NativeComponentsRoot = ''
 )
 
@@ -22,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$centerSource = Join-Path $repo 'src\model_center'
 . (Join-Path $PSScriptRoot 'component_matrix.ps1')
 . (Join-Path $PSScriptRoot 'component_manifest.ps1')
 . (Join-Path $PSScriptRoot 'manifest_roots.ps1')
@@ -33,7 +32,7 @@ try {
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_center')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
   if ([string]::IsNullOrWhiteSpace($NativeComponentsRoot)) {
-    $assetsRoot = Get-FengshenManifestRoot -Kind assets
+    $assetsRoot = Get-FengshenManifestRoot
     if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
       throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -NativeComponentsRoot.'
     }
@@ -41,27 +40,17 @@ try {
   }
   if ($Version -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') { throw "Invalid center version: $Version" }
 
-  # --- Pin the center source tree -------------------------------------------
-  $CenterRepo = [IO.Path]::GetFullPath($CenterRepo)
-  if (-not (Test-Path -LiteralPath (Join-Path $CenterRepo 'external\model-center\build.ps1') -PathType Leaf)) {
-    throw "Center repository is missing its official build script: $CenterRepo"
-  }
-  $centerHead = Get-ComponentSourceCommit -Root $CenterRepo
-  if ($centerHead -cne $CenterCommit) {
-    throw "Center repository HEAD $centerHead does not match the pinned commit $CenterCommit."
-  }
-  $dirty = @(& git -C $CenterRepo status --porcelain)
-  if ($LASTEXITCODE -ne 0) { throw 'git status failed in the center repository.' }
-  if ($dirty.Count -gt 0) { throw "Center repository has uncommitted changes; release evidence requires a clean tree." }
-
   # --- Official center build (its own test/vet gates run inside) -------------
+  $officialScript = Join-Path $centerSource 'external\model-center\build.ps1'
+  if (-not (Test-Path -LiteralPath $officialScript -PathType Leaf)) {
+    throw "In-repository center source is missing its official build script: $officialScript"
+  }
   # The official gate only accepts outputs under <center>/build or outside the
-  # repo, and its relative-path probe misjudges cross-drive paths (TEMP on C:
-  # vs the center repo on W:), so build inside the center's ignored build/.
-  $officialOut = Join-Path $CenterRepo ('build\slicer-' + $Channel + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-  $officialScript = Join-Path $CenterRepo 'external\model-center\build.ps1'
+  # module, and its relative-path probe misjudges cross-drive paths (TEMP on C:
+  # vs the main repository on W:), so build inside the module's ignored build/.
+  $officialOut = Join-Path $centerSource ('build\slicer-' + $Channel + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   Write-Output "Running official center build: $officialScript -> $officialOut"
-  Invoke-NativeComponent -FilePath 'powershell.exe' -WorkingDirectory $CenterRepo -Arguments @(
+  Invoke-NativeComponent -FilePath 'powershell.exe' -WorkingDirectory $centerSource -Arguments @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $officialScript,
     '-Output', $officialOut, '-Version', $Version
   ) -Transcript (Join-Path $outputRoot 'official-build.log')
@@ -161,8 +150,8 @@ try {
     $artifactPaths += Get-RelativeComponentPath -Base $outputRoot -Target $file.FullName
   }
   $extra = [pscustomobject]@{
-    center_repo = $CenterRepo
-    center_commit = $centerHead
+    center_repo = 'src/model_center'
+    center_commit = $sourceCommit
     center_version = $Version
     center_exe_sha256 = $centerExeSha
     shim_sha256 = $shimSha
@@ -178,7 +167,7 @@ try {
   Write-ComponentManifest -Output $outputRoot -Manifest $manifest | Out-Null
 
   Write-Output "Model center part ready: $partRoot"
-  Write-Output "  artifacts=$($artifactPaths.Count) center=$centerHead delivery=$deliverySha"
+  Write-Output "  artifacts=$($artifactPaths.Count) center=$sourceCommit delivery=$deliverySha"
   Write-Output "  manifest=$(Get-ComponentManifestPath -Output $outputRoot)"
   Write-Output 'BUILD_MODEL_CENTER_OK'
 } catch {

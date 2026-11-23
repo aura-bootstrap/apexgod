@@ -54,12 +54,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,models,models\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,assets\models,assets\models\*"
 
 ; 模型权重走独立条目:主条目的裸名 config.json 会匹配任意深度,误杀 HF snapshot 内
 ; 实存的 config.json。权重树已核实仅根级 manifest.json/manifest.json.bak 是死清单
 ; (new_path 指向已删除的仓外 hub),故本条目只排除这两个名字。
-Source: "{#MyReleaseDir}\models\*"; DestDir: "{app}\models"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{app}\assets\models"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "manifest.json,manifest.json.bak"
 
 ; 升级安装不删除旧版本遗留的文件:旧包里的中心与交付清单必须清掉,
@@ -95,7 +95,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
-; ssPostInstall 先于 postinstall [Run] 执行,保证首次启动前两份清单已写入用户目录。
+; ssPostInstall 先于 postinstall [Run] 执行,保证首次启动前统一资源清单已写入用户目录。
 ; 写入器失败不静默放行:弹窗给出退出码与日志路径,由用户决定是否继续。
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -111,7 +111,7 @@ begin
     ConfigRoot := GetEnv('USERPROFILE') + '\.fengshen\slicer\user';
   LogPath := ConfigRoot + '\logs\write_install_manifests-user.log';
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AppRoot +
-    '\assets\write_install_manifests.ps1" -AppRoot "' + AppRoot + '" -Channel user';
+    '\assets\migrate_assets_layout.ps1" -AppRoot "' + AppRoot + '" -Channel user';
   if not Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     MsgBox('无法启动安装清单写入器(powershell)。请检查日志: ' + LogPath, mbError, MB_OK);

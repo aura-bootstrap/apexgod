@@ -8,6 +8,7 @@ import '../services/manifest_roots.dart';
 import '../services/process_runner.dart';
 import '../services/session_controller.dart';
 import '../services/task_controller.dart';
+import '../settings.dart';
 
 /// 渠道固定端口,沿用现有 user/dev 规则。
 const Map<String, int> kModelCenterPorts = {'user': 18121, 'dev': 18122};
@@ -29,6 +30,9 @@ String modelCenterStateDir(String channel,
 
 String modelCenterBuildScript(String repoRoot) =>
     '$repoRoot\\installer\\components\\build_model_center.ps1';
+
+String modelCenterOfficialBuildRoot(String repoRoot) =>
+    '${modelCenterSource(repoRoot)}\\build';
 
 /// 任务输出根(即 -Output):component-manifest.json 落在这一层,
 /// part 目录 model-center/ 是其子目录(与 build_model_center.ps1 布局一致)。
@@ -130,14 +134,20 @@ void registerModelCenterAdapters(AppState app) {
 }
 
 String? _findOfficialOut(
-    ProcessOutcome outcome, String centerRepo, String channel) {
+    ProcessOutcome outcome, String repoRoot, String channel) {
+  final buildRoot = modelCenterOfficialBuildRoot(repoRoot);
+  final normalizedRoot = Directory(buildRoot).absolute.path.toLowerCase();
   for (final line in outcome.lines) {
     final m = RegExp(r'Running official center build: .* -> (.+)')
         .firstMatch(line.text.trim());
-    if (m != null) return m.group(1)!.trim();
+    if (m == null) continue;
+    final officialOut = Directory(m.group(1)!.trim()).absolute.path;
+    if (officialOut.toLowerCase().startsWith('$normalizedRoot\\')) {
+      return officialOut;
+    }
   }
-  // 日志缺行时按脚本命名规则回扫官方输出目录。
-  final buildDir = Directory('$centerRepo\\build');
+  // 日志缺行或指向仓外时按脚本命名规则回扫主仓内官方输出目录。
+  final buildDir = Directory(buildRoot);
   if (!buildDir.existsSync()) return null;
   String? best;
   DateTime? bestTime;
@@ -205,13 +215,6 @@ String _withScriptFailure(List<String> reasons, String output) {
 Future<TaskResult> _build(TaskContext ctx, String channel) async {
   final s = ctx.settings;
   if (s.repoRoot.isEmpty) return TaskResult.failure('仓库根目录未设置');
-  if (s.centerRepo.isEmpty) {
-    return TaskResult.failure('model-center 仓库路径未设置 (CenterRepo)');
-  }
-  if (!isHexCommit(s.centerCommit)) {
-    return TaskResult.failure(
-        'model-center commit 必须是 40 位 hex: ${s.centerCommit}');
-  }
   final String nativeRoot;
   try {
     nativeRoot = resolveNativeComponentsRoot(s);
@@ -225,8 +228,6 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
     modelCenterBuildScript(s.repoRoot),
     scriptArguments: [
       '-Channel', channel,
-      '-CenterRepo', s.centerRepo,
-      '-CenterCommit', s.centerCommit,
       '-NativeComponentsRoot', nativeRoot,
       '-Output', output,
     ],
@@ -238,7 +239,7 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
 
   final manifestPath = '$output\\component-manifest.json';
   final officialLogPath = '$output\\official-build.log';
-  final officialOut = _findOfficialOut(outcome, s.centerRepo, channel);
+  final officialOut = _findOfficialOut(outcome, s.repoRoot, channel);
   final resultsPath =
       officialOut == null ? null : '$officialOut\\build-results.json';
 
@@ -267,6 +268,13 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
     return TaskResult.failure(
         '清单身份不符: component=${manifest.component} channel=${manifest.channel},'
         ' 期望 model_center/$channel',
+        exitCode: outcome.exitCode);
+  }
+  final centerCommit = manifest.extra['center_commit'];
+  if (manifest.sourceCommit.isEmpty || centerCommit != manifest.sourceCommit) {
+    return TaskResult.failure(
+        '组件来源不符: center_commit=$centerCommit 必须等于主仓 HEAD '
+        '${manifest.sourceCommit.isEmpty ? '(缺失)' : manifest.sourceCommit}',
         exitCode: outcome.exitCode);
   }
   final problems = await verifyManifestArtifacts(manifest, output);
@@ -308,7 +316,7 @@ Future<TaskResult> _build(TaskContext ctx, String channel) async {
     await ref('official-log', officialLogPath),
   ];
   ctx.log('part 目录: $output\\${manifest.partDir}');
-  ctx.log('中心 commit: ${manifest.extra['center_commit'] ?? manifest.sourceCommit}');
+  ctx.log('主仓 HEAD / center_commit: ${manifest.sourceCommit}');
   ctx.log('官方结果: $resultsPath');
   ctx.log('产物 ${artifacts.length} 项,哈希全部核验通过');
   return TaskResult(

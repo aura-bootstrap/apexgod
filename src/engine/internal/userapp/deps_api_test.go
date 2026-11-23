@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/user/deps"
 )
 
@@ -109,6 +110,34 @@ func newDepsTestServer(t *testing.T, reg *deps.Registry) *server {
 	srv.ffMu.Unlock()
 	srv.depsOverride = reg
 	return srv
+}
+
+func TestNewServerWithAssetsUsesFFmpegBinDir(t *testing.T) {
+	t.Setenv(generationURLEnv, "")
+	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	root := t.TempDir()
+	t.Setenv(v3DataRootEnv, root)
+	assets := assetclient.Fallback(root)
+	assets.RuntimeBinDir = filepath.Join(root, "runtime_bins")
+	assets.FFmpegBinDir = filepath.Join(root, "runtime_bins", "ffmpeg")
+	srv := newServerWithAssets(root, filepath.Join(root, "config.json"), assets, nil)
+	t.Cleanup(func() {
+		if srv.taskDB != nil {
+			srv.taskDB.Close()
+		}
+		if srv.v3Store != nil {
+			srv.v3Store.Close()
+		}
+		if srv.hub.logf != nil {
+			srv.hub.logf.Close()
+		}
+	})
+	ffmpegPath, ffprobePath, _ := srv.runner.Snapshot()
+	if srv.binDir != assets.FFmpegBinDir ||
+		ffmpegPath != filepath.Join(assets.FFmpegBinDir, "ffmpeg.exe") ||
+		ffprobePath != filepath.Join(assets.FFmpegBinDir, "ffprobe.exe") {
+		t.Fatalf("FFmpeg wiring uses the wrong directory: binDir=%q ffmpeg=%q ffprobe=%q", srv.binDir, ffmpegPath, ffprobePath)
+	}
 }
 
 func TestDepsCheckSSEConcurrentIncremental(t *testing.T) {

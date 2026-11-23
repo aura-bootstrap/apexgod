@@ -35,7 +35,7 @@ const List<String> kPreflightCheckIds = [
   'aws',
   'sam',
   'inno',
-  'centerRepo',
+  'modelCenterSource',
   'assetsSource',
   'nativeComponentsRoot',
   'scripts',
@@ -51,7 +51,7 @@ const Map<String, String> _checkLabels = {
   'aws': 'AWS CLI',
   'sam': 'SAM CLI',
   'inno': 'Inno Setup',
-  'centerRepo': 'model-center 仓库',
+  'modelCenterSource': 'model-center 仓内源码',
   'assetsSource': 'assets 源目录',
   'nativeComponentsRoot': '原生组件目录',
   'scripts': '关键脚本',
@@ -62,7 +62,7 @@ const Set<String> _optionalChecks = {
   'aws',
   'sam',
   'inno',
-  'centerRepo',
+  'modelCenterSource',
   'assetsSource',
   'nativeComponentsRoot',
 };
@@ -222,8 +222,8 @@ class DefaultPreflightService implements PreflightService {
           detail: '缺少脚本: ${missing.join(', ')}',
           location: settings.repoRoot,
         );
-      case 'centerRepo':
-        return _checkCenterRepo(base, settings.centerRepo);
+      case 'modelCenterSource':
+        return _checkModelCenterSource(base, settings.repoRoot);
       case 'assetsSource':
         return _checkAssetsSource(base, settings.assetsSource);
       case 'nativeComponentsRoot':
@@ -248,32 +248,33 @@ class DefaultPreflightService implements PreflightService {
     }
   }
 
-  CheckResult _checkCenterRepo(CheckResult base, String path) {
-    if (path.isEmpty) {
+  CheckResult _checkModelCenterSource(CheckResult base, String repoRoot) {
+    final source = modelCenterSource(repoRoot);
+    if (source.isEmpty) {
       return base.copyWith(
         status: CheckStatus.degraded,
-        detail: '未配置 model-center 仓库路径',
+        detail: '仓库根目录未设置,无法定位 src/model_center',
       );
     }
-    if (!Directory(path).existsSync()) {
+    if (!Directory(source).existsSync()) {
       return base.copyWith(
         status: CheckStatus.degraded,
-        detail: '目录不存在',
-        location: path,
+        detail: '仓内源码目录不存在: src/model_center',
+        location: source,
       );
     }
-    final buildScript = _join(path, 'external/model-center/build.ps1');
+    final buildScript = _join(source, 'external/model-center/build.ps1');
     if (!File(buildScript).existsSync()) {
       return base.copyWith(
         status: CheckStatus.degraded,
-        detail: '缺少官方构建脚本 external/model-center/build.ps1',
-        location: path,
+        detail: '缺少官方构建脚本 src/model_center/external/model-center/build.ps1',
+        location: source,
       );
     }
     return base.copyWith(
       status: CheckStatus.ok,
-      detail: '官方构建脚本存在',
-      location: path,
+      detail: '仓内官方构建脚本存在',
+      location: source,
     );
   }
 
@@ -293,7 +294,10 @@ class DefaultPreflightService implements PreflightService {
     }
     final missing = [
       for (final category in kAssetCategories)
-        if (!Directory(_join(path, category)).existsSync()) category,
+        if (!Directory(
+                _join(path, kAssetCategoryRelativePaths[category]!))
+            .existsSync())
+          category,
     ];
     if (missing.isNotEmpty) {
       return base.copyWith(

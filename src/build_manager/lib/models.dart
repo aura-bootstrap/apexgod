@@ -25,7 +25,7 @@ enum RemoteEffect { none, unchanged, changedOrUnknown }
 
 enum CheckStatus { pending, running, ok, degraded, failed }
 
-/// 资源分类(assets 五类)。
+/// 资源分类(assets 五类),逻辑 ID 不随物理目录调整。
 const List<String> kAssetCategories = [
   'voices',
   'fonts',
@@ -33,6 +33,15 @@ const List<String> kAssetCategories = [
   'template_fusion_assets',
   'runtime_bins',
 ];
+
+/// 逻辑资源分类到 assets 根内相对路径的唯一映射。
+const Map<String, String> kAssetCategoryRelativePaths = {
+  'voices': 'voices',
+  'fonts': 'fonts',
+  'template_fusion_metadata': 'templates/template_fusion_metadata',
+  'template_fusion_assets': 'templates/template_fusion_assets',
+  'runtime_bins': 'runtime_bins',
+};
 
 const Set<String> kModelCenterChannels = {'user', 'dev'};
 
@@ -162,11 +171,18 @@ class UiSettings {
   Map<String, Object?> toJson() => {...extras, 'accent': accent};
 }
 
+Map<String, Object?> _currentAppSettingsExtras(
+  Map<String, Object?> extras,
+) =>
+    {
+      for (final entry in extras.entries)
+        if (entry.key != 'centerRepo' && entry.key != 'centerCommit')
+          entry.key: entry.value,
+    };
+
 class AppSettings {
   final int schema;
   final String repoRoot;
-  final String centerRepo;
-  final String centerCommit;
   final String assetsSource;
   final String assetsRoot;
   final String nativeComponentsRoot;
@@ -178,8 +194,6 @@ class AppSettings {
   const AppSettings({
     this.schema = 1,
     this.repoRoot = '',
-    this.centerRepo = '',
-    this.centerCommit = '',
     this.assetsSource = '',
     this.assetsRoot = '',
     this.nativeComponentsRoot = '',
@@ -192,6 +206,7 @@ class AppSettings {
   static const _known = {
     'schema',
     'repoRoot',
+    // 已废弃的独立中心仓库设置只读取后丢弃,不得进入 extras 回写。
     'centerRepo',
     'centerCommit',
     'assetsSource',
@@ -205,8 +220,6 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
         schema: _int(j, 'schema', 1),
         repoRoot: _str(j, 'repoRoot'),
-        centerRepo: _str(j, 'centerRepo'),
-        centerCommit: _str(j, 'centerCommit'),
         assetsSource: _str(j, 'assetsSource'),
         assetsRoot: _str(j, 'assetsRoot'),
         nativeComponentsRoot: _str(j, 'nativeComponentsRoot'),
@@ -224,11 +237,9 @@ class AppSettings {
       );
 
   Map<String, Object?> toJson() => {
-        ...extras,
+        ..._currentAppSettingsExtras(extras),
         'schema': schema,
         'repoRoot': repoRoot,
-        'centerRepo': centerRepo,
-        'centerCommit': centerCommit,
         'assetsSource': assetsSource,
         'assetsRoot': assetsRoot,
         'nativeComponentsRoot': nativeComponentsRoot,
@@ -239,8 +250,6 @@ class AppSettings {
 
   AppSettings copyWith({
     String? repoRoot,
-    String? centerRepo,
-    String? centerCommit,
     String? assetsSource,
     String? assetsRoot,
     String? nativeComponentsRoot,
@@ -251,8 +260,6 @@ class AppSettings {
       AppSettings(
         schema: schema,
         repoRoot: repoRoot ?? this.repoRoot,
-        centerRepo: centerRepo ?? this.centerRepo,
-        centerCommit: centerCommit ?? this.centerCommit,
         assetsSource: assetsSource ?? this.assetsSource,
         assetsRoot: assetsRoot ?? this.assetsRoot,
         nativeComponentsRoot: nativeComponentsRoot ?? this.nativeComponentsRoot,
@@ -265,8 +272,6 @@ class AppSettings {
   /// 字段级校验;不抛异常,逐项返回问题。
   List<String> validate() => [
         if (repoRoot.isEmpty) '仓库根目录未设置',
-        if (centerCommit.isNotEmpty && !isHexCommit(centerCommit))
-          'model-center commit 必须是 40 位 hex: $centerCommit',
         ...localBilling.validate(),
         ...aws.validate(),
       ];

@@ -128,7 +128,7 @@ void main() {
       'aws',
       'sam',
       'inno',
-      'centerRepo',
+      'modelCenterSource',
       'assetsSource',
       'nativeComponentsRoot',
     ]) {
@@ -204,18 +204,21 @@ void main() {
       ]),
     );
     expect(byId['repoRoot']!.requiredFor, contains('assets.preview'));
+    expect(
+      byId['modelCenterSource']!.requiredFor,
+      containsAll(['modelCenter.user.build', 'modelCenter.dev.build']),
+    );
     expect(byId['python']!.requiredFor, isEmpty);
   });
 
-  test('centerRepo 与 assetsSource 按脚本约定核对关键内容', () async {
+  test('modelCenterSource 与 assetsSource 按仓内布局核对关键内容', () async {
     final repo = makeRepo();
-    final center = Directory(_join(tempDir.path, 'center'))
+    final centerSource = Directory(_join(repo.path, 'src/model_center'))
       ..createSync(recursive: true);
     final assets = Directory(_join(tempDir.path, 'assets'))
       ..createSync(recursive: true);
     final settings = AppSettings(
       repoRoot: repo.path,
-      centerRepo: center.path,
       assetsSource: assets.path,
     );
     final service = DefaultPreflightService(
@@ -224,18 +227,20 @@ void main() {
 
     await service.checkAll(settings).drain<void>();
     var byId = {for (final r in service.latest) r.id: r};
-    expect(byId['centerRepo']!.status, CheckStatus.degraded);
-    expect(byId['centerRepo']!.detail, contains('build.ps1'));
+    expect(byId['modelCenterSource']!.status, CheckStatus.degraded);
+    expect(byId['modelCenterSource']!.detail, contains('build.ps1'));
+    expect(byId['modelCenterSource']!.location, centerSource.path);
     expect(byId['assetsSource']!.status, CheckStatus.degraded);
 
-    File(_join(center.path, 'external/model-center/build.ps1'))
+    File(_join(centerSource.path, 'external/model-center/build.ps1'))
         .createSync(recursive: true);
     for (final category in kAssetCategories) {
-      Directory(_join(assets.path, category)).createSync(recursive: true);
+      Directory(_join(assets.path, kAssetCategoryRelativePaths[category]!))
+          .createSync(recursive: true);
     }
     await service.checkAll(settings).drain<void>();
     byId = {for (final r in service.latest) r.id: r};
-    expect(byId['centerRepo']!.status, CheckStatus.ok);
+    expect(byId['modelCenterSource']!.status, CheckStatus.ok);
     expect(byId['assetsSource']!.status, CheckStatus.ok);
   });
 

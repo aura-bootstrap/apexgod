@@ -23,6 +23,9 @@ func TestHelperCenter(t *testing.T) {
 		return
 	}
 	if pf := os.Getenv("CENTERPROC_HELPER_PIDFILE"); pf != "" {
+		if err := os.MkdirAll(filepath.Dir(pf), 0o700); err != nil {
+			os.Exit(3)
+		}
 		if err := os.WriteFile(pf, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 			os.Exit(3)
 		}
@@ -112,11 +115,77 @@ func tcpProbe(port int) func(context.Context) error {
 	}
 }
 
+func centerPIDPath(root, ch string) string {
+	return NewManager(ch, root, "", "").pidPath()
+}
+
 func writePID(t *testing.T, root, ch string, pid int) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, "model-center-"+ch+".pid"), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+	path := centerPIDPath(root, ch)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManagerPIDPathByChannel(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct{ ch, want string }{
+		{"user", filepath.Join(root, "pids", "model-center.pid")},
+		{"dev", filepath.Join(root, "model-center-dev.pid")},
+		{"admin", filepath.Join(root, "model-center-admin.pid")},
+	} {
+		if got := centerPIDPath(root, tc.ch); got != tc.want {
+			t.Fatalf("%s pid path=%q want=%q", tc.ch, got, tc.want)
+		}
+	}
+}
+
+func TestEnsureIgnoresLegacyUserPID(t *testing.T) {
+	helperImage(t)
+	root := t.TempDir()
+	legacyPath := filepath.Join(root, "model-center-user.pid")
+	legacy := helperCmd(t, 0, legacyPath, false)
+	if err := legacy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	killCleanup(t, legacy)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if pid, ok := readCenterPID(legacyPath); ok && pid == legacy.Process.Pid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("legacy helper never wrote its pid")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	port := freePort(t)
+	m := NewManager("user", root, "", "")
+	m.Port = port
+	starts := 0
+	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+		starts++
+		cmd := helperCmd(t, port, m.pidPath(), false)
+		if err := cmd.Start(); err != nil {
+			return nil, err
+		}
+		killCleanup(t, cmd)
+		return &Supervisor{cmd: cmd}, nil
+	}
+	if err := m.Ensure(context.Background(), tcpProbe(port)); err != nil {
+		t.Fatalf("legacy user pid must not block relaunch: %v", err)
+	}
+	if starts != 1 {
+		t.Fatalf("expected exactly one relaunch, got %d", starts)
+	}
+	if pid, ok := readCenterPID(m.pidPath()); !ok || pid != m.sup.PID() {
+		t.Fatalf("new user pid not read from pids: pid=%d ok=%v", pid, ok)
+	}
+	m.Close()
 }
 
 func TestEnsureDeadPIDRelaunchesAndConfirmsPort(t *testing.T) {
@@ -135,7 +204,7 @@ func TestEnsureDeadPIDRelaunchesAndConfirmsPort(t *testing.T) {
 	starts := 0
 	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
 		starts++
-		cmd := helperCmd(t, port, filepath.Join(root, "model-center-user.pid"), false)
+		cmd := helperCmd(t, port, centerPIDPath(root, "user"), false)
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -158,7 +227,7 @@ func TestEnsureAliveHealthyNeverRestarts(t *testing.T) {
 	helperImage(t)
 	root := t.TempDir()
 	port := freePort(t)
-	cmd := helperCmd(t, port, filepath.Join(root, "model-center-user.pid"), false)
+	cmd := helperCmd(t, port, centerPIDPath(root, "user"), false)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +260,7 @@ func TestEnsurePortSquatterReportsConflictWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	killCleanup(t, squatter)
-	idle := helperCmd(t, 0, filepath.Join(root, "model-center-user.pid"), false)
+	idle := helperCmd(t, 0, centerPIDPath(root, "user"), false)
 	if err := idle.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +334,10 @@ func TestEnsureEnvOverrideRetriesWithoutRestart(t *testing.T) {
 
 func TestReadCenterPIDRejectsGarbage(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "model-center-user.pid")
+	path := centerPIDPath(root, "user")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, raw := range []string{"", "abc", "-5", "0"} {
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)

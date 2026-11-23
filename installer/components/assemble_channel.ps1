@@ -375,12 +375,28 @@ try {
     if ($resourceFusionPlaced -ne $resourceFusionDeclared) {
       throw "Template fusion placed $resourceFusionPlaced PNG(s) but the resource center declared $resourceFusionDeclared."
     }
-    # The install-time manifest writer is a part artifact outside the five
-    # groups, so place it explicitly; setup.iss runs it from {app}\assets.
+    foreach ($legacyPath in @('assets\template_fusion_assets', 'assets\template_fusion_metadata')) {
+      $legacyTarget = Join-Path $ReleaseDir $legacyPath
+      if (Test-Path -LiteralPath $legacyTarget) {
+        throw "Assembled release contains the legacy flat template directory: $legacyTarget"
+      }
+    }
+    foreach ($toolName in @('ffmpeg.exe', 'ffprobe.exe')) {
+      $legacyTool = Join-Path $ReleaseDir ('assets\runtime_bins\' + $toolName)
+      if (Test-Path -LiteralPath $legacyTool) {
+        throw "Assembled release contains the legacy flat media tool: $legacyTool"
+      }
+    }
+    # The install-time writer and migration are part artifacts outside the five
+    # groups, so place them explicitly; setup.iss runs the writer from {app}\assets.
     $writerRel = 'assets\write_install_manifests.ps1'
     Copy-VerifiedFile -Source (Join-Path $resource.Root $writerRel) -Target (Join-Path $ReleaseDir $writerRel) `
       -ExpectedSha256 ([string]$resource.Manifest.extra.install_writer_sha256) -Copied ([ref]$copied) -Skipped ([ref]$skipped)
     Write-Output '  [resource_center:install_writer] placed write_install_manifests.ps1 -> assets/'
+    $migrationRel = 'assets\migrate_assets_layout.ps1'
+    Copy-VerifiedFile -Source (Join-Path $resource.Root $migrationRel) -Target (Join-Path $ReleaseDir $migrationRel) `
+      -ExpectedSha256 ([string]$resource.Manifest.extra.layout_migration_sha256) -Copied ([ref]$copied) -Skipped ([ref]$skipped)
+    Write-Output '  [resource_center:layout_migration] placed migrate_assets_layout.ps1 -> assets/'
     $resourceResult = [pscustomobject]@{
       component = 'resource_center'; part = $ResourceCenterPart
       source_commit = $headCommit
@@ -427,6 +443,14 @@ try {
     if ($placed + $reused -ne [int]$modelWeights.Manifest.extra.total_file_count) {
       throw "Model weights placed $($placed + $reused) file(s) but extra.total_file_count declares $($modelWeights.Manifest.extra.total_file_count)."
     }
+    $modelsRoot = Join-Path $ReleaseDir 'assets\models'
+    if (-not (Test-Path -LiteralPath $modelsRoot -PathType Container)) {
+      throw "Assembled release is missing the model weights root: $modelsRoot"
+    }
+    $legacyModelsRoot = Join-Path $ReleaseDir 'models'
+    if (Test-Path -LiteralPath $legacyModelsRoot) {
+      throw "Assembled release contains the legacy root-level models directory: $legacyModelsRoot"
+    }
     $modelWeightsResult = [pscustomobject]@{
       component = 'model_weights'; part = $ModelWeightsPart; source_commit = $headCommit
       artifact_count = $declared
@@ -434,7 +458,7 @@ try {
       total_file_count = [int]$modelWeights.Manifest.extra.total_file_count
       total_bytes = [long]$modelWeights.Manifest.extra.total_bytes
     }
-    Write-Output "  [model_weights] placed $placed file(s), reused $reused -> models/ ($($modelWeightsResult.total_bytes) bytes)"
+    Write-Output "  [model_weights] placed $placed file(s), reused $reused -> assets/models/ ($($modelWeightsResult.total_bytes) bytes)"
   }
 
   # --- Dev server (receipted, never packaged) --------------------------------

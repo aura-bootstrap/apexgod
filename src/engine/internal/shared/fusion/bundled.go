@@ -7,8 +7,9 @@ import (
 
 var assetsRoot string
 
-// SetAssetsRoot points template lookup at the installed assets root, whose
-// mode1/mode2 directories replace exeDir/data/template_fusion.
+// SetAssetsRoot receives the fusion assets directory (Assets.FusionDir,
+// <assets_root>/templates/template_fusion_assets), not the overall assets root.
+// Its direct mode1/mode2 children replace exeDir/data/template_fusion.
 func SetAssetsRoot(root string) { assetsRoot = root }
 
 // BundledDirectory resolves only the two shipped template sets, relative to

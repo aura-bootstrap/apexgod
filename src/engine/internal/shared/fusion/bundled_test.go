@@ -6,6 +6,23 @@ import (
 	"testing"
 )
 
+func TestSetAssetsRootReceivesFusionAssetsDirectory(t *testing.T) {
+	old := assetsRoot
+	t.Cleanup(func() { assetsRoot = old })
+	exeDir := t.TempDir()
+	fusionDir := filepath.Join(t.TempDir(), "assets_root", "templates", "template_fusion_assets")
+	SetAssetsRoot(fusionDir)
+	for _, mode := range []string{"mode1", "mode2"} {
+		got, err := BundledDirectory(exeDir, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(fusionDir, mode); got != want {
+			t.Fatalf("BundledDirectory=%q want=%q", got, want)
+		}
+	}
+}
+
 func TestBundledModesStayWithinRelocatedPackage(t *testing.T) {
 	for _, root := range []string{filepath.Join(t.TempDir(), "original"), filepath.Join(t.TempDir(), "移动后的程序")} {
 		for _, mode := range []string{"mode1", "mode2"} {

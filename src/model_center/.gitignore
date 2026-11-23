@@ -1,0 +1,39 @@
+# 构建产物与运行时数据
+*.exe
+*.dll
+/build/
+/bin/
+/examples/
+output/
+warehouse/
+release/
+config.json
+app.lock
+*.log
+
+# 状态目录产物（开发态落在仓库根）
+/assets_manifest.json
+/model_center.pid
+/model-center/
+/model-center-integration/
+/logs/
+
+# 模型权重与运行环境不入库
+*.gguf
+*.ggml
+*.th
+*.pth
+*.pt
+*.safetensors
+models/*
+!models/.gitkeep
+external/timbre/seed-vc/
+__pycache__/
+*.pyc
+
+# 本地工具与缓存
+.qoder/
+.kiro/
+tmp/
+Thumbs.db
+Desktop.ini

@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 rem Build the unified client engine into build\engine-<timestamp>\engine.exe.
-rem Mirrors fengshen_model_center/scripts/build.bat.
+rem Mirrors src/model_center/scripts/build.bat.
 
 set "ROOT=%~dp0.."
 for %%I in ("%ROOT%") do set "ROOT=%%~fI"

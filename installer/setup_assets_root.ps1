@@ -1,14 +1,10 @@
-# Installs the repository assets/ tree to a machine-wide root and writes the
-# manifest into each installed client's user-dir config root (~/.fengshen/slicer/<channel>,
-# matching the engine's dataroot.ConfigRoot), or to the single -Manifest override for sandboxes.
-#
-# Usage: powershell -File installer\setup_assets_root.ps1 [-Root <path>] [-Manifest <path>]
-# Without -Root, the target is read from the existing user-dir assets manifest.
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [string]$Source = '',
   [string]$Root = '',
   [string]$Manifest = '',
+  [string]$CenterExe = '',
+  [ValidateSet('user', 'dev', 'admin')][string]$Channel = 'user',
   [switch]$NoClean
 )
 
@@ -20,15 +16,13 @@ $repo = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrEmpty($Source)) { $Source = Join-Path $repo 'assets' }
 $Source = [IO.Path]::GetFullPath($Source)
 if ([string]::IsNullOrWhiteSpace($Root)) {
-  $Root = Get-FengshenManifestRoot -Kind assets -Manifest $Manifest
+  $Root = Get-FengshenManifestRoot -Manifest $Manifest
   if ([string]::IsNullOrWhiteSpace($Root)) {
     throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -Root for the first install.'
   }
 }
 $Root = [IO.Path]::GetFullPath($Root)
 if ([string]::IsNullOrEmpty($Manifest)) {
-  # The asset index is config: write it to the user-dir config root ~/.fengshen/slicer/<channel>
-  # (matching the engine's dataroot.ConfigRoot), not beside the engine exe.
   $channelByClient = [ordered]@{
     'FengshenSlicerUser'     = 'user'
     'FengshenSlicerV3'       = 'user'
@@ -42,57 +36,73 @@ if ([string]::IsNullOrEmpty($Manifest)) {
     $client = Join-Path $env:LOCALAPPDATA "Programs\$dir"
     if (Test-Path -LiteralPath $client -PathType Container) {
       $configRoot = Join-Path $env:USERPROFILE ".fengshen\slicer\$($channelByClient[$dir])"
-      $manifests += Join-Path $configRoot 'assets_manifest.json'
+      $manifests += [pscustomobject]@{
+        Path = Join-Path $configRoot 'assets_manifest.json'
+        Channel = [string]$channelByClient[$dir]
+      }
     }
   }
   if ($manifests.Count -eq 0) {
     if (-not [string]::IsNullOrEmpty($env:FENGSHEN_DATA_DIR)) {
-      $manifests = @(Join-Path $env:FENGSHEN_DATA_DIR 'assets_manifest.json')
+      $manifests = @([pscustomobject]@{ Path = (Join-Path $env:FENGSHEN_DATA_DIR 'assets_manifest.json'); Channel = $Channel })
     } else {
-      $manifests = @(Join-Path $env:USERPROFILE '.fengshen\slicer\user\assets_manifest.json')
+      $manifests = @([pscustomobject]@{ Path = (Join-Path $env:USERPROFILE '.fengshen\slicer\user\assets_manifest.json'); Channel = 'user' })
     }
   }
 } else {
-  $manifests = @([IO.Path]::GetFullPath($Manifest))
+  $manifests = @([pscustomobject]@{ Path = [IO.Path]::GetFullPath($Manifest); Channel = $Channel })
 }
 
-$categories = @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')
+# Logical IDs stay stable while physical paths may be nested. runtime_bins only
+# owns the ffmpeg child here; model-center and its components are never cleaned.
+$categories = @(
+  [pscustomobject]@{ id = 'voices'; relative = 'voices' },
+  [pscustomobject]@{ id = 'fonts'; relative = 'fonts' },
+  [pscustomobject]@{ id = 'template_fusion_metadata'; relative = 'templates\template_fusion_metadata' },
+  [pscustomobject]@{ id = 'template_fusion_assets'; relative = 'templates\template_fusion_assets' },
+  [pscustomobject]@{ id = 'runtime_bins'; relative = 'runtime_bins\ffmpeg' }
+)
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 
-$entries = @()
 foreach ($category in $categories) {
-  $sourceDir = Join-Path $Source $category
+  $sourceDir = Join-Path $Source $category.relative
   if (-not (Test-Path -LiteralPath $sourceDir -PathType Container)) {
     throw "Missing assets category: $sourceDir"
   }
-  $targetDir = Join-Path $Root $category
+  $targetDir = Join-Path $Root $category.relative
   if (-not $NoClean -and (Test-Path -LiteralPath $targetDir)) {
     Remove-Item -LiteralPath $targetDir -Recurse -Force
   }
   New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
   Copy-Item -Path (Join-Path $sourceDir '*') -Destination $targetDir -Recurse -Force
-  foreach ($file in Get-ChildItem -LiteralPath $targetDir -Recurse -File -Force | Sort-Object FullName) {
-    if ($file.Name.StartsWith('.')) { continue }
-    $entries += [ordered]@{
-      asset_id = $category
-      role     = 'asset'
-      path     = $file.FullName
-      bytes    = $file.Length
-    }
-  }
-  Write-Output ("{0}: {1} file(s)" -f $category, @($entries | Where-Object { $_.asset_id -eq $category }).Count)
+  $count = @(Get-ChildItem -LiteralPath $targetDir -Recurse -File -Force | Where-Object { -not $_.Name.StartsWith('.') }).Count
+  Write-Output ("{0}: {1} file(s)" -f $category.id, $count)
 }
 
-$document = [ordered]@{
-  schema       = 1
-  generated_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-  root         = $Root
-  entries      = @($entries)
+if ([string]::IsNullOrWhiteSpace($CenterExe)) {
+  $CenterExe = Join-Path $Root 'runtime_bins\model-center\fengshen-model-center.exe'
 }
-$json = ConvertTo-Json -InputObject $document -Depth 5
-foreach ($m in $manifests) {
-  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $m) | Out-Null
-  [IO.File]::WriteAllText($m, $json, (New-Object System.Text.UTF8Encoding($false)))
-  Write-Output "MANIFEST $m entries=$($entries.Count) root=$Root"
+$CenterExe = [IO.Path]::GetFullPath($CenterExe)
+if (-not (Test-Path -LiteralPath $CenterExe -PathType Leaf)) {
+  throw "Model center executable is required to generate the unified manifest: $CenterExe"
+}
+
+$previousOverride = $env:FENGSHEN_ASSETS_MANIFEST
+try {
+  foreach ($item in $manifests) {
+    $manifestPath = [IO.Path]::GetFullPath([string]$item.Path)
+    $stateDir = Split-Path -Parent $manifestPath
+    New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+    $env:FENGSHEN_ASSETS_MANIFEST = $manifestPath
+    & $CenterExe --write-assets-manifest $Root --state-dir $stateDir --channel $item.Channel
+    if ($LASTEXITCODE -ne 0) { throw "Unified assets manifest generation failed with exit code $LASTEXITCODE" }
+    $document = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([int]$document.schema -ne 1 -or [string]$document.root -cne $Root) {
+      throw "Generated assets manifest identity mismatch: $manifestPath"
+    }
+    Write-Output "MANIFEST $manifestPath entries=$(@($document.entries).Count) root=$Root"
+  }
+} finally {
+  $env:FENGSHEN_ASSETS_MANIFEST = $previousOverride
 }
 Write-Output 'ASSETS_INSTALL_OK'

@@ -35,10 +35,11 @@ const _commit = '0123456789abcdef0123456789abcdef01234567';
 /// 按 build_model_center.ps1 的真实布局生成最小 part 夹具(同步哈希)。
 String writePartFixture(
   String output,
-  String centerRepo, {
+  String centerSource, {
   String channel = 'user',
   String? builtAtUtc,
   String startupTest = 'passed',
+  String? centerCommit,
 }) {
   final payload = '$output\\model-center\\assets\\runtime_bins\\model-center';
   Directory(payload).createSync(recursive: true);
@@ -68,11 +69,14 @@ String writePartFixture(
     'built_at_utc': builtAtUtc ?? DateTime.now().toUtc().toIso8601String(),
     'part_dir': 'model-center',
     'artifacts': artifacts,
-    'extra': {'center_repo': centerRepo, 'center_commit': _commit},
+    'extra': {
+      'center_repo': 'src/model_center',
+      'center_commit': centerCommit ?? _commit,
+    },
   }));
   File('$output\\official-build.log')
       .writeAsStringSync('official build transcript\n');
-  final officialOut = '$centerRepo\\build\\slicer-$channel-1234abcd';
+  final officialOut = '$centerSource\\build\\slicer-$channel-1234abcd';
   Directory(officialOut).createSync(recursive: true);
   File('$officialOut\\build-results.json').writeAsStringSync(jsonEncode([
     {'component_id': 'model-center', 'build': 'built', 'startup_test': startupTest},
@@ -96,9 +100,13 @@ void main() {
       expect(script.contains('[string]\$Channel'), isTrue);
       expect(script.contains("ValidateSet('user', 'dev')"), isTrue);
       expect(script.contains('[string]\$Output'), isTrue);
-      expect(script.contains('[string]\$CenterRepo'), isTrue);
-      expect(script.contains('[string]\$CenterCommit'), isTrue);
+      expect(script.contains('[string]\$CenterRepo'), isFalse);
+      expect(script.contains('[string]\$CenterCommit'), isFalse);
       expect(script.contains('[string]\$NativeComponentsRoot'), isTrue);
+      expect(script.contains("Join-Path \$repo 'src\\model_center'"), isTrue);
+      expect(script.contains('Get-ComponentSourceCommit -Root \$repo'), isTrue);
+      expect(script.contains("center_repo = 'src/model_center'"), isTrue);
+      expect(script.contains('center_commit = \$sourceCommit'), isTrue);
       expect(script.contains('BUILD_MODEL_CENTER_OK'), isTrue);
       expect(script.contains("Join-Path \$outputRoot 'model-center'"), isTrue);
       expect(script.contains("'assets\\runtime_bins\\model-center'"), isTrue);
@@ -120,7 +128,7 @@ void main() {
     late FakeProcessRunner runner;
     late FakeIdentity identity;
     late AppState app;
-    late String centerRepo;
+    late String centerSource;
 
     setUp(() async {
       tmp = Directory.systemTemp.createTempSync('bm_mc_');
@@ -132,12 +140,11 @@ void main() {
           dataRoot: tmp.path, runner: runner, identity: identity);
       await app.init();
       registerModelCenterAdapters(app);
-      centerRepo = '${tmp.path}\\center';
-      Directory(centerRepo).createSync(recursive: true);
+      final repoRoot = '${tmp.path}\\repo';
+      centerSource = '$repoRoot\\src\\model_center';
+      Directory(centerSource).createSync(recursive: true);
       app.settings = AppSettings(
-        repoRoot: '${tmp.path}\\repo',
-        centerRepo: centerRepo,
-        centerCommit: _commit,
+        repoRoot: repoRoot,
         nativeComponentsRoot: '${tmp.path}\\native',
       );
     });
@@ -166,8 +173,8 @@ void main() {
       runner.onStart = (cmd, h) {
         final output = argAfter(cmd, '-Output');
         if (fixture) {
-          final officialOut = writePartFixture(output, centerRepo);
-          h.emit('Running official center build: $centerRepo\\external\\model-center\\build.ps1 -> $officialOut');
+          final officialOut = writePartFixture(output, centerSource);
+          h.emit('Running official center build: $centerSource\\external\\model-center\\build.ps1 -> $officialOut');
         }
         if (sentinel) h.emit('BUILD_MODEL_CENTER_OK');
         h.exitWith(0);
@@ -192,27 +199,43 @@ void main() {
       expect(cmd.arguments[4],
           '${app.settings.repoRoot}\\installer\\components\\build_model_center.ps1');
       expect(argAfter(cmd, '-Channel'), 'user');
-      expect(argAfter(cmd, '-CenterRepo'), centerRepo);
-      expect(argAfter(cmd, '-CenterCommit'), _commit);
+      expect(cmd.arguments, isNot(contains('-CenterRepo')));
+      expect(cmd.arguments, isNot(contains('-CenterCommit')));
       expect(argAfter(cmd, '-NativeComponentsRoot'),
           app.settings.nativeComponentsRoot);
       expect(argAfter(cmd, '-Output'),
           modelCenterTaskOutput(app.dataRoot, record.id));
       expect(cmd.workingDirectory, app.settings.repoRoot);
+      final log = File(record.logPath).readAsStringSync();
+      expect(log, contains('主仓 HEAD / center_commit: $_commit'));
     });
 
-    test('dev 渠道适配器传入 -Channel dev', () async {
+    test('dev 渠道适配器传入 -Channel dev,缺日志行时回扫仓内官方输出', () async {
       runner.onStart = (cmd, h) {
         final output = argAfter(cmd, '-Output');
-        final officialOut =
-            writePartFixture(output, centerRepo, channel: 'dev');
-        h.emit('Running official center build: x -> $officialOut');
+        writePartFixture(output, centerSource, channel: 'dev');
         h.emit('BUILD_MODEL_CENTER_OK');
         h.exitWith(0);
       };
       final record = await runBuild('dev');
       expect(record.status, TaskStatus.succeeded, reason: record.error);
       expect(argAfter(runner.commands.single, '-Channel'), 'dev');
+    });
+
+    test('官方日志指向仓外时忽略并回扫主仓 build', () async {
+      runner.onStart = (cmd, h) {
+        final output = argAfter(cmd, '-Output');
+        writePartFixture(output, centerSource);
+        h.emit('Running official center build: x -> ${tmp.path}\\external-out');
+        h.emit('BUILD_MODEL_CENTER_OK');
+        h.exitWith(0);
+      };
+      final record = await runBuild('user');
+      expect(record.status, TaskStatus.succeeded, reason: record.error);
+      expect(
+        record.artifacts.singleWhere((a) => a.kind == 'official-results').path,
+        startsWith(modelCenterOfficialBuildRoot(app.settings.repoRoot)),
+      );
     });
 
     test('退出码 0 但缺哨兵 → 失败', () async {
@@ -224,7 +247,7 @@ void main() {
 
     test('有哨兵但缺清单/官方结果/官方日志 → 失败', () async {
       runner.onStart = (cmd, h) {
-        h.emit('Running official center build: x -> $centerRepo\\build\\slicer-user-none');
+        h.emit('Running official center build: x -> $centerSource\\build\\slicer-user-none');
         h.emit('BUILD_MODEL_CENTER_OK');
         h.exitWith(0);
       };
@@ -255,7 +278,7 @@ void main() {
     test('篡改产物哈希 → 失败(哈希不符)', () async {
       runner.onStart = (cmd, h) {
         final output = argAfter(cmd, '-Output');
-        final officialOut = writePartFixture(output, centerRepo);
+        final officialOut = writePartFixture(output, centerSource);
         File('$output\\model-center\\assets\\runtime_bins\\model-center\\fengshen-model-center.exe')
             .writeAsStringSync('tampered', mode: FileMode.append);
         h.emit('Running official center build: x -> $officialOut');
@@ -271,7 +294,7 @@ void main() {
       runner.onStart = (cmd, h) {
         final output = argAfter(cmd, '-Output');
         final officialOut =
-            writePartFixture(output, centerRepo, startupTest: 'failed');
+            writePartFixture(output, centerSource, startupTest: 'failed');
         h.emit('Running official center build: x -> $officialOut');
         h.emit('BUILD_MODEL_CENTER_OK');
         h.exitWith(0);
@@ -281,22 +304,42 @@ void main() {
       expect(record.error, contains('官方结果不一致'));
     });
 
-    test('设置缺失 → 失败且不启动进程', () async {
-      app.settings = app.settings.copyWith(centerRepo: '');
+    test('center_commit 与主仓 HEAD 不符 → 失败', () async {
+      runner.onStart = (cmd, h) {
+        final output = argAfter(cmd, '-Output');
+        final officialOut = writePartFixture(output, centerSource,
+            centerCommit: 'f' * 40);
+        h.emit('Running official center build: x -> $officialOut');
+        h.emit('BUILD_MODEL_CENTER_OK');
+        h.exitWith(0);
+      };
       final record = await runBuild('user');
       expect(record.status, TaskStatus.failed);
-      expect(record.error, contains('CenterRepo'));
-      expect(runner.commands, isEmpty);
+      expect(record.error, contains('必须等于主仓 HEAD'));
+    });
+
+    test('旧独立仓库与 commit 设置被忽略且不影响构建', () async {
+      app.settings = AppSettings.fromJson({
+        ...app.settings.toJson(),
+        'centerRepo': '',
+        'centerCommit': 'not-a-commit',
+      });
+      fakeBuildSuccess();
+      final record = await runBuild('user');
+      expect(record.status, TaskStatus.succeeded, reason: record.error);
+      expect(app.settings.extras, isNot(contains('centerRepo')));
+      expect(app.settings.extras, isNot(contains('centerCommit')));
+      expect(runner.commands, hasLength(1));
     });
   });
 
   group('part 校验与列表', () {
     late Directory tmp;
-    late String centerRepo;
+    late String centerSource;
 
     setUp(() {
       tmp = Directory.systemTemp.createTempSync('bm_mc_parts_');
-      centerRepo = '${tmp.path}\\center';
+      centerSource = '${tmp.path}\\center';
     });
 
     tearDown(() {
@@ -306,14 +349,14 @@ void main() {
     });
 
     test('listModelCenterParts 过滤损坏/异渠道并按时间新→旧', () async {
-      writePartFixture('${tmp.path}\\tasks\\t-old\\model-center', centerRepo,
+      writePartFixture('${tmp.path}\\tasks\\t-old\\model-center', centerSource,
           builtAtUtc: '2026-01-01T00:00:00.000Z');
-      writePartFixture('${tmp.path}\\tasks\\t-new\\model-center', centerRepo,
+      writePartFixture('${tmp.path}\\tasks\\t-new\\model-center', centerSource,
           builtAtUtc: '2026-02-01T00:00:00.000Z');
-      writePartFixture('${tmp.path}\\tasks\\t-dev\\model-center', centerRepo,
+      writePartFixture('${tmp.path}\\tasks\\t-dev\\model-center', centerSource,
           channel: 'dev');
       final bad = '${tmp.path}\\tasks\\t-bad\\model-center';
-      writePartFixture(bad, centerRepo);
+      writePartFixture(bad, centerSource);
       File('$bad\\model-center\\assets\\runtime_bins\\model-center\\fengshen-shim.exe')
           .writeAsStringSync('tampered', mode: FileMode.append);
 
@@ -325,12 +368,12 @@ void main() {
 
     test('validateModelCenterPart 拒绝异渠道与缺失 exe', () async {
       final devPart = '${tmp.path}\\p-dev';
-      writePartFixture(devPart, centerRepo, channel: 'dev');
+      writePartFixture(devPart, centerSource, channel: 'dev');
       await expectLater(validateModelCenterPart(devPart, 'user'),
           throwsA(isA<StateError>()));
 
       final noExe = '${tmp.path}\\p-noexe';
-      writePartFixture(noExe, centerRepo);
+      writePartFixture(noExe, centerSource);
       File('$noExe\\model-center\\assets\\runtime_bins\\model-center\\fengshen-model-center.exe')
           .deleteSync();
       await expectLater(validateModelCenterPart(noExe, 'user'),

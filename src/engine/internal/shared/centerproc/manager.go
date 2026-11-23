@@ -68,6 +68,9 @@ func (m *Manager) Close() {
 }
 
 func (m *Manager) pidPath() string {
+	if m.ch == "user" {
+		return filepath.Join(m.configRoot, "pids", "model-center.pid")
+	}
 	return filepath.Join(m.configRoot, "model-center-"+m.ch+".pid")
 }
 

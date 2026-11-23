@@ -379,11 +379,34 @@ function New-AssemblyFixture {
       }
     }
 
+    $metadataRoot = Join-Path $resourceRoot 'assets/templates/template_fusion_metadata'
+    $metadataRecords = @()
+    foreach ($name in @('README.md', 'manifest.json')) {
+      $path = Join-Path $metadataRoot $name
+      Write-TestFile -Path $path -Text "synthetic-fusion-metadata-$name"
+      $metadataRecords += [pscustomobject]@{
+        path = $name; sha256 = (Get-ComponentSha256 -Path $path); bytes = (Get-Item -LiteralPath $path).Length
+      }
+    }
+
+    $ffmpegRoot = Join-Path $resourceRoot 'assets/runtime_bins/ffmpeg'
+    $ffmpegRecords = @()
+    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
+      $path = Join-Path $ffmpegRoot $name
+      Write-TestFile -Path $path -Text "synthetic-$name"
+      $ffmpegRecords += [pscustomobject]@{
+        path = $name; sha256 = (Get-ComponentSha256 -Path $path); bytes = (Get-Item -LiteralPath $path).Length
+      }
+    }
+
     # The install-time manifest writer is a part artifact outside the groups;
     # assembly places it explicitly from extra.install_writer_sha256.
     $writerPath = Join-Path $resourceRoot 'assets/write_install_manifests.ps1'
     Write-TestFile -Path $writerPath -Text '# synthetic install manifest writer'
     $writerSha = Get-ComponentSha256 -Path $writerPath
+    $migrationPath = Join-Path $resourceRoot 'assets/migrate_assets_layout.ps1'
+    Write-TestFile -Path $migrationPath -Text '# synthetic asset layout migration'
+    $migrationSha = Get-ComponentSha256 -Path $migrationPath
 
     $fusionRoot = Join-Path $root 'fusion-assets/mode1'
     for ($index = 1; $index -le 2; $index++) {
@@ -402,10 +425,10 @@ function New-AssemblyFixture {
         files = @($voiceRecords); entries = @(); sampled = @()
       },
       [pscustomobject]@{
-        id = 'template_fusion_assets'; dest = 'assets/template_fusion_assets'; verification = 'filecount'; status = 'referenced'; fusion = $true
+        id = 'template_fusion_assets'; dest = 'assets/templates/template_fusion_assets'; verification = 'filecount'; status = 'referenced'; fusion = $true
         source_root = (Split-Path -Parent $fusionRoot); file_count = 2; bytes = 0
         files = @(); entries = @([pscustomobject]@{
-          rel = 'mode1'; source_root = $fusionRoot; dest_rel = 'assets/template_fusion_assets/mode1'; file_count = 2; missing = $false
+          rel = 'mode1'; source_root = $fusionRoot; dest_rel = 'assets/templates/template_fusion_assets/mode1'; file_count = 2; missing = $false
         }); sampled = @()
       },
       [pscustomobject]@{
@@ -416,15 +439,31 @@ function New-AssemblyFixture {
         }); sampled = @([pscustomobject]@{
           path = 'bundle/index.json'; sha256 = (Get-ComponentSha256 -Path (Join-Path $extraRoot 'index.json'))
         })
+      },
+      [pscustomobject]@{
+        id = 'template_fusion_metadata'; dest = 'assets/templates/template_fusion_metadata'; verification = 'sha256'; status = 'staged'
+        source_root = $metadataRoot; file_count = 2; bytes = 0
+        files = @($metadataRecords); entries = @(); sampled = @()
+      },
+      [pscustomobject]@{
+        id = 'runtime_bins'; dest = 'assets/runtime_bins/ffmpeg'; verification = 'sha256'; status = 'staged'
+        source_root = $ffmpegRoot; file_count = 2; bytes = 0
+        files = @($ffmpegRecords); entries = @(); sampled = @()
       }
     )
     Write-ComponentManifest -Output $resourcePart -Manifest (New-ComponentManifest -Component 'resource_center' -Channel $Channel `
       -SourceCommit $SourceCommit -PartRoot $resourcePart -PartDir 'resource-center' `
-      -ArtifactPaths @('resource-center/assets/voices/manifest.json', 'resource-center/assets/voices/a.wav', 'resource-center/assets/write_install_manifests.ps1') `
+      -ArtifactPaths @(
+        'resource-center/assets/voices/manifest.json', 'resource-center/assets/voices/a.wav',
+        'resource-center/assets/templates/template_fusion_metadata/README.md', 'resource-center/assets/templates/template_fusion_metadata/manifest.json',
+        'resource-center/assets/runtime_bins/ffmpeg/ffmpeg.exe', 'resource-center/assets/runtime_bins/ffmpeg/ffprobe.exe',
+        'resource-center/assets/write_install_manifests.ps1', 'resource-center/assets/migrate_assets_layout.ps1'
+      ) `
       -Extra ([pscustomobject]@{
         assets_root = (Join-Path $script:RepoRoot 'assets')
-        staged_file_count = 3
+        staged_file_count = 8
         install_writer_sha256 = $writerSha
+        layout_migration_sha256 = $migrationSha
         groups = @($groups)
       })) | Out-Null
   }
@@ -442,7 +481,7 @@ function New-AssemblyFixture {
       -Version $Version -SourceCommit $SourceCommit -PartRoot $modelCenterPart -PartDir 'model-center' `
       -ArtifactPaths @('model-center/assets/runtime_bins/model-center/fengshen-model-center.exe', 'model-center/assets/runtime_bins/model-center/delivery.json') `
       -Extra ([pscustomobject]@{
-        center_repo = 'synthetic-center-repo'
+        center_repo = 'src/model_center'
         center_commit = $SourceCommit
         center_version = $Version
         center_exe_sha256 = (Get-ComponentSha256 -Path $centerExe)
@@ -458,7 +497,7 @@ function New-AssemblyFixture {
   $modelWeightsPart = ''
   if ($owned -ccontains 'model_weights') {
     $modelWeightsPart = Join-Path $root 'model-weights-part'
-    $weightsRoot = Join-Path $modelWeightsPart 'model-weights/models'
+    $weightsRoot = Join-Path $modelWeightsPart 'model-weights/assets/models'
     $weightPaths = @('local-text/model.gguf', 'whisper-asr/model.bin')
     $weightBytes = [long]0
     foreach ($relative in $weightPaths) {
@@ -468,7 +507,7 @@ function New-AssemblyFixture {
     }
     Write-ComponentManifest -Output $modelWeightsPart -Manifest (New-ComponentManifest -Component 'model_weights' -Channel $Channel `
       -SourceCommit $SourceCommit -PartRoot $modelWeightsPart -PartDir 'model-weights' `
-      -ArtifactPaths @($weightPaths | ForEach-Object { 'model-weights/models/' + $_ }) `
+      -ArtifactPaths @($weightPaths | ForEach-Object { 'model-weights/assets/models/' + $_ }) `
       -Extra ([pscustomobject]@{
         weights_root = 'synthetic-weights-root'
         excluded_root_files = @('manifest.json', 'manifest.json.bak')
@@ -1273,7 +1312,7 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
       Mandatory = 'Channel,Output'
     }
     'build_model_center.ps1' = @{
-      Names = 'Channel,Output,Version,CenterRepo,CenterCommit,NativeComponentsRoot'
+      Names = 'Channel,Output,Version,NativeComponentsRoot'
       Mandatory = 'Channel,Output'
     }
     'build_model_weights.ps1' = @{
@@ -1317,21 +1356,45 @@ Invoke-Test 'component scripts keep the parameter contract the orchestrator bind
   Assert-Equal 'ui,engine,resource_center,dev_server,model_center,model_weights' ((Get-ScriptValidateSet -Path $script:MakeAllScript -ParameterName 'SkipComponents') -join ',') 'SkipComponents ValidateSet.'
 }
 
-Invoke-Test 'model weights staging excludes Inno Setup temporary files' {
+Invoke-Test 'model center builds only the in-repository source and records the main HEAD' {
+  $text = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_center.ps1'))
+  Assert-True ($text.Contains("`$centerSource = Join-Path `$repo 'src\model_center'")) 'Model center source is not fixed to src/model_center.'
+  Assert-True ($text.Contains("Join-Path `$centerSource 'external\model-center\build.ps1'")) 'Official build script is not resolved from the in-repository center.'
+  Assert-True ($text.Contains("Join-Path `$centerSource ('build\slicer-'")) 'Official build output is not resolved below the in-repository center build directory.'
+  Assert-True ($text.Contains("center_repo = 'src/model_center'")) 'Component evidence must use the stable in-repository source identifier.'
+  Assert-True ($text.Contains('center_commit = $sourceCommit')) 'Component evidence must record the main repository HEAD.'
+  foreach ($forbidden in @('CenterRepo', 'CenterCommit', 'W:\github.com\aura-bootstrap\fengshen_model_center')) {
+    Assert-True (-not $text.Contains($forbidden)) "Model center build still depends on $forbidden."
+  }
+}
+
+Invoke-Test 'model weights default to the unified assets root and exclude Inno Setup temporary files' {
   $fixture = New-FixtureRoot
-  $weightsRoot = Join-Path $fixture 'weights'
+  $assetsRoot = Join-Path $fixture 'assets-root'
+  $weightsRoot = Join-Path $assetsRoot 'models'
   $modelNames = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'seed-vc', 'seed-whisper', 'whisper-asr', 'whisper-vad')
   foreach ($modelName in $modelNames) {
     Write-TestFile -Path (Join-Path $weightsRoot "$modelName/model.bin") -Text "synthetic-$modelName"
   }
   Write-TestFile -Path (Join-Path $weightsRoot 'whisper-asr/is-AB12.tmp') -Text 'partial-installer-payload'
+  $manifestPath = Join-Path $fixture 'config/assets_manifest.json'
+  Write-TestFile -Path $manifestPath -Text ('{"schema":1,"root":' + ($assetsRoot | ConvertTo-Json) + ',"entries":[]}')
+  $savedAssetsManifest = $env:FENGSHEN_ASSETS_MANIFEST
   $output = Join-Path $fixture 'output'
-  & (Join-Path $script:ComponentsRoot 'build_model_weights.ps1') -Channel user -Output $output -WeightsRoot $weightsRoot -Version '3.13.9' | Out-Null
+  try {
+    $env:FENGSHEN_ASSETS_MANIFEST = $manifestPath
+    & (Join-Path $script:ComponentsRoot 'build_model_weights.ps1') -Channel user -Output $output -Version '3.13.9' | Out-Null
+  } finally {
+    $env:FENGSHEN_ASSETS_MANIFEST = $savedAssetsManifest
+  }
   $manifest = Get-Content -LiteralPath (Join-Path $output 'component-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  Assert-Equal ([IO.Path]::GetFullPath($weightsRoot)) ([string]$manifest.extra.weights_root) 'Default weights root must be assets root/models.'
   Assert-Equal 11 ([int]$manifest.extra.total_file_count) 'Only real model files are staged.'
   Assert-Equal 11 @($manifest.artifacts).Count 'Only real model files are manifested.'
+  Assert-Equal 11 @($manifest.artifacts | Where-Object { $_.path -like 'model-weights/assets/models/*' }).Count 'Every weight artifact must use the assets/models payload.'
   Assert-Equal 'whisper-asr/is-AB12.tmp' ([string]$manifest.extra.excluded_installer_temp_files[0]) 'The excluded installer temp file is audited.'
-  Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/models/whisper-asr/is-AB12.tmp'))) 'Installer temp file reached the staged model tree.'
+  Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/assets/models/whisper-asr/is-AB12.tmp'))) 'Installer temp file reached the staged model tree.'
+  Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/models'))) 'The legacy model-weights/models payload returned.'
 }
 
 Invoke-Test 'component output is kept outside the repository before any build work' {
@@ -1368,7 +1431,7 @@ Invoke-Test 'assembly reads only the extra keys the matching build script writes
   }
   Assert-Equal 'app_so_sha256,deployed_ui_name,file_version,fusion_png_count' ((Get-AssemblyExtraReads -Variable 'ui') -join ',') 'UI extra contract.'
   Assert-Equal 'engine_sha256,internal_flavor' ((Get-AssemblyExtraReads -Variable 'engine') -join ',') 'Engine extra contract.'
-  Assert-Equal 'groups,install_writer_sha256' ((Get-AssemblyExtraReads -Variable 'resource') -join ',') 'Resource-center extra contract.'
+  Assert-Equal 'groups,install_writer_sha256,layout_migration_sha256' ((Get-AssemblyExtraReads -Variable 'resource') -join ',') 'Resource-center extra contract.'
   Assert-Equal 'binaries,in_package' ((Get-AssemblyExtraReads -Variable 'devServer') -join ',') 'Dev-server extra contract.'
   Assert-Equal 'center_commit,center_exe_sha256,center_version,delivery_sha256,native_lock_sha256' ((Get-AssemblyExtraReads -Variable 'modelCenter') -join ',') 'Model-center extra contract.'
   Assert-Equal 'total_bytes,total_file_count,weights_root' ((Get-AssemblyExtraReads -Variable 'modelWeights') -join ',') 'Model-weights extra contract.'
@@ -1474,13 +1537,13 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
   $head = Get-ComponentSourceCommit -Root $script:RepoRoot
   $expected = [ordered]@{
     user = @{
-      Files = 16; Components = 5
+      Files = 21; Components = 5
       Owned = 'ui,engine,resource_center,model_center,model_weights'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
       Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'False'
     }
     dev = @{
-      Files = 16; Components = 6
+      Files = 21; Components = 6
       Owned = 'ui,engine,resource_center,model_center,model_weights,dev_server'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
       Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'True'
@@ -1506,13 +1569,21 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
 
     $always = @($want.Ui, 'flutter_windows.dll', 'data/app.so', 'engine.exe')
     if ($channel -cne 'admin') {
-      $always += @('assets/voices/manifest.json', 'assets/voices/a.wav', 'assets/template_fusion_assets/mode1/t1.png',
-        'assets/template_fusion_assets/mode1/t2.png', 'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin',
-        'assets/write_install_manifests.ps1',
+      $always += @('assets/voices/manifest.json', 'assets/voices/a.wav',
+        'assets/templates/template_fusion_assets/mode1/t1.png', 'assets/templates/template_fusion_assets/mode1/t2.png',
+        'assets/templates/template_fusion_metadata/README.md', 'assets/templates/template_fusion_metadata/manifest.json',
+        'assets/runtime_bins/ffmpeg/ffmpeg.exe', 'assets/runtime_bins/ffmpeg/ffprobe.exe',
+        'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin',
+        'assets/write_install_manifests.ps1', 'assets/migrate_assets_layout.ps1',
         'assets/runtime_bins/model-center/fengshen-model-center.exe', 'assets/runtime_bins/model-center/delivery.json',
-        'models/local-text/model.gguf', 'models/whisper-asr/model.bin')
+        'assets/models/local-text/model.gguf', 'assets/models/whisper-asr/model.bin')
     }
     Assert-Equal (@($always | Sort-Object) -join ',') ($files -join ',') "Release layout for $channel."
+    if ($channel -cne 'admin') {
+      foreach ($legacy in @('models', 'assets/template_fusion_assets', 'assets/template_fusion_metadata', 'assets/runtime_bins/ffmpeg.exe', 'assets/runtime_bins/ffprobe.exe')) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture.ReleaseDir $legacy))) "Legacy release path exists for ${channel}: $legacy"
+      }
+    }
     Assert-Equal $fixture.AppSoSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'data/app.so')) "Deployed app.so digest for $channel."
     Assert-Equal $fixture.EngineSha256 (Get-ComponentSha256 -Path (Join-Path $fixture.ReleaseDir 'engine.exe')) "Deployed engine digest for $channel."
 
@@ -1561,15 +1632,39 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
   }
 }
 
+Invoke-Test 'assembly rejects legacy model, template and media-tool paths' {
+  $head = Get-ComponentSourceCommit -Root $script:RepoRoot
+  $cases = @(
+    @{ Path = 'models/stale.bin'; Message = 'legacy root-level models' },
+    @{ Path = 'assets/template_fusion_assets/mode1/stale.png'; Message = 'legacy flat template' },
+    @{ Path = 'assets/template_fusion_metadata/stale.json'; Message = 'legacy flat template' },
+    @{ Path = 'assets/runtime_bins/ffmpeg.exe'; Message = 'legacy flat media tool' },
+    @{ Path = 'assets/runtime_bins/ffprobe.exe'; Message = 'legacy flat media tool' }
+  )
+  foreach ($case in $cases) {
+    $fixture = New-AssemblyFixture -Channel 'user' -SourceCommit $head
+    Write-TestFile -Path (Join-Path $fixture.UiPart ('ui/' + $case.Path)) -Text 'legacy-payload'
+    Assert-Throws { Invoke-AssemblyFixture -Fixture $fixture } $case.Message
+    Assert-True (-not (Test-Path -LiteralPath $fixture.AssemblyManifest)) 'A legacy-path rejection must not write a receipt.'
+  }
+}
+
 Invoke-Test 'resource center builds directly from the repository assets tree' {
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot 'resources'))) 'The pre-migration resources/ directory must be gone.'
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:RepoRoot 'src/resource_center'))) 'src/resource_center must not come back; assets/ is the resource manifest.'
 
   $assets = Join-Path $script:RepoRoot 'assets'
-  foreach ($name in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
+  foreach ($name in @('voices', 'fonts', 'templates/template_fusion_metadata', 'templates/template_fusion_assets', 'runtime_bins/ffmpeg')) {
     Assert-True (Test-Path -LiteralPath (Join-Path $assets $name) -PathType Container) "Missing assets/$name."
   }
-  # The external model center owns the timbre weights and the python runtime, so no
+  foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
+    Assert-True (Test-Path -LiteralPath (Join-Path $assets "runtime_bins/ffmpeg/$name") -PathType Leaf) "Missing assets/runtime_bins/ffmpeg/$name."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $assets "runtime_bins/$name"))) "Legacy flat media tool remains: assets/runtime_bins/$name."
+  }
+  foreach ($name in @('template_fusion_metadata', 'template_fusion_assets')) {
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $assets $name))) "Legacy flat template source remains: assets/$name."
+  }
+  # The in-repository model center owns the timbre weights and the python runtime, so no
   # channel may ship a sidecar tree again: that would silently add ~8.4GB to every
   # install. assets/ is pinned here as the packaged resource source.
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $assets 'sidecar'))) 'The sidecar payload must stay out of assets.'
@@ -1598,18 +1693,23 @@ Invoke-Test 'resource center builds directly from the repository assets tree' {
   Assert-Equal '' ($modelStale -join ',') 'Deleted python model runtime references remain in build-time files.'
 }
 
-Invoke-Test 'assets installer writes the shared root and user-profile manifest' {
+Invoke-Test 'assets installer writes the unified manifest through the center' {
   $script = Join-Path $PSScriptRoot 'setup_assets_root.ps1'
   Assert-True (Test-Path -LiteralPath $script -PathType Leaf) 'Missing installer/setup_assets_root.ps1.'
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
   Assert-True ($text.Contains('manifest_roots.ps1')) 'setup_assets_root.ps1 no longer resolves the existing user-profile manifest.'
+  Assert-True (-not $text.Contains('Get-FengshenManifestRoot -Kind')) 'setup_assets_root.ps1 still uses the retired manifest kind selector.'
+  Assert-True ($text.Contains('--write-assets-manifest')) 'setup_assets_root.ps1 must delegate unified manifest generation to the center.'
+  Assert-True (-not $text.Contains('--write-model-manifest')) 'setup_assets_root.ps1 still invokes the retired model manifest writer.'
+  Assert-True (-not $text.Contains('model_manifest.json')) 'setup_assets_root.ps1 still references the retired model manifest.'
   Assert-True (-not $text.Contains('W:\assets_root')) 'setup_assets_root.ps1 still hard-codes a machine-specific assets root.'
 }
 
-Invoke-Test 'manifest root resolver honors explicit, data-dir and channel priority' {
+Invoke-Test 'manifest root resolver only honors the unified assets manifest and its priority' {
   $helper = Join-Path $script:ComponentsRoot 'manifest_roots.ps1'
   . $helper
+  Assert-Throws { Get-FengshenManifestRoot -Kind 'model' } 'Kind'
   $temp = Join-Path ([IO.Path]::GetTempPath()) ('manifest-roots-' + [guid]::NewGuid().ToString('N'))
   $saved = @{}
   foreach ($name in @('USERPROFILE', 'FENGSHEN_DATA_DIR', 'FENGSHEN_ASSETS_MANIFEST')) {
@@ -1620,23 +1720,36 @@ Invoke-Test 'manifest root resolver honors explicit, data-dir and channel priori
     $channelDir = Join-Path $profileRoot '.fengshen\slicer\user'
     New-Item -ItemType Directory -Force -Path $channelDir | Out-Null
     $channelRoot = Join-Path $temp 'channel-root'
-    [IO.File]::WriteAllText((Join-Path $channelDir 'model_manifest.json'), ('{"schema":1,"root":' + ($channelRoot | ConvertTo-Json) + '}'))
+    $channelManifest = Join-Path $channelDir 'assets_manifest.json'
+    [IO.File]::WriteAllText($channelManifest, ('{"schema":1,"root":' + ($channelRoot | ConvertTo-Json) + ',"entries":[]}'))
+    [IO.File]::WriteAllText((Join-Path $channelDir 'model_manifest.json'), ('{"schema":1,"root":' + ((Join-Path $temp 'legacy-model-root') | ConvertTo-Json) + '}'))
     $env:USERPROFILE = $profileRoot
     $env:FENGSHEN_DATA_DIR = $null
     $env:FENGSHEN_ASSETS_MANIFEST = $null
-    Assert-Equal $channelRoot (Get-FengshenManifestRoot -Kind model) 'Channel manifest root resolution.'
+    Assert-Equal $channelRoot (Get-FengshenManifestRoot) 'Channel assets manifest root resolution.'
 
     $dataDir = Join-Path $temp 'isolated'
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     $dataRoot = Join-Path $temp 'data-root'
-    [IO.File]::WriteAllText((Join-Path $dataDir 'model_manifest.json'), ('{"schema":1,"root":' + ($dataRoot | ConvertTo-Json) + '}'))
+    [IO.File]::WriteAllText((Join-Path $dataDir 'assets_manifest.json'), ('{"schema":1,"root":' + ($dataRoot | ConvertTo-Json) + ',"entries":[]}'))
     $env:FENGSHEN_DATA_DIR = $dataDir
-    Assert-Equal $dataRoot (Get-FengshenManifestRoot -Kind model) 'FENGSHEN_DATA_DIR manifest root resolution.'
+    Assert-Equal $dataRoot (Get-FengshenManifestRoot) 'FENGSHEN_DATA_DIR assets manifest root resolution.'
+
+    $environmentManifest = Join-Path $temp 'environment.json'
+    $environmentRoot = Join-Path $temp 'environment-root'
+    [IO.File]::WriteAllText($environmentManifest, ('{"schema":1,"root":' + ($environmentRoot | ConvertTo-Json) + ',"entries":[]}'))
+    $env:FENGSHEN_ASSETS_MANIFEST = $environmentManifest
+    Assert-Equal $environmentRoot (Get-FengshenManifestRoot) 'FENGSHEN_ASSETS_MANIFEST must override FENGSHEN_DATA_DIR.'
 
     $explicit = Join-Path $temp 'explicit.json'
     $explicitRoot = Join-Path $temp 'explicit-root'
-    [IO.File]::WriteAllText($explicit, ('{"schema":1,"root":' + ($explicitRoot | ConvertTo-Json) + '}'))
-    Assert-Equal $explicitRoot (Get-FengshenManifestRoot -Kind model -Manifest $explicit) 'Explicit manifest root resolution.'
+    [IO.File]::WriteAllText($explicit, ('{"schema":1,"root":' + ($explicitRoot | ConvertTo-Json) + ',"entries":[]}'))
+    Assert-Equal $explicitRoot (Get-FengshenManifestRoot -Manifest $explicit) 'Explicit assets manifest root resolution.'
+
+    $env:FENGSHEN_DATA_DIR = $null
+    $env:FENGSHEN_ASSETS_MANIFEST = $null
+    Remove-Item -LiteralPath $channelManifest
+    Assert-Equal '' ([string](Get-FengshenManifestRoot)) 'A legacy model manifest must not provide a fallback root.'
   } finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
@@ -1671,34 +1784,53 @@ Invoke-Test 'model center native lock pins the three carried components per file
   Assert-True (-not $buildText.Contains('Join-Path (Join-Path $NativeComponentsRoot $id) $version')) 'Native component version directories returned.'
 }
 
-Invoke-Test 'install manifest writer ships with the resource part and writes both manifests' {
+Invoke-Test 'install writer and safe migration ship with the resource part and use the unified manifest' {
   $writerPath = Join-Path $PSScriptRoot 'write_install_manifests.ps1'
   Assert-True (Test-Path -LiteralPath $writerPath -PathType Leaf) 'Missing installer/write_install_manifests.ps1.'
   $bytes = [IO.File]::ReadAllBytes($writerPath)
   Assert-True ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) 'write_install_manifests.ps1 must carry a UTF-8 BOM.'
-  $text = [IO.File]::ReadAllText($writerPath)
-  foreach ($needle in @('--write-model-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'model_manifest.json', 'assets_manifest.json', 'WRITE_INSTALL_MANIFESTS_OK')) {
-    Assert-True ($text.Contains($needle)) "write_install_manifests.ps1 lost '$needle'."
+  $writerText = [IO.File]::ReadAllText($writerPath)
+  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'assets_manifest.json', 'WRITE_INSTALL_MANIFESTS_OK')) {
+    Assert-True ($writerText.Contains($needle)) "write_install_manifests.ps1 lost '$needle'."
+  }
+  foreach ($forbidden in @('--write-model-manifest', 'model_manifest.json')) {
+    Assert-True (-not $writerText.Contains($forbidden)) "write_install_manifests.ps1 still references '$forbidden'."
   }
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
-    Assert-True ($text.Contains("'$category'")) "write_install_manifests.ps1 no longer enumerates the '$category' category."
+    Assert-True ($writerText.Contains("'$category'")) "write_install_manifests.ps1 no longer validates the '$category' category."
   }
-  # The resource part must stage the writer and pin its digest for assembly.
+
+  $migrationPath = Join-Path $PSScriptRoot 'migrate_assets_layout.ps1'
+  Assert-True (Test-Path -LiteralPath $migrationPath -PathType Leaf) 'Missing installer/migrate_assets_layout.ps1.'
+  $migrationText = [IO.File]::ReadAllText($migrationPath)
+  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'assets_manifest.json', 'ASSETS_LAYOUT_MIGRATION_OK')) {
+    Assert-True ($migrationText.Contains($needle)) "migrate_assets_layout.ps1 lost '$needle'."
+  }
+  Assert-True ($migrationText.Contains('model_manifest.json')) 'The one-time migration must remain able to read the legacy model manifest.'
+  foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
+    Assert-True ($migrationText.Contains("'$category'")) "migrate_assets_layout.ps1 no longer validates the '$category' category."
+  }
+
+  # The resource part must stage both scripts and pin their digests for assembly.
   $resourceText = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_resource_center.ps1'))
-  Assert-True ($resourceText.Contains('write_install_manifests.ps1')) 'build_resource_center.ps1 no longer stages the install manifest writer.'
-  Assert-True ($resourceText.Contains('install_writer_sha256')) 'build_resource_center.ps1 no longer pins the writer digest.'
-  foreach ($dest in @('assets/voices', 'assets/fonts', 'assets/template_fusion_metadata', 'assets/template_fusion_assets', 'assets/runtime_bins')) {
+  foreach ($needle in @('write_install_manifests.ps1', 'install_writer_sha256', 'migrate_assets_layout.ps1', 'layout_migration_sha256')) {
+    Assert-True ($resourceText.Contains($needle)) "build_resource_center.ps1 no longer stages or pins '$needle'."
+  }
+  foreach ($dest in @('assets/voices', 'assets/fonts', 'assets/templates/template_fusion_metadata', 'assets/templates/template_fusion_assets', 'assets/runtime_bins/ffmpeg')) {
     Assert-True ($resourceText.Contains("'$dest'")) "build_resource_center.ps1 no longer stages into '$dest'."
+  }
+  foreach ($source in @('templates/template_fusion_metadata', 'templates/template_fusion_assets', 'runtime_bins/ffmpeg')) {
+    Assert-True ($resourceText.Contains("source = '$source'")) "build_resource_center.ps1 no longer reads from '$source'."
   }
 }
 
-Invoke-Test 'user and dev installers bundle weights and run the manifest writer at install time' {
+Invoke-Test 'user and dev installers bundle weights and run safe layout migration at install time' {
   foreach ($channel in @('user', 'dev')) {
     $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
     # The main payload excludes the weights tree; a bare config.json exclude
     # would otherwise kill the real HF snapshot config.json inside it.
-    Assert-True ($text.Contains('models,models\*')) "$channel setup.iss must exclude models from the main payload."
-    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\models\*"; DestDir: "{app}\models"')) "$channel setup.iss must source the weights tree separately."
+    Assert-True ($text.Contains('assets\models,assets\models\*')) "$channel setup.iss must exclude assets/models from the main payload."
+    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{app}\assets\models"')) "$channel setup.iss must source the assets/models weights tree separately."
     Assert-True ($text.Contains('Excludes: "manifest.json,manifest.json.bak"')) "$channel weights entry must only drop the dead root manifests."
     foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
@@ -1707,17 +1839,22 @@ Invoke-Test 'user and dev installers bundle weights and run the manifest writer 
       $component = "{app}\assets\runtime_bins\model-center\components\$id"
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$component`"")) "$channel setup.iss must remove the old component tree before upgrade: $id."
     }
-    Assert-True ($text.Contains('[Code]')) "$channel setup.iss lost the install-time writer hook."
-    Assert-True ($text.Contains('ssPostInstall')) "$channel writer must run at ssPostInstall, before the postinstall launch."
-    Assert-True ($text.Contains('write_install_manifests.ps1')) "$channel setup.iss no longer executes the manifest writer."
-    Assert-True ($text.Contains("-Channel $channel")) "$channel writer invocation lost its channel argument."
-    Assert-True ($text.Contains('ewWaitUntilTerminated')) "$channel writer must be waited on, not fired and forgotten."
-    Assert-True ($text.Contains('MsgBox')) "$channel writer failure must surface, not pass silently."
+    Assert-True ($text.Contains('[Code]')) "$channel setup.iss lost the install-time migration hook."
+    Assert-True ($text.Contains('ssPostInstall')) "$channel migration must run at ssPostInstall, before the postinstall launch."
+    Assert-True ($text.Contains('migrate_assets_layout.ps1')) "$channel setup.iss no longer executes the safe layout migration."
+    Assert-True ($text.Contains("-Channel $channel")) "$channel migration invocation lost its channel argument."
+    Assert-True ($text.Contains('ewWaitUntilTerminated')) "$channel migration must be waited on, not fired and forgotten."
+    Assert-True ($text.Contains('MsgBox')) "$channel migration failure must surface, not pass silently."
+    foreach ($legacy in @('{app}\models', '{app}\assets\template_fusion_assets', '{app}\assets\template_fusion_metadata', '{app}\assets\runtime_bins\ffmpeg.exe', '{app}\assets\runtime_bins\ffprobe.exe')) {
+      Assert-True (-not $text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss deletes $legacy before migration verification."
+      Assert-True (-not $text.Contains("Type: files; Name: `"$legacy`"")) "$channel setup.iss deletes $legacy before migration verification."
+    }
   }
   # admin stays out of the full-bundle scope: no weights, no writer hook.
   $admin = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/admin_client/setup.iss'))
-  Assert-True (-not $admin.Contains('{#MyReleaseDir}\models')) 'admin must not source a weights tree.'
+  Assert-True (-not $admin.Contains('{#MyReleaseDir}\assets\models')) 'admin must not source a weights tree.'
   Assert-True (-not $admin.Contains('write_install_manifests.ps1')) 'admin must not run the install manifest writer.'
+  Assert-True (-not $admin.Contains('migrate_assets_layout.ps1')) 'admin must not run the full-bundle layout migration.'
 }
 
 Invoke-Test 'font pre-seeding targets the assets category layout' {

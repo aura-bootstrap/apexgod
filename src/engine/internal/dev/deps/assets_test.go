@@ -28,7 +28,7 @@ func TestAssetsProbe(t *testing.T) {
 		t.Fatalf("回退目录缺失应 degraded: %+v", res)
 	}
 	root := t.TempDir()
-	subs := []string{"voices", "fonts", "template_fusion_metadata", "template_fusion_assets", "runtime_bins"}
+	subs := []string{"voices", "fonts", filepath.Join("templates", "template_fusion_metadata"), filepath.Join("templates", "template_fusion_assets"), "runtime_bins"}
 	for _, sub := range subs {
 		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
 			t.Fatal(err)
@@ -36,11 +36,13 @@ func TestAssetsProbe(t *testing.T) {
 	}
 	a := assetclient.Assets{
 		Root:              root,
+		ModelsDir:         filepath.Join(root, "models"),
 		VoicesDir:         filepath.Join(root, "voices"),
 		FontsDir:          filepath.Join(root, "fonts"),
-		FusionMetadataDir: filepath.Join(root, "template_fusion_metadata"),
-		FusionDir:         filepath.Join(root, "template_fusion_assets"),
+		FusionMetadataDir: filepath.Join(root, "templates", "template_fusion_metadata"),
+		FusionDir:         filepath.Join(root, "templates", "template_fusion_assets"),
 		RuntimeBinDir:     filepath.Join(root, "runtime_bins"),
+		FFmpegBinDir:      filepath.Join(root, "runtime_bins", "ffmpeg"),
 	}
 	if res := probe(a, nil); res.Status != deps.StatusPass {
 		t.Fatalf("五类齐备应 pass: %+v", res)

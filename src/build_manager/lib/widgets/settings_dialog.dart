@@ -23,8 +23,6 @@ class _SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<_SettingsDialog> {
   late final TextEditingController _repoRoot;
-  late final TextEditingController _centerRepo;
-  late final TextEditingController _centerCommit;
   late final TextEditingController _assetsSource;
   late final TextEditingController _assetsRoot;
   late final TextEditingController _nativeComponentsRoot;
@@ -44,8 +42,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     super.initState();
     final s = widget.app.settings;
     _repoRoot = TextEditingController(text: s.repoRoot);
-    _centerRepo = TextEditingController(text: s.centerRepo);
-    _centerCommit = TextEditingController(text: s.centerCommit);
     _assetsSource = TextEditingController(text: s.assetsSource);
     _assetsRoot = TextEditingController(text: s.assetsRoot);
     _nativeComponentsRoot = TextEditingController(text: s.nativeComponentsRoot);
@@ -62,8 +58,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void dispose() {
     for (final c in [
       _repoRoot,
-      _centerRepo,
-      _centerCommit,
       _assetsSource,
       _assetsRoot,
       _nativeComponentsRoot,
@@ -84,8 +78,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final s = widget.app.settings;
     return s.copyWith(
       repoRoot: _repoRoot.text.trim(),
-      centerRepo: _centerRepo.text.trim(),
-      centerCommit: _centerCommit.text.trim(),
       assetsSource: _assetsSource.text.trim(),
       assetsRoot: _assetsRoot.text.trim(),
       nativeComponentsRoot: _nativeComponentsRoot.text.trim(),
@@ -231,9 +223,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     ),
                   _groupTitle('路径'),
                   _field('仓库根目录', _repoRoot),
-                  _field('model-center 仓库', _centerRepo),
-                  _field('model-center Commit', _centerCommit,
-                      hint: '40 位 hex,可留空'),
                   _field('assets 源目录', _assetsSource),
                   _field('assets 安装根目录', _assetsRoot,
                       helper: '留空从 assets_manifest.json 读取'),

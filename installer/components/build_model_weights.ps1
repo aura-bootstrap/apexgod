@@ -6,8 +6,8 @@
 #
 # The root-level manifest.json / manifest.json.bak are deliberately excluded:
 # their new_path fields point at a deleted hub directory and would ship a dead
-# index. The installed model_manifest.json is generated at install time by
-# write_install_manifests.ps1 from the staged tree instead.
+# index. The installed assets_manifest.json is generated at install time by
+# write_install_manifests.ps1 from the unified assets tree instead.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
@@ -36,10 +36,11 @@ try {
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_weights')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
   if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
-    $WeightsRoot = Get-FengshenManifestRoot -Kind model
-    if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
-      throw 'No model_manifest.json found under ~/.fengshen/slicer; specify -WeightsRoot.'
+    $assetsRoot = Get-FengshenManifestRoot
+    if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
+      throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -WeightsRoot.'
     }
+    $WeightsRoot = Join-Path $assetsRoot 'models'
   }
   $WeightsRoot = [IO.Path]::GetFullPath($WeightsRoot)
   if (-not (Test-Path -LiteralPath $WeightsRoot -PathType Container)) { throw "Weights root does not exist: $WeightsRoot" }
@@ -57,7 +58,7 @@ try {
   }
 
   $partRoot = Join-Path $outputRoot 'model-weights'
-  $payload = Join-Path $partRoot 'models'
+  $payload = Join-Path $partRoot 'assets\models'
   New-Item -ItemType Directory -Path $payload -Force | Out-Null
 
   $artifactPaths = @()

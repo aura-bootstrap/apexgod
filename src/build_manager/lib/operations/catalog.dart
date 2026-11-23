@@ -216,7 +216,7 @@ final List<OperationSpec> kOperationCatalog = [
   for (final ch in kModelCenterChannels) ...[
     _modelCenterOp(ch, 'build', '构建 model-center', OperationKind.build,
         RiskLevel.localBuild,
-        extraChecks: ['go', 'centerRepo', 'nativeComponentsRoot'],
+        extraChecks: ['go', 'modelCenterSource', 'nativeComponentsRoot'],
         locks: ['model-center-source', 'model-center:$ch']),
     _modelCenterOp(ch, 'start', '启动 model-center', OperationKind.run,
         RiskLevel.localBuild),
