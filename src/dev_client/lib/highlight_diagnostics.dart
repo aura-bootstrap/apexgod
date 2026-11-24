@@ -36,6 +36,19 @@ HighlightDiagnostic diagnoseHighlightError(
     );
   }
 
+  if (raw.contains('highlight_output_shortfall')) {
+    if (RegExp(r'完成\s*0\s*/').hasMatch(raw)) {
+      return const HighlightDiagnostic(
+        HighlightDiagnosticCategory.configuration,
+        '素材已分析完，没有可导出的不重复高光；请查看分析汇总中的集级失败、无候选与重复过滤数量。',
+      );
+    }
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      '高光任务未全部完成：请查看版本失败与分析汇总；已成功生成的成片会保留。',
+    );
+  }
+
   if (raw.contains('center_whisper_window_unstable') ||
       raw.contains('流式转写窗口无法稳定') ||
       raw.contains('整段转写回退失败')) {

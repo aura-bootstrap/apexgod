@@ -240,6 +240,15 @@ void main() {
     expect(toast, '高光操作失败：请检查配置与本机引擎状态；敏感详情已隐藏。');
     expect(toast, isNot(contains('sk-live-do-not-show')));
 
+    f.state.handleEvent(EngineEvent('error', 'error', 42, 0,
+        'highlight_output_shortfall 完成 0/4 $secret', '12:00:00'));
+    expect(toast, contains('没有可导出的不重复高光'));
+    expect(toast, isNot(contains('sk-live-do-not-show')));
+    f.state.handleEvent(EngineEvent('error', 'error', 42, 0,
+        'highlight_output_shortfall 完成 1/2 $secret', '12:00:00'));
+    expect(toast, contains('已成功生成的成片会保留'));
+    expect(toast, isNot(contains('sk-live-do-not-show')));
+
     // 转写窗口不稳定:优先于音频/本地关键词。
     f.state.handleEvent(EngineEvent('error', 'error', 42, 0,
         'center_whisper_window_unstable ffmpeg audio $secret', '12:00:01'));
@@ -262,6 +271,25 @@ void main() {
     f.state.handleEvent(EngineEvent(
         'error', 'error', 42, 0, 'ollama api_key=$secret', '12:00:03'));
     expect(toast, '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。');
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+  });
+
+  test('高光部分完成只记录警告并结束运行，不弹错误', () async {
+    final f = _Fixture();
+    f.state.taskList = [_highlightTask(_localSnapshotJson)];
+    f.state.selectedTaskId = 42;
+    f.state.runningTaskId = 42;
+    f.state.running = true;
+    String? toast;
+    f.state.onErrorToast = (message) => toast = message;
+
+    f.state.handleEvent(EngineEvent('partial_done', 'warn', 42, 0,
+        '部分完成 220/1000，目标缺口 780 条', '12:00:00'));
+
+    expect(f.state.running, isFalse);
+    expect(toast, isNull);
+    expect(f.state.logs.last.text, '==== 部分完成 220/1000，目标缺口 780 条 ====');
+    expect(f.state.logs.last.kind, LogKind.warn);
     await Future<void>.delayed(const Duration(milliseconds: 1800));
   });
 }

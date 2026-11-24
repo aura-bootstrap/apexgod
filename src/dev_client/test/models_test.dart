@@ -42,6 +42,11 @@ void main() {
     expect(validateSixDomainConfig(missing), contains('配置缺少六域:spec'));
   });
 
+  test('部分完成状态有独立中文标签', () {
+    final task = TaskInfo.fromJson(const {'id': 1, 'status': 'partial'});
+    expect(task.statusLabel, '部分完成');
+  });
+
   test('EngineEvent 反序列化', () {
     final ev = EngineEvent.fromJson(
         {'type': 'task_progress', 'taskId': 3, 'pct': 0.62, 'msg': '', 'ts': '14:32:07'});

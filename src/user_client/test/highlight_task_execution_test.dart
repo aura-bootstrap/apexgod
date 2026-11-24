@@ -96,12 +96,16 @@ TaskInfo _highlightTask({
   String status = 'created',
   bool localVision = false,
   int version = 3,
+  int done = 0,
+  int? plannedTotal,
 }) =>
     TaskInfo.fromJson({
       'id': id,
       'name': '高光 fake 任务',
       'status': status,
       'target': 4,
+      'done': done,
+      if (plannedTotal != null) 'planned_total': plannedTotal,
       'task_mode': 'highlight',
       'params_json': jsonEncode({
         'task_mode': 'highlight',
@@ -378,6 +382,22 @@ void main() {
     await t.pump(const Duration(seconds: 3));
   });
 
+  testWidgets('部分完成任务显示原目标缺口且不提供无效续跑', (t) async {
+    final task = _highlightTask(status: 'partial', done: 2, plannedTotal: 2);
+    final client = _FakeTaskClient(task);
+    final state = AppState(client);
+    addTearDown(state.dispose);
+    state.taskList = [task];
+    state.selectedTaskId = task.id;
+
+    await _pumpRunPage(t, state);
+
+    expect(find.textContaining('成片 2/4 个，缺口 2 条'), findsOneWidget);
+    expect(find.text('部分完成'), findsWidgets);
+    expect(find.text('续跑任务'), findsNothing);
+    expect(client.runIds, isEmpty);
+  });
+
   test('分类中文诊断覆盖音频、转写、授权与历史档且全部脱敏', () {
     const sensitive = 'Key=sk-secret；台词=敏感正文；Base64=QUJD；raw=模型原始响应';
     final cases = [
@@ -393,6 +413,14 @@ void main() {
       ),
       (highlightDiagnostic('HTTP 401 unauthorized $sensitive'), '云端授权失败'),
       (highlightDiagnostic('provider 500 $sensitive'), '高光操作失败'),
+      (
+        highlightDiagnostic('highlight_output_shortfall 完成 0/4 $sensitive'),
+        '没有可导出的不重复高光',
+      ),
+      (
+        highlightDiagnostic('highlight_output_shortfall 完成 1/2 $sensitive'),
+        '已成功生成的成片会保留',
+      ),
       (
         highlightDiagnostic('highlight_legacy_snapshot_unsupported $sensitive'),
         '请用当前版本重新创建高光任务',
@@ -492,5 +520,26 @@ void main() {
     state.handleEvent(EngineEvent('error', 'error', 2, 0, 'ordinary-detail', '12:00:01'));
     expect(toast, 'ordinary-detail');
     expect(state.logs.last.text, contains('ordinary-detail'));
+  });
+
+  test('高光部分完成只记录警告并结束运行，不弹错误', () async {
+    final highlight = _highlightTask(status: 'running');
+    final state = AppState(_FakeTaskClient(highlight));
+    addTearDown(state.dispose);
+    state.taskList = [highlight];
+    state.selectedTaskId = highlight.id;
+    state.runningTaskId = highlight.id;
+    state.running = true;
+    String? toast;
+    state.onErrorToast = (message) => toast = message;
+
+    state.handleEvent(EngineEvent('partial_done', 'warn', highlight.id, 0,
+        '部分完成 220/1000，目标缺口 780 条', '12:00:00'));
+
+    expect(state.running, isFalse);
+    expect(toast, isNull);
+    expect(state.logs.last.text, '==== 部分完成 220/1000，目标缺口 780 条 ====');
+    expect(state.logs.last.kind, LogKind.warn);
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
   });
 }

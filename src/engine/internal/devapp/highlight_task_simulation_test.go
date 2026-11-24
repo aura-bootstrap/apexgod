@@ -829,19 +829,32 @@ func TestHighlightSimPreservesCroppingModes(t *testing.T) {
 }
 
 func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
-	// 中心链把目标缺口当任务失败(highlight_output_shortfall),两端同构;
+	// 中心链把有产出的目标缺口记为部分完成,零产出仍失败,两端同构;
 	// 目录/清单仍须如实记录已出片数,不得用重复或未审核事件补足。
 	t.Run("target_shortfall", func(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}})
 		task := fixture.createTask(t, "shortfall", "full", 4)
-		err := fixture.runTask(t, task)
-		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
-			t.Fatalf("目标缺口未按中心契约失败: %v", err)
+		run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+		err := run.wait(t)
+		if err != nil {
+			t.Fatalf("有产出的目标缺口不应作为整任务失败: %v", err)
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if stored.Status != store.TaskFailed || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
+		if stored.Status != store.TaskPartial || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
 			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
+		}
+		partial, summarized := false, false
+		for _, event := range run.snapshotEvents() {
+			if event.Type == engine.EvPartialDone && strings.Contains(event.Msg, "部分完成 2/4") {
+				partial = true
+			}
+			if event.Type == engine.EvLog && strings.Contains(event.Msg, "高光分析汇总") && strings.Contains(event.Msg, "目标缺口 2 条") {
+				summarized = true
+			}
+		}
+		if !partial || !summarized {
+			t.Fatalf("缺少部分完成终态或分析汇总: %+v", run.snapshotEvents())
 		}
 	})
 
@@ -849,12 +862,12 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetDuplicate}})
 		task := fixture.createTask(t, "duplicate", "full", 3)
 		err := fixture.runTask(t, task)
-		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
-			t.Fatalf("重复事件补足目标后未按缺口失败: %v", err)
+		if err != nil {
+			t.Fatalf("重复事件未用于补足目标,已有产出应部分完成: %v", err)
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if len(value.Selected) != 2 || value.AnalysisSummary.DuplicateEvents != 2 || value.AnalysisSummary.TargetShortfall != 1 || stored.Done != 2 {
+		if stored.Status != store.TaskPartial || len(value.Selected) != 2 || value.AnalysisSummary.DuplicateEvents != 2 || value.AnalysisSummary.TargetShortfall != 1 || stored.Done != 2 {
 			t.Fatalf("重复事件被用于补足目标: %+v task=%+v", value.AnalysisSummary, stored)
 		}
 	})
@@ -864,12 +877,12 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 		fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: highlightSimPresetZero}})
 		task := fixture.createTask(t, "zero", "full", 2)
 		err := fixture.runTask(t, task)
-		if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
-			t.Fatalf("保底后仍有缺口,未按中心契约失败: %v", err)
+		if err != nil {
+			t.Fatalf("保底有产出后仍有缺口,应部分完成: %v", err)
 		}
 		stored := fixture.storedTask(t, task.ID)
 		value, _ := readHighlightSimCatalog(t, stored)
-		if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
+		if stored.Status != store.TaskPartial || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
 			t.Fatalf("候选保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 		}
 		if value.Selected[0].SourceCut != nil {
@@ -893,12 +906,12 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 			fixture := newHighlightSimFixture(t, highlightSimOptions{defaultScenario: highlightSimScenario{preset: preset}})
 			task := fixture.createTask(t, "guarantee-"+preset, "full", 2)
 			err := fixture.runTask(t, task)
-			if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
-				t.Fatalf("硬保底后仍有缺口,未按中心契约失败: %v", err)
+			if err != nil {
+				t.Fatalf("硬保底有产出后仍有缺口,应部分完成: %v", err)
 			}
 			stored := fixture.storedTask(t, task.ID)
 			value, _ := readHighlightSimCatalog(t, stored)
-			if stored.Status != store.TaskFailed || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
+			if stored.Status != store.TaskPartial || stored.Done != 1 || stored.Failed != 0 || stored.PlannedTotal == nil || *stored.PlannedTotal != 1 || len(value.Selected) != 1 {
 				t.Fatalf("硬保底未补足到每集保底数: task=%+v selected=%d", stored, len(value.Selected))
 			}
 			if summary := value.AnalysisSummary; summary.ZeroOutput || summary.SelectedEvents != 1 || summary.TargetShortfall != 1 {

@@ -884,6 +884,7 @@ class TaskInfo {
         'queued' => '排队中',
         'running' => '运行中',
         'done' => '已完成',
+        'partial' => '部分完成',
         'failed' => '失败',
         'stopped' => '已暂停',
         _ => '待启动',

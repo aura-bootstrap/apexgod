@@ -34,6 +34,7 @@ const (
 	EvTaskProgress            // 某版本进度 0~1
 	EvTaskDone                // 某版本完成（成功/失败见 Msg）
 	EvAllDone                 // 全部完成
+	EvPartialDone             // 部分完成（有可用成片，但未达到目标数量）
 	EvError                   // 致命错误
 	EvStageProgress           // 阶段内进度 0~1（探测/重叠/母带/下载）
 	EvQueue                   // 任务队列变化（入队/出队/调度），客户端应刷新任务列表

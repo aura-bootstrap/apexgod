@@ -886,6 +886,10 @@ class AppState extends ChangeNotifier {
         running = false;
         _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.ok);
         _afterRunEnd();
+      case 'partial_done':
+        running = false;
+        _appendLog(ev.ts, '==== ${ev.msg} ====', LogKind.warn);
+        _afterRunEnd();
     }
     notifyListeners();
   }

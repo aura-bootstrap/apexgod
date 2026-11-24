@@ -18,6 +18,7 @@ const (
 	TaskQueued  = "queued" // 已入队,等待引擎空闲自动调度
 	TaskRunning = "running"
 	TaskDone    = "done"
+	TaskPartial = "partial" // 部分完成:有可用成片,但素材耗尽仍未达到目标
 	TaskFailed  = "failed"
 	TaskStopped = "stopped" // 手动暂停/停止:不随队列自动运行
 )
@@ -456,7 +457,7 @@ func (b *TaskDB) ResetStale() (int64, error) {
 func (b *TaskDB) SetStatus(id int64, status string) error {
 	now := time.Now().Unix()
 	switch status {
-	case TaskDone, TaskFailed, TaskStopped:
+	case TaskDone, TaskPartial, TaskFailed, TaskStopped:
 		_, err := b.db.Exec(`UPDATE tasks SET status=?, finished_at=? WHERE id=?`, status, now, id)
 		return err
 	case TaskRunning:

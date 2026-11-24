@@ -299,6 +299,7 @@ class _TaskCard extends StatelessWidget {
       'queued' => ('排队中', t.primaryInk, t.primarySoft),
       'running' => ('运行中', t.primary, t.primarySoft),
       'done' => ('已完成', t.accent1, t.accent1Soft),
+      'partial' => ('部分完成', t.accent2Ink, t.accent2Soft),
       'failed' => ('失败', t.danger, t.dangerSoft),
       'stopped' => ('已暂停', t.accent2, t.primarySoft),
       _ => ('待启动', t.dim, t.bg),
@@ -343,6 +344,7 @@ class _TaskCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(children: [
               Text('出片 ${tk.done}/${tk.highlight && tk.plannedTotal == null ? '最多 ${tk.target}' : tk.displayTotal}'
+                  '${tk.status == 'partial' ? ' · 目标 ${tk.target} · 缺口 ${tk.target - tk.done}' : ''}'
                   '${tk.failed > 0 ? ' · 失败 ${tk.failed}' : ''}',
                   style: TextStyle(fontSize: 12, color: t.dim)),
               const Spacer(),
@@ -356,7 +358,7 @@ class _TaskCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(foregroundColor: t.accent2),
                 ),
                 const SizedBox(width: 8),
-              ] else if (tk.status != 'done') ...[
+              ] else if (tk.status != 'done' && tk.status != 'partial') ...[
                 OutlinedButton.icon(
                   onPressed: onRun,
                   icon: const Icon(Icons.play_arrow, size: 16),

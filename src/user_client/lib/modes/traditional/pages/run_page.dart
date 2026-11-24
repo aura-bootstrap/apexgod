@@ -152,7 +152,10 @@ class _RunPageState extends State<RunPage> {
     // ffmpeg 未就绪不禁用按钮:允许点击,引擎回 409「ffmpeg 未就绪」,
     // 由 ApiException → TopToast 顶部错误提示(与任务页续跑同一通路)
     // 已完成的任务不再提供续跑入口(与任务页卡片一致)
-    final canRun = !st.running && tk != null && tk.status != 'done';
+    final canRun = !st.running &&
+        tk != null &&
+        tk.status != 'done' &&
+        tk.status != 'partial';
     // 忙=运行中或队列非空:主按钮切到暂停态(停止即暂停,断点保留可续跑)
     final busy = st.running || st.queuedCount > 0;
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
@@ -180,16 +183,20 @@ class _RunPageState extends State<RunPage> {
       ]);
     } else {
       final selectedTarget = tk?.highlight == true
-          ? (tk!.plannedTotal == null
-              ? '最多 ${tk.target} 个高光成片'
-              : '目标 ${tk.displayTotal} 个高光成片')
+          ? (tk!.status == 'partial'
+              ? '成片 ${tk.done}/${tk.target} 个，缺口 ${tk.target - tk.done} 条'
+              : (tk.plannedTotal == null
+                  ? '最多 ${tk.target} 个高光成片'
+                  : '目标 ${tk.displayTotal} 个高光成片'))
           : '目标 ${tk?.target ?? 0} 版本';
       subtitle = Text(
         tk == null
             ? '尚未选择任务——到「任务」页创建或点击一个任务'
-            : tk.status == 'done'
-                ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 已完成'
-                : '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 断点续跑已开启',
+            : tk.status == 'partial'
+                ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 部分完成'
+                : tk.status == 'done'
+                    ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 已完成'
+                    : '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 断点续跑已开启',
         maxLines: 1,
         style: TextStyle(fontSize: 12, color: t.dim),
         overflow: TextOverflow.ellipsis,
@@ -210,11 +217,13 @@ class _RunPageState extends State<RunPage> {
         icon: busy ? Icons.pause : Icons.play_arrow,
         label: busy
             ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-            : (tk != null && tk.status == 'done'
-                ? '已完成'
-                : (tk != null && (tk.done > 0 || tk.status == 'stopped')
-                    ? '续跑任务'
-                    : '开始生成')),
+            : (tk != null && tk.status == 'partial'
+                ? '部分完成'
+                : (tk != null && tk.status == 'done'
+                    ? '已完成'
+                    : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                        ? '续跑任务'
+                        : '开始生成'))),
         danger: busy,
       ),
     );

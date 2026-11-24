@@ -82,7 +82,7 @@ func (p *HighlightProgressEmitter) Forward(ev Event, total int) {
 			}
 		}
 		p.emitLocked(ev, p.outputFraction())
-	case EvAllDone:
+	case EvAllDone, EvPartialDone:
 		p.emitLocked(ev, 1)
 	default:
 		emit(p.events, ev)

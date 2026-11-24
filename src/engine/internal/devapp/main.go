@@ -473,10 +473,13 @@ func (h *eventHub) publish(ev engine.Event) {
 	if ev.Type == engine.EvError && ev.Level == "" {
 		ev.Level = engine.LevelError
 	}
+	if ev.Type == engine.EvPartialDone && ev.Level == "" {
+		ev.Level = engine.LevelWarn
+	}
 	if ev.Level == engine.LevelDebug && !build.IsInternal() {
 		return
 	}
-	if h.logf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError) && ev.Msg != "" {
+	if h.logf != nil && (ev.Type == engine.EvLog || ev.Type == engine.EvError || ev.Type == engine.EvPartialDone) && ev.Msg != "" {
 		h.logf.Write(ev.Level, ev.Msg)
 	}
 	ev.Ts = time.Now()
@@ -504,7 +507,7 @@ type sseEvent struct {
 var eventTypeNames = map[engine.EventType]string{
 	engine.EvLog: "log", engine.EvStage: "stage", engine.EvStageProgress: "stage_progress",
 	engine.EvTaskStart: "task_start", engine.EvTaskProgress: "task_progress",
-	engine.EvTaskDone: "task_done", engine.EvAllDone: "all_done", engine.EvError: "error",
+	engine.EvTaskDone: "task_done", engine.EvAllDone: "all_done", engine.EvPartialDone: "partial_done", engine.EvError: "error",
 	engine.EvQueue: "queue", engine.EvFfmpeg: "ffmpeg",
 }
 

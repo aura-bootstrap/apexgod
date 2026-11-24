@@ -764,7 +764,7 @@ func TestCenterRunOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 						}
 						inner <- engine.Event{Type: engine.EvTaskDone, TaskID: seq, Msg: "成功"}
 					}
-					return finishCenterHighlight(&tk, out, engine.NewHighlightProgressEmitter(inner), inner, runErr)
+					return finishCenterHighlight(&tk, out, engine.NewHighlightProgressEmitter(inner), inner, domain.AnalysisSummary{SelectedEvents: 2}, 2, runErr)
 				})
 				if (err == nil) != (scenario == "success") {
 					t.Fatalf("err=%v", err)
@@ -784,7 +784,7 @@ func TestCenterRunOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 					if strings.Contains(ev.Msg, "全部成片已完成") {
 						t.Fatal(ev.Msg)
 					}
-					if ev.Type == engine.EvAllDone || ev.Type == engine.EvError {
+					if ev.Type == engine.EvAllDone || ev.Type == engine.EvPartialDone || ev.Type == engine.EvError {
 						terminal = ev
 					}
 				}

@@ -36,7 +36,7 @@ func runCenterTaskToCompletion(events chan<- engine.Event, run func(chan<- engin
 		defer close(forwarded)
 		for event := range inner {
 			switch event.Type {
-			case engine.EvAllDone:
+			case engine.EvAllDone, engine.EvPartialDone:
 				copy := event
 				completed = &copy
 			case engine.EvError:

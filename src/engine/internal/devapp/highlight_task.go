@@ -116,6 +116,12 @@ func (s *server) runPreparedHighlight(
 	catalogStore := catalog.NewStore(tk.WorkDir)
 	_, catalogBeforeErr := os.Lstat(catalogStore.Path)
 	catalogExisted := catalogBeforeErr == nil
+	if maxPerEpisode := snapshot.Quality.MaxHighlightsPerEpisode; maxPerEpisode > 0 && tk.Target > len(episodes)*maxPerEpisode {
+		events <- engine.Event{Type: engine.EvLog, Level: engine.LevelWarn, Msg: fmt.Sprintf(
+			"高光目标理论上限提示：%d 集、每集最多 %d 条，理论上限 %d 条；当前目标 %d 条，实际将按不重复合格内容结算",
+			len(episodes), maxPerEpisode, len(episodes)*maxPerEpisode, tk.Target,
+		)}
+	}
 
 	if domain.AnalysisChain(snapshot.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
 		return s.runHighlightStreaming(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, snapshot, center, models, cleanupGuard)
@@ -179,7 +185,7 @@ func (s *server) runPreparedHighlight(
 	}
 	if len(result.Selected) == 0 {
 		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
-		return finishCenterHighlight(tk, cfg.OutDir, progress, events, nil)
+		return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Catalog.AnalysisSummary, len(result.Selected), nil)
 	}
 	sources := make([]engine.SourceVersion, 0, len(result.Selected))
 	for _, selected := range result.Selected {
@@ -235,7 +241,7 @@ func (s *server) runPreparedHighlight(
 	runErr := s.runHighlightSources(ctx, cfg, tk.WorkDir, fmt.Sprint(tk.ID), vf, taskInfo, sourceEvents, sources, options)
 	close(sourceEvents)
 	<-forwarded
-	return finishCenterHighlight(tk, cfg.OutDir, progress, events, runErr)
+	return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Catalog.AnalysisSummary, len(result.Selected), runErr)
 }
 
 func (s *server) runHighlightStreaming(
@@ -371,7 +377,7 @@ func (s *server) runHighlightStreaming(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return finishCenterHighlight(tk, cfg.OutDir, progress, events, err)
+		return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.SelectedCount, err)
 	}
 	progress.Select()
 	if err := s.taskDB.SetPlannedTotal(tk.ID, result.SelectedCount); err != nil {
@@ -385,11 +391,11 @@ func (s *server) runHighlightStreaming(
 	if result.SelectedCount == 0 && !result.Resumed {
 		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
 	}
-	return finishCenterHighlight(tk, cfg.OutDir, progress, events, nil)
+	return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.SelectedCount, nil)
 }
 
 // Read persisted Done independently of manifest records and worker events.
-func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.HighlightProgressEmitter, events chan<- engine.Event, runErr error) error {
+func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.HighlightProgressEmitter, events chan<- engine.Event, summary domain.AnalysisSummary, plannedTotal int, runErr error) error {
 	completed, err := centerHighlightCompleted(tk, outDir)
 	if err != nil {
 		return errors.Join(runErr, err)
@@ -400,14 +406,50 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 	}
 	message := fmt.Sprintf("高光成片：完成 %d/%d，目标缺口 %d 条", completed, tk.Target, shortfall)
 	events <- engine.Event{Type: engine.EvLog, Msg: message}
-	if shortfall > 0 {
-		return errors.Join(runErr, fmt.Errorf("highlight_output_shortfall: %s", message))
+	if summary.RequestedEpisodes > 0 {
+		level := engine.LevelInfo
+		if shortfall > 0 || summary.EpisodeFailures > 0 || summary.CandidateFailures["ai_error"] > 0 {
+			level = engine.LevelWarn
+		}
+		events <- engine.Event{Type: engine.EvLog, Level: level, Msg: highlightAnalysisSummaryMessage(summary, completed, shortfall)}
 	}
 	if runErr != nil {
+		if shortfall > 0 {
+			return errors.Join(runErr, fmt.Errorf("highlight_output_shortfall: %s", message))
+		}
 		return runErr
+	}
+	if plannedTotal < completed {
+		plannedTotal = completed
+	}
+	if completed < plannedTotal {
+		return fmt.Errorf("highlight_output_shortfall: %s", message)
+	}
+	if shortfall > 0 {
+		if completed == 0 {
+			return fmt.Errorf("highlight_output_shortfall: %s", message)
+		}
+		progress.Forward(engine.Event{Type: engine.EvPartialDone, Level: engine.LevelWarn, Msg: fmt.Sprintf("部分完成 %d/%d，目标缺口 %d 条", completed, tk.Target, shortfall)}, tk.Target)
+		return nil
 	}
 	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", completed, tk.Target)}, tk.Target)
 	return nil
+}
+
+func highlightAnalysisSummaryMessage(summary domain.AnalysisSummary, completed, shortfall int) string {
+	candidateEpisodes := make(map[int]struct{})
+	for _, audit := range summary.CandidateAudits {
+		candidateEpisodes[audit.EpisodeNumber] = struct{}{}
+	}
+	withoutCandidates := summary.ProcessedEpisodes - len(candidateEpisodes)
+	if withoutCandidates < 0 {
+		withoutCandidates = 0
+	}
+	return fmt.Sprintf(
+		"高光分析汇总：共 %d 集，处理成功 %d 集，集级失败 %d 集，无候选 %d 集，重复过滤 %d 条，候选 AI 失败 %d 次，成片 %d/%d 条，目标缺口 %d 条",
+		summary.RequestedEpisodes, summary.ProcessedEpisodes, summary.EpisodeFailures, withoutCandidates,
+		summary.DuplicateEvents, summary.CandidateFailures["ai_error"], completed, summary.Target, shortfall,
+	)
 }
 
 func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {

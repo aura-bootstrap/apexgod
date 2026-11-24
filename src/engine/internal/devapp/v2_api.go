@@ -374,7 +374,7 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 		}
 		s.hub.publish(ev)
 
-		terminal := ev.Type == engine.EvAllDone || ev.Type == engine.EvError
+		terminal := ev.Type == engine.EvAllDone || ev.Type == engine.EvPartialDone || ev.Type == engine.EvError
 		s.mu.Lock()
 		run = s.runs[taskID]
 		if run != nil {
@@ -396,13 +396,15 @@ func (s *server) consume(events chan engine.Event, taskID int64) {
 						// ev.Stat 出片耗时样本:dev 无 version_stats 表,暂不落库(本地 autoconc 不依赖历史样本)。
 					}
 				}
-			case engine.EvError, engine.EvAllDone:
+			case engine.EvError, engine.EvAllDone, engine.EvPartialDone:
 				if s.taskMode {
 					status := store.TaskDone
 					if run.stopped {
 						status = store.TaskStopped
 					} else if ev.Type == engine.EvError {
 						status = store.TaskFailed
+					} else if ev.Type == engine.EvPartialDone {
+						status = store.TaskPartial
 					}
 					s.taskDB.SetStatus(taskID, status)
 				}
