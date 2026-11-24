@@ -260,6 +260,8 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	cfg.SrcDir = req.SrcDir
 	if strings.TrimSpace(req.EpisodeRegex) != "" {
 		cfg.EpisodeRegex = req.EpisodeRegex
+	} else if mode == store.TaskModeHighlight && len(req.EpisodeFiles) == 0 {
+		cfg.EpisodeRegex = ""
 	}
 	cfg.EpisodeFiles = req.EpisodeFiles
 	cfg.MasterFile = mf // 自定义母版随任务固化(空=引擎拼接模式)
@@ -282,7 +284,11 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.OutName) == "" {
 		cfg.OutName = config.OutNameFromProject(cfg.Project)
 	}
-	if errs := cfg.Validate(); len(errs) > 0 {
+	validationCfg := *cfg
+	if mode == store.TaskModeHighlight && validationCfg.EpisodeRegex == "" {
+		validationCfg.EpisodeRegex = `^(.*)$`
+	}
+	if errs := validationCfg.Validate(); len(errs) > 0 {
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("配置校验失败: %v", errs))
 		return
 	}
@@ -537,7 +543,11 @@ func (s *server) startTaskRun(tk *store.Task) error {
 	if err != nil {
 		return err
 	}
-	if errs := cfg.Validate(); len(errs) > 0 {
+	validationCfg := *cfg
+	if mode == store.TaskModeHighlight && validationCfg.EpisodeRegex == "" {
+		validationCfg.EpisodeRegex = `^(.*)$`
+	}
+	if errs := validationCfg.Validate(); len(errs) > 0 {
 		return fmt.Errorf("任务 %d 快照配置校验失败: %v", tk.ID, errs)
 	}
 	// 中心高光任务走 schema2 冻结契约:启动期严格校验,不进旧链秘密探针。
@@ -572,11 +582,12 @@ func (s *server) startTaskRun(tk *store.Task) error {
 			centerTimbre = &frozen
 		}
 	}
-	// 快照版本与现行配置比对:创建后配置又有保存则提示(续跑仍用快照,提示防误导)
+	// 参数库版本与现行配置比对:创建后配置又有保存则提示。
+	// 非 legacy 任务按运行时锁定的参数版本执行;只有旧全量快照保留原快照语义。
 	if tk.ParamVersion > 0 {
 		if latest, verr := s.taskDB.LatestConfigVersion(); verr == nil && latest > tk.ParamVersion {
 			s.hub.publish(engine.Event{Type: engine.EvLog,
-				Msg: fmt.Sprintf("任务 #%d 快照为配置 v%d,当前配置已保存到 v%d;本次仍按快照参数出片,要用新配置请重建任务",
+				Msg: fmt.Sprintf("任务 #%d 创建于参数库 v%d,当前已保存到 v%d;本次按运行时锁定的参数版本出片,历史全量快照任务除外",
 					tk.ID, tk.ParamVersion, latest)})
 		}
 	}

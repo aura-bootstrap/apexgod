@@ -332,6 +332,26 @@ func decodeCenterSnapshot(t *testing.T, paramsJSON string) highlight.FrozenCente
 	return frozen
 }
 
+func TestCenterCreateDirectoryOnlyClearsLegacyEpisodeRegex(t *testing.T) {
+	s, resolved, _ := centerCreateFixture(t)
+	cfg, err := s.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.EpisodeRegex = `^第(\d+)集\.mp4$`
+	if err := cfg.Save(s.cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	w := centerCreateRequest(s, resolved.PolicyRef, "")
+	if w.Code != 201 {
+		t.Fatalf("目录-only 高光创建失败: %d %s", w.Code, w.Body.String())
+	}
+	tasks, _ := s.taskDB.ListTasks(0)
+	if len(tasks) != 1 || tasks[0].EpisodeRegex != "" {
+		t.Fatalf("普通正则泄漏进目录-only 高光任务: %+v", tasks)
+	}
+}
+
 func TestCenterCreateFreeze(t *testing.T) {
 	for _, c := range []struct {
 		extra   string

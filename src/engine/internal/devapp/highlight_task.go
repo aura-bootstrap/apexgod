@@ -133,6 +133,7 @@ func (s *server) runPreparedHighlight(
 		MinCompletenessScore:    snapshot.Quality.MinCompletenessScore,
 		MinHighlightsPerEpisode: snapshot.Quality.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: snapshot.Quality.MaxHighlightsPerEpisode,
+		MaxCandidatesPerEpisode: snapshot.Quality.MaxCandidatesPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
 			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,
@@ -259,6 +260,7 @@ func (s *server) runHighlightStreaming(
 		MinCompletenessScore:    snapshot.Quality.MinCompletenessScore,
 		MinHighlightsPerEpisode: snapshot.Quality.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: snapshot.Quality.MaxHighlightsPerEpisode,
+		MaxCandidatesPerEpisode: snapshot.Quality.MaxCandidatesPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: snapshot.Window.CandidateMinSec, CandidateTargetSec: snapshot.Window.CandidateTargetSec,
 			CandidateMaxSec: snapshot.Window.CandidateMaxSec, LongShotStepSec: snapshot.Window.LongShotStepSec,

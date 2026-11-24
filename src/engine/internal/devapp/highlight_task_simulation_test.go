@@ -924,6 +924,25 @@ func TestHighlightSimShortfallAndZeroOutput(t *testing.T) {
 	}
 }
 
+func TestHighlightSimCandidateLimitFromConfig(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		duration: 120, boundaries: []float64{0, 60, 120},
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+		modelMutator: func(cfg *localhighlight.Config) {
+			cfg.Quality.MaxCandidatesPerEpisode = 1
+		},
+	})
+	task := fixture.createTask(t, "candidate-limit", "full", 4)
+	if err := fixture.runTask(t, task); err != nil {
+		t.Fatalf("候选上限生效后的部分完成失败: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, _ := readHighlightSimCatalog(t, stored)
+	if value.AnalysisSummary.Candidates != 1 || len(value.Selected) != 1 || stored.Status != store.TaskPartial {
+		t.Fatalf("每集候选上限未生效: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
+	}
+}
+
 func TestHighlightSimModelFailureIsolation(t *testing.T) {
 	for _, code := range []string{
 		"center_llama_inference_failed",
@@ -1254,6 +1273,9 @@ func TestHighlightSimCancellation(t *testing.T) {
 		// 第 5 个必须留在队列里,取消后不得再被领取。
 		fixture := newHighlightSimFixture(t, highlightSimOptions{
 			duration: 300, boundaries: []float64{0, 60, 120, 180, 240, 300}, holdScore: true,
+			modelMutator: func(cfg *localhighlight.Config) {
+				cfg.Quality.CandidateWorkers = 4
+			},
 		})
 		task := fixture.createTask(t, "cancel-scoring", "full", 2)
 		ctx, cancel := context.WithCancel(context.Background())

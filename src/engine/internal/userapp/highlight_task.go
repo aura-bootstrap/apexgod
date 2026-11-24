@@ -125,6 +125,7 @@ func (s *server) runPreparedHighlight(
 		MinCompletenessScore:    execution.Analysis.Quality.MinCompletenessScore,
 		MinHighlightsPerEpisode: execution.Analysis.Quality.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: execution.Analysis.Quality.MaxHighlightsPerEpisode,
+		MaxCandidatesPerEpisode: execution.Analysis.Quality.MaxCandidatesPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: execution.Analysis.Window.CandidateMinSec, CandidateTargetSec: execution.Analysis.Window.CandidateTargetSec,
 			CandidateMaxSec: execution.Analysis.Window.CandidateMaxSec, LongShotStepSec: execution.Analysis.Window.LongShotStepSec,
@@ -252,6 +253,7 @@ func (s *server) runHighlightStreaming(
 		MinCompletenessScore:    execution.Analysis.Quality.MinCompletenessScore,
 		MinHighlightsPerEpisode: execution.Analysis.Quality.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: execution.Analysis.Quality.MaxHighlightsPerEpisode,
+		MaxCandidatesPerEpisode: execution.Analysis.Quality.MaxCandidatesPerEpisode,
 		Analysis: analysis.Options{
 			CandidateMinSec: execution.Analysis.Window.CandidateMinSec, CandidateTargetSec: execution.Analysis.Window.CandidateTargetSec,
 			CandidateMaxSec: execution.Analysis.Window.CandidateMaxSec, LongShotStepSec: execution.Analysis.Window.LongShotStepSec,

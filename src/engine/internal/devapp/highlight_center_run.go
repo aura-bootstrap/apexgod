@@ -90,7 +90,8 @@ func applyCenterPipelineOptions(options *pipeline.Options, snapshot localhighlig
 	// (--parallel N, reference-counted session); review up to N candidates at once.
 	// The stop-rule still commits in strict order and discards in-flight results
 	// once the target is reached, so parallelism only speeds selection up.
-	options.CandidateWorkers = 4
+	options.CandidateWorkers = snapshot.Analysis.Quality.CandidateWorkers
+	options.MaxCandidatesPerEpisode = snapshot.Analysis.Quality.MaxCandidatesPerEpisode
 	limits := snapshot.Export.Policy.ExportDurationSeconds
 	if snapshot.ExportOverride != nil {
 		limits = *snapshot.ExportOverride

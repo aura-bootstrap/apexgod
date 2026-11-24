@@ -68,6 +68,7 @@ type highlightSimOptions struct {
 	holdTranscribe bool
 	holdScore      bool
 	workers        int
+	maxCandidates  int
 }
 
 type highlightSimTraditionalCall struct {
@@ -456,6 +457,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 
 	public := highlightapi.DefaultPublicConfig()
 	public.Quality.CandidateWorkers = options.workers
+	public.Quality.MaxCandidatesPerEpisode = options.maxCandidates
 	highlightSimResolveServer(t, public)
 
 	oldVersion := appVersion
@@ -1023,6 +1025,22 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 	}
 }
 
+func TestHighlightTaskSimulationCandidateLimitFromServer(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		duration: 120, boundaries: []float64{0, 60, 120}, maxCandidates: 1,
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+	})
+	task := fixture.createTask(t, 4)
+	if err := fixture.runTask(t, task, fixture.configForTask(t, task, "full")); err != nil {
+		t.Fatalf("候选上限生效后的部分完成失败: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, _ := readHighlightSimCatalog(t, stored)
+	if value.AnalysisSummary.Candidates != 1 || len(value.Selected) != 1 || stored.Status != store.TaskPartial {
+		t.Fatalf("每集候选上限未生效: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
+	}
+}
+
 func TestHighlightTaskSimulationModelFailureIsolation(t *testing.T) {
 	for _, code := range []string{
 		"center_llama_inference_failed",
@@ -1228,7 +1246,7 @@ func TestHighlightTaskSimulationCancellation(t *testing.T) {
 		// 中心固定 4 个候选 worker:5 个候选里恰好 4 个在取消前已在途,
 		// 第 5 个必须留在队列里,取消后不得再被领取。
 		fixture := newHighlightSimFixture(t, highlightSimOptions{
-			duration: 300, boundaries: []float64{0, 60, 120, 180, 240, 300}, holdScore: true,
+			duration: 300, boundaries: []float64{0, 60, 120, 180, 240, 300}, holdScore: true, workers: 4,
 		})
 		task := fixture.createTask(t, 2)
 		ctx, cancel := context.WithCancel(context.Background())

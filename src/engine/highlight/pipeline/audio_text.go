@@ -117,7 +117,8 @@ func prepareAudioTextEpisode(ctx context.Context, currentEpisode domain.Episode,
 		},
 	}, analysis.AudioCandidateOptions{
 		Analysis: options.Analysis, CandidateWorkers: options.CandidateWorkers,
-		LocalVisionAvailable: options.LocalVisionAvailable,
+		MaxCandidatesPerEpisode: options.MaxCandidatesPerEpisode,
+		LocalVisionAvailable:    options.LocalVisionAvailable,
 	})
 	if err != nil {
 		return fail(err)

@@ -618,8 +618,8 @@ func TestLegacyFullTaskSnapshotsRestoreInMemory(t *testing.T) {
 	}
 }
 
-// 快照版本印记:创建任务记创建时最新配置历史版本;配置再保存后续跑,
-// 运行日志提示「快照 v旧→当前 v新,仍按快照出片」(防续跑按钮误导);
+// 参数库版本印记:创建任务记创建时最新配置历史版本;配置再保存后续跑,
+// 运行日志提示「创建 v旧→当前 v新,按运行时锁定的参数版本出片」;
 // 无历史印记 0 不比对;印记追平现行版本不提示。
 func TestTaskSnapshotVersionStamp(t *testing.T) {
 	root := t.TempDir()
@@ -684,7 +684,7 @@ func TestTaskSnapshotVersionStamp(t *testing.T) {
 	for time.Now().Before(deadline) {
 		select {
 		case ev := <-events:
-			if ev.Type == engine.EvLog && strings.Contains(ev.Msg, "快照为配置 v1") && strings.Contains(ev.Msg, "已保存到 v2") {
+			if ev.Type == engine.EvLog && strings.Contains(ev.Msg, "创建于参数库 v1") && strings.Contains(ev.Msg, "已保存到 v2") && strings.Contains(ev.Msg, "按运行时锁定的参数版本") {
 				return
 			}
 		default:

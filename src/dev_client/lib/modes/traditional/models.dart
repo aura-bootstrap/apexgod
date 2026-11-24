@@ -223,7 +223,7 @@ String? validateSixDomainConfig(Map<String, dynamic> value) {
 /// 「项目」五字段(project/src_dir/episode_regex/out_dir/out_name)不由配置页编辑:
 /// 前四个由任务向导按任务录入;out_name 由引擎按项目名派生(项目名-{task}-{seq:03d}.mp4,{task}=批次号=任务 ID)。
 final configPages = <ConfigPage>[
-  ConfigPage('master', '前段', '前段处理参数(本机可调,随任务快照固化)', [
+  ConfigPage('master', '前段', '前段处理参数(本机可调,按本地参数库版本执行)', [
     FieldGroup('拼接', '按序拼接为目标长度的母带', [
       FieldDef('master.assembly.target_duration_sec', '拼接目标长度(秒)', FieldKind.decimal,
           hint: '≤0 拼全剧'),
@@ -292,7 +292,7 @@ final configPages = <ConfigPage>[
           hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变'),
     ], section: '拼接'),
   ]),
-  ConfigPage('dedup', '去重', '多维深度去重(本机可调,随任务快照固化)', [
+  ConfigPage('dedup', '去重', '多维深度去重(本机可调,按本地参数库版本执行)', [
     FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [
       FieldDef('dedup.geometry_transform.pixel_shift_px', '像素偏移', FieldKind.range,
           sliderMin: 0, sliderMax: 18, unit: 'px', hardMax: 64),

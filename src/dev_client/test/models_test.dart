@@ -42,6 +42,16 @@ void main() {
     expect(validateSixDomainConfig(missing), contains('配置缺少六域:spec'));
   });
 
+  test('配置页说明与运行时参数版本语义一致', () {
+    for (final page in configPages) {
+      expect(page.subtitle, isNot(contains('随任务快照固化')));
+    }
+    expect(configPages.singleWhere((p) => p.navId == 'master').subtitle,
+        contains('按本地参数库版本执行'));
+    expect(configPages.singleWhere((p) => p.navId == 'dedup').subtitle,
+        contains('按本地参数库版本执行'));
+  });
+
   test('部分完成状态有独立中文标签', () {
     final task = TaskInfo.fromJson(const {'id': 1, 'status': 'partial'});
     expect(task.statusLabel, '部分完成');
