@@ -104,7 +104,7 @@ var centerMirrors = []centerMirror{
 				{"public, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t}\n\tif public.Version < 1 {\n\t\tif taskID != \"highlight-export-policy-preview\" {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, errors.New(\"highlight_export_policy_missing\")\n\t\t}\n\t\tpublic, _, err = s.highlightManager().Save(ctx, public, \"\")\n\t\tif err != nil {\n\t\t\treturn highlightapi.ExportPolicyResolveResponse{}, err\n\t\t}\n\t}",
 					"if s.highlightExportPolicyResolver != nil {\n\t\treturn s.highlightExportPolicyResolver(ctx, taskID, taskInfo)\n\t}",
 					"策略源:开发版唯一真值＝本机 config.json highlight.export,向导读取时自动落版现有配置;用户版可注入远端 resolver"},
-				{"if public.Export != nil {\n\t\tpolicy = domain.ExportPolicy{Schema: 1, ExportDurationSeconds: public.Export.ExportDurationSeconds}\n\t}\n\t", "", "策略源:开发版从本地导出域取时长上下限,用户版恒用草案默认"},
+				{"if public.Export != nil {\n\t\tpolicy = domain.ExportPolicy{Schema: 1, ExportDurationSeconds: public.Export.ExportDurationSeconds}\n\t}\n\t", "", "策略源:开发版从本地导出域取时长上下限,用户版未下发时保留草案默认"},
 				{"Version: public.Version", "Version: 1", "策略源:开发版策略版本＝本地配置版本,用户版恒 1"},
 			},
 			"writeCenterPolicyError": {
@@ -122,6 +122,11 @@ var centerMirrors = []centerMirror{
 			},
 		},
 		declInserts: map[string][]mirrorInsert{
+			"server.resolveCenterExportPolicy": {{
+				anchor: "\tpolicy := domain.DraftExportPolicy()\n",
+				text:   "\t// 与高光配置页同源:服务器 highlight.export 作为 base,本地显式覆盖恒胜。\n\t// 离线或服务器未下发该域时保留原有 3..60 草稿,不改变离线创建语义。\n\tif s.highlightServerReader != nil || s.guard != nil {\n\t\tread := s.highlightServerReader\n\t\tif read == nil {\n\t\t\tread = func(ctx context.Context, info json.RawMessage) (*config.CoreProfile, error) {\n\t\t\t\tcore, _, err := s.guard.FetchCore(ctx, info)\n\t\t\t\treturn core, err\n\t\t\t}\n\t\t}\n\t\tcore, readErr := read(ctx, taskInfo)\n\t\tif core != nil {\n\t\t\tif readErr == nil && core.Highlight.Export != nil {\n\t\t\t\tpolicy.ExportDurationSeconds = core.Highlight.Export.ExportDurationSeconds\n\t\t\t}\n\t\t\tcardkey.Zeroize(core)\n\t\t}\n\t}\n\tif local, err := s.loadConfig(); err == nil && local.HighlightExportOverride != nil {\n\t\tpolicy.ExportDurationSeconds = local.HighlightExportOverride.ExportDurationSeconds\n\t}\n",
+				reason: "策略源:用户版服务器导出域为 base,本地 config.json 显式覆盖恒胜;开发版无服务器 base",
+			}},
 			"server.prepareCenterHighlight": {{
 				anchor: "\tpublic, err := s.highlightManager().LoadPublic()\n\tif err != nil {\n\t\twriteHighlightConfigError(w, err)\n\t\treturn nil, false\n\t}\n",
 				text:   "\t// 调参与媒体 base 取服务器下发/代码默认,档案只供身份与凭据;再叠 config.json 覆盖。\n\tpublic.HighlightAnalysisCfg, public.Media = s.highlightServerBase(r.Context(), id, info)\n\tpublic = s.applyLocalHighlightOverlay(public)\n",

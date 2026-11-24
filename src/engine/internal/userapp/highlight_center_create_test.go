@@ -543,6 +543,45 @@ func TestHighlightExportPolicyPreviewUsesLocalPolicy(t *testing.T) {
 	assertCenterNoWrites(t, s)
 }
 
+func TestHighlightExportPolicyPreviewUsesServerBaseThenLocalOverride(t *testing.T) {
+	s := newHighlightTaskTestServer(t)
+	s.highlightServerReader = func(context.Context, json.RawMessage) (*config.CoreProfile, error) {
+		core := config.DefaultCoreProfile()
+		core.Highlight.Export = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 20, Default: 20}}
+		return core, nil
+	}
+	get := func() highlightapi.ExportPolicyResolveResponse {
+		t.Helper()
+		w := centerAPIRequest(s.routes(), "GET", "/api/highlight-export-policy", "")
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		var got highlightapi.ExportPolicyResolveResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	serverPolicy := get()
+	if got := serverPolicy.Policy.ExportDurationSeconds; got.Min != 3 || got.Max != 20 || got.Default != 20 {
+		t.Fatalf("服务器导出时长未进入创建策略: %+v", got)
+	}
+
+	put := httptest.NewRecorder()
+	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config", strings.NewReader(
+		`{"highlight":{"export":{"export_duration_seconds":{"min":4,"max":15,"default":15}}}}`)))
+	if put.Code != 200 {
+		t.Fatalf("写入本地时长覆盖失败: %d %s", put.Code, put.Body.String())
+	}
+	localPolicy := get()
+	if got := localPolicy.Policy.ExportDurationSeconds; got.Min != 4 || got.Max != 15 || got.Default != 15 {
+		t.Fatalf("本地覆盖未胜过服务器导出时长: %+v", got)
+	}
+	if localPolicy.PolicyRef == serverPolicy.PolicyRef {
+		t.Fatal("服务器与本地策略引用不应相同")
+	}
+}
+
 // 中心创建链的调参 base 必须来自服务器 resolve 下发,既不是代码默认档也不是本地档案。
 // 守护 highlight_center_create.go:316 对 highlightAnalysisBase 的依赖:该调用一旦被换回
 // LoadPublic().AnalysisConfig 或默认档,下面的区分值立即失配。离线/未配置端点时回落代码默认。

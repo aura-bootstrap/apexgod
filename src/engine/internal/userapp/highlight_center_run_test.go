@@ -692,6 +692,26 @@ func TestCenterRunMergesServerBaseWithLocalOverrideEachRun(t *testing.T) {
 	}
 }
 
+func TestCenterRunUsesServerExportWhenLocalOverrideAbsent(t *testing.T) {
+	snapshot := centerRunSnapshot(t)
+	core := config.DefaultCoreProfile()
+	core.Highlight.Export = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 3, Max: 20, Default: 20}}
+	s := &server{guard: &cardkey.Guard{}}
+	params := `{"highlight":{"local":{"subtitle_enabled":true,"scene_threshold":0.3}}}`
+
+	s.applyRuntimeHighlightOverrides(&snapshot, core, config.DefaultLocal(), params)
+	if snapshot.ExportOverride == nil || snapshot.ExportOverride.Min != 3 || snapshot.ExportOverride.Max != 20 || snapshot.ExportOverride.Default != 20 {
+		t.Fatalf("服务器导出时长未进入运行时投影: %+v", snapshot.ExportOverride)
+	}
+
+	local := config.DefaultLocal()
+	local.HighlightExportOverride = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 15, Default: 15}}
+	s.applyRuntimeHighlightOverrides(&snapshot, core, local, params)
+	if snapshot.ExportOverride == nil || snapshot.ExportOverride.Min != 5 || snapshot.ExportOverride.Max != 15 || snapshot.ExportOverride.Default != 15 {
+		t.Fatalf("本地导出覆盖未胜过服务器值: %+v", snapshot.ExportOverride)
+	}
+}
+
 func TestCenterRunLegacySnapshotFallsBackToDiskOverrides(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.DefaultLocal()

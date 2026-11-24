@@ -236,6 +236,10 @@ func (s *server) applyRuntimeHighlightOverrides(snapshot *config.FrozenCenterExe
 	if export != nil {
 		limits := export.ExportDurationSeconds
 		snapshot.ExportOverride = &limits
+	} else if core.Highlight.Export != nil {
+		// 服务器时长是本地未覆盖时的有效 base;不能只冻结创建时的草稿值。
+		limits := core.Highlight.Export.ExportDurationSeconds
+		snapshot.ExportOverride = &limits
 	}
 }
 

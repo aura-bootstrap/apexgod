@@ -115,6 +115,27 @@ func (s *server) resolveCenterExportPolicy(ctx context.Context, taskID string, t
 		return s.highlightExportPolicyResolver(ctx, taskID, taskInfo)
 	}
 	policy := domain.DraftExportPolicy()
+	// 与高光配置页同源:服务器 highlight.export 作为 base,本地显式覆盖恒胜。
+	// 离线或服务器未下发该域时保留原有 3..60 草稿,不改变离线创建语义。
+	if s.highlightServerReader != nil || s.guard != nil {
+		read := s.highlightServerReader
+		if read == nil {
+			read = func(ctx context.Context, info json.RawMessage) (*config.CoreProfile, error) {
+				core, _, err := s.guard.FetchCore(ctx, info)
+				return core, err
+			}
+		}
+		core, readErr := read(ctx, taskInfo)
+		if core != nil {
+			if readErr == nil && core.Highlight.Export != nil {
+				policy.ExportDurationSeconds = core.Highlight.Export.ExportDurationSeconds
+			}
+			cardkey.Zeroize(core)
+		}
+	}
+	if local, err := s.loadConfig(); err == nil && local.HighlightExportOverride != nil {
+		policy.ExportDurationSeconds = local.HighlightExportOverride.ExportDurationSeconds
+	}
 	_, hash, err := domain.CanonicalExportPolicy(policy)
 	if err != nil {
 		return highlightapi.ExportPolicyResolveResponse{}, err
