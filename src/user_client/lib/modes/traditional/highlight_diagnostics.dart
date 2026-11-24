@@ -38,7 +38,7 @@ HighlightDiagnostic diagnoseHighlightError(
     if (RegExp(r'完成\s*0\s*/').hasMatch(raw)) {
       return const HighlightDiagnostic(
         HighlightDiagnosticCategory.configuration,
-        '素材已分析完，没有可导出的不重复高光；请查看任务总结中的处理成功、集级失败与成片数量。',
+        '素材已分析完，没有可导出的不重复高光；请查看任务总结中的处理成功、失败与成片数量。',
       );
     }
     return const HighlightDiagnostic(

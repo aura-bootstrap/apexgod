@@ -439,7 +439,7 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 
 func highlightTaskSummaryMessage(summary domain.AnalysisSummary, completed, target int) string {
 	return fmt.Sprintf(
-		"高光任务总结：处理成功 %d 集，集级失败 %d 集，成片 %d/%d 条",
+		"高光任务总结：处理成功 %d 集，失败 %d 集，成片 %d/%d 条",
 		summary.ProcessedEpisodes, summary.EpisodeFailures, completed, target,
 	)
 }

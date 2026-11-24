@@ -582,7 +582,7 @@ func TestCenterBatchOutputFailureCannotForwardQueueAllDone(t *testing.T) {
 			for ev := range events {
 				if ev.Type == engine.EvAllDone {
 					done++
-					if ev.Msg != "高光任务总结：处理成功 0 集，集级失败 0 集，成片 2/2 条" {
+					if ev.Msg != "高光任务总结：处理成功 0 集，失败 0 集，成片 2/2 条" {
 						t.Fatal(ev.Msg)
 					}
 				}

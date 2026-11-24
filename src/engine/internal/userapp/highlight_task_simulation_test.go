@@ -895,7 +895,7 @@ func TestHighlightTaskSimulationFullChain(t *testing.T) {
 	}
 	assertHighlightSimSourcesRemoved(t, stored)
 	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
-	assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvAllDone, "高光任务总结：处理成功 1 集，集级失败 0 集，成片 2/2 条")
+	assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvAllDone, "高光任务总结：处理成功 1 集，失败 0 集，成片 2/2 条")
 	var scoreLines []string
 	scored := 0
 	for _, event := range run.snapshotEvents() {
@@ -962,7 +962,7 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 		if stored.Status != store.TaskPartial || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
 			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
 		}
-		assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvPartialDone, "高光任务总结：处理成功 1 集，集级失败 0 集，成片 2/4 条")
+		assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvPartialDone, "高光任务总结：处理成功 1 集，失败 0 集，成片 2/4 条")
 	})
 
 	t.Run("duplicate_shortfall", func(t *testing.T) {
