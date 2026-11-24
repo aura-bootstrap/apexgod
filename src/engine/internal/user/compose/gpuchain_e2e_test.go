@@ -1099,7 +1099,7 @@ func TestConstGeometryEndToEnd(t *testing.T) {
 	if !strings.Contains(onArgs, "program_opencl") {
 		t.Fatalf("应走 GPU 链: %s", onArgs)
 	}
-	for _, want := range []string{"crop=iw-9-2:ih-10-1:9:10", "scale=trunc(iw*1.040000/2)*2", "vignette=angle=PI*0.12", "crop=w='trunc(iw/1.04/2)*2'"} {
+	for _, want := range []string{"crop=iw-9-2:ih-10-1:9:10", "scale=trunc(iw*sar*1.040000/2)*2", "vignette=angle=PI*0.12", "crop=w='trunc(iw/1.04/2)*2'"} {
 		if !strings.Contains(onArgs, want) {
 			t.Fatalf("GPU 链 R8 段缺失 %q: %s", want, onArgs)
 		}

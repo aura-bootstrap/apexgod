@@ -2,6 +2,7 @@ package master
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"fengshen-slicer/engine/internal/user/scan"
 )
 
 func TestListEscaping(t *testing.T) {
@@ -273,4 +275,88 @@ func TestConcatClampAACPadding(t *testing.T) {
 		t.Fatalf("streamDurations: %v", err)
 	}
 	t.Logf("master v=%.3f a=%.3f diff=%.3f", vd, ad, vd-ad)
+}
+
+// 混合画幅回归:母带画布按首集显示尺寸(含旋转)确定,其余集等比补边;
+// 所有分段与母带都必须输出 SAR=1:1,不得把比例补偿留给播放器。
+func TestBuildNormalizesDisplayAspectRotationAndSAR(t *testing.T) {
+	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg`
+	r := ffmpeg.NewRunner(binDir)
+	if _, err := os.Stat(r.FFmpeg); err != nil {
+		t.Skip("无内置 ffmpeg")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	ctx = ffmpeg.WithThreadConfig(ctx, ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 2})
+	dir := t.TempDir()
+	makeSource := func(path, size, color string) {
+		t.Helper()
+		cmd := ffmpeg.HiddenCommand(ctx, r.FFmpeg, "-y", "-v", "error",
+			"-f", "lavfi", "-i", fmt.Sprintf("color=c=%s:s=%s:r=25:d=1", color, size),
+			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+			"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-shortest", path)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("构造源片失败: %v\n%s", err, out)
+		}
+	}
+	// 首集编码尺寸 576x320,显示旋转 90°,所以母带画布必须为 320x576。
+	base := filepath.Join(dir, "rotation-base.mp4")
+	portrait := filepath.Join(dir, "001.mp4")
+	landscape := filepath.Join(dir, "002.mp4")
+	makeSource(base, "576x320", "blue")
+	if out, err := ffmpeg.HiddenCommand(ctx, r.FFmpeg, "-y", "-v", "error",
+		"-display_rotation:v:0", "90", "-i", base, "-c", "copy", portrait).CombinedOutput(); err != nil {
+		t.Fatalf("写入显示旋转失败: %v\n%s", err, out)
+	}
+	makeSource(landscape, "576x320", "red")
+	enc := config.EncodingCfg{Encoder: config.EncoderCfg{Codec: "libx264", Preset: "veryfast"}}
+	spec := config.SpecCfg{OutputSpec: config.OutputSpecCfg{
+		VideoTargetBitrate: "500k", VideoMaxBitrate: "1000k", VideoBufferSize: "2000k",
+		AudioBitrate: "128k", AudioSampleRateHz: 48000}}
+	masterPath, err := Build(ctx, r, []scan.Episode{{Num: 1, Path: portrait, Dur: 1}, {Num: 2, Path: landscape, Dur: 1}},
+		map[string]float64{}, enc, spec, dir, nil, nil)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, path := range []string{filepath.Join(dir, "segments", "seg_001.mp4"), filepath.Join(dir, "segments", "seg_002.mp4"), masterPath} {
+		out, err := ffmpeg.HiddenCommand(ctx, r.FFprobe, "-v", "error", "-select_streams", "v:0",
+			"-show_entries", "stream=width,height,sample_aspect_ratio,display_aspect_ratio", "-of", "json", path).Output()
+		if err != nil {
+			t.Fatalf("探测 %s: %v", path, err)
+		}
+		var info struct {
+			Streams []struct {
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+				SAR    string `json:"sample_aspect_ratio"`
+				DAR    string `json:"display_aspect_ratio"`
+			} `json:"streams"`
+		}
+		if err := json.Unmarshal(out, &info); err != nil || len(info.Streams) != 1 {
+			t.Fatalf("解析视频参数失败: %v %s", err, out)
+		}
+		got := info.Streams[0]
+		if got.Width != 320 || got.Height != 576 || got.SAR != "1:1" || got.DAR != "5:9" {
+			t.Fatalf("%s 显示参数异常: %+v", filepath.Base(path), got)
+		}
+	}
+	// 横屏红场应等比放在竖屏画布中央:顶部为补边黑色,中心仍为红色。
+	seg := filepath.Join(dir, "segments", "seg_002.mp4")
+	pixel := func(x, y int) []byte {
+		t.Helper()
+		out, err := ffmpeg.HiddenCommand(ctx, r.FFmpeg, "-v", "error", "-i", seg,
+			"-vf", fmt.Sprintf("crop=1:1:%d:%d:exact=1", x, y), "-frames:v", "1",
+			"-f", "rawvideo", "-pix_fmt", "rgb24", "-").Output()
+		if err != nil || len(out) != 3 {
+			t.Fatalf("读取像素(%d,%d)失败: %v len=%d", x, y, err, len(out))
+		}
+		return out
+	}
+	if top := pixel(160, 10); top[0] > 20 || top[1] > 20 || top[2] > 20 {
+		t.Fatalf("横屏素材未居中补边,顶部像素=%v", top)
+	}
+	if center := pixel(160, 288); center[0] < 180 || center[1] > 60 || center[2] > 60 {
+		t.Fatalf("横屏素材中心内容异常,像素=%v", center)
+	}
 }

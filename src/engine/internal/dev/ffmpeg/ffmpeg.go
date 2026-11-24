@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -400,11 +401,12 @@ func (r *Runner) ProbeDuration(ctx context.Context, file string) (float64, error
 	return strconv.ParseFloat(v, 64)
 }
 
-// ProbeVideoStream 读取首个视频流的宽高与帧率。
+// ProbeVideoStream 读取首个视频流的显示宽高与帧率。
+// 编码宽高须先按 SAR 换算,再应用显示旋转;ffmpeg 解码默认 autorotate,画布口径必须一致。
 func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, fps string, err error) {
 	out, err := HiddenCommand(ctx, r.FFprobe,
 		"-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=width,height,r_frame_rate", "-of", "json", file).Output()
+		"-show_entries", "stream=width,height,r_frame_rate,sample_aspect_ratio:stream_side_data=rotation", "-of", "json", file).Output()
 	if err != nil {
 		return 0, 0, "", err
 	}
@@ -413,6 +415,10 @@ func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, f
 			Width      int    `json:"width"`
 			Height     int    `json:"height"`
 			RFrameRate string `json:"r_frame_rate"`
+			SAR        string `json:"sample_aspect_ratio"`
+			SideData   []struct {
+				Rotation int `json:"rotation"`
+			} `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(out, &res); err != nil {
@@ -422,7 +428,24 @@ func (r *Runner) ProbeVideoStream(ctx context.Context, file string) (w, h int, f
 		return 0, 0, "", fmt.Errorf("无视频流")
 	}
 	s := res.Streams[0]
-	return s.Width, s.Height, s.RFrameRate, nil
+	w, h = s.Width, s.Height
+	if parts := strings.FieldsFunc(s.SAR, func(c rune) bool { return c == ':' || c == '/' }); len(parts) == 2 {
+		n, ne := strconv.ParseFloat(parts[0], 64)
+		d, de := strconv.ParseFloat(parts[1], 64)
+		if ne == nil && de == nil && n > 0 && d > 0 {
+			w = int(math.Round(float64(w) * n / d))
+		}
+	}
+	for _, sd := range s.SideData {
+		if int(math.Abs(float64(sd.Rotation)))%180 == 90 {
+			w, h = h, w
+			break
+		}
+	}
+	// 4:2:0 编码要求偶数尺寸。
+	w += w % 2
+	h += h % 2
+	return w, h, s.RFrameRate, nil
 }
 
 // RunWithProgress 执行 ffmpeg 并按 out_time 回调进度（-progress pipe:1）。

@@ -91,7 +91,9 @@ func buildVideoParts(p *dedup.Params) []string {
 	if overscanActive(p) {
 		sf *= p.RotateOverscan // 过扫放大:旋转后居中裁回,四角不留黑三角(R8.7)
 	}
-	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%s/2)*2:trunc(ih*%s/2)*2",
+	// 宽度按输入 SAR 先换算为显示宽,再应用等比抖动;reset_sar=1 防止独立偶数取整
+	// 重新写出非方形像素。自定义母带未经 master.Build 时也必须保持显示比例。
+	vf = append(vf, fmt.Sprintf("scale=trunc(iw*sar*%s/2)*2:trunc(ih*%s/2)*2:reset_sar=1",
 		strconv.FormatFloat(sf, 'f', 6, 64), strconv.FormatFloat(sf, 'f', 6, 64)))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {

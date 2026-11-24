@@ -94,8 +94,10 @@ func Build(ctx context.Context, r *ffmpeg.Runner, plan []scan.Episode, overlaps 
 		build := func(codec, preset string, _ bool) []string {
 			args := []string{"-y"}
 			args = append(args, segmentInputArgs(ep.Path, trim, audioDelta, avFix)...)
+			// 各集统一画布时保持显示宽高比:等比缩放后居中补边,并归一为方形像素。
+			// 直接 scale=w:h 会写出异常 SAR,缩略图与后续链路可能呈现压扁/拉长。
 			args = append(args,
-				"-vf", fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps))
+				"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=%s", w, h, w, h, fps))
 			args = append(args, ffmpeg.VideoEncoderArgs(codec, preset)...)
 			args = append(args,
 				"-b:v", spec.OutputSpec.VideoTargetBitrate, "-maxrate:v", spec.OutputSpec.VideoMaxBitrate, "-bufsize:v", spec.OutputSpec.VideoBufferSize,

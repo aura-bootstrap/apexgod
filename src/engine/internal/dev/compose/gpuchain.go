@@ -793,7 +793,8 @@ func BuildGPUVideoChain(p *dedup.Params, kernelPath string) string {
 	if overscanActive(p) {
 		sf *= p.RotateOverscan // 过扫放大:kernel 旋转后 CPU 侧居中裁回(R8.7)
 	}
-	vf = append(vf, fmt.Sprintf("scale=trunc(iw*%.6f/2)*2:trunc(ih*%.6f/2)*2", sf, sf))
+	// 与 CPU 链同式:先换算显示宽度,再输出方形像素,避免取整产生异常 SAR。
+	vf = append(vf, fmt.Sprintf("scale=trunc(iw*sar*%.6f/2)*2:trunc(ih*%.6f/2)*2:reset_sar=1", sf, sf))
 	fpsFilter := "fps=" + p.FPS
 	if p.FPSInterp {
 		switch p.FPSInterpMode {

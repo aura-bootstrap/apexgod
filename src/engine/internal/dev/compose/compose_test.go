@@ -191,11 +191,11 @@ func TestBuildVideoChainFPSInterpOffGolden(t *testing.T) {
 	p := baseParams()
 	p.FPSInterp = false
 	p.FPSInterpMode = ""
-	wantCPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*1.001500/2)*2:trunc(ih*1.001500/2)*2,fps=25,eq=saturation=1.01:gamma=1.02,drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill,drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill"
+	wantCPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*sar*1.001500/2)*2:trunc(ih*1.001500/2)*2:reset_sar=1,fps=25,eq=saturation=1.01:gamma=1.02,drawbox=x=(iw-iw*1)/2:y=0:w=iw*1:h=28:color=0x00FF00@0.40:t=fill,drawbox=x=(iw-iw*1)/2:y=ih-28:w=iw*1:h=28:color=0x00FF00@0.40:t=fill"
 	if got := BuildVideoChain(p); got != wantCPU {
 		t.Fatalf("disabled interpolation changed CPU chain:\ngot  %s\nwant %s", got, wantCPU)
 	}
-	wantGPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*1.001500/2)*2:trunc(ih*1.001500/2)*2,fps=25,eq=saturation=1.01:gamma=1.02,format=rgba,hwupload"
+	wantGPU := "crop=iw-2:ih-2:2:2,scale=trunc(iw*sar*1.001500/2)*2:trunc(ih*1.001500/2)*2:reset_sar=1,fps=25,eq=saturation=1.01:gamma=1.02,format=rgba,hwupload"
 	if got := BuildGPUVideoChain(p, "kernel.cl"); got != wantGPU {
 		t.Fatalf("disabled interpolation changed GPU chain:\ngot  %s\nwant %s", got, wantGPU)
 	}
@@ -345,7 +345,7 @@ func TestBuildVideoChainConstGeometry(t *testing.T) {
 	p.Rotate = 0.5
 	p.RotateOverscan = 1.04
 	got = BuildVideoChain(p)
-	if !strings.Contains(got, "scale=trunc(iw*1.041560/2)*2") {
+	if !strings.Contains(got, "scale=trunc(iw*sar*1.041560/2)*2") {
 		t.Fatalf("过扫应放大 scale 系数 1.0015*1.04=1.04156: %s", got)
 	}
 	cb := "crop=w='trunc(iw/1.04/2)*2':h='trunc(ih/1.04/2)*2'"
@@ -355,7 +355,7 @@ func TestBuildVideoChainConstGeometry(t *testing.T) {
 	if got := overscanCropBack(p); got != cb {
 		t.Fatalf("overscanCropBack 不符: %q", got)
 	}
-	if g := BuildGPUVideoChain(p, "k"); !strings.Contains(g, "scale=trunc(iw*1.041560/2)*2") {
+	if g := BuildGPUVideoChain(p, "k"); !strings.Contains(g, "scale=trunc(iw*sar*1.041560/2)*2") {
 		t.Fatalf("GPU 链过扫放大缺失: %s", g)
 	}
 	noRot := baseParams()

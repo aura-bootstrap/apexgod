@@ -61,7 +61,7 @@ func TestFPSFilterSites(t *testing.T) {
 	}
 	assertContains("colorstat/colorstat.go", `"fps=0.2,scale=16:16,format=rgb24"`)
 	assertContains("fingerprint/fingerprint.go", `fmt.Sprintf("fps=%d,scale=%d:%d,format=%s", fps, size, size, pixelFormat)`)
-	assertContains("master/master.go", `fmt.Sprintf("scale=%d:%d:flags=bicubic,fps=%s", w, h, fps)`)
+	assertContains("master/master.go", `fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=%s", w, h, w, h, fps)`)
 	for _, rel := range []string{"compose/compose.go", "compose/gpuchain.go"} {
 		assertContains(rel, `fpsFilter := "fps=" + p.FPS`)
 		assertContains(rel, `fpsFilter = "framerate=fps=" + p.FPS`)
