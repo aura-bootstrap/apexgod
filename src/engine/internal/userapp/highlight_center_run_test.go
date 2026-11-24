@@ -476,7 +476,7 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 					wantType, wantStatus = engine.EvAllDone, store.TaskDone
 				}
 				stored, err := s.taskDB.GetTask(tk.ID)
-				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("完成 %d/2", wantCount)) {
+				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("%d/2", wantCount)) {
 					t.Fatalf("stored=%+v terminal=%+v err=%v", stored, terminal, err)
 				}
 			})
@@ -582,7 +582,7 @@ func TestCenterBatchOutputFailureCannotForwardQueueAllDone(t *testing.T) {
 			for ev := range events {
 				if ev.Type == engine.EvAllDone {
 					done++
-					if ev.Msg != "完成 2/2" {
+					if ev.Msg != "高光任务总结：处理成功 0 集，集级失败 0 集，成片 2/2 条" {
 						t.Fatal(ev.Msg)
 					}
 				}

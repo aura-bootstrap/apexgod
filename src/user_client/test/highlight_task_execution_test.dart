@@ -534,11 +534,12 @@ void main() {
     state.onErrorToast = (message) => toast = message;
 
     state.handleEvent(EngineEvent('partial_done', 'warn', highlight.id, 0,
-        '部分完成 220/1000，目标缺口 780 条', '12:00:00'));
+        '高光任务总结：处理成功 20 集，集级失败 2 集，成片 220/1000 条', '12:00:00'));
 
     expect(state.running, isFalse);
     expect(toast, isNull);
-    expect(state.logs.last.text, '==== 部分完成 220/1000，目标缺口 780 条 ====');
+    expect(state.logs.last.text,
+        '==== 高光任务总结：处理成功 20 集，集级失败 2 集，成片 220/1000 条 ====');
     expect(state.logs.last.kind, LogKind.warn);
     await Future<void>.delayed(const Duration(milliseconds: 1800));
   });

@@ -820,6 +820,25 @@ func assertHighlightSimSecurity(t *testing.T, fixture *highlightSimFixture, task
 	}
 }
 
+func assertHighlightSimSingleSummary(t *testing.T, events []engine.Event, wantType engine.EventType, want string) {
+	t.Helper()
+	count := 0
+	for _, event := range events {
+		if strings.HasPrefix(event.Msg, "高光任务总结：") {
+			count++
+			if event.Type != wantType || event.Msg != want {
+				t.Fatalf("最终总结事件错误: %+v", event)
+			}
+		}
+		if strings.HasPrefix(event.Msg, "高光成片：") || strings.HasPrefix(event.Msg, "高光分析汇总：") {
+			t.Fatalf("旧汇总日志仍输出: %+v", event)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("最终总结数量 = %d, want 1: %+v", count, events)
+	}
+}
+
 func TestHighlightTaskSimulationFullChain(t *testing.T) {
 	fixture := newHighlightSimFixture(t, highlightSimOptions{})
 	task := fixture.createTask(t, 2)
@@ -876,6 +895,7 @@ func TestHighlightTaskSimulationFullChain(t *testing.T) {
 	}
 	assertHighlightSimSourcesRemoved(t, stored)
 	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
+	assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvAllDone, "高光任务总结：处理成功 1 集，集级失败 0 集，成片 2/2 条")
 	var scoreLines []string
 	scored := 0
 	for _, event := range run.snapshotEvents() {
@@ -942,18 +962,7 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 		if stored.Status != store.TaskPartial || stored.Done != 2 || *stored.PlannedTotal != 2 || len(value.Selected) != 2 || value.AnalysisSummary.TargetShortfall != 2 {
 			t.Fatalf("目标不足状态错误: task=%+v summary=%+v", stored, value.AnalysisSummary)
 		}
-		partial, summarized := false, false
-		for _, event := range run.snapshotEvents() {
-			if event.Type == engine.EvPartialDone && strings.Contains(event.Msg, "部分完成 2/4") {
-				partial = true
-			}
-			if event.Type == engine.EvLog && event.Msg == "高光分析汇总：处理成功 1 集，集级失败 0 集" {
-				summarized = true
-			}
-		}
-		if !partial || !summarized {
-			t.Fatalf("缺少部分完成终态或分析汇总: %+v", run.snapshotEvents())
-		}
+		assertHighlightSimSingleSummary(t, run.snapshotEvents(), engine.EvPartialDone, "高光任务总结：处理成功 1 集，集级失败 0 集，成片 2/4 条")
 	})
 
 	t.Run("duplicate_shortfall", func(t *testing.T) {

@@ -795,7 +795,7 @@ func TestCenterRunOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 					wantType, wantStatus = engine.EvAllDone, store.TaskDone
 				}
 				stored, err := s.taskDB.GetTask(tk.ID)
-				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("完成 %d/2", wantCount)) {
+				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("%d/2", wantCount)) {
 					t.Fatalf("stored=%+v terminal=%+v err=%v", stored, terminal, err)
 				}
 			})

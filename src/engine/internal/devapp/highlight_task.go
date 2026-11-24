@@ -185,7 +185,6 @@ func (s *server) runPreparedHighlight(
 		return err
 	}
 	if len(result.Selected) == 0 {
-		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
 		return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Catalog.AnalysisSummary, len(result.Selected), nil)
 	}
 	sources := make([]engine.SourceVersion, 0, len(result.Selected))
@@ -390,9 +389,6 @@ func (s *server) runHighlightStreaming(
 		run.total = result.SelectedCount
 	}
 	s.mu.Unlock()
-	if result.SelectedCount == 0 && !result.Resumed {
-		events <- engine.Event{Type: engine.EvLog, Msg: "高光分析完成：没有符合门槛的内容，未创建空成片目录"}
-	}
 	return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.SelectedCount, nil)
 }
 
@@ -407,15 +403,16 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 		shortfall = 0
 	}
 	message := fmt.Sprintf("高光成片：完成 %d/%d，目标缺口 %d 条", completed, tk.Target, shortfall)
-	events <- engine.Event{Type: engine.EvLog, Msg: message}
-	if summary.RequestedEpisodes > 0 {
-		level := engine.LevelInfo
-		if shortfall > 0 || summary.EpisodeFailures > 0 || summary.CandidateFailures["ai_error"] > 0 {
-			level = engine.LevelWarn
-		}
-		events <- engine.Event{Type: engine.EvLog, Level: level, Msg: highlightAnalysisSummaryMessage(summary)}
+	summaryMessage := highlightTaskSummaryMessage(summary, completed, tk.Target)
+	level := engine.LevelInfo
+	if shortfall > 0 || summary.EpisodeFailures > 0 || summary.CandidateFailures["ai_error"] > 0 {
+		level = engine.LevelWarn
+	}
+	emitSummary := func() {
+		events <- engine.Event{Type: engine.EvLog, Level: level, Msg: summaryMessage}
 	}
 	if runErr != nil {
+		emitSummary()
 		if shortfall > 0 {
 			return errors.Join(runErr, fmt.Errorf("highlight_output_shortfall: %s", message))
 		}
@@ -425,23 +422,25 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 		plannedTotal = completed
 	}
 	if completed < plannedTotal {
+		emitSummary()
 		return fmt.Errorf("highlight_output_shortfall: %s", message)
 	}
 	if shortfall > 0 {
 		if completed == 0 {
+			emitSummary()
 			return fmt.Errorf("highlight_output_shortfall: %s", message)
 		}
-		progress.Forward(engine.Event{Type: engine.EvPartialDone, Level: engine.LevelWarn, Msg: fmt.Sprintf("部分完成 %d/%d，目标缺口 %d 条", completed, tk.Target, shortfall)}, tk.Target)
+		progress.Forward(engine.Event{Type: engine.EvPartialDone, Level: engine.LevelWarn, Msg: summaryMessage}, tk.Target)
 		return nil
 	}
-	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", completed, tk.Target)}, tk.Target)
+	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: summaryMessage}, tk.Target)
 	return nil
 }
 
-func highlightAnalysisSummaryMessage(summary domain.AnalysisSummary) string {
+func highlightTaskSummaryMessage(summary domain.AnalysisSummary, completed, target int) string {
 	return fmt.Sprintf(
-		"高光分析汇总：处理成功 %d 集，集级失败 %d 集",
-		summary.ProcessedEpisodes, summary.EpisodeFailures,
+		"高光任务总结：处理成功 %d 集，集级失败 %d 集，成片 %d/%d 条",
+		summary.ProcessedEpisodes, summary.EpisodeFailures, completed, target,
 	)
 }
 
