@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"sync"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
 )
 
 type job struct {
@@ -261,8 +263,19 @@ func (m *Manager) dispatchLocked() {
 	m.queue = remaining
 }
 
-// Only fixed capability codes may cross the executor boundary.
+// Only fixed capability codes and numeric/native allowlist subcodes may cross the executor boundary.
 func executorFailureCode(err error) string {
+	var native interface{ NativeSubcode() string }
+	if errors.As(err, &native) {
+		switch native.NativeSubcode() {
+		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+			return "center_result_invalid/" + native.NativeSubcode()
+		}
+	}
+	var exit *runtimeprocess.ExitError
+	if errors.As(err, &exit) && exit != nil {
+		return "center_executor_failed/exit_" + strconv.FormatUint(uint64(exit.Code), 10)
+	}
 	code := err.Error()
 	var runtimeError *Error
 	if errors.As(err, &runtimeError) && runtimeError != nil {

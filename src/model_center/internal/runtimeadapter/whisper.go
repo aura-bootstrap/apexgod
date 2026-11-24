@@ -52,6 +52,9 @@ type whisperInferenceError struct {
 }
 
 func (*whisperInferenceError) Error() string { return "center_result_invalid" }
+func (e *whisperInferenceError) NativeSubcode() string {
+	return e.code
+}
 
 type whisperWindowUnstableError struct{}
 

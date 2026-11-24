@@ -649,6 +649,9 @@ type streamEpisodeRunner struct {
 	preparationCPUThreads int
 	executionSHA256       string
 	progress              *progressTracker
+	recoveryMu            sync.Mutex
+	recoveryUsed          bool
+	submitFailures        int
 }
 
 func (r *streamEpisodeRunner) prepareEpisode(ctx context.Context, currentEpisode domain.Episode, episodeDir string, basePercent int) streamPreparedEpisode {
@@ -794,7 +797,69 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 		return submit(ready)
 	}
 
-	streamErr := streamer.TranscribeStream(ctx, currentEpisode, state.prepared, r.options.Stream, emit)
+	var streamErr error
+	for attempt := 0; ; attempt++ {
+		emitted := false
+		trackedEmit := func(commit transcript.StreamCommit) error {
+			emitted = true
+			return emit(commit)
+		}
+		streamErr = streamer.TranscribeStream(ctx, currentEpisode, state.prepared, r.options.Stream, trackedEmit)
+		if streamErr == nil || errors.Is(streamErr, transcript.ErrNoSpeech) {
+			r.resetSubmitFailures()
+			break
+		}
+		code := transcript.StreamFailureCode(streamErr)
+		if emitted {
+			if isCenterRecoveryCode(code) {
+				if r.claimCenterRecovery() && r.dependencies.RecoverStreaming != nil {
+					if recoverErr := r.dependencies.RecoverStreaming(ctx); recoverErr != nil {
+						streamErr = errors.Join(streamErr, transcript.NewStreamFailure("center_recovery_failed", recoverErr))
+					}
+				}
+				streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
+			} else if isStreamSubmissionCode(code) {
+				streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
+			}
+			break
+		}
+		retry := false
+		if strings.HasPrefix(code, "center_result_invalid") && attempt == 0 {
+			retry = true
+		} else if isCenterRecoveryCode(code) || isStreamSubmissionCode(code) {
+			if isStreamSubmissionCode(code) && r.noteSubmitFailure() < 2 {
+				break
+			}
+			if !r.claimCenterRecovery() {
+				streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
+				break
+			}
+			retry = true
+		}
+		if !retry {
+			break
+		}
+		if r.dependencies.RecoverStreaming == nil {
+			streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
+			break
+		}
+		if recoverErr := r.dependencies.RecoverStreaming(ctx); recoverErr != nil {
+			streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr, transcript.NewStreamFailure("center_recovery_failed", recoverErr))
+			break
+		}
+		if r.dependencies.Log != nil {
+			r.dependencies.Log(fmt.Sprintf("第 %d 集零进度转写失败后恢复并重试一次（%s）", episodeNumber, code))
+		}
+	}
+	if errors.Is(streamErr, transcript.ErrNoSpeech) {
+		warnings = append(warnings, fmt.Sprintf("第 %d 集：no_speech", episodeNumber))
+		return streamEpisodeResult{status: streamEpisodeProcessed, through: episodeAudio.DurationSec, throughValid: true,
+			checkpoint: &streamCheckpointIntent{checkpoint: catalog.StreamCheckpoint{
+				SourceIdentity: identitySHA256, ExecutionSHA256: r.executionSHA256,
+				CommittedThroughSec: episodeAudio.DurationSec, StableItems: []domain.TranscriptItem{},
+				Complete: true, TerminalReason: "no_speech",
+			}, warning: fmt.Sprintf("第 %d 集：no_speech 检查点保存失败", episodeNumber)}}
+	}
 	if streamErr == nil {
 		tail, flushErr := builder.Flush()
 		if flushErr != nil {
@@ -920,6 +985,41 @@ func (r *streamEpisodeRunner) transcribeEpisodeFallback(ctx context.Context, cur
 	return transcribed, nil
 }
 
+func (r *streamEpisodeRunner) claimCenterRecovery() bool {
+	r.recoveryMu.Lock()
+	defer r.recoveryMu.Unlock()
+	if r.recoveryUsed {
+		return false
+	}
+	r.recoveryUsed = true
+	return true
+}
+
+func (r *streamEpisodeRunner) noteSubmitFailure() int {
+	r.recoveryMu.Lock()
+	defer r.recoveryMu.Unlock()
+	r.submitFailures++
+	return r.submitFailures
+}
+
+func (r *streamEpisodeRunner) resetSubmitFailures() {
+	r.recoveryMu.Lock()
+	r.submitFailures = 0
+	r.recoveryMu.Unlock()
+}
+
+func isCenterRecoveryCode(code string) bool {
+	return strings.HasPrefix(code, "center_executor_failed") || code == "center_session_expired" || code == "center_session_denied" || code == "center_closed"
+}
+
+func isStreamSubmissionCode(code string) bool {
+	switch code {
+	case "center_stream_submit_failed", "center_stream_upload_failed", "center_stream_transport_failed":
+		return true
+	}
+	return false
+}
+
 func (r *streamEpisodeRunner) isContextStop(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
 		r.analysisCtx.Err() != nil || r.taskCtx.Err() != nil
@@ -967,6 +1067,9 @@ func sanitizeStreamEpisodeError(err error) error {
 	var stable *scoring.Error
 	if errors.As(err, &stable) {
 		return stable
+	}
+	if code := transcript.StreamFailureCode(err); code != "" {
+		return scoring.NewStableError(scoring.ErrorKindTranscript, code)
 	}
 	return scoring.NewStableError(scoring.ErrorKindTranscript, "streaming transcription failed")
 }

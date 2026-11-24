@@ -22,7 +22,77 @@ var (
 	ErrStreamingBackendUnavailable = errors.New("原生流式 Whisper 后端不可用")
 	ErrStreamWindowUnstable        = errors.New("流式转写窗口无法稳定")
 	ErrStreamProtocol              = errors.New("原生流式 Whisper 协议错误")
+	ErrNoSpeech                    = errors.New("no_speech")
 )
+
+// StreamFailure exposes only an allowlisted stable code. Cause text, transcript
+// content and native stderr never cross the diagnostic boundary.
+type StreamFailure struct {
+	Code  string
+	Cause error
+}
+
+func (e *StreamFailure) Error() string       { return e.Code }
+func (e *StreamFailure) Unwrap() error       { return e.Cause }
+func (e *StreamFailure) FailureCode() string { return e.Code }
+
+func NewStreamFailure(code string, cause error) error {
+	if !validStreamFailureCode(code) {
+		code = "center_stream_protocol_error"
+	}
+	return &StreamFailure{Code: code, Cause: cause}
+}
+
+func StreamFailureCode(err error) string {
+	var coded interface{ FailureCode() string }
+	if !errors.As(err, &coded) || coded == nil {
+		return ""
+	}
+	code := coded.FailureCode()
+	if !validStreamFailureCode(code) {
+		return ""
+	}
+	return code
+}
+
+func validStreamFailureCode(code string) bool {
+	parts := strings.Split(code, "/")
+	if len(parts) == 2 {
+		switch parts[0] {
+		case "center_result_invalid":
+			switch parts[1] {
+			case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+				return true
+			}
+			return false
+		case "center_executor_failed":
+			value := strings.TrimPrefix(parts[1], "exit_")
+			if value == "" || value == parts[1] || len(value) > 10 {
+				return false
+			}
+			for _, r := range value {
+				if r < '0' || r > '9' {
+					return false
+				}
+			}
+			return true
+		default:
+			return false
+		}
+	}
+	if len(parts) != 1 {
+		return false
+	}
+	switch code {
+	case "center_model_incompatible", "center_binding_stale", "center_component_missing", "center_protocol_unsupported",
+		"center_whisper_failed", "center_whisper_window_unstable", "center_llama_load_failed", "center_llama_inference_failed",
+		"center_result_invalid", "center_request_invalid", "center_runtime_busy", "center_executor_failed",
+		"center_job_cancelled", "center_job_timeout", "center_queue_timeout", "center_session_expired", "center_session_denied", "center_closed",
+		"center_stream_submit_failed", "center_stream_upload_failed", "center_stream_transport_failed", "center_stream_protocol_error", "center_recovery_failed":
+		return true
+	}
+	return false
+}
 
 // StreamOptions controls stable-prefix publication. WindowSec and StepSec are
 // consumed by the long-lived whisper.cpp decoder; they never cause independent

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/scoring"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 type Binding struct {
@@ -91,6 +91,20 @@ func (e *jobFailure) Error() string       { return "center_job_" + string(e.stat
 func (e *jobFailure) FailureCode() string { return e.code }
 
 func newJobFailure(state integration.RuntimeState, code string) error {
+	// Preserve only native allowlist subcodes and numeric process exits.
+	if strings.HasPrefix(code, "center_result_invalid/") {
+		sub := strings.TrimPrefix(code, "center_result_invalid/")
+		switch sub {
+		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+			return &jobFailure{state: state, code: code}
+		}
+	}
+	if strings.HasPrefix(code, "center_executor_failed/exit_") {
+		value := strings.TrimPrefix(code, "center_executor_failed/exit_")
+		if _, err := strconv.ParseUint(value, 10, 32); err == nil {
+			return &jobFailure{state: state, code: code}
+		}
+	}
 	// Match runtimejobs' fixed executor, cancellation and timeout codes only.
 	switch code {
 	case "center_model_incompatible",
@@ -181,6 +195,11 @@ func requestID() (string, error) {
 }
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
 
+type streamSubmitError struct{ err error }
+
+func (e *streamSubmitError) Error() string { return e.err.Error() }
+func (e *streamSubmitError) Unwrap() error { return e.err }
+
 // run submits once and consumes a single SSE connection from its beginning.
 // A disconnected event stream is not cancellation and never causes a replay.
 func (c *Client) run(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(integration.RuntimeResult) error) (result integration.RuntimeResult, err error) {
@@ -189,7 +208,7 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 	}
 	j, e := c.transport.Submit(ctx, id, b, body)
 	if e != nil {
-		return result, e
+		return result, &streamSubmitError{err: e}
 	}
 	if j == nil || j.snapshot.TaskID != c.task || j.snapshot.SessionID != c.session || j.snapshot.Binding != b.Binding || j.snapshot.RequestID != id {
 		return result, errResult

@@ -292,6 +292,7 @@ func (c *TargetCoordinator) AdmitAllCandidates(ctx context.Context, episode int,
 		if candidate.EpisodeNumber != episode {
 			continue
 		}
+		c.summary.Candidates++
 		item, appended, err := c.considerLocked(ctx, candidateFallbackHighlight(candidate), sourcePath, episode)
 		if appended {
 			committed = append(committed, item)

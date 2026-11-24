@@ -78,16 +78,18 @@ func TestStreamTranscriptionWorkersVRAMBudget(t *testing.T) {
 }
 
 type fakeStreamingTranscriber struct {
-	mu           sync.Mutex
-	identity     string
-	commitsByEp  map[int][]transcript.StreamCommit
-	startErrByEp map[int]error
-	onEmit       func(episodeNumber, commitIndex int)
-	emitted      int
-	calls        []int
-	optionsByEp  map[int]transcript.StreamOptions
-	active       int
-	maxActive    int
+	mu              sync.Mutex
+	identity        string
+	commitsByEp     map[int][]transcript.StreamCommit
+	startErrByEp    map[int]error
+	startErrorsByEp map[int][]error
+	endErrByEp      map[int]error
+	onEmit          func(episodeNumber, commitIndex int)
+	emitted         int
+	calls           []int
+	optionsByEp     map[int]transcript.StreamOptions
+	active          int
+	maxActive       int
 }
 
 func (f *fakeStreamingTranscriber) Identity() string { return f.identity }
@@ -104,6 +106,11 @@ func (f *fakeStreamingTranscriber) TranscribeStream(ctx context.Context, episode
 		f.maxActive = f.active
 	}
 	startErr := f.startErrByEp[episode.EpisodeNumber]
+	if queue := f.startErrorsByEp[episode.EpisodeNumber]; len(queue) > 0 {
+		startErr = queue[0]
+		f.startErrorsByEp[episode.EpisodeNumber] = queue[1:]
+	}
+	endErr := f.endErrByEp[episode.EpisodeNumber]
 	commits := f.commitsByEp[episode.EpisodeNumber]
 	f.mu.Unlock()
 	defer func() {
@@ -131,6 +138,9 @@ func (f *fakeStreamingTranscriber) TranscribeStream(ctx context.Context, episode
 		if hook != nil {
 			hook(episode.EpisodeNumber, index)
 		}
+	}
+	if endErr != nil {
+		return endErr
 	}
 	return ctx.Err()
 }
@@ -414,6 +424,82 @@ func assertNoStreamGoroutineLeak(t *testing.T, baseline int) {
 	t.Fatalf("goroutine leak: baseline=%d current=%d", baseline, runtime.NumGoroutine())
 }
 
+type streamTestFailure string
+
+func (e streamTestFailure) Error() string       { return string(e) }
+func (e streamTestFailure) FailureCode() string { return string(e) }
+
+func TestAnalyzeStreamingRetriesOnlyZeroProgressResultInvalid(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
+	h.transcriber.startErrorsByEp = map[int][]error{1: {streamTestFailure("center_result_invalid"), nil}}
+	recovered := 0
+	h.deps.RecoverStreaming = func(context.Context) error { recovered++; return nil }
+	outcome, err := h.run()
+	if err != nil || outcome.ProcessedEpisodes != 1 || h.transcriber.callCount() != 2 || recovered != 1 {
+		t.Fatalf("outcome=%+v err=%v calls=%d recovered=%d", outcome, err, h.transcriber.callCount(), recovered)
+	}
+}
+
+func TestStreamEpisodeDiagnosticPreservesAllowlistedCenterCode(t *testing.T) {
+	err := transcript.NewStreamFailure("center_result_invalid/model_load", errors.New("private stderr token=secret"))
+	got := sanitizeStreamEpisodeError(err)
+	if got == nil || !strings.Contains(got.Error(), "center_result_invalid/model_load") || strings.Contains(got.Error(), "private") || strings.Contains(got.Error(), "secret") {
+		t.Fatalf("diagnostic=%v", got)
+	}
+	forged := sanitizeStreamEpisodeError(transcript.NewStreamFailure("center_result_invalid/private_secret", errors.New("secret")))
+	if forged == nil || strings.Contains(forged.Error(), "private_secret") {
+		t.Fatalf("forged code leaked: %v", forged)
+	}
+}
+
+func TestAnalyzeStreamingNoSpeechIsProcessedWithoutCandidates(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 2})
+	h.transcriber.startErrByEp = map[int]error{1: transcript.ErrNoSpeech}
+	outcome, err := h.run()
+	if err != nil || outcome.ProcessedEpisodes != 1 || outcome.EpisodeFailures != 0 || h.selectedCount() != 0 {
+		t.Fatalf("outcome=%+v err=%v selected=%d", outcome, err, h.selectedCount())
+	}
+	checkpoint, loadErr := h.store.LoadCheckpoint(streamIdentitySHA256(streamTestIdentity), h.executionSHA)
+	if loadErr != nil || !checkpoint.Complete || checkpoint.TerminalReason != "no_speech" {
+		t.Fatalf("checkpoint=%+v err=%v", checkpoint, loadErr)
+	}
+}
+
+func TestAnalyzeStreamingCenterRecoveryFailureStopsDispatch(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, target: 8})
+	h.transcriber.startErrorsByEp = map[int][]error{1: {streamTestFailure("center_executor_failed")}}
+	h.deps.RecoverStreaming = func(context.Context) error { return errors.New("recovery failed") }
+	outcome, err := h.run()
+	calls := h.transcriber.callCount()
+	if err == nil || calls < 1 || calls > 2 || outcome.UnprocessedEpisodes == 0 {
+		t.Fatalf("outcome=%+v err=%v calls=%d", outcome, err, calls)
+	}
+}
+
+func TestAnalyzeStreamingConsecutiveSubmitFailureRecoversOnce(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, target: 8})
+	h.transcriber.startErrorsByEp = map[int][]error{
+		1: {streamTestFailure("center_stream_submit_failed")},
+		2: {streamTestFailure("center_stream_submit_failed")},
+	}
+	h.deps.RecoverStreaming = func(context.Context) error { return errors.New("recovery failed") }
+	outcome, err := h.run()
+	if err == nil || h.transcriber.callCount() != 2 || outcome.UnprocessedEpisodes == 0 {
+		t.Fatalf("outcome=%+v err=%v calls=%d", outcome, err, h.transcriber.callCount())
+	}
+}
+
+func TestAnalyzeStreamingProgressFailureNeverRetriesFromStart(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
+	h.transcriber.endErrByEp = map[int]error{1: streamTestFailure("center_executor_failed")}
+	recovered := 0
+	h.deps.RecoverStreaming = func(context.Context) error { recovered++; return nil }
+	outcome, err := h.run()
+	if err == nil || h.transcriber.callCount() != 1 || recovered != 1 {
+		t.Fatalf("outcome=%+v err=%v calls=%d recovered=%d", outcome, err, h.transcriber.callCount(), recovered)
+	}
+}
+
 func TestStreamEpisodeDirectoryFailureStaysPerEpisode(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "E002")
 	if err := os.WriteFile(blocked, []byte("blocks episode directory"), 0o600); err != nil {
@@ -544,7 +630,7 @@ func TestAnalyzeStreamingScoringSelectionDisabledStopsAtTarget(t *testing.T) {
 		t.Fatal("直裁达标未触发目标达成停止")
 	}
 	summary := h.coordinator.Summary(true)
-	if summary.CandidateFallbackEvents != 2 || summary.SelectedEvents != 2 || summary.TargetShortfall != 0 {
+	if summary.Candidates != 2 || summary.CandidateFallbackEvents != 2 || summary.SelectedEvents != 2 || summary.TargetShortfall != 0 {
 		t.Fatalf("直裁候选汇总错误: %+v", summary)
 	}
 	assertNoStreamGoroutineLeak(t, baseline)

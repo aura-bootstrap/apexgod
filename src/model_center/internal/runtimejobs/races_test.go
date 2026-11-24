@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
 )
 
 type failingExecutor struct {
@@ -104,6 +106,25 @@ func TestExecutorFixedFailureCodes(t *testing.T) {
 	t.Run("secret panic", func(t *testing.T) {
 		checkExecutorFailure(t, failingExecutor{panicValue: "C:/private token=secret"}, "center_executor_failed")
 	})
+}
+
+type nativeTestFailure string
+
+func (e nativeTestFailure) Error() string         { return "private native detail" }
+func (e nativeTestFailure) NativeSubcode() string { return string(e) }
+
+func TestExecutorNativeAndExitSubcodes(t *testing.T) {
+	for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled"} {
+		if got := executorFailureCode(nativeTestFailure(code)); got != "center_result_invalid/"+code {
+			t.Fatalf("native %s = %s", code, got)
+		}
+	}
+	if got := executorFailureCode(&runtimeprocess.ExitError{Code: 3221225477}); got != "center_executor_failed/exit_3221225477" {
+		t.Fatalf("exit = %s", got)
+	}
+	if got := executorFailureCode(nativeTestFailure("private_secret")); got != "center_executor_failed" {
+		t.Fatalf("forged native code = %s", got)
+	}
 }
 
 func TestCancelWinsAgainstBlockedSuccessAndProgress(t *testing.T) {

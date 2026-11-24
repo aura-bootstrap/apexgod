@@ -64,11 +64,13 @@ type highlightSimOptions struct {
 	duration        float64
 	boundaries      []float64
 	// serialize 让假中心按候选序号依次完成评分,用于对照「顺序完成」与「乱序完成」的永久记录。
-	serialize      bool
-	holdTranscribe bool
-	holdScore      bool
-	workers        int
-	maxCandidates  int
+	serialize          bool
+	holdTranscribe     bool
+	holdScore          bool
+	workers            int
+	maxCandidates      int
+	transcribeFailures int
+	stream             bool
 }
 
 type highlightSimTraditionalCall struct {
@@ -269,15 +271,16 @@ type highlightSimFixture struct {
 	srcDir      string
 	episodePath string
 
-	mu              sync.Mutex
-	defaultScenario highlightSimScenario
-	scenarios       map[int]highlightSimScenario
-	serialize       bool
-	holdTranscribe  bool
-	holdScore       bool
-	scoreCond       *sync.Cond
-	scoreTurn       int
-	scoreOrder      []int
+	mu                 sync.Mutex
+	defaultScenario    highlightSimScenario
+	scenarios          map[int]highlightSimScenario
+	serialize          bool
+	holdTranscribe     bool
+	holdScore          bool
+	scoreCond          *sync.Cond
+	scoreTurn          int
+	scoreOrder         []int
+	transcribeFailures int
 }
 
 func (f *highlightSimFixture) scenarioFor(index int) highlightSimScenario {
@@ -333,6 +336,13 @@ func (f *highlightSimFixture) handle(request modelcentertest.Request) modelcente
 		if holdTranscribe {
 			return modelcentertest.Response{Hold: true}
 		}
+		f.mu.Lock()
+		if f.transcribeFailures > 0 {
+			f.transcribeFailures--
+			f.mu.Unlock()
+			return modelcentertest.Response{Code: "center_result_invalid/model_load"}
+		}
+		f.mu.Unlock()
 		duration := 0.0
 		if request.Body.Transcribe != nil {
 			duration = f.media.duration
@@ -345,6 +355,10 @@ func (f *highlightSimFixture) handle(request modelcentertest.Request) modelcente
 				StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability,
 				Words: []integration.RuntimeTranscriptWord{{StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability}},
 			})
+		}
+		if request.Body.Transcribe.Stream {
+			commit := integration.RuntimeStreamCommit{EpisodeNumber: request.Body.Transcribe.EpisodeNumber, Revision: 1, CommittedThroughSec: duration, Items: items, Final: true}
+			return modelcentertest.Response{Commits: []integration.RuntimeStreamCommit{commit}, Stream: &commit}
 		}
 		return modelcentertest.Response{Items: items}
 	case "highlight.score":
@@ -450,12 +464,16 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	fixture := &highlightSimFixture{
 		defaultScenario: options.defaultScenario, scenarios: options.scenarios,
 		serialize: options.serialize, holdTranscribe: options.holdTranscribe, holdScore: options.holdScore,
+		transcribeFailures: options.transcribeFailures,
 	}
 	fixture.scoreCond = sync.NewCond(&fixture.mu)
 	fixture.center = modelcentertest.New(modelcentertest.Options{Handler: fixture.handle})
 	t.Cleanup(fixture.center.Close)
 
 	public := highlightapi.DefaultPublicConfig()
+	if options.stream {
+		public = highlightapi.DefaultStreamPublicConfig()
+	}
 	public.Quality.CandidateWorkers = options.workers
 	public.Quality.MaxCandidatesPerEpisode = options.maxCandidates
 	highlightSimResolveServer(t, public)
@@ -470,6 +488,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	s.highlightSecrets = localSecrets
 	s.highlightConfig = config.NewHighlightConfigManager(s.exeDir, localSecrets)
 	model := engineHighlightConfig()
+	model.AnalysisChain = public.AnalysisChain
 	model.Local = config.DefaultHighlightLocal()
 	model.Version = 1
 	seedHighlightModel(t, s.highlightConfig, model)
@@ -484,8 +503,12 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 		return highlightapi.ExportPolicyResolveResponse{Policy: policy, PolicyRef: fixture.policyRef}, nil
 	}
 	caps := integration.RuntimeCapabilities{Schema: 1}
+	whisperComponent, whisperProtocol := "whisper-batch", domain.CenterWhisperBatchProtocol
+	if options.stream {
+		whisperComponent, whisperProtocol = "whisper-stream", domain.CenterWhisperStreamProtocol
+	}
 	for _, v := range []struct{ scene, component, protocol string }{
-		{"highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol},
+		{"highlight.transcribe", whisperComponent, whisperProtocol},
 		{"highlight.score", "llama-runtime", domain.CenterLlamaProtocol},
 	} {
 		caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{
@@ -514,6 +537,9 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	fixture.audio = &highlightSimWAVPreparer{}
 	fixture.analyzer = &highlightSimAudioAnalyzer{}
 	s.highlightAudioFactory = func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
+		if options.stream {
+			return fixture.audio, centerStreamAnalyzer{fixture.analyzer}
+		}
 		return fixture.audio, fixture.analyzer
 	}
 	fixture.traditional = &highlightSimTraditional{composeStarted: make(chan struct{})}
@@ -739,6 +765,19 @@ func readHighlightSimCatalog(t *testing.T, task *store.Task) (catalog.Catalog, [
 		t.Fatal(err)
 	}
 	return value, data
+}
+
+func readHighlightSimJournal(t *testing.T, task *store.Task) centerJobJournalData {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(task.WorkDir, "highlight_center_jobs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var value centerJobJournalData
+	if err := json.Unmarshal(data, &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
 }
 
 func readHighlightSimManifest(t *testing.T, task *store.Task) finalize.Manifest {
@@ -1047,6 +1086,28 @@ func TestHighlightTaskSimulationCandidateLimitFromServer(t *testing.T) {
 	value, _ := readHighlightSimCatalog(t, stored)
 	if value.AnalysisSummary.Candidates != 1 || len(value.Selected) != 1 || stored.Status != store.TaskPartial {
 		t.Fatalf("每集候选上限未生效: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
+	}
+}
+
+func TestHighlightTaskSimulationTransientNativeFailureRecoversSession(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}, transcribeFailures: 1, stream: true,
+	})
+	task := fixture.createTask(t, 1)
+	_ = fixture.runTask(t, task, fixture.configForTask(t, task, "full"))
+	stored := fixture.storedTask(t, task.ID)
+	journal := readHighlightSimJournal(t, stored)
+	transcribeJobs := []integration.RuntimeSnapshot{}
+	for _, job := range journal.Jobs {
+		if job.Binding.Scene == "highlight.transcribe" {
+			transcribeJobs = append(transcribeJobs, job)
+		}
+	}
+	if len(transcribeJobs) != 2 || transcribeJobs[0].Code != "center_result_invalid/model_load" || transcribeJobs[1].State != "succeeded" || !transcribeJobs[1].Acknowledged {
+		t.Fatalf("恢复回执错误: %+v", transcribeJobs)
+	}
+	if transcribeJobs[0].SessionID == transcribeJobs[1].SessionID {
+		t.Fatal("恢复没有重开任务会话")
 	}
 }
 

@@ -22,11 +22,11 @@ import (
 	"testing"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
+	integration "fengshen-slicer/engine/modelclient"
 )
 
 // These are transport contract tests, not model inference tests.
@@ -372,7 +372,11 @@ func TestRunRejectedResultRecordsTerminalRejection(t *testing.T) {
 			c, e := newClient(f, func() integration.SessionScope { return g }, []Binding{b},
 				func(integration.RuntimeSnapshot) error { return nil },
 				func(integration.RuntimeCompletion) error { completed++; return nil },
-				func(s integration.RuntimeSnapshot, code string) error { rejections = append(rejections, s); codes = append(codes, code); return nil })
+				func(s integration.RuntimeSnapshot, code string) error {
+					rejections = append(rejections, s)
+					codes = append(codes, code)
+					return nil
+				})
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -392,6 +396,39 @@ func TestRunRejectedResultRecordsTerminalRejection(t *testing.T) {
 				t.Fatalf("rejection snapshot not succeeded-unacked: %+v", s)
 			}
 		})
+	}
+}
+
+func TestStreamEmptyFinalIsNoSpeech(t *testing.T) {
+	c, f, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	ep, p := prepared(t)
+	commit := &integration.RuntimeStreamCommit{EpisodeNumber: 1, Revision: 1, CommittedThroughSec: 1, Items: []integration.RuntimeTranscriptItem{}, Final: true}
+	f.events = []integration.RuntimeEvent{{Sequence: 1, Commit: commit}}
+	f.result = integration.RuntimeResult{Component: testBinding("highlight.transcribe", "whisper-stream").Component, Stream: commit}
+	err := c.StreamingTranscriber(false).TranscribeStream(context.Background(), ep, p, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if !errors.Is(err, transcript.ErrNoSpeech) {
+		t.Fatalf("empty final = %v, want no_speech", err)
+	}
+}
+
+func TestRecoverableSessionKeepsFrozenIdentity(t *testing.T) {
+	first, _, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	second, _, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	holder := NewRecoverable(first)
+	before := holder.StreamingTranscriber(false).(interface{ Identity() string }).Identity()
+	if err := holder.Replace(second); err != nil {
+		t.Fatal(err)
+	}
+	if after := holder.StreamingTranscriber(false).(interface{ Identity() string }).Identity(); after != before {
+		t.Fatalf("identity changed: %s -> %s", before, after)
+	}
+	third, _, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	for key, binding := range third.bindings {
+		binding.Binding.Revision++
+		third.bindings[key] = binding
+	}
+	if err := holder.Replace(third); err == nil {
+		t.Fatal("changed frozen binding was accepted")
 	}
 }
 
@@ -565,6 +602,9 @@ func TestTerminalFailureCodesThroughScorer(t *testing.T) {
 		{"request", "center_request_invalid", "center_request_invalid"},
 		{"busy", "center_runtime_busy", "center_runtime_busy"},
 		{"executor", "center_executor_failed", "center_executor_failed"},
+		{"native-subcode", "center_result_invalid/model_load", "center_result_invalid/model_load"},
+		{"exit-subcode", "center_executor_failed/exit_3221225477", "center_executor_failed/exit_3221225477"},
+		{"forged-native", "center_result_invalid/private_secret", "center_executor_failed"},
 		{"job-timeout", "center_job_timeout", "center_job_timeout"},
 		{"queue-timeout", "center_queue_timeout", "center_queue_timeout"},
 		{"job-cancelled", "center_job_cancelled", "center_job_cancelled"},
@@ -848,7 +888,7 @@ func TestStreamEmptyFinalKeepsCumulativeItemsAndNoSpeechSemantics(t *testing.T) 
 				}
 				return nil
 			})
-			if (e != nil) != noSpeech || emitted != 2 || slices.Contains(f.calls, "ack") == noSpeech {
+			if noSpeech && !errors.Is(e, transcript.ErrNoSpeech) || !noSpeech && e != nil || emitted != 2 || !slices.Contains(f.calls, "ack") {
 				t.Fatalf("no-speech=%t error=%v emitted=%d calls=%v", noSpeech, e, emitted, f.calls)
 			}
 		})

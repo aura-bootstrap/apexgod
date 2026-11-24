@@ -178,27 +178,62 @@ func (s *server) runCenterHighlightTask(
 		if err != nil {
 			return err
 		}
+		recoverable := highlightclient.NewRecoverable(adapter)
 		var models timbre.Models
+		var recoverableModels *mediaclient.RecoverableModels
 		if len(mediaBindings) > 0 {
-			models, err = mediaclient.New(runtime, session, mediaBindings, journal.recordMedia, func(path string) error {
+			mediaAdapter, mediaErr := mediaclient.New(runtime, session, mediaBindings, journal.recordMedia, func(path string) error {
 				return safefs.PersistParents(path, tk.WorkDir)
 			})
-			if err != nil {
+			if mediaErr != nil {
+				return mediaErr
+			}
+			recoverableModels = mediaclient.NewRecoverableModels(mediaAdapter)
+			models = recoverableModels
+		}
+		var recoveryMu sync.Mutex
+		recoverStreaming := func(recoverCtx context.Context) error {
+			recoveryMu.Lock()
+			defer recoveryMu.Unlock()
+			if err := s.ensureCenter(recoverCtx); err != nil {
 				return err
 			}
+			runtime.CloseIdleConnections()
+			return withCenterTaskSession(recoverCtx, client, fmt.Sprint(tk.ID), refs, func(_ context.Context, nextSession *integration.RuntimeSessionHandle) error {
+				next, err := highlightclient.New(runtime, nextSession, bindings, journal.record, journal.recordCompletion, journal.recordRejection)
+				if err != nil {
+					return err
+				}
+				if err := recoverable.Replace(next); err != nil {
+					return err
+				}
+				if recoverableModels != nil {
+					nextMedia, err := mediaclient.New(runtime, nextSession, mediaBindings, journal.recordMedia, func(path string) error {
+						return safefs.PersistParents(path, tk.WorkDir)
+					})
+					if err != nil {
+						return err
+					}
+					return recoverableModels.Replace(nextMedia)
+				}
+				return nil
+			})
 		}
 		audioPreparer, audioAnalyzer := s.highlightAudio(ffmpegPath, ffprobePath, identity.AnalysisChain)
 		dependencies := pipeline.Dependencies{
-			Scorer: adapter.Scorer("highlight.score"), Media: mediaClient,
+			Scorer: recoverable.Scorer("highlight.score"), Media: mediaClient,
 			AudioPreparer: audioPreparer, AudioAnalyzer: audioAnalyzer,
+			RecoverStreaming: recoverStreaming,
 			TranscriberFactory: func(string) transcript.Transcriber {
-				backend := adapter.Transcriber(snapshot.VADEnabled)
+				backend := recoverable.Transcriber(snapshot.VADEnabled)
 				if snapshot.Media.SubtitleEnabled {
 					return &transcript.SidecarTranscriber{Backend: backend}
 				}
 				return backend
 			},
-			StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber { return adapter.StreamingTranscriber(snapshot.VADEnabled) },
+			StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber {
+				return recoverable.StreamingTranscriber(snapshot.VADEnabled)
+			},
 			StageProgress: func(stage pipeline.Stage, message string, percent int) {
 				progress.Analysis(string(stage), message, percent)
 			},
@@ -207,7 +242,7 @@ func (s *server) runCenterHighlightTask(
 			},
 		}
 		if snapshot.VisionEnabled {
-			dependencies.LocalVision = adapter.Scorer("highlight.vision")
+			dependencies.LocalVision = recoverable.Scorer("highlight.vision")
 		}
 		projection := localhighlight.Config{
 			HighlightAnalysisCfg: snapshot.Analysis, AnalysisChain: snapshot.AnalysisChain,

@@ -283,8 +283,8 @@ func TestAudioTextScoringSelectionDisabledExportBoundsConstrainDirectCuts(t *tes
 	if requests := len(scorer.orderedRequests()); requests != 0 {
 		t.Fatalf("直裁仍提交了评分: %d", requests)
 	}
-	if len(result.Selected) != 4 {
-		t.Fatalf("导出上下限接管后直裁候选数错误: %+v", result.Selected)
+	if len(result.Selected) != 4 || result.Summary.Candidates != 4 {
+		t.Fatalf("导出上下限接管后直裁候选数错误: %+v summary=%+v", result.Selected, result.Summary)
 	}
 	for _, selected := range result.Selected {
 		duration := selected.Highlight.EndSec - selected.Highlight.StartSec

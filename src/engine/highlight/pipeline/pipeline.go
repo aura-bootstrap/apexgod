@@ -94,6 +94,8 @@ type Dependencies struct {
 	// StreamingTranscriberFactory creates one native streaming transcriber per
 	// episode working directory. It is required by audio_text_stream_v1 only.
 	StreamingTranscriberFactory func(episodeDir string) transcript.StreamingTranscriber
+	// RecoverStreaming verifies the center and replaces the task session without changing frozen bindings.
+	RecoverStreaming func(context.Context) error
 	// Zero selects the VRAM-bounded worker count; positive values are test overrides.
 	StreamTranscriptionWorkers int
 	Saver                      ClipSaver
@@ -467,6 +469,7 @@ func analyze(ctx context.Context, episodes []domain.Episode, options Options, de
 		}
 		episodeHighlights := make([]domain.HighlightSegment, 0)
 		if options.ScoringSelectionDisabled {
+			summary.Candidates += len(candidates)
 			// Scoring selection is off: every candidate window becomes an unscored
 			// direct-cut highlight. No review, no safe-cut planning, no floor logic.
 			for _, candidate := range candidates {

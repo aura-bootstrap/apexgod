@@ -275,8 +275,8 @@ func (c StreamCheckpoint) Validate() error {
 		previousEnd = item.EndSec
 	}
 	if c.Complete {
-		if c.TerminalReason != "eof" {
-			return fmt.Errorf("%w: complete checkpoint requires EOF", ErrInvalid)
+		if c.TerminalReason != "eof" && c.TerminalReason != "no_speech" {
+			return fmt.Errorf("%w: complete checkpoint requires EOF or no_speech", ErrInvalid)
 		}
 	} else {
 		switch c.TerminalReason {

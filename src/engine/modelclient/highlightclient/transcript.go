@@ -147,6 +147,11 @@ func validItems(items []integration.RuntimeTranscriptItem, start, end float64) b
 }
 func validProbability(p *float64) bool { return p == nil || domain.Finite(*p) && *p >= 0 && *p <= 1 }
 
+type streamUploadError struct{ err error }
+
+func (e *streamUploadError) Error() string { return e.err.Error() }
+func (e *streamUploadError) Unwrap() error { return e.err }
+
 // TranscribeStream normalizes legacy zero options before freezing typed options.
 // Zero tolerance and finalize delay in otherwise populated options remain explicit.
 func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.Episode, p audio.PreparedAudio, options transcript.StreamOptions, emit func(transcript.StreamCommit) error) error {
@@ -173,7 +178,7 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 	}
 	a, e := t.client.uploadPrepared(ctx, ep, p)
 	if e != nil {
-		return e
+		return &streamUploadError{err: e}
 	}
 	frozenOptions := integration.RuntimeStreamOptions(options)
 	body := integration.RuntimeBody{Component: b.Component, Transcribe: &integration.RuntimeTranscribeInput{AssetID: a.ID, Stream: true, VAD: t.vad, EpisodeNumber: ep.EpisodeNumber, Options: &frozenOptions}}
@@ -186,6 +191,9 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		}
 		cumulative := *last
 		cumulative.Items = all
+		if len(all) == 0 && len(stream.Items) == 0 {
+			cumulative.Items = stream.Items
+		}
 		return reflect.DeepEqual(&cumulative, stream)
 	}
 	result, e := t.client.run(ctx, b, id, body, func(v integration.RuntimeEvent) (bool, error) {
@@ -226,7 +234,7 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 		e = emit(transcript.StreamCommit{EpisodeNumber: commit.EpisodeNumber, Revision: commit.Revision, CommittedThroughSec: commit.CommittedThroughSec, Items: items, Final: commit.Final})
 		return e != nil, e
 	}, func(r integration.RuntimeResult) error {
-		if !matchesCumulative(r.Stream) || r.Items != nil || r.Events != nil || r.Media != nil || r.Face != "" || len(all) == 0 || !validItems(all, 0, p.DurationSec) {
+		if !matchesCumulative(r.Stream) || r.Items != nil || r.Events != nil || r.Media != nil || r.Face != "" || !validItems(all, 0, p.DurationSec) {
 			return errResult
 		}
 		items, e := mapItems(all)
@@ -243,8 +251,11 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 	// same as the SSE checks: the untrimmed WAV can outlast the container by a few
 	// milliseconds and whisper timestamps quantize to WAV frames, so bounding by
 	// the container here would reject items the SSE path already accepted.
-	if !matchesCumulative(result.Stream) || result.Items != nil || result.Events != nil || result.Media != nil || result.Face != "" || len(all) == 0 || !validItems(all, 0, p.DurationSec) {
-		return errResult
+	if !matchesCumulative(result.Stream) || result.Items != nil || result.Events != nil || result.Media != nil || result.Face != "" || !validItems(all, 0, p.DurationSec) {
+		return transcript.NewStreamFailure("center_result_invalid", errResult)
+	}
+	if len(all) == 0 {
+		return transcript.ErrNoSpeech
 	}
 	items, e := mapItems(all)
 	if e != nil {
@@ -256,38 +267,43 @@ func (t *StreamingTranscriber) TranscribeStream(ctx context.Context, ep domain.E
 	return nil
 }
 
-// streamingBackendFailure promotes only model/binding/component/protocol-level
-// center job failures to the pipeline's fatal streaming-backend class. A single
-// episode's Whisper execution, media and result problems stay per-episode failures.
+// streamingBackendFailure preserves stable episode diagnostics and promotes only
+// permanent model/binding/component/protocol or lost-session classes to fatal.
 func streamingBackendFailure(err error) error {
+	if err == nil {
+		return nil
+	}
 	var failure *jobFailure
 	if errors.As(err, &failure) {
-		switch failure.FailureCode() {
+		code := failure.FailureCode()
+		switch code {
 		case "center_whisper_window_unstable":
-			return errors.Join(transcript.ErrStreamWindowUnstable, err)
-		case "center_model_incompatible",
-			"center_binding_stale",
-			"center_component_missing",
-			"center_protocol_unsupported":
-			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+			return errors.Join(transcript.ErrStreamWindowUnstable, transcript.NewStreamFailure(code, err))
+		case "center_model_incompatible", "center_binding_stale", "center_component_missing", "center_protocol_unsupported":
+			return errors.Join(transcript.ErrStreamingBackendUnavailable, transcript.NewStreamFailure(code, err))
+		default:
+			return transcript.NewStreamFailure(code, err)
 		}
-		return err
 	}
-	// Submit-time rejections (stale binding, lost session) never reach a
-	// terminal job snapshot. Promote the same fatal classes so the task stops
-	// instead of silently failing every episode against a dead route.
 	var httpFailure *integration.RuntimeHTTPError
 	if errors.As(err, &httpFailure) {
-		switch httpFailure.Code {
-		case "center_model_incompatible",
-			"center_binding_stale",
-			"center_component_missing",
-			"center_protocol_unsupported",
-			"center_session_expired",
-			"center_session_denied",
-			"center_closed":
-			return errors.Join(transcript.ErrStreamingBackendUnavailable, err)
+		code := httpFailure.Code
+		switch code {
+		case "center_model_incompatible", "center_binding_stale", "center_component_missing", "center_protocol_unsupported",
+			"center_session_expired", "center_session_denied", "center_closed":
+			return errors.Join(transcript.ErrStreamingBackendUnavailable, transcript.NewStreamFailure(code, err))
 		}
 	}
-	return err
+	if errors.Is(err, errResult) {
+		return transcript.NewStreamFailure("center_result_invalid", err)
+	}
+	var submit *streamSubmitError
+	if errors.As(err, &submit) {
+		return transcript.NewStreamFailure("center_stream_submit_failed", err)
+	}
+	var upload *streamUploadError
+	if errors.As(err, &upload) {
+		return transcript.NewStreamFailure("center_stream_upload_failed", err)
+	}
+	return transcript.NewStreamFailure("center_stream_transport_failed", err)
 }
