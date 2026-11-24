@@ -7,7 +7,7 @@
 #define MyAppBuild "26"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
-#define MyAssetsRoot "{userprofile}\.fengshen\slicer\assets"
+#define MyAssetsRoot "{%USERPROFILE}\.fengshen\slicer\assets"
 #ifndef MyReleaseDir
 #define MyReleaseDir "release\dev_client"
 #endif

@@ -9,6 +9,7 @@ $script:ComponentsRoot = Join-Path $PSScriptRoot 'components'
 $script:AssembleScript = Join-Path $script:ComponentsRoot 'assemble_channel.ps1'
 $script:Passed = 0
 $script:Failed = 0
+$script:Skipped = 0
 $script:FixtureRoots = @()
 $script:TestCommit = 'a'.PadLeft(40, 'a')
 
@@ -1839,7 +1840,7 @@ Invoke-Test 'user and dev installers bundle weights and run safe layout migratio
     $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
     # The main program payload excludes all assets. Shared resources install to
     # ~/.fengshen/slicer/assets and survive either client's uninstall.
-    Assert-True ($text.Contains('#define MyAssetsRoot "{userprofile}\.fengshen\slicer\assets"')) "$channel setup.iss lost the shared assets directory."
+    Assert-True ($text.Contains('#define MyAssetsRoot "{%USERPROFILE}\.fengshen\slicer\assets"')) "$channel setup.iss lost the shared assets directory."
     Assert-True ($text.Contains('assets,assets\*')) "$channel setup.iss must exclude assets from the main program payload."
     Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"')) "$channel setup.iss must install ordinary resources into the shared assets directory."
     Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"')) "$channel setup.iss must source the assets/models weights tree separately."
@@ -1872,6 +1873,48 @@ Invoke-Test 'user and dev installers bundle weights and run safe layout migratio
   Assert-True (-not $admin.Contains('migrate_assets_layout.ps1')) 'admin must not run the full-bundle layout migration.'
 }
 
+$innoCompiler = ''
+try { $innoCompiler = Get-InstallerCompiler } catch { }
+if ([string]::IsNullOrEmpty($innoCompiler)) {
+  $script:Skipped++
+  Write-Host 'SKIP ISCC accepts the user/dev shared assets root constants (compiler unavailable)'
+} else {
+  Invoke-Test 'ISCC accepts the user/dev shared assets root constants' {
+    $fixture = New-FixtureRoot
+    foreach ($channel in @('user', 'dev')) {
+      $channelRoot = Join-Path $fixture $channel
+      $outputDir = Join-Path $channelRoot 'output'
+      New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+      $payload = Join-Path $channelRoot 'payload.txt'
+      Write-TestFile -Path $payload -Text 'compile-only probe'
+      $setupText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
+      $assetsRootMatch = [regex]::Match($setupText, '(?m)^#define MyAssetsRoot "(?<value>[^"]+)"\r?$')
+      Assert-True $assetsRootMatch.Success "$channel MyAssetsRoot projection is missing."
+      $assetsRoot = $assetsRootMatch.Groups['value'].Value
+      Assert-Equal '{%USERPROFILE}\.fengshen\slicer\assets' $assetsRoot "$channel assets root must use Inno environment-variable syntax."
+      $probePath = Join-Path $channelRoot 'probe.iss'
+      $probe = @(
+        "#define MyAssetsRoot `"$assetsRoot`""
+        '[Setup]'
+        'AppId={{8D3B9D87-3F13-4FC7-9224-0818084B797C}'
+        "AppName=FengshenAssetsRootProbe-$channel"
+        'AppVersion=1.0.0'
+        'DefaultDirName={localappdata}\Programs\FengshenAssetsRootProbe'
+        'PrivilegesRequired=lowest'
+        'ArchitecturesAllowed=x64compatible'
+        'ArchitecturesInstallIn64BitMode=x64compatible'
+        "OutputDir=$outputDir"
+        "OutputBaseFilename=probe-$channel"
+        '[Files]'
+        "Source: `"$payload`"; DestDir: `"{#MyAssetsRoot}`"; Flags: ignoreversion uninsneveruninstall"
+      ) -join "`r`n"
+      Write-TestFile -Path $probePath -Text $probe
+      Invoke-NativeComponent -FilePath $innoCompiler -WorkingDirectory $channelRoot -Arguments @($probePath)
+      Assert-True (Test-Path -LiteralPath (Join-Path $outputDir "probe-$channel.exe") -PathType Leaf) "$channel probe installer was not produced."
+    }
+  }
+}
+
 Invoke-Test 'font pre-seeding targets the assets category layout' {
   $packaging = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'installer_packaging.ps1'))
   Assert-True ($packaging.Contains("Join-Path `$ReleaseDir 'assets\fonts'")) 'Sync-InstallerFonts no longer targets assets\fonts.'
@@ -1883,7 +1926,7 @@ foreach ($fixture in $script:FixtureRoots) {
   }
 }
 
-Write-Host "Tests complete: $script:Passed passed, $script:Failed failed."
+Write-Host "Tests complete: $script:Passed passed, $script:Failed failed, $script:Skipped skipped."
 if ($script:Failed -ne 0) {
   exit 1
 }
