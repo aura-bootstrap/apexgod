@@ -2,8 +2,8 @@
 // 并提供旧落点→新根的启动期 best-effort 迁移。
 //
 // 2026-11-14 拍板:所有配置/凭据/身份/UI 偏好/资产索引/日志迁往用户主目录
-// ~/.fengshen/slicer/<channel>;任务库/工作区/产出/只读资源仍留 exeDir。
-// 配置类不回落 exeDir。沙盒多副本靠 FENGSHEN_DATA_DIR per-instance 隔离。
+// ~/.fengshen/slicer/<channel>;任务库/工作区/产出仍留 exeDir，共享只读资源位于
+// ~/.fengshen/slicer/assets。配置类不回落 exeDir。沙盒多副本靠 FENGSHEN_DATA_DIR per-instance 隔离。
 package dataroot
 
 import (

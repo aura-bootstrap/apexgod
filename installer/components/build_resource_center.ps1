@@ -131,7 +131,7 @@ try {
   }
 
   # Stage the install-time manifest writer beside the asset categories so the
-  # installer can run it from {app}\assets at ssPostInstall.
+  # installer can run it from the shared per-user assets directory at ssPostInstall.
   $writerSource = Join-Path $repo 'installer\write_install_manifests.ps1'
   if (-not (Test-Path -LiteralPath $writerSource -PathType Leaf)) {
     throw "Install manifest writer is missing: $writerSource"

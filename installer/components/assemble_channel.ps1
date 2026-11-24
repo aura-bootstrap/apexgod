@@ -388,7 +388,8 @@ try {
       }
     }
     # The install-time writer and migration are part artifacts outside the five
-    # groups, so place them explicitly; setup.iss runs the writer from {app}\assets.
+    # groups, so place them explicitly; setup.iss installs them under the shared
+    # per-user assets directory and runs the migration from there.
     $writerRel = 'assets\write_install_manifests.ps1'
     Copy-VerifiedFile -Source (Join-Path $resource.Root $writerRel) -Target (Join-Path $ReleaseDir $writerRel) `
       -ExpectedSha256 ([string]$resource.Manifest.extra.install_writer_sha256) -Copied ([ref]$copied) -Skipped ([ref]$skipped)

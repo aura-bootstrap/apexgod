@@ -7,6 +7,7 @@
 #define MyAppBuild "25"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
+#define MyAssetsRoot "{userprofile}\.fengshen\slicer\assets"
 #ifndef MyReleaseDir
 #define MyReleaseDir "release\dev_client"
 #endif
@@ -55,12 +56,16 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,assets\models,assets\models\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,assets,assets\*"
 
-; 模型权重走独立条目:主条目的裸名 config.json 会匹配任意深度,误杀 HF snapshot 内
+; 所有资源直接装入用户目录下的共享 assets;客户端卸载时保留,供其他渠道继续使用。
+Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; \
+  Excludes: "models,models\*"
+
+; 模型权重走独立条目:主程序条目的裸名 config.json 会匹配任意深度,误杀 HF snapshot 内
 ; 实存的 config.json。权重树已核实仅根级 manifest.json/manifest.json.bak 是死清单
 ; (new_path 指向已删除的仓外 hub),故本条目只排除这两个名字。
-Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{app}\assets\models"; Flags: ignoreversion recursesubdirs createallsubdirs; \
+Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; \
   Excludes: "manifest.json,manifest.json.bak"
 
 ; 升级安装不删除旧版本遗留的文件:旧包里的中心与交付清单必须清掉,
@@ -102,17 +107,18 @@ Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Fla
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  ConfigRoot, LogPath, Params, AppRoot: String;
+  ConfigRoot, LogPath, Params, AppRoot, AssetsRoot: String;
 begin
   if CurStep <> ssPostInstall then
     Exit;
   AppRoot := ExpandConstant('{app}');
+  AssetsRoot := ExpandConstant('{#MyAssetsRoot}');
   ConfigRoot := GetEnv('FENGSHEN_DATA_DIR');
   if ConfigRoot = '' then
     ConfigRoot := GetEnv('USERPROFILE') + '\.fengshen\slicer\dev';
   LogPath := ConfigRoot + '\logs\write_install_manifests-dev.log';
-  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AppRoot +
-    '\assets\migrate_assets_layout.ps1" -AppRoot "' + AppRoot + '" -Channel dev';
+  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AssetsRoot +
+    '\migrate_assets_layout.ps1" -AppRoot "' + AppRoot + '" -AssetsRoot "' + AssetsRoot + '" -Channel dev';
   if not Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     MsgBox('无法启动安装清单写入器(powershell)。请检查日志: ' + LogPath, mbError, MB_OK);

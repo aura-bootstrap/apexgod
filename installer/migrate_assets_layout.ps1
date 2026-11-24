@@ -150,7 +150,9 @@ function Assert-CenterStarts([string]$Executable, [string]$RuntimeBins, [string]
 }
 
 $AppRoot = Get-FullPath $AppRoot
-if ([string]::IsNullOrWhiteSpace($AssetsRoot)) { $AssetsRoot = Join-Path $AppRoot 'assets' }
+if ([string]::IsNullOrWhiteSpace($AssetsRoot)) {
+  $AssetsRoot = Join-Path $env:USERPROFILE '.fengshen\slicer\assets'
+}
 $AssetsRoot = Get-FullPath $AssetsRoot
 if ([string]::IsNullOrWhiteSpace($ConfigRoot)) {
   if (-not [string]::IsNullOrEmpty($env:FENGSHEN_DATA_DIR)) {
@@ -287,6 +289,15 @@ try {
   if ($Channel -ne 'admin' -and $weights.Count -eq 0) { throw 'Unified manifest has no model weights' }
 
   Assert-CenterStarts $CenterExe (Join-Path $AssetsRoot 'runtime_bins') $ConfigRoot $Channel $logDir
+
+  # New installers place the payload directly in the shared per-user assets
+  # directory. Remove the former per-client copy only after the shared manifest
+  # and model center have both been validated.
+  $legacyAppAssets = Join-Path $AppRoot 'assets'
+  if ((Test-Path -LiteralPath $legacyAppAssets -PathType Container) -and -not (Test-SamePath $legacyAppAssets $AssetsRoot)) {
+    $cleanupDirectories += $legacyAppAssets
+    Write-Log "legacy app assets verified for removal: $legacyAppAssets"
+  }
 
   foreach ($file in @($cleanupFiles | Sort-Object -Unique)) {
     if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }

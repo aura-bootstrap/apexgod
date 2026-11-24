@@ -89,7 +89,7 @@ go run ./cmd/build -mode manifest -root <目录> -template <模板>
 
 ## bin 部署
 
-`bin\` 与统一 `assets_root` 配合即可启动本地服务；安装采用平铺结构，只放可执行文件，不带组件包与版本目录：
+`bin\` 与统一 `~/.fengshen/slicer/assets` 配合即可启动本地服务；安装采用平铺结构，只放可执行文件，不带组件包与版本目录：
 
 ```text
 bin\
@@ -107,10 +107,10 @@ bin\
 
 ```powershell
 scripts\run.bat
-scripts\run.bat D:\assets_root 127.0.0.1:18120
+scripts\run.bat "%USERPROFILE%\.fengshen\slicer\assets" 127.0.0.1:18120
 ```
 
-无参数启动直接读取既有 `assets_manifest.json`；仅首次生成清单时才显式传资源根，脚本不写死机器目录。资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
+无参数启动直接读取既有 `assets_manifest.json`；清单缺失时默认从 `%USERPROFILE%\.fengshen\slicer\assets` 生成，也可显式传入其他资源目录。资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
 
 `scripts\run.bat` 直接读取 `bin\fengshen-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.fengshen/slicer/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `FENGSHEN_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`FENGSHEN_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
 
@@ -118,7 +118,7 @@ scripts\run.bat D:\assets_root 127.0.0.1:18120
 
 按端独立进程：客户端只共用中心二进制，进程不共用——引擎按渠道从共享安装根拉起独立中心，传 `--channel <user|dev|admin> --state-dir <渠道配置根>`。user 的中心与 shim 分别为 `<state-dir>/pids/model-center.pid`、`model-shim.pid`，组件仍在同一 `pids` 目录使用 `component-<mode>-<pid>.pid`；dev/admin 保持 `model-center-<ch>.pid`、`model-shim-<ch>.pid` 与原配置根。引擎退出经 Job 对象连中心带 shim/组件整树回收；陈旧副本由停止脚本清理。不传 `--channel` 的 run.bat 独立实例沿用共享模式文件名，但 user 同样只使用 `pids` 子目录。
 
-状态数据不复制进 `bin\`：统一清单按环境覆盖、显式状态目录、渠道配置根的优先级定位，运行数据写入状态目录 `model-center\`。`assets_root` 只读使用，不复制、不修改。重新安装会覆盖 `bin\` 根下的同名文件。
+状态数据不复制进 `bin\`：统一清单按环境覆盖、显式状态目录、渠道配置根的优先级定位，运行数据写入状态目录 `model-center\`。共享 `assets` 只读使用，不复制、不修改。重新安装会覆盖 `bin\` 根下的同名文件。
 
 ## 运行
 
@@ -141,7 +141,7 @@ scripts\run.bat D:\assets_root 127.0.0.1:18120
 | `--component-root` | 组件根目录；空则使用 `<install-root>\model-center\components`（安装部署用；本地 `bin` 运行不传） |
 | `--component-info`、`--haar-component-info` | 仅输出元数据，不扫描、不加载模型 |
 
-开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`FENGSHEN_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`FENGSHEN_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `fengshen-model-center.exe --write-assets-manifest "D:\assets_root" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
+开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`FENGSHEN_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`FENGSHEN_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `fengshen-model-center.exe --write-assets-manifest "%USERPROFILE%\.fengshen\slicer\assets" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
 
 ## 内部通信与隔离（HTTP/WS）
 

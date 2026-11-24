@@ -34,6 +34,7 @@ if not exist "%CENTER%" (
 )
 
 set "ASSETS_ROOT=%~1"
+if not defined ASSETS_ROOT set "ASSETS_ROOT=%USERPROFILE%\.fengshen\slicer\assets"
 set "LISTEN=%~2"
 if not defined LISTEN set "LISTEN=127.0.0.1:18120"
 
@@ -55,14 +56,9 @@ if defined FENGSHEN_ASSETS_MANIFEST set "MANIFEST=%FENGSHEN_ASSETS_MANIFEST%"
 if exist "%MANIFEST%" (
     echo [info] unified assets manifest present: %MANIFEST%
 ) else (
-    if not defined ASSETS_ROOT (
-        echo [error] assets manifest not found; pass assets_root explicitly for first-time setup.
-        echo usage: %~nx0 [assets_root] [listen]
-        exit /b 1
-    )
     if not exist "%ASSETS_ROOT%\" (
-        echo [error] assets manifest not found and assets root not found: %ASSETS_ROOT%
-        echo usage: %~nx0 [assets_root] [listen]
+        echo [error] assets manifest not found and assets directory not found: %ASSETS_ROOT%
+        echo usage: %~nx0 [assets] [listen]
         exit /b 1
     )
     echo [info] generating unified assets manifest from %ASSETS_ROOT%

@@ -21,18 +21,25 @@ function Write-FixtureFile([string]$Path, [string]$Text) {
 }
 function New-Fixture([string]$Root, [bool]$Conflict) {
   $app = Join-Path $Root 'app'
-  $assets = Join-Path $app 'assets'
+  $legacyAssets = Join-Path $app 'assets'
+  $assets = Join-Path $Root 'home\.fengshen\slicer\assets'
   $config = Join-Path $Root 'config-user'
   $models = Join-Path $app 'models'
   Write-FixtureFile (Join-Path $models 'whisper-asr\ggml-small.bin') 'synthetic-whisper-weight'
   Write-FixtureFile (Join-Path $config 'model_manifest.json') (([ordered]@{ schema = 1; root = $models; entries = @() } | ConvertTo-Json -Depth 4))
+  Write-FixtureFile (Join-Path $legacyAssets 'voices\stale.wav') 'stale-per-client-copy'
   Write-FixtureFile (Join-Path $assets 'voices\voice.wav') 'voice'
   Write-FixtureFile (Join-Path $assets 'fonts\font.ttf') 'font'
   Write-FixtureFile (Join-Path $assets 'template_fusion_assets\mode1\a.png') 'mode1'
   Write-FixtureFile (Join-Path $assets 'template_fusion_assets\mode2\b.png') 'mode2'
   Write-FixtureFile (Join-Path $assets 'template_fusion_metadata\manifest.json') '{"schema":1}'
+  Write-FixtureFile (Join-Path $assets 'templates\template_fusion_assets\mode1\a.png') 'mode1'
+  Write-FixtureFile (Join-Path $assets 'templates\template_fusion_assets\mode2\b.png') 'mode2'
+  Write-FixtureFile (Join-Path $assets 'templates\template_fusion_metadata\manifest.json') '{"schema":1}'
   Write-FixtureFile (Join-Path $assets 'runtime_bins\ffmpeg.exe') 'ffmpeg'
   Write-FixtureFile (Join-Path $assets 'runtime_bins\ffprobe.exe') 'ffprobe'
+  Write-FixtureFile (Join-Path $assets 'runtime_bins\ffmpeg\ffmpeg.exe') 'ffmpeg'
+  Write-FixtureFile (Join-Path $assets 'runtime_bins\ffmpeg\ffprobe.exe') 'ffprobe'
   Write-FixtureFile (Join-Path $config 'engine-user.pid') '999999'
   Write-FixtureFile (Join-Path $config 'component-whisper-stream-999999.pid') '999999'
   $centerTarget = Join-Path $assets 'runtime_bins\model-center\fengshen-model-center.exe'
@@ -45,7 +52,7 @@ function New-Fixture([string]$Root, [bool]$Conflict) {
   if ($Conflict) {
     Write-FixtureFile (Join-Path $assets 'models\whisper-asr\ggml-small.bin') 'different-target-weight'
   }
-  return [pscustomobject]@{ App = $app; Assets = $assets; Config = $config; Models = $models }
+  return [pscustomobject]@{ App = $app; Assets = $assets; LegacyAssets = $legacyAssets; Config = $config; Models = $models }
 }
 function Assert-True([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
@@ -53,8 +60,15 @@ function Assert-True([bool]$Condition, [string]$Message) {
 
 $successRoot = Join-Path $Output 'success'
 $fixture = New-Fixture $successRoot $false
-& $migration -AppRoot $fixture.App -Channel user -ConfigRoot $fixture.Config
+$savedUserProfile = $env:USERPROFILE
+try {
+  $env:USERPROFILE = Join-Path $successRoot 'home'
+  & $migration -AppRoot $fixture.App -Channel user -ConfigRoot $fixture.Config
+} finally {
+  $env:USERPROFILE = $savedUserProfile
+}
 Assert-True (-not (Test-Path -LiteralPath $fixture.Models)) 'Old models directory was not removed after verified migration'
+Assert-True (-not (Test-Path -LiteralPath $fixture.LegacyAssets)) 'Old per-client assets directory was not removed after shared manifest validation'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture.Config 'model_manifest.json'))) 'Legacy model manifest survived successful migration'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture.Assets 'template_fusion_assets'))) 'Old flat template directory survived migration'
 Assert-True (-not (Test-Path -LiteralPath (Join-Path $fixture.Assets 'runtime_bins\ffmpeg.exe'))) 'Old flat ffmpeg survived migration'
@@ -65,11 +79,12 @@ Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'runtime_bins\ffm
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\engine.pid') -PathType Leaf) 'Suffix-free engine PID is missing'
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\component-whisper-stream-999999.pid') -PathType Leaf) 'Component PID was not preserved'
 $manifest = Get-Content -LiteralPath (Join-Path $fixture.Config 'assets_manifest.json') -Raw | ConvertFrom-Json
+Assert-True ([IO.Path]::GetFullPath([string]$manifest.root) -ceq [IO.Path]::GetFullPath($fixture.Assets)) 'Default migration did not use ~/.fengshen/slicer/assets'
 Assert-True (@($manifest.entries | Where-Object { $_.role -ceq 'weight' }).Count -gt 0) 'Unified manifest has no weight entries'
 Assert-True (@($manifest.entries | Where-Object { $_.asset_id -ceq 'runtime_bins' -and $_.path -like '*\runtime_bins\ffmpeg\ffmpeg.exe' }).Count -eq 1) 'Unified manifest has the wrong ffmpeg path'
 
 # A second run must require no legacy input and must preserve the new layout.
-& $migration -AppRoot $fixture.App -Channel user -ConfigRoot $fixture.Config
+& $migration -AppRoot $fixture.App -Channel user -AssetsRoot $fixture.Assets -ConfigRoot $fixture.Config
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'models\whisper-asr\ggml-small.bin') -PathType Leaf) 'Idempotent rerun removed the new weight'
 Write-Output 'MIGRATION_SUCCESS_AND_IDEMPOTENT_OK'
 
@@ -77,7 +92,7 @@ $conflictRoot = Join-Path $Output 'conflict'
 $conflict = New-Fixture $conflictRoot $true
 $failed = $false
 try {
-  & $migration -AppRoot $conflict.App -Channel user -ConfigRoot $conflict.Config
+  & $migration -AppRoot $conflict.App -Channel user -AssetsRoot $conflict.Assets -ConfigRoot $conflict.Config
 } catch {
   $failed = $true
 }

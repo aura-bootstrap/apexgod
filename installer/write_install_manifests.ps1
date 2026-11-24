@@ -1,14 +1,18 @@
 ﻿[CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$AppRoot,
-  [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel
+  [Parameter(Mandatory = $true)][ValidateSet('user', 'dev')][string]$Channel,
+  [string]$AssetsRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $AppRoot = [IO.Path]::GetFullPath($AppRoot)
-$assetsRoot = Join-Path $AppRoot 'assets'
+if ([string]::IsNullOrWhiteSpace($AssetsRoot)) {
+  $AssetsRoot = Join-Path $env:USERPROFILE '.fengshen\slicer\assets'
+}
+$assetsRoot = [IO.Path]::GetFullPath($AssetsRoot)
 $modelsRoot = Join-Path $assetsRoot 'models'
 if (-not (Test-Path -LiteralPath $assetsRoot -PathType Container)) { throw "Installed assets root is missing: $assetsRoot" }
 if (-not (Test-Path -LiteralPath $modelsRoot -PathType Container)) { throw "Installed models root is missing: $modelsRoot" }

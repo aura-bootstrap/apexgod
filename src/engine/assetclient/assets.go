@@ -1,7 +1,7 @@
-// Package assetclient resolves the machine-wide static assets installed by
+// Package assetclient resolves the per-user static assets installed by
 // installer/setup_assets_root.ps1. The manifest sits in the user-dir config root
-// (~/.fengshen/slicer/<channel>); the payload lives outside the client installation
-// so all channels share one copy.
+// (~/.fengshen/slicer/<channel>); the shared payload lives at
+// ~/.fengshen/slicer/assets so all channels share one copy.
 package assetclient
 
 import (

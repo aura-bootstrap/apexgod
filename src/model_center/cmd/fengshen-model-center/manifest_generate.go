@@ -29,15 +29,15 @@ func writeAssetsManifest(assetsRoot, target, channel string) error {
 		return fmt.Errorf("生成统一清单必须指定 channel=user|dev|admin")
 	}
 	if assetsRoot == "" {
-		return fmt.Errorf("assets_root 不能为空")
+		return fmt.Errorf("assets 目录不能为空")
 	}
 	root, err := filepath.Abs(assetsRoot)
 	if err != nil {
-		return fmt.Errorf("assets_root 无效: %w", err)
+		return fmt.Errorf("assets 目录无效: %w", err)
 	}
 	root = filepath.Clean(root)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		return fmt.Errorf("assets_root 不存在或不是目录: %s", root)
+		return fmt.Errorf("assets 目录不存在或不是目录: %s", root)
 	}
 
 	entries := make([]assetmanifest.Entry, 0)

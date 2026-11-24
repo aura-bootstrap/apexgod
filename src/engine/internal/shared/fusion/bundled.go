@@ -8,7 +8,7 @@ import (
 var assetsRoot string
 
 // SetAssetsRoot receives the fusion assets directory (Assets.FusionDir,
-// <assets_root>/templates/template_fusion_assets), not the overall assets root.
+// <assets>/templates/template_fusion_assets), not the overall assets directory.
 // Its direct mode1/mode2 children replace exeDir/data/template_fusion.
 func SetAssetsRoot(root string) { assetsRoot = root }
 

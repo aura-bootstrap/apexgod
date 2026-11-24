@@ -36,7 +36,7 @@ func main() {
 	channel := flag.String("channel", "", "按端独立进程渠道(user|dev|admin)；user PID 落 state-dir/pids 且文件名无渠道后缀")
 	info := flag.Bool("component-info", false, "仅输出组件元数据，不扫描或加载模型")
 	haarInfo := flag.Bool("haar-component-info", false, "仅输出内嵌 Haar 组件元数据，不扫描或加载模型")
-	writeManifest := flag.String("write-assets-manifest", "", "从一个 assets_root 生成统一资源清单并退出")
+	writeManifest := flag.String("write-assets-manifest", "", "从一个 assets 目录生成统一资源清单并退出")
 	flag.Parse()
 	haarInfoRequested := false
 	flag.Visit(func(f *flag.Flag) {

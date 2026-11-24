@@ -1699,6 +1699,7 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
   Assert-True ($text.Contains('manifest_roots.ps1')) 'setup_assets_root.ps1 no longer resolves the existing user-profile manifest.'
+  Assert-True ($text.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'setup_assets_root.ps1 must default to the shared per-user assets directory.'
   Assert-True (-not $text.Contains('Get-FengshenManifestRoot -Kind')) 'setup_assets_root.ps1 still uses the retired manifest kind selector.'
   Assert-True ($text.Contains('--write-assets-manifest')) 'setup_assets_root.ps1 must delegate unified manifest generation to the center.'
   Assert-True (-not $text.Contains('--write-model-manifest')) 'setup_assets_root.ps1 still invokes the retired model manifest writer.'
@@ -1796,6 +1797,8 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
   foreach ($forbidden in @('--write-model-manifest', 'model_manifest.json')) {
     Assert-True (-not $writerText.Contains($forbidden)) "write_install_manifests.ps1 still references '$forbidden'."
   }
+  Assert-True ($writerText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Install writer must default to the shared per-user assets directory.'
+  Assert-True (-not $writerText.Contains("Join-Path `$AppRoot 'assets'")) 'Install writer still points at the retired per-client assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($writerText.Contains("'$category'")) "write_install_manifests.ps1 no longer validates the '$category' category."
   }
@@ -1807,6 +1810,8 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
     Assert-True ($migrationText.Contains($needle)) "migrate_assets_layout.ps1 lost '$needle'."
   }
   Assert-True ($migrationText.Contains('model_manifest.json')) 'The one-time migration must remain able to read the legacy model manifest.'
+  Assert-True ($migrationText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Asset migration must default to the shared per-user assets directory.'
+  Assert-True (-not $migrationText.Contains("if ([string]::IsNullOrWhiteSpace(`$AssetsRoot)) { `$AssetsRoot = Join-Path `$AppRoot 'assets' }")) 'Asset migration still defaults to the retired per-client assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($migrationText.Contains("'$category'")) "migrate_assets_layout.ps1 no longer validates the '$category' category."
   }
@@ -1827,10 +1832,14 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
 Invoke-Test 'user and dev installers bundle weights and run safe layout migration at install time' {
   foreach ($channel in @('user', 'dev')) {
     $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
-    # The main payload excludes the weights tree; a bare config.json exclude
-    # would otherwise kill the real HF snapshot config.json inside it.
-    Assert-True ($text.Contains('assets\models,assets\models\*')) "$channel setup.iss must exclude assets/models from the main payload."
-    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{app}\assets\models"')) "$channel setup.iss must source the assets/models weights tree separately."
+    # The main program payload excludes all assets. Shared resources install to
+    # ~/.fengshen/slicer/assets and survive either client's uninstall.
+    Assert-True ($text.Contains('#define MyAssetsRoot "{userprofile}\.fengshen\slicer\assets"')) "$channel setup.iss lost the shared assets directory."
+    Assert-True ($text.Contains('assets,assets\*')) "$channel setup.iss must exclude assets from the main program payload."
+    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"')) "$channel setup.iss must install ordinary resources into the shared assets directory."
+    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"')) "$channel setup.iss must source the assets/models weights tree separately."
+    Assert-True ($text.Contains('uninsneveruninstall')) "$channel shared assets must survive client uninstall."
+    Assert-True (-not $text.Contains('DestDir: "{app}\assets')) "$channel setup.iss still installs resources into the retired per-client directory."
     Assert-True ($text.Contains('Excludes: "manifest.json,manifest.json.bak"')) "$channel weights entry must only drop the dead root manifests."
     foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
@@ -1843,6 +1852,7 @@ Invoke-Test 'user and dev installers bundle weights and run safe layout migratio
     Assert-True ($text.Contains('ssPostInstall')) "$channel migration must run at ssPostInstall, before the postinstall launch."
     Assert-True ($text.Contains('migrate_assets_layout.ps1')) "$channel setup.iss no longer executes the safe layout migration."
     Assert-True ($text.Contains("-Channel $channel")) "$channel migration invocation lost its channel argument."
+    Assert-True ($text.Contains('-AssetsRoot')) "$channel migration invocation lost its shared assets argument."
     Assert-True ($text.Contains('ewWaitUntilTerminated')) "$channel migration must be waited on, not fired and forgotten."
     Assert-True ($text.Contains('MsgBox')) "$channel migration failure must surface, not pass silently."
     foreach ($legacy in @('{app}\models', '{app}\assets\template_fusion_assets', '{app}\assets\template_fusion_metadata', '{app}\assets\runtime_bins\ffmpeg.exe', '{app}\assets\runtime_bins\ffprobe.exe')) {

@@ -18,7 +18,7 @@ $Source = [IO.Path]::GetFullPath($Source)
 if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = Get-FengshenManifestRoot -Manifest $Manifest
   if ([string]::IsNullOrWhiteSpace($Root)) {
-    throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -Root for the first install.'
+    $Root = Join-Path $env:USERPROFILE '.fengshen\slicer\assets'
   }
 }
 $Root = [IO.Path]::GetFullPath($Root)
