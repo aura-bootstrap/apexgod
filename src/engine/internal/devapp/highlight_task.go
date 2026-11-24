@@ -413,7 +413,7 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 		if shortfall > 0 || summary.EpisodeFailures > 0 || summary.CandidateFailures["ai_error"] > 0 {
 			level = engine.LevelWarn
 		}
-		events <- engine.Event{Type: engine.EvLog, Level: level, Msg: highlightAnalysisSummaryMessage(summary, completed, shortfall)}
+		events <- engine.Event{Type: engine.EvLog, Level: level, Msg: highlightAnalysisSummaryMessage(summary)}
 	}
 	if runErr != nil {
 		if shortfall > 0 {
@@ -438,19 +438,10 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 	return nil
 }
 
-func highlightAnalysisSummaryMessage(summary domain.AnalysisSummary, completed, shortfall int) string {
-	candidateEpisodes := make(map[int]struct{})
-	for _, audit := range summary.CandidateAudits {
-		candidateEpisodes[audit.EpisodeNumber] = struct{}{}
-	}
-	withoutCandidates := summary.ProcessedEpisodes - len(candidateEpisodes)
-	if withoutCandidates < 0 {
-		withoutCandidates = 0
-	}
+func highlightAnalysisSummaryMessage(summary domain.AnalysisSummary) string {
 	return fmt.Sprintf(
-		"高光分析汇总：共 %d 集，处理成功 %d 集，集级失败 %d 集，无候选 %d 集，重复过滤 %d 条，候选 AI 失败 %d 次，成片 %d/%d 条，目标缺口 %d 条",
-		summary.RequestedEpisodes, summary.ProcessedEpisodes, summary.EpisodeFailures, withoutCandidates,
-		summary.DuplicateEvents, summary.CandidateFailures["ai_error"], completed, summary.Target, shortfall,
+		"高光分析汇总：处理成功 %d 集，集级失败 %d 集",
+		summary.ProcessedEpisodes, summary.EpisodeFailures,
 	)
 }
 

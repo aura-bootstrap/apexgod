@@ -947,7 +947,7 @@ func TestHighlightTaskSimulationShortfallAndZeroOutput(t *testing.T) {
 			if event.Type == engine.EvPartialDone && strings.Contains(event.Msg, "部分完成 2/4") {
 				partial = true
 			}
-			if event.Type == engine.EvLog && strings.Contains(event.Msg, "高光分析汇总") && strings.Contains(event.Msg, "目标缺口 2 条") {
+			if event.Type == engine.EvLog && event.Msg == "高光分析汇总：处理成功 1 集，集级失败 0 集" {
 				summarized = true
 			}
 		}
