@@ -117,7 +117,7 @@ func TestNewServerWithAssetsUsesFFmpegBinDir(t *testing.T) {
 	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
-	assets := assetclient.Fallback(root)
+	assets := assetclient.Assets{Root: root}
 	assets.RuntimeBinDir = filepath.Join(root, "runtime_bins")
 	assets.FFmpegBinDir = filepath.Join(root, "runtime_bins", "ffmpeg")
 	srv := newServerWithAssets(root, filepath.Join(root, "config.json"), assets, nil)

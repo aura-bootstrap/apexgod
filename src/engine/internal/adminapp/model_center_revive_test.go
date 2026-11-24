@@ -25,7 +25,7 @@ func TestModelCenterOpenRevivesOnTransientFailure(t *testing.T) {
 	}))
 	defer upstream.Close()
 	t.Setenv(integration.BaseURLEnv, upstream.URL)
-	s := &server{centerMgr: centerproc.NewManager("admin", t.TempDir(), "", "")}
+	s := &server{centerMgr: centerproc.NewManager("admin", t.TempDir(), "")}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/model-center/open", strings.NewReader("{}"))
 	s.handleModelCenterOpen(rec, req)

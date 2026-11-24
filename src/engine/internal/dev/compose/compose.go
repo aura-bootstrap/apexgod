@@ -905,11 +905,6 @@ func SetFontsDir(dir string) { assetsFontsDir = dir }
 // 配置期由 validate 拒绝路径分隔符。
 func resolveFont(cfg *config.Config, fontFile string, onLog func(msg string)) string {
 	dir := assetsFontsDir
-	if dir == "" {
-		if exe, err := os.Executable(); err == nil {
-			dir = filepath.Join(filepath.Dir(exe), "fonts")
-		}
-	}
 	if fontFile != "" {
 		if dir != "" {
 			p := filepath.Join(dir, fontFile)

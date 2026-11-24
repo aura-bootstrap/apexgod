@@ -140,16 +140,16 @@ func ProcessWithModels(ctx context.Context, r *ffmpeg.Runner, cfg config.DedupCf
 
 var assetsVoicesRoot string
 
-// SetVoicesRoot points the default "voices" library at the installed assets
-// root; custom relative libraries still resolve beside the executable.
+// SetVoicesRoot points the default "voices" library at the directory resolved
+// from assets_manifest.json; custom relative libraries remain user configuration.
 func SetVoicesRoot(root string) { assetsVoicesRoot = root }
 
-// resolveVoiceDir 音色库目录:默认 "voices" 取 assets 清单目录,其余相对路径相对 exeDir 解析。
+// resolveVoiceDir 音色库目录:默认 "voices" 只取 assets 清单目录,其余相对路径相对 exeDir 解析。
 func resolveVoiceDir(exeDir, dir string) string {
 	if filepath.IsAbs(dir) {
 		return dir
 	}
-	if dir == "voices" && assetsVoicesRoot != "" {
+	if dir == "voices" {
 		return assetsVoicesRoot
 	}
 	return filepath.Join(exeDir, dir)

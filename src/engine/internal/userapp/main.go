@@ -78,7 +78,7 @@ func Run() {
 
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
-	os.Chdir(exeDir) // 相对路径锚定 exe 旁(只读资源/任务/工作区),便携语义同主程序
+	os.Chdir(exeDir) // 相对路径锚定 exe 旁(任务/工作区),便携语义同主程序;清单资源不取 exeDir
 	// 配置/凭据/日志根=~/.fengshen/slicer/user(FENGSHEN_DATA_DIR 可覆盖);
 	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.User)
@@ -120,12 +120,11 @@ func Run() {
 	dataroot.Migrate(channel.User, exeDir, dataRoot)
 	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
-		assets = assetclient.Fallback(exeDir)
-		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
+		fmt.Fprintln(os.Stderr, "assets manifest unavailable; manifest-based resources are disabled:", assetsErr)
 	}
 	// 按端独立中心:共用二进制不共用进程,退出经 Job 整树回收。
 	// Manager 持有 Supervisor:连接失败时按 PID 检查机制等待/重拉(见 ensureCenter)。
-	centerMgr := centerproc.NewManager(string(channel.User), configRoot, assets.RuntimeBinDir, exeDir)
+	centerMgr := centerproc.NewManager(string(channel.User), configRoot, assets.RuntimeBinDir)
 	centerErr := centerMgr.Start()
 	if centerErr != nil {
 		fmt.Fprintln(os.Stderr, "模型中心启动失败:", centerErr)
@@ -309,7 +308,7 @@ type server struct {
 }
 
 func newServer(exeDir, cfgPath string) *server {
-	return newServerWithAssets(exeDir, cfgPath, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
+	return newServerWithAssets(exeDir, cfgPath, assetclient.Assets{}, fmt.Errorf("assets manifest unavailable; manifest-based resources are disabled"))
 }
 
 // cfgRoot 配置/凭据/日志根。生产由 newServerWithAssets 从 cfgPath 派生(恒非空);
@@ -321,13 +320,6 @@ func (s *server) cfgRoot() string {
 	return s.exeDir
 }
 
-func assetDirOr(dir, exeDir, sub string) string {
-	if strings.TrimSpace(dir) != "" {
-		return dir
-	}
-	return filepath.Join(exeDir, sub)
-}
-
 func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, assetsErr error) *server {
 	compose.SetFontsDir(assets.FontsDir)
 	fusion.SetAssetsRoot(assets.FusionDir)
@@ -337,7 +329,7 @@ func newServerWithAssets(exeDir, cfgPath string, assets assetclient.Assets, asse
 	configRoot := filepath.Dir(cfgPath)
 	s := &server{
 		exeDir: exeDir, cfgPath: cfgPath, configRoot: configRoot, binDir: binDir,
-		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
+		fontsDir: strings.TrimSpace(assets.FontsDir),
 		assets:   assets, assetsErr: assetsErr,
 		runner:  ffmpeg.NewRunner(binDir),
 		hub:     newEventHub(),
@@ -615,7 +607,7 @@ func (s *server) handleScanFiles(w http.ResponseWriter, r *http.Request) {
 // 目录不存在时返回空列表(渲染回落 env.font,再回落系统雅黑)。
 func (s *server) handleFonts(w http.ResponseWriter, r *http.Request) {
 	fonts := []string{}
-	if entries, err := os.ReadDir(assetDirOr(s.fontsDir, s.exeDir, "fonts")); err == nil {
+	if entries, err := os.ReadDir(s.fontsDir); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
 				continue

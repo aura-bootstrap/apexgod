@@ -45,17 +45,13 @@ func regularExecutable(path string) (string, error) {
 	return absolute, nil
 }
 
-func findTool(exeDir, injected, name string) (string, error) {
+func findTool(_, injected, name string) (string, error) {
 	if injected != "" {
 		return regularExecutable(injected)
 	}
-	bundled := filepath.Join(exeDir, "bin", executableName(name))
-	if path, err := regularExecutable(bundled); err == nil {
-		return path, nil
-	}
 	path, err := exec.LookPath(executableName(name))
 	if err != nil {
-		return "", fmt.Errorf("%s is not available in the controlled bin directory or PATH", name)
+		return "", fmt.Errorf("%s is not available through the assets manifest or PATH", name)
 	}
 	return regularExecutable(path)
 }

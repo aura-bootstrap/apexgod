@@ -112,9 +112,9 @@ func TestLoadRejectsInvalidManifests(t *testing.T) {
 		"weight does not satisfy asset category": func(m *Manifest) {
 			m.Entries[0] = Entry{ModelID: "whisper-asr", Role: "weight", Path: filepath.Join(m.Root, "models", "whisper-asr", "model.bin"), Bytes: 1}
 		},
-		"empty id":          func(m *Manifest) { m.Entries[0].AssetID = "" },
-		"unknown asset id":  func(m *Manifest) { m.Entries[0].AssetID = "unknown" },
-		"missing role":      func(m *Manifest) { m.Entries[0].Role = "" },
+		"empty id":         func(m *Manifest) { m.Entries[0].AssetID = "" },
+		"unknown asset id": func(m *Manifest) { m.Entries[0].AssetID = "unknown" },
+		"missing role":     func(m *Manifest) { m.Entries[0].Role = "" },
 		"weight missing id": func(m *Manifest) {
 			m.Entries = append(m.Entries, Entry{Role: "weight", Path: filepath.Join(m.Root, "models", "whisper-asr", "model.bin"), Bytes: 1})
 		},
@@ -186,16 +186,15 @@ func TestLoadInstalledManifest(t *testing.T) {
 	}
 }
 
-func TestFallbackKeepsExeDirLayout(t *testing.T) {
-	exe := `W:\client`
-	assets := Fallback(exe)
-	if assets.RuntimeBinDir != filepath.Join(exe, "bin") ||
-		assets.FFmpegBinDir != filepath.Join(exe, "bin") ||
-		assets.FontsDir != filepath.Join(exe, "fonts") ||
-		assets.VoicesDir != filepath.Join(exe, "voices") ||
-		assets.FusionDir != filepath.Join(exe, "data", "template_fusion") ||
-		assets.FusionMetadataDir != filepath.Join(exe, "data", "template_fusion") ||
-		assets.ModelsDir != "" {
-		t.Fatalf("unexpected fallback: %+v", assets)
+func TestLoadDefaultNeverFallsBackToExeDirAssets(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"voices", "fonts", "bin", filepath.Join("data", "template_fusion")} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(ManifestEnv, "")
+	if assets, err := LoadDefault(root); err == nil {
+		t.Fatalf("missing manifest unexpectedly resolved direct assets: %+v", assets)
 	}
 }

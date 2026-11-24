@@ -105,6 +105,8 @@ func TestFinishTemplatesFollowVersionOrder(t *testing.T) {
 
 func TestPrepareBundledModesAndMissingPackage(t *testing.T) {
 	root := t.TempDir()
+	fusion.SetAssetsRoot(filepath.Join(root, "data", "template_fusion"))
+	t.Cleanup(func() { fusion.SetAssetsRoot("") })
 	cfg := config.Default()
 	cfg.Overlay.TemplateFusion.Enabled = true
 	for _, mode := range []string{"mode1", "mode2"} {

@@ -12,16 +12,16 @@ var assetsRoot string
 // Its direct mode1/mode2 children replace exeDir/data/template_fusion.
 func SetAssetsRoot(root string) { assetsRoot = root }
 
-// BundledDirectory resolves only the two shipped template sets, relative to
-// the executable's directory unless an assets root is configured. No config or
-// working-directory path is accepted.
-func BundledDirectory(exeDir, mode string) (string, error) {
+// BundledDirectory resolves only the two shipped template sets through the
+// directory previously resolved from assets_manifest.json. It never guesses a
+// package, executable or working-directory fallback.
+func BundledDirectory(_, mode string) (string, error) {
 	switch mode {
 	case "mode1", "mode2":
-		if assetsRoot != "" {
-			return filepath.Join(assetsRoot, mode), nil
+		if assetsRoot == "" {
+			return "", fmt.Errorf("资源清单未提供模板融合目录")
 		}
-		return filepath.Join(exeDir, "data", "template_fusion", mode), nil
+		return filepath.Join(assetsRoot, mode), nil
 	default:
 		return "", fmt.Errorf("模板融合模式无效: %q", mode)
 	}

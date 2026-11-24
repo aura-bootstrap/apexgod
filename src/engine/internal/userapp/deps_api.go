@@ -91,7 +91,7 @@ func (s *server) depsEnv(edition deps.Edition) deps.Env {
 		ModelCenter: s.readModelCenterDependencies,
 		Edition:     edition,
 		ExeDir:      s.exeDir,
-		FontsDir:    assetDirOr(s.fontsDir, s.exeDir, "fonts"),
+		FontsDir:    s.fontsDir,
 		Runner:      s.runner,
 		Guard:       s.guard,
 		Assets:      s.assets,

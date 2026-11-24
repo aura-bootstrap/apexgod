@@ -1705,6 +1705,11 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
   Assert-True (-not $text.Contains('--write-model-manifest')) 'setup_assets_root.ps1 still invokes the retired model manifest writer.'
   Assert-True (-not $text.Contains('model_manifest.json')) 'setup_assets_root.ps1 still references the retired model manifest.'
   Assert-True (-not $text.Contains('W:\assets_root')) 'setup_assets_root.ps1 still hard-codes a machine-specific assets root.'
+
+  $runText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src\model_center\scripts\run.bat'))
+  Assert-True ($runText.Contains('assets manifest not found')) 'Model center runtime must fail when the assets manifest is missing.'
+  Assert-True (-not $runText.Contains('.fengshen\slicer\assets')) 'Model center runtime must not bypass the manifest with a hard-coded assets directory.'
+  Assert-True (-not $runText.Contains('--write-assets-manifest')) 'Model center runtime must not generate a manifest from a guessed assets directory.'
 }
 
 Invoke-Test 'manifest root resolver only honors the unified assets manifest and its priority' {

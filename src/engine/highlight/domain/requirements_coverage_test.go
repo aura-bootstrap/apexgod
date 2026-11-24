@@ -99,7 +99,7 @@ func TestModelCenterSoleRouteRequirementsCoverageMatrix(t *testing.T) {
 			{"src/user_client/test/models_test.dart", "test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)'", []string{"user", "admin"}},
 		}},
 		{13, []requirementCoverageEvidence{
-			{"src/engine/assetclient/assets_test.go", "func TestFallbackKeepsExeDirLayout(", []string{"local", "legacy"}},
+			{"src/engine/assetclient/assets_test.go", "func TestLoadDefaultNeverFallsBackToExeDirAssets(", []string{"local", "legacy"}},
 			{"src/engine/assetclient/assets_test.go", "func TestLoadInstalledManifest(", []string{"local", "legacy"}},
 		}},
 		{14, []requirementCoverageEvidence{

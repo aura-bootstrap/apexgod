@@ -116,7 +116,7 @@ func tcpProbe(port int) func(context.Context) error {
 }
 
 func centerPIDPath(root, ch string) string {
-	return NewManager(ch, root, "", "").pidPath()
+	return NewManager(ch, root, "").pidPath()
 }
 
 func writePID(t *testing.T, root, ch string, pid int) {
@@ -164,10 +164,10 @@ func TestEnsureIgnoresLegacyUserPID(t *testing.T) {
 	}
 
 	port := freePort(t)
-	m := NewManager("user", root, "", "")
+	m := NewManager("user", root, "")
 	m.Port = port
 	starts := 0
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		starts++
 		cmd := helperCmd(t, port, m.pidPath(), false)
 		if err := cmd.Start(); err != nil {
@@ -199,10 +199,10 @@ func TestEnsureDeadPIDRelaunchesAndConfirmsPort(t *testing.T) {
 	_ = dead.Wait()
 	writePID(t, root, "user", dead.Process.Pid)
 
-	m := NewManager("user", root, "", "")
+	m := NewManager("user", root, "")
 	m.Port = port
 	starts := 0
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		starts++
 		cmd := helperCmd(t, port, centerPIDPath(root, "user"), false)
 		if err := cmd.Start(); err != nil {
@@ -240,9 +240,9 @@ func TestEnsureAliveHealthyNeverRestarts(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	m := NewManager("user", root, "", "")
+	m := NewManager("user", root, "")
 	m.Port = port
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		t.Error("healthy center must not be restarted")
 		return nil, errors.New("unexpected start")
 	}
@@ -273,9 +273,9 @@ func TestEnsurePortSquatterReportsConflictWithoutRestart(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	m := NewManager("user", root, "", "")
+	m := NewManager("user", root, "")
 	m.Port = port
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		t.Error("port squatter must not trigger restart or blind connect")
 		return nil, errors.New("unexpected start")
 	}
@@ -291,9 +291,9 @@ func TestEnsureRelaunchFailFastOnChildExit(t *testing.T) {
 	port := freePort(t)
 	writePID(t, root, "user", 4000000)
 
-	m := NewManager("user", root, "", "")
+	m := NewManager("user", root, "")
 	m.Port = port
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		cmd := helperCmd(t, port, "", true)
 		if err := cmd.Start(); err != nil {
 			return nil, err
@@ -314,8 +314,8 @@ func TestEnsureRelaunchFailFastOnChildExit(t *testing.T) {
 func TestEnsureEnvOverrideRetriesWithoutRestart(t *testing.T) {
 	t.Setenv(modelclient.BaseURLEnv, "http://127.0.0.1:9")
 	root := t.TempDir()
-	m := NewManager("dev", root, "", "")
-	m.StartFn = func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
+	m := NewManager("dev", root, "")
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
 		t.Error("env-managed address must not be restarted")
 		return nil, errors.New("unexpected start")
 	}

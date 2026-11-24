@@ -6,16 +6,7 @@ import (
 	"testing"
 )
 
-func TestResolveBinEnvOverride(t *testing.T) {
-	t.Setenv("FENGSHEN_MODEL_CENTER_BIN", `X:\fake\center.exe`)
-	got, err := ResolveBin("", "")
-	if err != nil || got != `X:\fake\center.exe` {
-		t.Fatalf("got %q %v", got, err)
-	}
-}
-
 func TestResolveBinSharedLayout(t *testing.T) {
-	t.Setenv("FENGSHEN_MODEL_CENTER_BIN", "")
 	root := t.TempDir()
 	dir := filepath.Join(root, "model-center")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -25,15 +16,28 @@ func TestResolveBinSharedLayout(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ResolveBin(root, t.TempDir())
+	got, err := ResolveBin(root)
 	if err != nil || got != exe {
 		t.Fatalf("got %q %v", got, err)
 	}
 }
 
 func TestResolveBinMissing(t *testing.T) {
-	t.Setenv("FENGSHEN_MODEL_CENTER_BIN", "")
-	if _, err := ResolveBin(t.TempDir(), t.TempDir()); err == nil {
+	if _, err := ResolveBin(t.TempDir()); err == nil {
 		t.Fatal("want missing error")
+	}
+}
+
+func TestResolveBinNeverFallsBackToExeDir(t *testing.T) {
+	exeDir := t.TempDir()
+	dir := filepath.Join(exeDir, "model-center")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fengshen-model-center.exe"), []byte("legacy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveBin(""); err == nil {
+		t.Fatal("empty manifest runtime directory must not discover the executable directory")
 	}
 }

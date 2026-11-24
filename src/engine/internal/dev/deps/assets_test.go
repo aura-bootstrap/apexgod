@@ -24,7 +24,7 @@ func TestAssetsProbe(t *testing.T) {
 	if res := probe(assetclient.Assets{}, errors.New("manifest missing")); res.Status != deps.StatusDegraded {
 		t.Fatalf("清单缺失应 degraded: %+v", res)
 	}
-	if res := probe(assetclient.Fallback(t.TempDir()), nil); res.Status != deps.StatusDegraded {
+	if res := probe(assetclient.Assets{Root: t.TempDir()}, nil); res.Status != deps.StatusDegraded {
 		t.Fatalf("回退目录缺失应 degraded: %+v", res)
 	}
 	root := t.TempDir()

@@ -89,7 +89,7 @@ go run ./cmd/build -mode manifest -root <目录> -template <模板>
 
 ## bin 部署
 
-`bin\` 与统一 `~/.fengshen/slicer/assets` 配合即可启动本地服务；安装采用平铺结构，只放可执行文件，不带组件包与版本目录：
+`bin\` 与统一 `assets_manifest.json` 配合即可启动本地服务；安装采用平铺结构，只放可执行文件，不带组件包与版本目录：
 
 ```text
 bin\
@@ -107,10 +107,10 @@ bin\
 
 ```powershell
 scripts\run.bat
-scripts\run.bat "%USERPROFILE%\.fengshen\slicer\assets" 127.0.0.1:18120
+scripts\run.bat 127.0.0.1:18120
 ```
 
-无参数启动直接读取既有 `assets_manifest.json`；清单缺失时默认从 `%USERPROFILE%\.fengshen\slicer\assets` 生成，也可显式传入其他资源目录。资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
+启动只读取既有 `assets_manifest.json`；清单缺失或损坏时直接报错，运行脚本不得猜测 assets 目录或自动生成清单。只有安装/迁移维护入口可以枚举资源根并写入清单。清单资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
 
 `scripts\run.bat` 直接读取 `bin\fengshen-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.fengshen/slicer/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `FENGSHEN_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`FENGSHEN_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
 

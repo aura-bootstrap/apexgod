@@ -25,7 +25,7 @@ type Runner struct {
 	FFmpeg  string
 	FFprobe string
 	Source  string // 自检通过的来源:"内置" | "系统 PATH"(未自检为空)
-	binDir  string // 内置对所在目录(assets runtime_bins/ffmpeg;便携为 exeDir/bin),重检时始终先查内置
+	binDir  string // 清单解析出的 runtime_bins/ffmpeg;重检时始终先查清单资源
 
 	mu            sync.Mutex           // Exist 会改写上三字段,启动自检与 /api/ffmpeg/status 可能并发
 	codecCap      map[string]bool      // 硬编码器可用性缓存(探针结果 + 真跑失败置否;键=编码器名)
@@ -55,14 +55,14 @@ type Runner struct {
 	validateFn func(ctx context.Context, file string, totalSec float64) error
 }
 
-// NewRunner 固定使用 binDir（assets runtime_bins/ffmpeg；便携为 exeDir/bin）。
+// NewRunner 使用 assets_manifest.json 解析出的 runtime_bins/ffmpeg；空目录不推导相对路径。
 func NewRunner(binDir string) *Runner {
-	return &Runner{
-		FFmpeg:       filepath.Join(binDir, "ffmpeg.exe"),
-		FFprobe:      filepath.Join(binDir, "ffprobe.exe"),
-		binDir:       binDir,
-		failCooldown: defaultFailCooldown,
+	r := &Runner{binDir: binDir, failCooldown: defaultFailCooldown}
+	if binDir != "" {
+		r.FFmpeg = filepath.Join(binDir, "ffmpeg.exe")
+		r.FFprobe = filepath.Join(binDir, "ffprobe.exe")
 	}
+	return r
 }
 
 // SetHardwareEncodeSlots 设定 NVENC 并发会话槽位数;<=0 表示不限(未探测/探测失败)。
@@ -124,17 +124,22 @@ func (r *Runner) releaseGPUSlot(ch chan struct{}) {
 }
 
 // Exist 自检:ffmpeg 与 ffprobe 成对执行 --version 检查,且仅接受 requiredMajorVersion 数字大版本。
-// 内置对(资源 FFmpeg 目录;便携为 exe 旁 bin\)失败则整对回退系统 PATH;两类候选都必须满足数字大版本要求。
+// 清单资源对失败则整对回退系统 PATH;两类候选都必须满足数字大版本要求,空清单目录不猜相对路径。
 // 成功时 Runner 路径固定为通过检查的那一套,Source 记录来源;可重复调用(重检)。
 func (r *Runner) Exist() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	builtinFF := filepath.Join(r.binDir, "ffmpeg.exe")
-	builtinFP := filepath.Join(r.binDir, "ffprobe.exe")
-	_, err := checkPair(builtinFF, builtinFP, requiredMajorVersion)
-	if err == nil {
-		r.FFmpeg, r.FFprobe, r.Source = builtinFF, builtinFP, "内置"
-		return nil
+	var err error
+	if r.binDir == "" {
+		err = fmt.Errorf("资源清单未提供 FFmpeg 目录")
+	} else {
+		builtinFF := filepath.Join(r.binDir, "ffmpeg.exe")
+		builtinFP := filepath.Join(r.binDir, "ffprobe.exe")
+		_, err = checkPair(builtinFF, builtinFP, requiredMajorVersion)
+		if err == nil {
+			r.FFmpeg, r.FFprobe, r.Source = builtinFF, builtinFP, "内置"
+			return nil
+		}
 	}
 	// 命令选项跨数字大版本不兼容:内置失败时仅采纳大版本 8 的系统 PATH 候选。
 	sysFF, sysFP, sysErr := systemPair(requiredMajorVersion)

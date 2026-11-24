@@ -86,7 +86,7 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 func TestNewServerWithAssetsUsesFFmpegBinDir(t *testing.T) {
 	t.Setenv(generationURLEnv, "")
 	root := t.TempDir()
-	assets := assetclient.Fallback(root)
+	assets := assetclient.Assets{Root: root}
 	assets.RuntimeBinDir = filepath.Join(root, "runtime_bins")
 	assets.FFmpegBinDir = filepath.Join(root, "runtime_bins", "ffmpeg")
 	srv, err := newServerWithAssets(root, filepath.Join(root, "v3"), root, v3.Toolchain{}, assets, nil)

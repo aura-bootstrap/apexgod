@@ -20,20 +20,19 @@ type Manager struct {
 	ch            string
 	configRoot    string
 	runtimeBinDir string
-	exeDir        string
 
 	// Port 期望监听端口(默认渠道端口);StartFn 拉起接缝,测试可替换。
 	Port    int
-	StartFn func(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error)
+	StartFn func(ch, configRoot, runtimeBinDir string) (*Supervisor, error)
 
 	mu       sync.Mutex
 	sup      *Supervisor
 	startErr error
 }
 
-func NewManager(ch, configRoot, runtimeBinDir, exeDir string) *Manager {
+func NewManager(ch, configRoot, runtimeBinDir string) *Manager {
 	return &Manager{
-		ch: ch, configRoot: configRoot, runtimeBinDir: runtimeBinDir, exeDir: exeDir,
+		ch: ch, configRoot: configRoot, runtimeBinDir: runtimeBinDir,
 		Port:    modelclient.ChannelPort(ch),
 		StartFn: Start,
 	}
@@ -46,7 +45,7 @@ func (m *Manager) Start() error {
 	if m.sup != nil {
 		return nil
 	}
-	m.sup, m.startErr = m.StartFn(m.ch, m.configRoot, m.runtimeBinDir, m.exeDir)
+	m.sup, m.startErr = m.StartFn(m.ch, m.configRoot, m.runtimeBinDir)
 	return m.startErr
 }
 
@@ -150,7 +149,7 @@ func (m *Manager) relaunch(ctx context.Context, probe func(context.Context) erro
 		m.sup.Close()
 		m.sup = nil
 	}
-	sup, err := m.StartFn(m.ch, m.configRoot, m.runtimeBinDir, m.exeDir)
+	sup, err := m.StartFn(m.ch, m.configRoot, m.runtimeBinDir)
 	m.startErr = err
 	if err != nil {
 		return err

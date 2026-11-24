@@ -185,11 +185,22 @@ func TestResolveVoiceDir(t *testing.T) {
 	if !filepath.IsAbs(abs) {
 		t.Skip("TempDir 非绝对路径")
 	}
+	previous := assetsVoicesRoot
+	t.Cleanup(func() { SetVoicesRoot(previous) })
+	SetVoicesRoot("")
 	if got := resolveVoiceDir("exe", abs); got != abs {
 		t.Fatalf("abs passthrough: %s", got)
 	}
-	if got := resolveVoiceDir("exe", "voices"); got != filepath.Join("exe", "voices") {
-		t.Fatalf("rel join exeDir: %s", got)
+	if got := resolveVoiceDir("exe", "voices"); got != "" {
+		t.Fatalf("default voices fell back to exeDir: %s", got)
+	}
+	manifestDir := filepath.Join(t.TempDir(), "manifest-voices")
+	SetVoicesRoot(manifestDir)
+	if got := resolveVoiceDir("exe", "voices"); got != manifestDir {
+		t.Fatalf("default voices did not use manifest directory: %s", got)
+	}
+	if got := resolveVoiceDir("exe", "custom-voices"); got != filepath.Join("exe", "custom-voices") {
+		t.Fatalf("custom relative library changed semantics: %s", got)
 	}
 }
 

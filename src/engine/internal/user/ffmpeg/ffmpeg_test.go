@@ -10,6 +10,13 @@ import (
 	"testing"
 )
 
+func TestNewRunnerEmptyManifestDirDoesNotUseRelativePaths(t *testing.T) {
+	r := NewRunner("")
+	if r.FFmpeg != "" || r.FFprobe != "" || r.binDir != "" {
+		t.Fatalf("empty manifest directory produced direct tool paths: %+v", r)
+	}
+}
+
 func TestExistMissing(t *testing.T) {
 	// 内置目录不存在 + PATH 清空:两头都不可用,错误须同时说明两侧
 	t.Setenv("PATH", "")

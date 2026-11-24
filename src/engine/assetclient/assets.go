@@ -177,22 +177,3 @@ func (a Assets) Validate() error {
 	}
 	return nil
 }
-
-// Fallback keeps the historical exeDir layout for engines started without an
-// installed manifest (tests and unpacked development builds). It covers only
-// ordinary portable resources; ModelsDir stays empty rather than reviving an
-// installed model-root fallback.
-func Fallback(exeDir string) Assets {
-	exeDir = filepath.Clean(exeDir)
-	fusion := filepath.Join(exeDir, "data", "template_fusion")
-	bin := filepath.Join(exeDir, "bin")
-	return Assets{
-		Root:              exeDir,
-		VoicesDir:         filepath.Join(exeDir, "voices"),
-		FontsDir:          filepath.Join(exeDir, "fonts"),
-		FusionMetadataDir: fusion,
-		FusionDir:         fusion,
-		RuntimeBinDir:     bin,
-		FFmpegBinDir:      bin,
-	}
-}

@@ -15,6 +15,15 @@ import (
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
 )
 
+func TestRunRejectsMissingAssetsManifest(t *testing.T) {
+	root := t.TempDir()
+	stateDir := t.TempDir()
+	err := run("127.0.0.1:0", root, "development", "", "", root, "", stateDir, true, "user")
+	if err == nil || !strings.Contains(err.Error(), "assets_manifest.json") {
+		t.Fatalf("missing assets manifest must stop startup: %v", err)
+	}
+}
+
 func TestMetadataEntryProcess(t *testing.T) {
 	if os.Getenv("FENGSHEN_TEST_METADATA_ENTRY") != "1" {
 		return

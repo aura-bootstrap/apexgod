@@ -23,23 +23,23 @@ import (
 
 	"fengshen-slicer/engine/assetclient"
 	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/shared/centerproc"
-	"fengshen-slicer/engine/internal/shared/build"
-	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/pidfile"
 	"fengshen-slicer/engine/internal/dev/cardkey"
 	"fengshen-slicer/engine/internal/dev/compose"
 	"fengshen-slicer/engine/internal/dev/deps"
 	"fengshen-slicer/engine/internal/dev/engine"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/fusion"
 	"fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/shared/logfile"
 	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/engine/internal/dev/timbre"
 	"fengshen-slicer/engine/internal/dev/v3"
 	"fengshen-slicer/engine/internal/dev/v3engine"
 	"fengshen-slicer/engine/internal/dev/v3store"
+	"fengshen-slicer/engine/internal/shared/build"
+	"fengshen-slicer/engine/internal/shared/centerproc"
+	"fengshen-slicer/engine/internal/shared/dataroot"
+	"fengshen-slicer/engine/internal/shared/fusion"
+	"fengshen-slicer/engine/internal/shared/logfile"
+	"fengshen-slicer/engine/internal/shared/pidfile"
 )
 
 const maxRequestBytes = 1 << 20
@@ -90,8 +90,7 @@ func Run() {
 	dataroot.Migrate(channel.Dev, exeDir, dataRoot)
 	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
-		assets = assetclient.Fallback(exeDir)
-		fmt.Fprintln(os.Stderr, "assets manifest unavailable, using bundled assets:", assetsErr)
+		fmt.Fprintln(os.Stderr, "assets manifest unavailable; manifest-based resources are disabled:", assetsErr)
 	}
 	injected := discoverBundledToolchain(assets, v3.Toolchain{FFmpegPath: *ffmpegFlag, FFprobePath: *ffprobeFlag})
 	if *headless {
@@ -116,7 +115,7 @@ func Run() {
 	defer pidfile.Remove(pidPath)
 	// 按端独立中心:共用二进制不共用进程,退出经 Job 整树回收。
 	// Manager 持有 Supervisor:连接失败时按 PID 检查机制等待/重拉(见 ensureCenter)。
-	centerMgr := centerproc.NewManager(string(channel.Dev), configRoot, assets.RuntimeBinDir, exeDir)
+	centerMgr := centerproc.NewManager(string(channel.Dev), configRoot, assets.RuntimeBinDir)
 	centerErr := centerMgr.Start()
 	if centerErr != nil {
 		fmt.Fprintln(os.Stderr, "模型中心启动失败:", centerErr)
@@ -188,20 +187,20 @@ type server struct {
 	modelCenterErr    error
 	centerStartErr    error
 	centerMgr         *centerproc.Manager
-	exeDir     string
-	dataRoot   string
-	configRoot string
-	injected   v3.Toolchain
-	assets     assetclient.Assets
-	assetsErr  error
-	repository *v3.Repository
-	hub        *eventHub
-	toolMu     sync.RWMutex
-	toolStatus v3.ToolStatus
-	runner     *ffmpeg.Runner
-	token      string
-	unlock     func()
-	closeOnce  sync.Once
+	exeDir            string
+	dataRoot          string
+	configRoot        string
+	injected          v3.Toolchain
+	assets            assetclient.Assets
+	assetsErr         error
+	repository        *v3.Repository
+	hub               *eventHub
+	toolMu            sync.RWMutex
+	toolStatus        v3.ToolStatus
+	runner            *ffmpeg.Runner
+	token             string
+	unlock            func()
+	closeOnce         sync.Once
 
 	mu      sync.Mutex
 	closing bool
@@ -255,7 +254,7 @@ type server struct {
 
 func newServer(exeDir, dataRoot string, injected v3.Toolchain) (*server, error) {
 	// 测试入口:配置根回落 exeDir(t.TempDir),与生产 home 根隔离。
-	return newServerWithAssets(exeDir, dataRoot, exeDir, injected, assetclient.Fallback(exeDir), fmt.Errorf("assets manifest unavailable, using bundled assets"))
+	return newServerWithAssets(exeDir, dataRoot, exeDir, injected, assetclient.Assets{}, fmt.Errorf("assets manifest unavailable; manifest-based resources are disabled"))
 }
 
 // cfgRoot 配置/凭据/日志根。生产由 newServerWithAssets 显式传入(恒非空);
@@ -270,11 +269,8 @@ func (s *server) cfgRoot() string {
 	return s.dataRoot
 }
 
-func assetDirOr(dir, exeDir, sub string) string {
-	if strings.TrimSpace(dir) != "" {
-		return dir
-	}
-	return filepath.Join(exeDir, sub)
+func assetDirOr(dir, _, _ string) string {
+	return strings.TrimSpace(dir)
 }
 
 func fileExists(path string) bool {
@@ -283,8 +279,7 @@ func fileExists(path string) bool {
 }
 
 // discoverBundledToolchain keeps explicit flags authoritative and otherwise
-// checks only the resolved FFmpeg directory. The later exeDir/bin and PATH
-// fallback in v3.ResolveToolchain remains the portable-development behavior.
+// checks only the FFmpeg directory resolved from assets_manifest.json.
 func discoverBundledToolchain(assets assetclient.Assets, injected v3.Toolchain) v3.Toolchain {
 	if injected.FFmpegPath == "" {
 		if path := filepath.Join(assets.FFmpegBinDir, "ffmpeg.exe"); fileExists(path) {
@@ -328,8 +323,8 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
 		// 传统模式(V2 切片链)底座:配置根=~/.fengshen/slicer/dev,首启模式由 -mode 旗标决定
 		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.FFmpegBinDir,
-		fontsDir: assetDirOr(assets.FontsDir, exeDir, "fonts"),
-		runs: make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
+		fontsDir: strings.TrimSpace(assets.FontsDir),
+		runs:     make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
 	}
 	s.highlightSecrets = highlight.NewSecretStore(filepath.Join(configRoot, "highlight-secrets"))
 	s.highlightConfig = highlight.NewConfigManager(configRoot, s.highlightSecrets)

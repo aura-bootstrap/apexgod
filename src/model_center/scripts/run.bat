@@ -33,9 +33,7 @@ if not exist "%CENTER%" (
     exit /b 1
 )
 
-set "ASSETS_ROOT=%~1"
-if not defined ASSETS_ROOT set "ASSETS_ROOT=%USERPROFILE%\.fengshen\slicer\assets"
-set "LISTEN=%~2"
+set "LISTEN=%~1"
 if not defined LISTEN set "LISTEN=127.0.0.1:18120"
 
 set "CENTER_PID="
@@ -53,23 +51,13 @@ call :clear_pid
 set "MANIFEST=%USERPROFILE%\.fengshen\slicer\user\assets_manifest.json"
 if defined FENGSHEN_STATE_DIR set "MANIFEST=%STATE_DIR%\assets_manifest.json"
 if defined FENGSHEN_ASSETS_MANIFEST set "MANIFEST=%FENGSHEN_ASSETS_MANIFEST%"
-if exist "%MANIFEST%" (
-    echo [info] unified assets manifest present: %MANIFEST%
-) else (
-    if not exist "%ASSETS_ROOT%\" (
-        echo [error] assets manifest not found and assets directory not found: %ASSETS_ROOT%
-        echo usage: %~nx0 [assets] [listen]
-        exit /b 1
-    )
-    echo [info] generating unified assets manifest from %ASSETS_ROOT%
-    set "WRITE_STATE_ARGS="
-    if defined FENGSHEN_STATE_DIR set "WRITE_STATE_ARGS=--state-dir "%FENGSHEN_STATE_DIR%""
-    "%CENTER%" --write-assets-manifest "%ASSETS_ROOT%" --channel user %WRITE_STATE_ARGS%
-    if errorlevel 1 (
-        echo [error] unified assets manifest generation failed
-        exit /b 1
-    )
+if not exist "%MANIFEST%" (
+    echo [error] assets manifest not found: %MANIFEST%
+    echo [error] run installer\setup_assets_root.ps1 or the client installer first; runtime never guesses assets paths.
+    echo usage: %~nx0 [listen]
+    exit /b 1
 )
+echo [info] unified assets manifest present: %MANIFEST%
 
 if not exist "%STATE_DIR%" mkdir "%STATE_DIR%"
 set "FENGSHEN_CENTER=%CENTER%"

@@ -53,9 +53,9 @@ func Run() {
 	// Manager 按 PID 检查机制按需重拉(见 ensureCenter)。
 	assets, assetsErr := assetclient.LoadDefault(configRoot)
 	if assetsErr != nil {
-		assets = assetclient.Fallback(exeDir)
+		fmt.Fprintln(os.Stderr, "assets manifest unavailable; manifest-based resources are disabled:", assetsErr)
 	}
-	centerMgr := centerproc.NewManager(string(channel.Admin), configRoot, assets.RuntimeBinDir, exeDir)
+	centerMgr := centerproc.NewManager(string(channel.Admin), configRoot, assets.RuntimeBinDir)
 	defer centerMgr.Close()
 	srv.centerMgr = centerMgr
 	// PID 落渠道配置根:脚本启动与 UI 直接拉起都登记,供停止脚本与重启检查读取。

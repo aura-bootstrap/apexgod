@@ -93,15 +93,14 @@ func run(listen, root, rootKind, data, integrationData, installRoot, componentRo
 	manifestPath := resolveManifestPath(stateDir, explicit, channel)
 	migrateLegacyState(stateDir, data)
 	manifest, raw, manifestErr := assetmanifest.Load(manifestPath)
-	manifestRevision := assetmanifest.Revision(raw)
-	manifestError := ""
 	if manifestErr != nil {
-		manifestError = manifestErr.Error()
+		return fmt.Errorf("统一资源清单不可用 %s: %w", manifestPath, manifestErr)
 	}
+	manifestRevision := assetmanifest.Revision(raw)
 	if installRoot == "" {
 		installRoot = resolved
 	}
-	manager, err := newManagerWithInstallRoot(resolved, data, manifest, manifestRevision, manifestError, manifestPath, rootKind, installRoot, componentRoot)
+	manager, err := newManagerWithInstallRoot(resolved, data, manifest, manifestRevision, "", manifestPath, rootKind, installRoot, componentRoot)
 	if err != nil {
 		return err
 	}

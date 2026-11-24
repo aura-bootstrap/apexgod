@@ -13,19 +13,14 @@ import (
 	"fengshen-slicer/engine/modelclient"
 )
 
-// ResolveBin 共享二进制落点:env 覆盖 > assets runtime_bins > exeDir 旁(便携)。
-func ResolveBin(runtimeBinDir, exeDir string) (string, error) {
-	if v := os.Getenv("FENGSHEN_MODEL_CENTER_BIN"); v != "" {
-		return v, nil
+// ResolveBin 只从 assets_manifest.json 解析出的 runtime_bins 定位共享二进制。
+func ResolveBin(runtimeBinDir string) (string, error) {
+	if runtimeBinDir == "" {
+		return "", errors.New("center_binary_missing")
 	}
-	for _, dir := range []string{runtimeBinDir, exeDir} {
-		if dir == "" {
-			continue
-		}
-		p := filepath.Join(dir, "model-center", "fengshen-model-center.exe")
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p, nil
-		}
+	p := filepath.Join(runtimeBinDir, "model-center", "fengshen-model-center.exe")
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return p, nil
 	}
 	return "", errors.New("center_binary_missing")
 }
@@ -37,8 +32,8 @@ type Supervisor struct {
 }
 
 // Start 拉起该端中心并登记生命周期;失败不阻断引擎(模型功能降级,UI 可见不可用)。
-func Start(ch, configRoot, runtimeBinDir, exeDir string) (*Supervisor, error) {
-	bin, err := ResolveBin(runtimeBinDir, exeDir)
+func Start(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
+	bin, err := ResolveBin(runtimeBinDir)
 	if err != nil {
 		return nil, err
 	}
