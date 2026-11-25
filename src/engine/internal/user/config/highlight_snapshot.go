@@ -177,6 +177,10 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 		Export  *HighlightExportCfg          `json:"export,omitempty"`
 	}{Local: local, Media: media}
 	if raw, exists := object["highlight"]; exists {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
+			return nil, domain.ErrCenterExecutionInvalid
+		}
 		var persisted struct {
 			Local   HighlightLocalCfg            `json:"local"`
 			Media   HighlightMediaCfg            `json:"media"`
@@ -187,7 +191,7 @@ func DecodeCenterTaskLocal(data []byte) (*Config, error) {
 		if err := DecodeStrict(raw, &persisted); err != nil {
 			return nil, domain.ErrCenterExecutionInvalid
 		}
-		if persisted.Local != local || (persisted.Media != (HighlightMediaCfg{}) && persisted.Media != media) {
+		if persisted.Local != (HighlightLocalCfg{}) && persisted.Local != local || (persisted.Media != (HighlightMediaCfg{}) && persisted.Media != media) {
 			return nil, domain.ErrCenterExecutionInvalid
 		}
 		block.Quality, block.Window, block.Export = persisted.Quality, persisted.Window, persisted.Export

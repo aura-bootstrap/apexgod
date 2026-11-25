@@ -17,12 +17,12 @@ import (
 	"strconv"
 	"strings"
 
+	"fengshen-slicer/engine/internal/shared/sysinfo"
 	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/engine"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
 	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
 type prefetchedVerifier struct {
@@ -202,7 +202,9 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 		cfg.OutName = config.OutNameFromProject(cfg.Project)
 	}
 	validationCfg := *cfg
-	if mode == store.TaskModeHighlight && validationCfg.EpisodeRegex == "" {
+	if validationCfg.EpisodeRegex == "" && (mode == store.TaskModeHighlight || len(validationCfg.EpisodeFiles) > 0 || validationCfg.MasterFile != "") {
+		// 手动选集、自定义母版和高光目录输入不依赖正则；仅校验阶段使用通配，
+		// 不把内部占位规则写回出厂或任务快照。
 		validationCfg.EpisodeRegex = `^(.*)$`
 	}
 	if errs := validationCfg.Validate(); len(errs) > 0 {
@@ -394,7 +396,7 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 			return nil, fmt.Errorf("任务 %d 快照损坏: %v", tk.ID, err)
 		}
 	} else {
-		// 无快照的旧任务:用本地出厂态(完整视频裁剪、overlay 全关、秘方运行时下发)
+		// 无快照的旧任务:用本地出厂态(配置 UI 对齐、秘方运行时下发)
 		cfg = config.DefaultLocal()
 	}
 	if tk.OutDir != "" {
@@ -405,6 +407,12 @@ func cfgFromTask(tk *store.Task) (*config.Config, error) {
 	}
 	if tk.MasterFile != "" {
 		cfg.MasterFile = tk.MasterFile
+	}
+	if strings.TrimSpace(cfg.EpisodeRegex) == "" && (len(cfg.EpisodeFiles) > 0 || cfg.MasterFile != "") {
+		cfg.EpisodeRegex = `^(.*)$`
+	}
+	if strings.TrimSpace(cfg.OutName) == "" {
+		cfg.OutName = config.OutNameFromProject(cfg.Project)
 	}
 	return cfg, nil
 }

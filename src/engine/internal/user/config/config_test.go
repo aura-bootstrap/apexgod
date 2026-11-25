@@ -243,9 +243,6 @@ func TestDecodeLocalRejectsIncompleteAndExtraShape(t *testing.T) {
 		"extra overlay nested": mutate(func(v map[string]any) {
 			v["overlay"].(map[string]any)["top_band"].(map[string]any)["width"] = 100
 		}),
-		"missing env nested": mutate(func(v map[string]any) {
-			delete(v["env"].(map[string]any), "proxy")
-		}),
 		"extra env nested": mutate(func(v map[string]any) {
 			v["env"].(map[string]any)["extra"] = true
 		}),
@@ -322,8 +319,8 @@ func TestDefaultLocalMatchesAdminDefaults(t *testing.T) {
 	if c.VersionsPerProcess < 1 {
 		t.Fatalf("生成目标数默认应 >=1, got=%d", c.VersionsPerProcess)
 	}
-	if errs := c.Validate(); len(errs) != 0 {
-		t.Fatalf("本地出厂态应通过校验: %+v", errs)
+	if errs := c.ValidateForSave(); len(errs) != 0 {
+		t.Fatalf("本地出厂态应通过配置页保存校验: %+v", errs)
 	}
 }
 
@@ -557,6 +554,71 @@ func TestMergeCorePrecedence(t *testing.T) {
 }
 
 // 界面可见可编辑的 master 六字段与 overlay 必须完整落在本地投影里。
+func TestDefaultLocalMatchesConfigUISchema(t *testing.T) {
+	raw, err := MarshalLocal(DefaultLocal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys := []string{"project", "src_dir", "out_dir", "episode_regex", "episode_files", "master_file", "versions_per_process", "master", "overlay", "highlight"}
+	if len(top) != len(wantKeys) {
+		t.Fatalf("出厂顶层字段数量=%d，期望 %d: %s", len(top), len(wantKeys), raw)
+	}
+	for _, key := range wantKeys {
+		if _, ok := top[key]; !ok {
+			t.Fatalf("出厂缺少 UI 对应字段 %q: %s", key, raw)
+		}
+	}
+	for _, removed := range []string{"env", "out_name"} {
+		if _, exists := top[removed]; exists {
+			t.Fatalf("无配置 UI 的字段 %q 不应进入出厂: %s", removed, raw)
+		}
+	}
+	var scalar struct {
+		Project, SrcDir, EpisodeRegex string
+	}
+	if err := json.Unmarshal(raw, &scalar); err != nil {
+		t.Fatal(err)
+	}
+	if scalar.Project != "" || scalar.SrcDir != "" || scalar.EpisodeRegex != "" {
+		t.Fatalf("出厂不应包含示例项目: %+v", scalar)
+	}
+	var highlight map[string]json.RawMessage
+	if err := json.Unmarshal(top["highlight"], &highlight); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := highlight["local"]; exists {
+		t.Fatalf("高光内部环境不应进入出厂: %s", top["highlight"])
+	}
+	var quality map[string]json.RawMessage
+	if err := json.Unmarshal(highlight["quality"], &quality); err != nil {
+		t.Fatal(err)
+	}
+	if string(quality["scoring_selection_disabled"]) != "false" {
+		t.Fatalf("快速模式出厂须显式关闭: %s", highlight["quality"])
+	}
+	if errs := DefaultLocal().ValidateForSave(); len(errs) != 0 {
+		t.Fatalf("配置页首次保存不应依赖任务向导字段: %+v", errs)
+	}
+	decoded, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Highlight.Local != DefaultHighlightLocal() {
+		t.Fatalf("legacy runtime default must survive omitted local: %+v", decoded.Highlight.Local)
+	}
+	again, err := MarshalLocal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(again) != string(raw) {
+		t.Fatalf("出厂序列化往返复活了内部字段:\nfirst=%s\nagain=%s", raw, again)
+	}
+}
+
 func TestLocalProjectionContainsVisibleDomains(t *testing.T) {
 	raw, err := MarshalLocal(DefaultLocal())
 	if err != nil {

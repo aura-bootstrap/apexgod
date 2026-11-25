@@ -114,6 +114,7 @@ func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {
 		core := DefaultCoreProfile()
 		core.Highlight.Quality.ScoringSelectionDisabled = server
 		local := DefaultLocal()
+		local.HighlightOverride.Quality.ScoringSelectionDisabled = nil // 模拟历史稀疏配置；新出厂显式 false 另由 UI schema 测试覆盖。
 		if got := MergeCore(local, core).Highlight.Quality.ScoringSelectionDisabled; got {
 			t.Fatalf("未覆盖时须默认关闭,server=%v 得到 %v", server, got)
 		}
@@ -138,7 +139,7 @@ func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {
 func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 	defaults := DefaultLocal()
 	if defaults.Highlight.Local != DefaultHighlightLocal() {
-		t.Fatalf("默认本机高光环境错误: %+v", defaults.Highlight.Local)
+		t.Fatalf("运行时高光默认值丢失: %+v", defaults.Highlight.Local)
 	}
 	raw, err := MarshalLocal(defaults)
 	if err != nil {
@@ -147,6 +148,9 @@ func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 	var object map[string]any
 	_ = json.Unmarshal(raw, &object)
 	highlight := object["highlight"].(map[string]any)
+	if _, exists := highlight["local"]; exists {
+		t.Fatalf("高光内部环境不应进入出厂 JSON: %s", raw)
+	}
 	// 本地投影含高光本地覆盖子集(analysis),但不得泄漏服务器完整 analysis。
 	if analysis, exists := highlight["analysis"]; exists {
 		am, ok := analysis.(map[string]any)
@@ -160,6 +164,7 @@ func TestHighlightLocalDefaultsAndLooseOverride(t *testing.T) {
 		}
 	}
 	highlight["unknown_future_group"] = map[string]any{"api_key": "must-not-survive"}
+	highlight["local"] = map[string]any{"subtitle_enabled": true} // 历史非默认 local 仍按原路径读取。
 	delete(highlight["local"].(map[string]any), "subtitle_enabled")
 	highlight["local"].(map[string]any)["scene_threshold"] = 0.42
 	highlight["local"].(map[string]any)["future_local_field"] = "ignored"

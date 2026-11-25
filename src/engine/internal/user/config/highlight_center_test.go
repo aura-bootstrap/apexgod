@@ -238,10 +238,9 @@ func TestCenterTaskLocalPersistsHighlightOverrides(t *testing.T) {
 		t.Fatalf("本地成片时长覆盖丢失: %+v", restored.HighlightExportOverride)
 	}
 	for name, block := range map[string]string{
-		"model":         `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"model":{}}`,
-		"unknown":       `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"scoring":{}}`,
-		"local drift":   `{"local":{"subtitle_enabled":false,"scene_threshold":0.3}}`,
-		"missing local": `{"window":{"candidate_target_sec":20}}`,
+		"model":       `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"model":{}}`,
+		"unknown":     `{"local":{"subtitle_enabled":true,"scene_threshold":0.3},"scoring":{}}`,
+		"local drift": `{"local":{"subtitle_enabled":false,"scene_threshold":0.3}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			var object map[string]json.RawMessage

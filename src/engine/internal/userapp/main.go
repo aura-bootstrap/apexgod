@@ -207,7 +207,7 @@ func migrateOutNamePrefix(cfgPath string) {
 }
 
 // startupConfig 启动期处理配置落盘副作用(仅 serve 模式):
-//   - 全新安装无 config.json → 落盘本地出厂态(全关/完整视频),作为后续自动保存
+//   - 全新安装无 config.json → 落盘配置 UI 对齐的精简出厂态,作为后续自动保存
 //     与版本历史的基线;
 //   - 旧 schema → 迁移并落盘(保真),记一条迁移日志;
 //   - 不可恢复 → 备份原文件 + 回退出厂默认,记一条非致命告警;

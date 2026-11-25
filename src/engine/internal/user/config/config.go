@@ -442,17 +442,21 @@ func Default() *Config {
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
-// 秘方核心域(master/dedup/encoding/spec/concurrency)留空——运行时由服务器按授权码
-// 下发、只在内存、不落盘;可见域初始值对齐管理版当前默认值(2026-10-22 拍板):
-// 裁剪 mode=shuffle、窗口 {600,720}、overlay 与服务端参数库默认一致(上色带/下色带/
-// 上标题/下滚动开,素材库同源),bookends 全关空路径(管理版默认即全关)。
-// 与 Default() 的区别:Default 是完整出厂配方
-// (引擎无服务器时的兜底与测试基线,须是合法可跑配置),DefaultLocal 是本地投影起点
-// (CoreEmpty),即用户在全新安装里看到与持久化的状态。
+// 只保留任务向导与现有配置 UI 对应字段。示例项目、输出命名模板、引擎内部 env
+// 和高光旧版 local 环境不落盘；任务字段由向导补齐，服务器稀疏项按运行时下发。
+// 秘方核心域(master/dedup/encoding/spec/concurrency)留空，运行时由服务器按授权码
+// 下发、只在内存。前段六叶与蒙版可见字段保留代码默认，快速模式显式默认关闭。
+// 与 Default 的区别:Default 是完整出厂配方(引擎无服务器时的兜底与测试基线),
+// DefaultLocal 是本地投影起点(CoreEmpty),即用户在全新安装里看到与持久化的状态。
 func DefaultLocal() *Config {
 	c := Default()
 	c.ZeroizeCore()
+	c.Project, c.SrcDir, c.EpisodeRegex, c.OutName = "", "", "", ""
+	c.Env = EnvCfg{}
+	c.Highlight.Local = DefaultHighlightLocal()
 	c.Master.Cropping.Mode = "shuffle"
+	fastMode := false
+	c.HighlightOverride.Quality.ScoringSelectionDisabled = &fastMode
 	return c
 }
 
@@ -872,10 +876,11 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &highlight); err != nil || highlight == nil {
 		return data, nil
 	}
-	defaults, _ := json.Marshal(DefaultHighlightLocal())
-	var merged map[string]json.RawMessage
-	_ = json.Unmarshal(defaults, &merged)
+	result := map[string]json.RawMessage{}
 	if localRaw, ok := highlight["local"]; ok {
+		defaults, _ := json.Marshal(DefaultHighlightLocal())
+		var merged map[string]json.RawMessage
+		_ = json.Unmarshal(defaults, &merged)
 		var local map[string]json.RawMessage
 		if err := json.Unmarshal(localRaw, &local); err == nil && local != nil {
 			for key := range highlightLocalShape {
@@ -886,16 +891,15 @@ func normalizeLocalHighlight(data []byte) ([]byte, error) {
 		} else {
 			merged = nil
 		}
-	}
-	result := map[string]json.RawMessage{}
-	if merged == nil {
-		result["local"] = json.RawMessage(`null`)
-	} else {
-		localValue, err := json.Marshal(merged)
-		if err != nil {
-			return nil, err
+		if merged == nil {
+			result["local"] = json.RawMessage(`null`)
+		} else {
+			localValue, err := json.Marshal(merged)
+			if err != nil {
+				return nil, err
+			}
+			result["local"] = localValue
 		}
-		result["local"] = localValue
 	}
 	// 本地高光覆盖层(quality/window 稀疏子集 + 成片时长)随投影保留;未知键宽松丢弃。
 	// 空覆盖不落分组键,保持零覆盖配置字节稳定(哈希/历史对账不受影响)。
@@ -994,15 +998,15 @@ var localShape = map[string]any{
 	"episode_regex":        nil,
 	"episode_files":        nil,
 	"master_file":          nil,
-	"out_name":             nil,
+	"out_name":             optionalValue{},
 	"versions_per_process": nil,
 	"master": map[string]any{
 		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay":   coreShape["overlay"],
-	"highlight": map[string]any{"local": highlightLocalShape, "quality": optionalShape(highlightQualityOverrideShape), "window": optionalShape(highlightWindowOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
-	"env":       map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil},
+	"highlight": map[string]any{"local": optionalShape(highlightLocalShape), "quality": optionalShape(highlightQualityOverrideShape), "window": optionalShape(highlightWindowOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
+	"env":       optionalShape(map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil}),
 }
 
 type localProjection struct {
@@ -1012,7 +1016,7 @@ type localProjection struct {
 	EpisodeRegex       string   `json:"episode_regex"`
 	EpisodeFiles       []string `json:"episode_files"`
 	MasterFile         string   `json:"master_file"`
-	OutName            string   `json:"out_name"`
+	OutName            string   `json:"out_name,omitempty"`
 	VersionsPerProcess int      `json:"versions_per_process"`
 	Master             struct {
 		Bookends BookendsCfg `json:"bookends"`
@@ -1023,21 +1027,28 @@ type localProjection struct {
 	} `json:"master"`
 	Overlay   OverlayCfg `json:"overlay"`
 	Highlight struct {
-		Local   HighlightLocalCfg            `json:"local"`
+		Local   *HighlightLocalCfg           `json:"local,omitempty"`
 		Quality *HighlightQualityOverrideCfg `json:"quality,omitempty"`
 		Window  *HighlightWindowOverrideCfg  `json:"window,omitempty"`
 		Export  *HighlightExportCfg          `json:"export,omitempty"`
 		Model   *HighlightConfig             `json:"model,omitempty"`
 	} `json:"highlight"`
-	Env EnvCfg `json:"env"`
+	Env *EnvCfg `json:"env,omitempty"`
 }
 
 func makeLocalProjection(c *Config) localProjection {
-	p := localProjection{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Overlay: c.Overlay, Env: c.Env}
+	p := localProjection{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Overlay: c.Overlay}
 	p.Master.Bookends = c.Master.Bookends
 	p.Master.Cropping.Mode = c.Master.Cropping.Mode
 	p.Master.Cropping.WindowDurationSec = c.Master.Cropping.WindowDurationSec
-	p.Highlight.Local = c.Highlight.Local
+	if c.Highlight.Local != (HighlightLocalCfg{}) && c.Highlight.Local != DefaultHighlightLocal() {
+		local := c.Highlight.Local
+		p.Highlight.Local = &local
+	}
+	if c.Env != (EnvCfg{}) {
+		env := c.Env
+		p.Env = &env
+	}
 	if !c.HighlightOverride.Quality.IsZero() {
 		quality := c.HighlightOverride.Quality
 		p.Highlight.Quality = &quality
@@ -1086,7 +1097,15 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Master.Cropping.Mode = p.Master.Cropping.Mode
 	c.Master.Cropping.WindowDurationSec = p.Master.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
-	c.Highlight.Local = p.Highlight.Local
+	c.Highlight.Local = DefaultHighlightLocal()
+	if p.Highlight.Local != nil {
+		c.Highlight.Local = *p.Highlight.Local
+	}
+	if p.Env != nil {
+		c.Env = *p.Env
+	} else {
+		c.Env = EnvCfg{}
+	}
 	if p.Highlight.Quality != nil {
 		c.HighlightOverride.Quality = *p.Highlight.Quality
 	}
@@ -1095,7 +1114,6 @@ func DecodeLocal(data []byte) (*Config, error) {
 	}
 	c.HighlightExportOverride = p.Highlight.Export
 	c.HighlightModel = p.Highlight.Model
-	c.Env = p.Env
 	c.ZeroizeCore()
 	return c, nil
 }
@@ -1154,41 +1172,46 @@ func (e FieldError) Error() string { return e.Field + ": " + e.Msg }
 
 // Validate checks a complete runnable configuration, including selected media paths.
 func (c *Config) Validate() []FieldError {
-	return c.validate(true, false)
+	return c.validate(true, false, false)
 }
 
 // ValidateForHighlight retains non-editing checks while ignoring the traditional
 // editing domain that fixed and streaming highlight queues do not execute.
 func (c *Config) ValidateForHighlight() []FieldError {
-	return c.validate(true, true)
+	return c.validate(true, true, false)
 }
 
 // ValidateForSave allows autosaving between enabling a feature and choosing its
-// media. Numeric/schema checks remain strict; Run still calls Validate.
+// media. Numeric/schema checks remain strict; Run still calls Validate. Task-only
+// fields may remain empty here because the creation wizard supplies them later.
 func (c *Config) ValidateForSave() []FieldError {
 	// Only local fields are persisted. A first GET may contain complete defaults;
 	// server-owned defaults must not reject a local "follow server" selection.
 	local := *c
 	local.ZeroizeCore()
-	return local.validate(false, false)
+	return local.validate(false, false, true)
 }
 
-func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) []FieldError {
+func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool, allowEmptyTaskFields bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
 	es = append(es, c.validateHighlight()...)
 
-	re, err := regexp.Compile(c.EpisodeRegex)
-	if err != nil {
-		add("episode_regex", "正则不可编译: "+err.Error())
-	} else if re.NumSubexp() < 1 {
-		add("episode_regex", "正则必须包含至少一个捕获组（用于提取集数）")
+	if !allowEmptyTaskFields || strings.TrimSpace(c.EpisodeRegex) != "" {
+		re, err := regexp.Compile(c.EpisodeRegex)
+		if err != nil {
+			add("episode_regex", "正则不可编译: "+err.Error())
+		} else if re.NumSubexp() < 1 {
+			add("episode_regex", "正则必须包含至少一个捕获组（用于提取集数）")
+		}
 	}
-	if strings.TrimSpace(c.SrcDir) == "" {
+	if !allowEmptyTaskFields && strings.TrimSpace(c.SrcDir) == "" {
 		add("src_dir", "素材目录不能为空")
 	}
-	if !strings.Contains(c.OutName, "{seq") {
-		add("out_name", "输出命名模板应包含 {seq} 占位符")
+	if !allowEmptyTaskFields || strings.TrimSpace(c.OutName) != "" {
+		if !strings.Contains(c.OutName, "{seq") {
+			add("out_name", "输出命名模板应包含 {seq} 占位符")
+		}
 	}
 	if c.VersionsPerProcess < 1 {
 		add("versions_per_process", "生成目标数至少为 1")

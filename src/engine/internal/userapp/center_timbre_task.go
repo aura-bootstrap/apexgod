@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"fengshen-slicer/engine/highlight/catalog"
 	"fengshen-slicer/engine/highlight/domain"
@@ -170,6 +171,9 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	run := func(runCtx context.Context, models timbre.Models) error {
 		if err := journal.begin(); err != nil {
 			return err
+		}
+		if strings.TrimSpace(cfg.OutName) == "" {
+			cfg.OutName = config.OutNameFromProject(cfg.Project)
 		}
 		if err := engine.RunWithOptions(runCtx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), prepared, taskInfo, events, engine.RunOptions{RequireCenterModels: true, TimbreModels: models, BeforeCleanup: journal.beforeSourceCleanup}); err != nil {
 			return err
