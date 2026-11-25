@@ -42,7 +42,11 @@ func applyCoreToBootstrapConfig(cfg *config.Config, core *config.CoreProfile) {
 	cfg.HighlightOverride.Quality.MinHighlightsPerEpisode = &minimum
 	cfg.HighlightOverride.Quality.MaxHighlightsPerEpisode = core.Highlight.Quality.MaxHighlightsPerEpisode
 	cfg.HighlightOverride.Quality.ScoringSelectionDisabled = &fastMode
-	cfg.HighlightExportOverride = core.Highlight.Export
+	if core.Highlight.Export != nil {
+		export := *core.Highlight.Export
+		export.Schema = 0 // export.schema 是协议元数据，不属于当前 UI，不进入本地初始配置。
+		cfg.HighlightExportOverride = &export
+	}
 }
 
 // bootstrapConfigFile applies the latest public server configuration only when

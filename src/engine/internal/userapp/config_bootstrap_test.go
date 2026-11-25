@@ -22,7 +22,7 @@ func bootstrapTestCore() *config.CoreProfile {
 	core.Highlight.Quality.MinHighlightsPerEpisode = 2
 	core.Highlight.Quality.MaxHighlightsPerEpisode = 7
 	core.Highlight.Quality.ScoringSelectionDisabled = true
-	core.Highlight.Export = &config.HighlightExportCfg{ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 15, Default: 15}}
+	core.Highlight.Export = &config.HighlightExportCfg{Schema: 1, ExportDurationSeconds: domain.ExportDurationSeconds{Min: 5, Max: 15, Default: 15}}
 	return core
 }
 
@@ -66,6 +66,26 @@ func TestBootstrapConfigFileOnlineLatestAndEditProtection(t *testing.T) {
 	}
 	if _, ok := object["highlight"].(map[string]any)["local"]; ok {
 		t.Fatal("内部 highlight.local 不应进入在线初始化")
+	}
+	highlightObject := object["highlight"].(map[string]any)
+	if exportObject, ok := highlightObject["export"].(map[string]any); ok {
+		if _, exists := exportObject["schema"]; exists {
+			t.Fatalf("非 UI 协议字段 export.schema 不应进入在线初始化: %s", raw)
+		}
+	}
+	for key := range highlightObject["quality"].(map[string]any) {
+		switch key {
+		case "min_highlights_per_episode", "max_highlights_per_episode", "scoring_selection_disabled":
+		default:
+			t.Fatalf("非 UI 高光字段 quality.%s 不应进入在线初始化: %s", key, raw)
+		}
+	}
+	for key := range highlightObject {
+		switch key {
+		case "quality", "export":
+		default:
+			t.Fatalf("非 UI 高光分组 highlight.%s 不应进入在线初始化: %s", key, raw)
+		}
 	}
 	if _, err := os.Stat(configBootstrapStatePath(path)); err != nil {
 		t.Fatal(err)
