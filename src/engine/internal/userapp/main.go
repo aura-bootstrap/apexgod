@@ -218,6 +218,7 @@ func (s *server) startupConfig() {
 			s.logWarn("出厂配置写入失败: " + serr.Error())
 		}
 	}
+	s.ensureConfigBootstrap(context.Background())
 	if _, rep, err := config.LoadWithReport(s.cfgPath); err != nil {
 		if rep.BackupPath != "" {
 			s.logWarn(fmt.Sprintf("配置无法恢复,已备份原文件并回退出厂默认: %s(%v)", rep.BackupPath, err))
@@ -283,6 +284,10 @@ type server struct {
 
 	// 授权码闸门(nil=未启用,仅测试;生产恒非 nil)
 	guard *cardkey.Guard
+
+	// 首次在线初始化仅在 untouched 配置上执行；成功后本进程不再重复拉取。
+	bootstrapMu   sync.Mutex
+	bootstrapDone bool
 
 	// V3 生产路径使用独立 store/orchestrator；v3Runs 与 V2 runs 不共享状态。
 	v3          *v3engine.Engine
@@ -383,6 +388,7 @@ func (s *server) loadConfig() (*config.Config, error) {
 }
 
 func (s *server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
+	s.ensureConfigBootstrap(r.Context())
 	cfg, err := s.loadConfig()
 	if err != nil {
 		// Load 失败(不可恢复)已回退本地出厂态并备份;与 GET 语义一致返回默认

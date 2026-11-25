@@ -104,6 +104,9 @@ func (s *server) handleCardkeyActivate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, cardkey.Hint(err))
 		return
 	}
+	// Activation may be the first online point of a fresh install. Initialization
+	// still preserves any configuration the user has already edited.
+	s.ensureConfigBootstrap(r.Context())
 	writeJSON(w, http.StatusOK, cardkeyActiveJSON(kf))
 }
 
