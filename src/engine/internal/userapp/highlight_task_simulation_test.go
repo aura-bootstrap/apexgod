@@ -69,6 +69,7 @@ type highlightSimOptions struct {
 	holdScore          bool
 	workers            int
 	maxCandidates      int
+	publicMutator      func(*highlightapi.PublicConfig)
 	transcribeFailures int
 	stream             bool
 }
@@ -476,6 +477,9 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	}
 	public.Quality.CandidateWorkers = options.workers
 	public.Quality.MaxCandidatesPerEpisode = options.maxCandidates
+	if options.publicMutator != nil {
+		options.publicMutator(&public)
+	}
 	highlightSimResolveServer(t, public)
 
 	oldVersion := appVersion
@@ -1086,6 +1090,27 @@ func TestHighlightTaskSimulationCandidateLimitFromServer(t *testing.T) {
 	value, _ := readHighlightSimCatalog(t, stored)
 	if value.AnalysisSummary.Candidates != 1 || len(value.Selected) != 1 || stored.Status != store.TaskPartial {
 		t.Fatalf("每集候选上限未生效: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
+	}
+}
+
+func TestHighlightTaskSimulationDirectCutCandidateLimitUsesHighlightCap(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		duration: 120, boundaries: []float64{0, 60, 120}, maxCandidates: 1,
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+		publicMutator: func(public *highlightapi.PublicConfig) {
+			public.Quality.MinHighlightsPerEpisode = 0
+			public.Quality.MaxHighlightsPerEpisode = 2
+			public.Quality.ScoringSelectionDisabled = true
+		},
+	})
+	task := fixture.createTask(t, 4)
+	if err := fixture.runTask(t, task, fixture.configForTask(t, task, "full")); err != nil {
+		t.Fatalf("快速直裁按每集高光上限召回失败: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, _ := readHighlightSimCatalog(t, stored)
+	if value.AnalysisSummary.Candidates != 2 || len(value.Selected) != 2 || stored.Status != store.TaskPartial {
+		t.Fatalf("快速直裁误用服务器候选上限: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
 	}
 }
 

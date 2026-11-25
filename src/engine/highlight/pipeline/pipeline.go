@@ -34,11 +34,15 @@ type Options struct {
 	MinCompletenessScore    float64
 	MinHighlightsPerEpisode int
 	MaxHighlightsPerEpisode int
+	// MaxCandidatesPerEpisode is the server recall cap for scored selection.
+	// Direct-cut selection instead uses MaxHighlightsPerEpisode because every
+	// recalled candidate is also a final highlight; its minimum stays governed
+	// by MinHighlightsPerEpisode and the shared episode-floor policy.
 	MaxCandidatesPerEpisode int
 	// ScoringSelectionDisabled skips llama scoring and admits every candidate
-	// window as an unscored direct-cut highlight, ignoring the global target and
-	// the per-episode cap. Transcription still runs to generate candidates. The
-	// zero value keeps the normal scoring-selection route.
+	// window as an unscored direct-cut highlight. Transcription still runs to
+	// generate candidates. The global target, per-episode limits and dedup remain
+	// active. The zero value keeps the normal scoring-selection route.
 	ScoringSelectionDisabled bool
 	Analysis                 analysis.Options
 	// Stream tunes stable-prefix publication for audio_text_stream_v1 only.
@@ -788,6 +792,12 @@ func normalizeOptions(options Options) (Options, error) {
 	}
 	if domain.ValidateScore(options.MinHighlightScore) != nil || domain.ValidateScore(options.MinCompletenessScore) != nil {
 		return Options{}, fmt.Errorf("评分门槛无效")
+	}
+	if options.ScoringSelectionDisabled {
+		// 快速直裁时候选即成片：每集候选上限直接取每集高光上限，保底仍由
+		// MinHighlightsPerEpisode/统一选取策略控制。服务器的独立候选上限只
+		// 用于完整评分模式，避免直裁成片被评分链的召回上限再次截断。
+		options.MaxCandidatesPerEpisode = options.MaxHighlightsPerEpisode
 	}
 	options.Analysis = options.Analysis.WithDefaults()
 	if options.ExportMinDurationSec > 0 && options.ExportMaxDurationSec > 0 {

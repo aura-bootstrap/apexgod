@@ -362,6 +362,31 @@ func TestAnalyzeScoringSelectionDisabledRespectsTargetAndCaps(t *testing.T) {
 	}
 }
 
+func TestNormalizeOptionsCandidateLimitFollowsSelectionMode(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		direct   bool
+		expected int
+	}{
+		{name: "完整评分使用服务器候选上限", direct: false, expected: 1},
+		{name: "快速直裁使用每集高光上限", direct: true, expected: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			normalized, err := NormalizeOptions(Options{
+				SourceFolder: "src", OutputFolder: "out",
+				MinHighlightsPerEpisode: 2, MaxHighlightsPerEpisode: 5,
+				MaxCandidatesPerEpisode: 1, ScoringSelectionDisabled: tc.direct,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if normalized.MaxCandidatesPerEpisode != tc.expected {
+				t.Fatalf("候选每集上限=%d，期望 %d", normalized.MaxCandidatesPerEpisode, tc.expected)
+			}
+		})
+	}
+}
+
 func TestNormalizeOptionsDerivesCandidateWindowFromExportBounds(t *testing.T) {
 	streamLike := analysis.DefaultOptions()
 	streamLike.CandidateMinSec = 10

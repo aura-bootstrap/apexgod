@@ -952,6 +952,28 @@ func TestHighlightSimCandidateLimitFromConfig(t *testing.T) {
 	}
 }
 
+func TestHighlightSimDirectCutCandidateLimitUsesHighlightCap(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		duration: 120, boundaries: []float64{0, 60, 120},
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle},
+		modelMutator: func(cfg *localhighlight.Config) {
+			cfg.Quality.MinHighlightsPerEpisode = 0
+			cfg.Quality.MaxHighlightsPerEpisode = 2
+			cfg.Quality.MaxCandidatesPerEpisode = 1
+			cfg.Quality.ScoringSelectionDisabled = true
+		},
+	})
+	task := fixture.createTask(t, "direct-candidate-limit", "full", 4)
+	if err := fixture.runTask(t, task); err != nil {
+		t.Fatalf("快速直裁按每集高光上限召回失败: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, _ := readHighlightSimCatalog(t, stored)
+	if value.AnalysisSummary.Candidates != 2 || len(value.Selected) != 2 || stored.Status != store.TaskPartial {
+		t.Fatalf("快速直裁误用服务器候选上限: summary=%+v selected=%d status=%s", value.AnalysisSummary, len(value.Selected), stored.Status)
+	}
+}
+
 func TestHighlightSimModelFailureIsolation(t *testing.T) {
 	for _, code := range []string{
 		"center_llama_inference_failed",
