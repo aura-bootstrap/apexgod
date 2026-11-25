@@ -717,12 +717,14 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 					t.Fatalf("%s = %v, want server-delivered %v", field.name, field.got, field.want)
 				}
 			}
-			if frozen.Analysis.Quality.MinHighlightsPerEpisode != 2 || frozen.Analysis.Quality.MaxHighlightsPerEpisode != 7 || frozen.Analysis.Quality.CandidateWorkers != 3 || frozen.Analysis.Quality.ScoringSelectionDisabled != tc.stream {
-				t.Fatalf("server tuning lost: %+v", frozen.Analysis)
+			if frozen.Analysis.Quality.MinHighlightsPerEpisode != 2 || frozen.Analysis.Quality.MaxHighlightsPerEpisode != 7 || frozen.Analysis.Quality.CandidateWorkers != 3 || frozen.Analysis.Quality.ScoringSelectionDisabled {
+				t.Fatalf("服务器调参或本地默认关闭语义丢失: %+v", frozen.Analysis)
 			}
 			if tc.stream {
-				if !reflect.DeepEqual(frozen.Analysis, mustAnalysis(t, served)) {
-					t.Fatalf("stream chain must take resolve verbatim: %+v", frozen.Analysis)
+				expected := mustAnalysis(t, served)
+				expected.Quality.ScoringSelectionDisabled = false // 用户版未手动开启时,服务器 true 不再覆盖本地默认关闭。
+				if !reflect.DeepEqual(frozen.Analysis, expected) {
+					t.Fatalf("stream chain must take non-mode resolve fields verbatim: %+v", frozen.Analysis)
 				}
 			} else if frozen.Analysis.Window.CandidateMaxSec != 15 || frozen.Analysis.Stream.StreamWindowSec != 30 {
 				t.Fatalf("batch chain did not fill stream metrics: %+v", frozen.Analysis)

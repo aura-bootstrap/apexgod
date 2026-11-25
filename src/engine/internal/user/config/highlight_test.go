@@ -107,15 +107,15 @@ func TestHighlightScoreThresholdsNotUserOverridable(t *testing.T) {
 	}
 }
 
-// 快速模式本地覆盖与服务器值同路径:未设置时沿用服务器,显式 true/false 均恒胜;
+// 快速模式本地默认关闭:未设置时不受服务器开启值影响,显式 true/false 均恒胜;
 // 服务器值与未覆盖字段不得落进本地投影。
 func TestHighlightScoringSelectionDisabledServerDelivery(t *testing.T) {
 	for _, server := range []bool{false, true} {
 		core := DefaultCoreProfile()
 		core.Highlight.Quality.ScoringSelectionDisabled = server
 		local := DefaultLocal()
-		if got := MergeCore(local, core).Highlight.Quality.ScoringSelectionDisabled; got != server {
-			t.Fatalf("未覆盖时应沿用服务器 %v,得到 %v", server, got)
+		if got := MergeCore(local, core).Highlight.Quality.ScoringSelectionDisabled; got {
+			t.Fatalf("未覆盖时须默认关闭,server=%v 得到 %v", server, got)
 		}
 		raw, err := MarshalLocal(MergeCore(local, core))
 		if err != nil || strings.Contains(string(raw), "scoring_selection_disabled") {

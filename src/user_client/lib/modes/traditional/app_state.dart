@@ -44,7 +44,8 @@ class AppState extends ChangeNotifier {
 
   Map<String, dynamic> config = {};
 
-  /// 高光页初始值来源:服务端最新下发视图;本地不存初始值,仅显式覆盖恒胜。
+  /// 高光数值项初始值来源:服务端最新下发视图;本地不存初始值,仅显式覆盖恒胜。
+  /// 快速模式是例外:本地未设置时默认关闭,用户手动开启后才覆盖为 true。
   HighlightConfig? highlightServer;
   // 配置存储状态机:表单页/版本管理页唯一数据源,
   // 编辑 → 防抖 1s → PUT /api/config 自动落盘(并产生一条本地版本);

@@ -318,7 +318,8 @@ func TestTaskRunErrorMessagePreservesUnknownAndStandardErrors(t *testing.T) {
 	}
 }
 
-// 管理版经 resolve 下发的跳过评分开关必须落进执行分析配置，且本地覆盖层不得把它丢掉。
+// 管理版经 resolve 下发的开关必须落进执行分析配置;用户版未手动开启时,
+// 本地默认关闭覆盖服务器 true,避免初始状态静默直裁。
 func TestPublicHighlightAnalysisCarriesScoringSelectionDisabled(t *testing.T) {
 	public := highlightapi.DefaultStreamPublicConfig()
 	public.Quality.ScoringSelectionDisabled = true
@@ -329,8 +330,8 @@ func TestPublicHighlightAnalysisCarriesScoringSelectionDisabled(t *testing.T) {
 	s := newHighlightTaskTestServer(t)
 	resolved := engineHighlightConfig()
 	resolved.HighlightAnalysisCfg = analysis
-	if overlaid := s.applyLocalHighlightOverlay(resolved); !overlaid.Quality.ScoringSelectionDisabled {
-		t.Fatalf("本地覆盖层丢掉了服务器下发的开关: %+v", overlaid.HighlightAnalysisCfg)
+	if overlaid := s.applyLocalHighlightOverlay(resolved); overlaid.Quality.ScoringSelectionDisabled {
+		t.Fatalf("服务器开启值越过了本地默认关闭: %+v", overlaid.HighlightAnalysisCfg)
 	}
 	off := publicHighlightAnalysis(highlightapi.DefaultStreamPublicConfig())
 	if off.Quality.ScoringSelectionDisabled {

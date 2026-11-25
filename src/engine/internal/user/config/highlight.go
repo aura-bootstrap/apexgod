@@ -144,7 +144,8 @@ func (o HighlightLocalOverrideCfg) IsZero() bool {
 }
 
 // ApplyHighlightLocalOverride 把本地覆盖层叠加到底分析配置上:仅已设本地字段
-// 恒胜,其余沿用底值(宽松覆盖);快速模式显式 false 也会撤销服务器 true。
+// 恒胜,其余沿用底值(宽松覆盖);快速模式是例外:未设置时本地默认关闭,只有用户
+// 显式开启才使用 true,显式 false 保持关闭,避免服务器开启值静默触发批量直裁。
 func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOverrideCfg) HighlightAnalysisCfg {
 	if o.Window.CandidateMinSec != 0 {
 		base.Window.CandidateMinSec = o.Window.CandidateMinSec
@@ -163,6 +164,8 @@ func ApplyHighlightLocalOverride(base HighlightAnalysisCfg, o HighlightLocalOver
 	}
 	if o.Quality.ScoringSelectionDisabled != nil {
 		base.Quality.ScoringSelectionDisabled = *o.Quality.ScoringSelectionDisabled
+	} else {
+		base.Quality.ScoringSelectionDisabled = false
 	}
 	return base
 }

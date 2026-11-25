@@ -10,8 +10,8 @@ import 'param_field.dart';
 /// 本地覆盖的 quality 组,字段控件/排版与管理版逐字同构(滑杆+数值框);
 /// 候选窗口上下限由成片时长区间推算,用户版不呈现;流式 ASR 与本地音频检测属
 /// 服务器托管,用户版不呈现。编辑即写 config.json 本地覆盖域。
-/// 稀疏覆盖语义保留:缺项=沿用服务器,界面以服务端最新下发回显(本地不存初始值);
-/// 一旦拖动/输入即产生本地覆盖并恒胜服务器下发,不提供清回缺项的入口。
+/// 稀疏覆盖语义保留:数值缺项=沿用服务器,界面以服务端最新下发回显(本地不存初始值);
+/// 快速模式例外,本地未设置时默认关闭。一旦拖动/输入即产生本地覆盖并恒胜服务器下发,不提供清回缺项的入口。
 
 /// 高光数值指标的滑杆定义:管理版 highlight_config_section.highlightFieldDefs 的
 /// 用户版子集,条目逐字一致。sliderMin/Max 是推荐行程,hardMin/Max 放宽到物理极限。
@@ -79,13 +79,11 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     );
   }
 
-  /// 评分选择开关：本地显式覆盖恒胜；缺项回落服务端最新下发视图。
+  /// 评分选择开关：本地初始默认关闭；用户显式开启/关闭均保存为覆盖并恒胜服务器。
   Widget _scoringSelectionToggle() {
     const path = 'highlight.quality.scoring_selection_disabled';
     final enabled = !highlightIsLegacy(state.config);
-    final value = (getPath(state.config, path) ??
-            state.highlightServer?.quality['scoring_selection_disabled']) ==
-        true;
+    final value = getPath(state.config, path) == true;
     return FieldShell(
       def: const FieldDef(
         'scoring_selection_disabled',

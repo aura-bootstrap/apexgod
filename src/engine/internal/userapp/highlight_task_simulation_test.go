@@ -1103,6 +1103,15 @@ func TestHighlightTaskSimulationDirectCutCandidateLimitUsesHighlightCap(t *testi
 			public.Quality.ScoringSelectionDisabled = true
 		},
 	})
+	fastMode := true
+	local, err := fixture.server.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local.HighlightOverride.Quality.ScoringSelectionDisabled = &fastMode
+	if err := local.Save(fixture.server.cfgPath); err != nil {
+		t.Fatal(err)
+	}
 	task := fixture.createTask(t, 4)
 	if err := fixture.runTask(t, task, fixture.configForTask(t, task, "full")); err != nil {
 		t.Fatalf("快速直裁按每集高光上限召回失败: %v", err)

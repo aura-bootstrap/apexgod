@@ -174,7 +174,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('初始值回显服务端最新下发,本地显式覆盖恒胜', (t) async {
+  testWidgets('快速模式初始默认关闭,手动开启覆盖服务器', (t) async {
     t.view.physicalSize = const Size(1400, 2400);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -205,10 +205,10 @@ void main() {
     ));
     await t.pumpAndSettle();
 
-    // 缺项回显服务端最新:最少 1、导出上限 20、快速模式开启。
+    // 缺项回显服务端数值;快速模式例外,本地初始默认关闭,不跟随服务器开启。
     expect(find.text('1'), findsOneWidget);
     expect(find.text('20'), findsOneWidget);
-    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('已关闭'), findsOneWidget);
     // 本地显式覆盖恒胜:最多高光数仍 5。
     expect(find.text('5'), findsOneWidget);
     expect(client.serverReads, 1);
@@ -219,7 +219,7 @@ void main() {
     await t.tap(find.byKey(const Key('highlight-field-scoring_selection_disabled')));
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
-    expect(getPath(client.lastConfig!, 'highlight.quality.scoring_selection_disabled'), isFalse);
+    expect(getPath(client.lastConfig!, 'highlight.quality.scoring_selection_disabled'), isTrue);
     expect(getPath(client.lastConfig!, 'highlight.quality.min_highlights_per_episode'), isNull);
     expect(getPath(client.lastConfig!, 'highlight.quality.max_highlights_per_episode'), 5);
     expect(t.takeException(), isNull);
