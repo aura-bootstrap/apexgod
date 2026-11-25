@@ -5,21 +5,19 @@ import "sync"
 const HighlightStageTraditional = "traditional_generate"
 
 type HighlightProgressEmitter struct {
-	events          chan<- Event
-	mu              sync.Mutex
-	last            float64
-	stageID         string
-	total           int
-	sourceDone      map[int]struct{}
-	traditionalDone map[int]struct{}
+	events     chan<- Event
+	mu         sync.Mutex
+	last       float64
+	stageID    string
+	sourceDone map[int]struct{}
 }
 
 func NewHighlightProgressEmitter(events chan<- Event) *HighlightProgressEmitter {
-	return &HighlightProgressEmitter{
-		events: events, sourceDone: make(map[int]struct{}), traditionalDone: make(map[int]struct{}),
-	}
+	return &HighlightProgressEmitter{events: events, sourceDone: make(map[int]struct{})}
 }
 
+// Analysis 的 percent 已由高光流水线按集数加权；总进度直接采用该值。
+// 运行中封顶 99%，只有任务终态事件才能把总进度归一到 100%。
 func (p *HighlightProgressEmitter) Analysis(stage, message string, percent int) {
 	if percent < 0 {
 		percent = 0
@@ -27,9 +25,14 @@ func (p *HighlightProgressEmitter) Analysis(stage, message string, percent int) 
 	if percent > 100 {
 		percent = 100
 	}
+	local := float64(percent) / 100
+	overall := local
+	if overall >= 1 {
+		overall = 0.99
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.emitStageLocked(stage, message, float64(percent)/100, p.outputFraction())
+	p.emitStageLocked(stage, message, local, overall)
 }
 
 func (p *HighlightProgressEmitter) Select() {
@@ -39,8 +42,7 @@ func (p *HighlightProgressEmitter) Select() {
 func (p *HighlightProgressEmitter) StartSourceExport(total int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.setTotalLocked(total)
-	p.emitStageLocked("highlight_source_export", "高光母版导出", sourceFraction(len(p.sourceDone), total), p.outputFraction())
+	p.emitStageLocked("highlight_source_export", "高光母版导出", sourceFraction(len(p.sourceDone), total), p.last)
 }
 
 func (p *HighlightProgressEmitter) SourceDone(seq, total int) {
@@ -50,12 +52,11 @@ func (p *HighlightProgressEmitter) SourceDone(seq, total int) {
 		return
 	}
 	p.sourceDone[seq] = struct{}{}
-	p.setTotalLocked(total)
 	fraction := sourceFraction(len(p.sourceDone), total)
-	p.emitStageLocked("highlight_source_export", "高光母版导出", fraction, p.outputFraction())
+	p.emitStageLocked("highlight_source_export", "高光母版导出", fraction, p.last)
 }
 
-func (p *HighlightProgressEmitter) Forward(ev Event, total int) {
+func (p *HighlightProgressEmitter) Forward(ev Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch ev.Type {
@@ -65,23 +66,15 @@ func (p *HighlightProgressEmitter) Forward(ev Event, total int) {
 			ev.StageID = "highlight_source_export"
 		}
 		p.stageID = ev.StageID
-		p.setTotalLocked(total)
-		p.emitLocked(ev, p.outputFraction())
+		p.emitLocked(ev, p.last)
 	case EvStageProgress:
 		ev.StageID = p.stageID
 		if ev.StageID == "" {
 			ev.StageID = HighlightStageTraditional
 		}
-		p.setTotalLocked(total)
-		p.emitLocked(ev, p.outputFraction())
+		p.emitLocked(ev, p.last)
 	case EvTaskDone:
-		p.setTotalLocked(total)
-		if ev.Msg == "成功" {
-			if _, exists := p.traditionalDone[ev.TaskID]; !exists {
-				p.traditionalDone[ev.TaskID] = struct{}{}
-			}
-		}
-		p.emitLocked(ev, p.outputFraction())
+		p.emitLocked(ev, p.last)
 	case EvAllDone, EvPartialDone:
 		p.emitLocked(ev, 1)
 	default:
@@ -107,20 +100,6 @@ func (p *HighlightProgressEmitter) emitLocked(ev Event, overall float64) {
 	p.last = overall
 	ev.OverallPct = &overall
 	emit(p.events, ev)
-}
-
-func (p *HighlightProgressEmitter) setTotalLocked(total int) {
-	if total > 0 {
-		p.total = total
-	}
-}
-
-// 总进度只按已产出切片数/目标数折算,分析/选片/母版导出不占权重段,未出片恒 0。
-func (p *HighlightProgressEmitter) outputFraction() float64 {
-	if p.total <= 0 {
-		return 0
-	}
-	return sourceFraction(len(p.traditionalDone), p.total)
 }
 
 func sourceFraction(done, total int) float64 {

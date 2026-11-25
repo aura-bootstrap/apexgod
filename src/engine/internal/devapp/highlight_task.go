@@ -206,7 +206,7 @@ func (s *server) runPreparedHighlight(
 	go func() {
 		for ev := range sourceEvents {
 			if ev.Type != engine.EvAllDone {
-				progress.Forward(ev, len(sources))
+				progress.Forward(ev)
 			}
 		}
 		close(forwarded)
@@ -303,12 +303,10 @@ func (s *server) runHighlightStreaming(
 	applyCenterPipelineOptions(&options, center)
 	sourceEvents := make(chan engine.Event, 256)
 	forwarded := make(chan struct{})
-	// 流式选片数在运行结束前未知,分母只能取任务目标:传 0 会被 sourceFraction
-	// 判成「已全部完成」,首个成片就把总进度顶到 100% 并单调锁死。
 	go func() {
 		for ev := range sourceEvents {
 			if ev.Type != engine.EvAllDone {
-				progress.Forward(ev, tk.Target)
+				progress.Forward(ev)
 			}
 		}
 		close(forwarded)
@@ -430,10 +428,10 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 			emitSummary()
 			return fmt.Errorf("highlight_output_shortfall: %s", message)
 		}
-		progress.Forward(engine.Event{Type: engine.EvPartialDone, Level: engine.LevelWarn, Msg: summaryMessage}, tk.Target)
+		progress.Forward(engine.Event{Type: engine.EvPartialDone, Level: engine.LevelWarn, Msg: summaryMessage})
 		return nil
 	}
-	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: summaryMessage}, tk.Target)
+	progress.Forward(engine.Event{Type: engine.EvAllDone, Msg: summaryMessage})
 	return nil
 }
 

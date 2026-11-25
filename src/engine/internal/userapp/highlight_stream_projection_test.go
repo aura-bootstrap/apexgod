@@ -20,10 +20,10 @@ import (
 	"fengshen-slicer/engine/internal/user/store"
 )
 
-// TestHighlightStreamingPartialOutputIsNotComplete 锁住流式总进度分母:选片数
-// 在运行结束前未知,只能取任务目标。目标 2、仅 1 个版本出片(离线队列必然失败)
-// 时总进度必须停在 80%,不得被 sourceFraction(done,0)=1 顶到 100%。
-func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
+// TestHighlightStreamingExportDoesNotCompleteOverall 锁住流式总进度的按集口径:
+// 已恢复的终态目录代表集数分析完成,运行中停在 99%;出片失败不得改变总进度,
+// 只有任务终态才能归一到 100%。
+func TestHighlightStreamingExportDoesNotCompleteOverall(t *testing.T) {
 	root := t.TempDir()
 	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
 	s.initTaskDB()
@@ -105,7 +105,6 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 		[]domain.Episode{}, dependencies, execution, centerSnapshot, nil, nil)
 	close(events)
 	dones, last := 0, 0.0
-	var export []float64
 	for event := range events {
 		if event.Type == engine.EvAllDone {
 			break // 收尾归一化到 100% 是合法的,只审中途进度
@@ -119,20 +118,14 @@ func TestHighlightStreamingPartialOutputIsNotComplete(t *testing.T) {
 		if *event.OverallPct > last {
 			last = *event.OverallPct
 		}
-		if event.Type == engine.EvStageProgress && event.StageID == "highlight_source_export" && len(export) < 2 {
-			export = append(export, *event.OverallPct)
-		}
 	}
 	if dones == 0 {
 		t.Fatalf("离线出片队列未产生版本完成事件: err=%v", err)
 	}
-	// 模拟环境缺 ffprobe,唯一终态版本是失败:失败不得计入总进度,
-	// 母版导出也不占固定权重段,故无成功出片时中途总进度恒 0。
-	if last != 0 {
-		t.Fatalf("无成功出片但总进度=%v, 期望 0", last)
-	}
-	if len(export) != 2 || export[0] != 0 || export[1] != 0 {
-		t.Fatalf("母版导出段总进度=%v, 期望 [0 0]", export)
+	// 恢复目录路径会先等待出片队列结束再发送 Select;失败出片不得阻碍
+	// 随后的按集完成进度,也不得在任务终态前归一到 100%。
+	if last != 0.99 {
+		t.Fatalf("按集分析完成后运行中总进度=%v, 期望 0.99", last)
 	}
 }
 
