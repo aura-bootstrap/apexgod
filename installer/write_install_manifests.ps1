@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 
 $AppRoot = [IO.Path]::GetFullPath($AppRoot)
 if ([string]::IsNullOrWhiteSpace($AssetsRoot)) {
-  $AssetsRoot = Join-Path $env:USERPROFILE '.fengshen\slicer\assets'
+  $AssetsRoot = Join-Path $AppRoot 'assets'
 }
 $assetsRoot = [IO.Path]::GetFullPath($AssetsRoot)
 $modelsRoot = Join-Path $assetsRoot 'models'

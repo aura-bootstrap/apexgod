@@ -63,7 +63,7 @@ $fixture = New-Fixture $successRoot $false
 $savedUserProfile = $env:USERPROFILE
 try {
   $env:USERPROFILE = Join-Path $successRoot 'home'
-  & $migration -AppRoot $fixture.App -Channel user -ConfigRoot $fixture.Config
+  & $migration -AppRoot $fixture.App -Channel user -AssetsRoot $fixture.Assets -ConfigRoot $fixture.Config
 } finally {
   $env:USERPROFILE = $savedUserProfile
 }
@@ -79,7 +79,7 @@ Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'runtime_bins\ffm
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\engine.pid') -PathType Leaf) 'Suffix-free engine PID is missing'
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\component-whisper-stream-999999.pid') -PathType Leaf) 'Component PID was not preserved'
 $manifest = Get-Content -LiteralPath (Join-Path $fixture.Config 'assets_manifest.json') -Raw | ConvertFrom-Json
-Assert-True ([IO.Path]::GetFullPath([string]$manifest.root) -ceq [IO.Path]::GetFullPath($fixture.Assets)) 'Default migration did not use ~/.fengshen/slicer/assets'
+Assert-True ([IO.Path]::GetFullPath([string]$manifest.root) -ceq [IO.Path]::GetFullPath($fixture.Assets)) 'Explicit legacy shared-root migration did not use the supplied assets directory'
 Assert-True (@($manifest.entries | Where-Object { $_.role -ceq 'weight' }).Count -gt 0) 'Unified manifest has no weight entries'
 Assert-True (@($manifest.entries | Where-Object { $_.asset_id -ceq 'runtime_bins' -and $_.path -like '*\runtime_bins\ffmpeg\ffmpeg.exe' }).Count -eq 1) 'Unified manifest has the wrong ffmpeg path'
 
@@ -87,6 +87,18 @@ Assert-True (@($manifest.entries | Where-Object { $_.asset_id -ceq 'runtime_bins
 & $migration -AppRoot $fixture.App -Channel user -AssetsRoot $fixture.Assets -ConfigRoot $fixture.Config
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'models\whisper-asr\ggml-small.bin') -PathType Leaf) 'Idempotent rerun removed the new weight'
 Write-Output 'MIGRATION_SUCCESS_AND_IDEMPOTENT_OK'
+
+# With no AssetsRoot override, a new install follows the selected program directory.
+$installDirRoot = Join-Path $Output 'install-dir'
+$install = New-Fixture $installDirRoot $false
+$selectedAssets = Join-Path $install.App 'assets'
+New-Item -ItemType Directory -Force -Path $selectedAssets | Out-Null
+Copy-Item -Path (Join-Path $install.Assets '*') -Destination $selectedAssets -Recurse -Force
+& $migration -AppRoot $install.App -Channel user -ConfigRoot $install.Config
+$installManifest = Get-Content -LiteralPath (Join-Path $install.Config 'assets_manifest.json') -Raw | ConvertFrom-Json
+Assert-True ([IO.Path]::GetFullPath([string]$installManifest.root) -ceq [IO.Path]::GetFullPath($selectedAssets)) 'Default migration did not follow the selected install directory'
+Assert-True (Test-Path -LiteralPath (Join-Path $selectedAssets 'models\whisper-asr\ggml-small.bin') -PathType Leaf) 'Install-directory migration lost its weight'
+Write-Output 'INSTALL_DIRECTORY_ASSETS_DEFAULT_OK'
 
 $conflictRoot = Join-Path $Output 'conflict'
 $conflict = New-Fixture $conflictRoot $true

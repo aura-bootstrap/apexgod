@@ -7,7 +7,7 @@
 #define MyAppBuild "27"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
-#define MyAssetsRoot "{%USERPROFILE}\.fengshen\slicer\assets"
+#define MyAssetsRoot "{app}\assets"
 #ifndef MyReleaseDir
 #define MyReleaseDir "release\user_client"
 #endif
@@ -57,7 +57,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,assets,assets\*"
 
-; 所有资源直接装入用户目录下的共享 assets;客户端卸载时保留,供其他渠道继续使用。
+; 所有资源直接装入用户选择的程序目录 assets 子目录;卸载时保留,供重装继续使用。
 Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; \
   Excludes: "models,models\*"
 

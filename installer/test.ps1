@@ -1803,8 +1803,8 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
   foreach ($forbidden in @('--write-model-manifest', 'model_manifest.json')) {
     Assert-True (-not $writerText.Contains($forbidden)) "write_install_manifests.ps1 still references '$forbidden'."
   }
-  Assert-True ($writerText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Install writer must default to the shared per-user assets directory.'
-  Assert-True (-not $writerText.Contains("Join-Path `$AppRoot 'assets'")) 'Install writer still points at the retired per-client assets directory.'
+  Assert-True ($writerText.Contains("Join-Path `$AppRoot 'assets'")) 'Install writer must default to the selected install-directory assets root.'
+  Assert-True (-not $writerText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Install writer still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($writerText.Contains("'$category'")) "write_install_manifests.ps1 no longer validates the '$category' category."
   }
@@ -1816,8 +1816,8 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
     Assert-True ($migrationText.Contains($needle)) "migrate_assets_layout.ps1 lost '$needle'."
   }
   Assert-True ($migrationText.Contains('model_manifest.json')) 'The one-time migration must remain able to read the legacy model manifest.'
-  Assert-True ($migrationText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Asset migration must default to the shared per-user assets directory.'
-  Assert-True (-not $migrationText.Contains("if ([string]::IsNullOrWhiteSpace(`$AssetsRoot)) { `$AssetsRoot = Join-Path `$AppRoot 'assets' }")) 'Asset migration still defaults to the retired per-client assets directory.'
+  Assert-True ($migrationText.Contains("Join-Path `$AppRoot 'assets'")) 'Asset migration must default to the selected install-directory assets root.'
+  Assert-True (-not $migrationText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Asset migration still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($migrationText.Contains("'$category'")) "migrate_assets_layout.ps1 no longer validates the '$category' category."
   }
@@ -1838,14 +1838,14 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
 Invoke-Test 'user and dev installers bundle weights and run safe layout migration at install time' {
   foreach ($channel in @('user', 'dev')) {
     $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
-    # The main program payload excludes all assets. Shared resources install to
-    # ~/.fengshen/slicer/assets and survive either client's uninstall.
-    Assert-True ($text.Contains('#define MyAssetsRoot "{%USERPROFILE}\.fengshen\slicer\assets"')) "$channel setup.iss lost the shared assets directory."
+    # The main program payload excludes all assets. Resources install into the
+    # user-selected {app}\assets directory and survive uninstall for reinstall.
+    Assert-True ($text.Contains('#define MyAssetsRoot "{app}\assets"')) "$channel setup.iss lost the install-directory assets root."
     Assert-True ($text.Contains('assets,assets\*')) "$channel setup.iss must exclude assets from the main program payload."
-    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"')) "$channel setup.iss must install ordinary resources into the shared assets directory."
+    Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"')) "$channel setup.iss must install ordinary resources into the selected assets directory."
     Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"')) "$channel setup.iss must source the assets/models weights tree separately."
-    Assert-True ($text.Contains('uninsneveruninstall')) "$channel shared assets must survive client uninstall."
-    Assert-True (-not $text.Contains('DestDir: "{app}\assets')) "$channel setup.iss still installs resources into the retired per-client directory."
+    Assert-True ($text.Contains('uninsneveruninstall')) "$channel assets must survive client uninstall."
+    Assert-True (-not $text.Contains('{%USERPROFILE}')) "$channel setup.iss still installs resources into a fixed user-profile directory."
     Assert-True ($text.Contains('Excludes: "manifest.json,manifest.json.bak"')) "$channel weights entry must only drop the dead root manifests."
     foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
@@ -1858,7 +1858,7 @@ Invoke-Test 'user and dev installers bundle weights and run safe layout migratio
     Assert-True ($text.Contains('ssPostInstall')) "$channel migration must run at ssPostInstall, before the postinstall launch."
     Assert-True ($text.Contains('migrate_assets_layout.ps1')) "$channel setup.iss no longer executes the safe layout migration."
     Assert-True ($text.Contains("-Channel $channel")) "$channel migration invocation lost its channel argument."
-    Assert-True ($text.Contains('-AssetsRoot')) "$channel migration invocation lost its shared assets argument."
+    Assert-True ($text.Contains('-AssetsRoot')) "$channel migration invocation lost its install-directory assets argument."
     Assert-True ($text.Contains('ewWaitUntilTerminated')) "$channel migration must be waited on, not fired and forgotten."
     Assert-True ($text.Contains('MsgBox')) "$channel migration failure must surface, not pass silently."
     foreach ($legacy in @('{app}\models', '{app}\assets\template_fusion_assets', '{app}\assets\template_fusion_metadata', '{app}\assets\runtime_bins\ffmpeg.exe', '{app}\assets\runtime_bins\ffprobe.exe')) {
@@ -1877,9 +1877,9 @@ $innoCompiler = ''
 try { $innoCompiler = Get-InstallerCompiler } catch { }
 if ([string]::IsNullOrEmpty($innoCompiler)) {
   $script:Skipped++
-  Write-Host 'SKIP ISCC accepts the user/dev shared assets root constants (compiler unavailable)'
+  Write-Host 'SKIP ISCC accepts and applies the user/dev install-directory assets root (compiler unavailable)'
 } else {
-  Invoke-Test 'ISCC accepts the user/dev shared assets root constants' {
+  Invoke-Test 'ISCC accepts and applies the user/dev install-directory assets root' {
     $fixture = New-FixtureRoot
     foreach ($channel in @('user', 'dev')) {
       $channelRoot = Join-Path $fixture $channel
@@ -1891,7 +1891,7 @@ if ([string]::IsNullOrEmpty($innoCompiler)) {
       $assetsRootMatch = [regex]::Match($setupText, '(?m)^#define MyAssetsRoot "(?<value>[^"]+)"\r?$')
       Assert-True $assetsRootMatch.Success "$channel MyAssetsRoot projection is missing."
       $assetsRoot = $assetsRootMatch.Groups['value'].Value
-      Assert-Equal '{%USERPROFILE}\.fengshen\slicer\assets' $assetsRoot "$channel assets root must use Inno environment-variable syntax."
+      Assert-Equal '{app}\assets' $assetsRoot "$channel assets root must follow the selected install directory."
       $probePath = Join-Path $channelRoot 'probe.iss'
       $probe = @(
         "#define MyAssetsRoot `"$assetsRoot`""
@@ -1910,7 +1910,12 @@ if ([string]::IsNullOrEmpty($innoCompiler)) {
       ) -join "`r`n"
       Write-TestFile -Path $probePath -Text $probe
       Invoke-NativeComponent -FilePath $innoCompiler -WorkingDirectory $channelRoot -Arguments @($probePath)
-      Assert-True (Test-Path -LiteralPath (Join-Path $outputDir "probe-$channel.exe") -PathType Leaf) "$channel probe installer was not produced."
+      $probeExe = Join-Path $outputDir "probe-$channel.exe"
+      Assert-True (Test-Path -LiteralPath $probeExe -PathType Leaf) "$channel probe installer was not produced."
+      $installDir = Join-Path $channelRoot 'selected-install'
+      $installed = Start-Process -FilePath $probeExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$installDir`"") -Wait -PassThru
+      Assert-Equal 0 $installed.ExitCode "$channel selected-directory silent install failed."
+      Assert-True (Test-Path -LiteralPath (Join-Path $installDir 'assets\payload.txt') -PathType Leaf) "$channel payload did not follow the selected install directory."
     }
   }
 }

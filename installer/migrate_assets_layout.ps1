@@ -151,7 +151,7 @@ function Assert-CenterStarts([string]$Executable, [string]$RuntimeBins, [string]
 
 $AppRoot = Get-FullPath $AppRoot
 if ([string]::IsNullOrWhiteSpace($AssetsRoot)) {
-  $AssetsRoot = Join-Path $env:USERPROFILE '.fengshen\slicer\assets'
+  $AssetsRoot = Join-Path $AppRoot 'assets'
 }
 $AssetsRoot = Get-FullPath $AssetsRoot
 if ([string]::IsNullOrWhiteSpace($ConfigRoot)) {
