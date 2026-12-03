@@ -268,7 +268,9 @@ func executorFailureCode(err error) string {
 	var native interface{ NativeSubcode() string }
 	if errors.As(err, &native) {
 		switch native.NativeSubcode() {
-		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
+			"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
+			"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
 			return "center_result_invalid/" + native.NativeSubcode()
 		}
 	}

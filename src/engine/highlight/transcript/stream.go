@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"fengshen-slicer/engine/highlight/audio"
@@ -61,7 +62,9 @@ func validStreamFailureCode(code string) bool {
 		switch parts[0] {
 		case "center_result_invalid":
 			switch parts[1] {
-			case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+			case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
+				"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
+				"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
 				return true
 			}
 			return false
@@ -75,7 +78,8 @@ func validStreamFailureCode(code string) bool {
 					return false
 				}
 			}
-			return true
+			parsed, err := strconv.ParseUint(value, 10, 32)
+			return err == nil && strconv.FormatUint(parsed, 10) == value
 		default:
 			return false
 		}

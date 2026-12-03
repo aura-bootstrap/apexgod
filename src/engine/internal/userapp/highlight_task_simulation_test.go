@@ -71,6 +71,7 @@ type highlightSimOptions struct {
 	maxCandidates      int
 	publicMutator      func(*highlightapi.PublicConfig)
 	transcribeFailures int
+	failTranscribe     map[int]string
 	stream             bool
 }
 
@@ -282,6 +283,7 @@ type highlightSimFixture struct {
 	scoreTurn          int
 	scoreOrder         []int
 	transcribeFailures int
+	failTranscribe     map[int]string
 }
 
 func (f *highlightSimFixture) scenarioFor(index int) highlightSimScenario {
@@ -338,6 +340,12 @@ func (f *highlightSimFixture) handle(request modelcentertest.Request) modelcente
 			return modelcentertest.Response{Hold: true}
 		}
 		f.mu.Lock()
+		if request.Body.Transcribe != nil {
+			if code := f.failTranscribe[request.Body.Transcribe.EpisodeNumber]; code != "" {
+				f.mu.Unlock()
+				return modelcentertest.Response{Code: code}
+			}
+		}
 		if f.transcribeFailures > 0 {
 			f.transcribeFailures--
 			f.mu.Unlock()
@@ -465,7 +473,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	fixture := &highlightSimFixture{
 		defaultScenario: options.defaultScenario, scenarios: options.scenarios,
 		serialize: options.serialize, holdTranscribe: options.holdTranscribe, holdScore: options.holdScore,
-		transcribeFailures: options.transcribeFailures,
+		transcribeFailures: options.transcribeFailures, failTranscribe: options.failTranscribe,
 	}
 	fixture.scoreCond = sync.NewCond(&fixture.mu)
 	fixture.center = modelcentertest.New(modelcentertest.Options{Handler: fixture.handle})
@@ -553,17 +561,22 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	return fixture
 }
 
-func (f *highlightSimFixture) createTask(t *testing.T, target int) *store.Task {
+func (f *highlightSimFixture) createTask(t *testing.T, target int, episodePaths ...string) *store.Task {
 	t.Helper()
 	if err := os.MkdirAll(f.srcDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(f.episodePath, []byte(highlightSimRawMediaMarker), 0o600); err != nil {
-		t.Fatal(err)
+	if len(episodePaths) == 0 {
+		episodePaths = []string{f.episodePath}
+	}
+	for _, path := range episodePaths {
+		if err := os.WriteFile(path, []byte(highlightSimRawMediaMarker), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	body, err := json.Marshal(map[string]any{
 		"task_mode": "highlight", "model_execution": "center", "name": "用户高光模拟",
-		"src_dir": f.srcDir, "episode_files": []string{f.episodePath}, "target": target,
+		"src_dir": f.srcDir, "episode_files": episodePaths, "target": target,
 		"export_policy_ref": f.policyRef,
 	})
 	if err != nil {
@@ -1142,6 +1155,52 @@ func TestHighlightTaskSimulationTransientNativeFailureRecoversSession(t *testing
 	}
 	if transcribeJobs[0].SessionID == transcribeJobs[1].SessionID {
 		t.Fatal("恢复没有重开任务会话")
+	}
+}
+
+func TestHighlightTaskSimulationConsecutiveNativeFailuresStopBackend(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}, stream: true,
+		failTranscribe: map[int]string{
+			1: "center_result_invalid/model_load", 2: "center_result_invalid/model_load", 3: "center_result_invalid/model_load",
+		},
+	})
+	episodePaths := []string{
+		filepath.Join(fixture.srcDir, "第1集.mp4"),
+		filepath.Join(fixture.srcDir, "第2集.mp4"),
+		filepath.Join(fixture.srcDir, "第3集.mp4"),
+	}
+	task := fixture.createTask(t, 3, episodePaths...)
+	run := fixture.startTask(task, fixture.configForTask(t, task, "full"), context.Background())
+	err := run.wait(t)
+	if err == nil || !strings.Contains(err.Error(), "原生流式 Whisper 后端不可用") || !strings.Contains(err.Error(), "center_result_invalid/model_load") {
+		t.Fatalf("三连失败未返回稳定后端终态: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, loadErr := catalog.NewStreamStore(stored.WorkDir).Load()
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if stored.Status != store.TaskFailed || value.AnalysisSummary.EpisodeFailures != 2 || value.AnalysisSummary.UnprocessedEpisodes != 1 {
+		t.Fatalf("三连失败状态或统计错误: %+v summary=%+v", stored, value.AnalysisSummary)
+	}
+	if requests := fixture.centerRequests("highlight.transcribe"); len(requests) != 6 {
+		t.Fatalf("每集必须只恢复重试一次: %+v", requests)
+	}
+	var messages []string
+	for _, event := range run.snapshotEvents() {
+		messages = append(messages, event.Msg)
+	}
+	joined := strings.Join(messages, "\n")
+	for episodeNumber := 1; episodeNumber <= 3; episodeNumber++ {
+		for _, message := range []string{
+			fmt.Sprintf("第 %d 集零进度转写失败后恢复并重试一次（center_result_invalid/model_load）", episodeNumber),
+			fmt.Sprintf("第 %d 集零进度转写重试后仍失败（center_result_invalid/model_load）", episodeNumber),
+		} {
+			if !strings.Contains(joined, message) {
+				t.Fatalf("用户可见日志缺少 %q: %s", message, joined)
+			}
+		}
 	}
 }
 

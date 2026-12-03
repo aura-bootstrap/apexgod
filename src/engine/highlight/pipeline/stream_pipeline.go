@@ -319,6 +319,7 @@ func AnalyzeStreaming(
 	defer pipelineWait.Wait()
 
 	var submitted uint64
+	consecutiveZeroProgressFailures := 0
 episodeLoop:
 	for index, currentEpisode := range episodes {
 		if err := analysisCtx.Err(); err != nil {
@@ -415,8 +416,19 @@ episodeLoop:
 		}
 		switch result.status {
 		case streamEpisodeProcessed:
+			consecutiveZeroProgressFailures = 0
 			outcome.ProcessedEpisodes++
 		case streamEpisodeFailed:
+			if result.zeroProgressBackendCode == "" {
+				consecutiveZeroProgressFailures = 0
+			} else {
+				consecutiveZeroProgressFailures++
+				if consecutiveZeroProgressFailures == 3 {
+					analysisCancel()
+					outcome.UnprocessedEpisodes = total - index
+					return outcome, errors.Join(transcript.ErrStreamingBackendUnavailable, result.err)
+				}
+			}
 			outcome.EpisodeFailures++
 			outcome.EpisodeErrors = append(outcome.EpisodeErrors, fmt.Sprintf("第 %d 集分析失败：%v", currentEpisode.EpisodeNumber, result.err))
 		case streamEpisodeStopped:
@@ -604,12 +616,13 @@ type streamCheckpointIntent struct {
 }
 
 type streamEpisodeResult struct {
-	status       streamEpisodeStatus
-	through      float64
-	throughValid bool
-	err          error
-	warnings     []string
-	checkpoint   *streamCheckpointIntent
+	status                  streamEpisodeStatus
+	through                 float64
+	throughValid            bool
+	err                     error
+	warnings                []string
+	checkpoint              *streamCheckpointIntent
+	zeroProgressBackendCode string
 }
 
 type streamPreparedEpisode struct {
@@ -798,6 +811,7 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 	}
 
 	var streamErr error
+	zeroProgressRetried := false
 	for attempt := 0; ; attempt++ {
 		emitted := false
 		trackedEmit := func(commit transcript.StreamCommit) error {
@@ -822,6 +836,9 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 				streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
 			}
 			break
+		}
+		if attempt > 0 {
+			zeroProgressRetried = true
 		}
 		retry := false
 		if strings.HasPrefix(code, "center_result_invalid") && attempt == 0 {
@@ -939,6 +956,18 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 			checkpoint: r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)}
 	}
 	result = fail(sanitizeStreamEpisodeError(streamErr))
+	if zeroProgressRetried {
+		code := transcript.StreamFailureCode(streamErr)
+		if code == "" {
+			code = "center_stream_protocol_error"
+		}
+		if r.dependencies.Log != nil {
+			r.dependencies.Log(fmt.Sprintf("第 %d 集零进度转写重试后仍失败（%s）", episodeNumber, code))
+		}
+		if isZeroProgressBackendFailureCode(code) {
+			result.zeroProgressBackendCode = code
+		}
+	}
 	result.checkpoint = r.partialCheckpoint(episodeNumber, identitySHA256, lastThrough, stableItems)
 	return result
 }
@@ -1006,6 +1035,16 @@ func (r *streamEpisodeRunner) resetSubmitFailures() {
 	r.recoveryMu.Lock()
 	r.submitFailures = 0
 	r.recoveryMu.Unlock()
+}
+
+func isZeroProgressBackendFailureCode(code string) bool {
+	switch code {
+	case "center_result_invalid", "center_whisper_failed", "center_executor_failed":
+		return true
+	case "center_result_invalid/window_unstable", "center_result_invalid/window_limit", "center_result_invalid/cancelled":
+		return false
+	}
+	return strings.HasPrefix(code, "center_result_invalid/") || strings.HasPrefix(code, "center_executor_failed/exit_")
 }
 
 func isCenterRecoveryCode(code string) bool {

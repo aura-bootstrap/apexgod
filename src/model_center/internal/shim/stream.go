@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
 	"github.com/coder/websocket"
 )
@@ -72,7 +74,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	worker, err := s.acquireStream(start)
 	if err != nil {
-		code := "component_failed"
+		code := "component_start_failed"
 		switch {
 		case errors.Is(err, errStreamBusy):
 			code = "component_busy"
@@ -87,7 +89,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 
 	if err := exchangeStream(ctx, c, worker, start, data, "ready", 0); err != nil {
 		if !errors.Is(err, errStreamChild) {
-			writeStreamError(ctx, c, start, "component_failed")
+			writeStreamExchangeError(ctx, c, start, worker.child)
 		}
 		return
 	}
@@ -111,7 +113,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := exchangeStream(ctx, c, worker, start, data, expected, msg.Revision); err != nil {
 			if !errors.Is(err, errStreamChild) {
-				writeStreamError(ctx, c, start, "component_failed")
+				writeStreamExchangeError(ctx, c, start, worker.child)
 			}
 			return
 		}
@@ -286,14 +288,35 @@ func readChildLine(r *bufio.Reader) ([]byte, error) {
 	return line, nil
 }
 
-func writeStreamError(ctx context.Context, c *websocket.Conn, start componentprotocol.StreamMessage, code string) {
-	msg, _ := json.Marshal(map[string]any{
+func writeStreamExchangeError(ctx context.Context, c *websocket.Conn, start componentprotocol.StreamMessage, child Child) {
+	waited := make(chan error, 1)
+	go func() { waited <- child.Wait() }()
+	timer := time.NewTimer(500 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case err := <-waited:
+		var exit *runtimeprocess.ExitError
+		if errors.As(err, &exit) && exit != nil {
+			writeStreamError(ctx, c, start, "component_failed", exit.Code)
+			return
+		}
+	case <-timer.C:
+	}
+	writeStreamError(ctx, c, start, "component_failed")
+}
+
+func writeStreamError(ctx context.Context, c *websocket.Conn, start componentprotocol.StreamMessage, code string, exitCode ...uint32) {
+	fields := map[string]any{
 		"protocol":       componentprotocol.StreamWSv1,
 		"type":           "error",
 		"request_id":     start.RequestID,
 		"episode_number": start.EpisodeNumber,
 		"error_code":     code,
-	})
+	}
+	if len(exitCode) == 1 {
+		fields["exit_code"] = exitCode[0]
+	}
+	msg, _ := json.Marshal(fields)
 	_ = c.Write(ctx, websocket.MessageText, msg)
 	c.Close(websocket.StatusInternalError, "stream failed")
 }

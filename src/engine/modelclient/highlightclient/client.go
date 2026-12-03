@@ -95,13 +95,15 @@ func newJobFailure(state integration.RuntimeState, code string) error {
 	if strings.HasPrefix(code, "center_result_invalid/") {
 		sub := strings.TrimPrefix(code, "center_result_invalid/")
 		switch sub {
-		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
+			"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
+			"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
 			return &jobFailure{state: state, code: code}
 		}
 	}
 	if strings.HasPrefix(code, "center_executor_failed/exit_") {
 		value := strings.TrimPrefix(code, "center_executor_failed/exit_")
-		if _, err := strconv.ParseUint(value, 10, 32); err == nil {
+		if parsed, err := strconv.ParseUint(value, 10, 32); err == nil && strconv.FormatUint(parsed, 10) == value {
 			return &jobFailure{state: state, code: code}
 		}
 	}

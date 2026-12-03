@@ -66,6 +66,7 @@ type highlightSimOptions struct {
 	holdScore      bool
 	// failTranscribe 让指定剧集的转写 job 以中心错误码终态失败,用于剧集级隔离。
 	failTranscribe map[int]string
+	stream         bool
 	// clipMutator/modelMutator 供真实 ffmpeg 集成用例收窄裁剪与候选参数,
 	// 仿真用例不传,保持默认档。
 	clipMutator  func(*config.Config)
@@ -93,6 +94,7 @@ type highlightSimFixture struct {
 	holdTranscribe  bool
 	holdScore       bool
 	failTranscribe  map[int]string
+	stream          bool
 	scoreCond       *sync.Cond
 	scoreTurn       int
 	scoreOrder      []int
@@ -160,6 +162,10 @@ func (f *highlightSimFixture) handle(request modelcentertest.Request) modelcente
 				StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability,
 				Words: []integration.RuntimeTranscriptWord{{StartSec: start + 0.5, EndSec: start + 9.5, Text: text, Probability: &probability}},
 			})
+		}
+		if request.Body.Transcribe.Stream {
+			commit := integration.RuntimeStreamCommit{EpisodeNumber: request.Body.Transcribe.EpisodeNumber, Revision: 1, CommittedThroughSec: duration, Items: items, Final: true}
+			return modelcentertest.Response{Commits: []integration.RuntimeStreamCommit{commit}, Stream: &commit}
 		}
 		return modelcentertest.Response{Items: items}
 	case "highlight.score":
@@ -277,8 +283,8 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	fixture := &highlightSimFixture{
 		defaultScenario: options.defaultScenario, scenarios: options.scenarios,
 		serialize: options.serialize, holdTranscribe: options.holdTranscribe, holdScore: options.holdScore,
-		failTranscribe: options.failTranscribe,
-		clipMutator:    options.clipMutator, modelMutator: options.modelMutator,
+		failTranscribe: options.failTranscribe, stream: options.stream,
+		clipMutator: options.clipMutator, modelMutator: options.modelMutator,
 	}
 	fixture.scoreCond = sync.NewCond(&fixture.mu)
 	fixture.center = modelcentertest.New(modelcentertest.Options{Handler: fixture.handle})
@@ -300,8 +306,12 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	fixture.policyRef = policy.PolicyRef
 
 	caps := integration.RuntimeCapabilities{Schema: 1}
+	whisperComponent, whisperProtocol := "whisper-batch", domain.CenterWhisperBatchProtocol
+	if options.stream {
+		whisperComponent, whisperProtocol = "whisper-stream", domain.CenterWhisperStreamProtocol
+	}
 	for _, v := range []struct{ scene, component, protocol string }{
-		{"highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol},
+		{"highlight.transcribe", whisperComponent, whisperProtocol},
 		{"highlight.score", "llama-runtime", domain.CenterLlamaProtocol},
 	} {
 		caps.Capabilities = append(caps.Capabilities, integration.RuntimeCapability{
@@ -339,6 +349,9 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 	s.highlightHooks = &highlightTaskHooks{
 		newMedia: func(_, _ string, _ float64) highlightTaskMedia { return fixture.media },
 		audio: func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
+			if options.stream {
+				return fixture.audio, &streamProjectionAnalyzer{*fixture.analyzer}
+			}
 			return fixture.audio, fixture.analyzer
 		},
 		runSources: fixture.traditional.run,
@@ -1041,6 +1054,56 @@ func TestHighlightSimEpisodeFailureIsolation(t *testing.T) {
 	}
 	assertHighlightSimSourcesRemoved(t, stored)
 	assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())
+}
+
+func TestHighlightSimConsecutiveNativeFailuresStopBackend(t *testing.T) {
+	fixture := newHighlightSimFixture(t, highlightSimOptions{
+		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}, stream: true,
+		modelMutator: func(cfg *localhighlight.Config) {
+			cfg.AnalysisChain = string(domain.AnalysisChainAudioTextStreamV1)
+			cfg.HighlightAnalysisCfg = localhighlight.StreamAnalysisDefaults()
+			cfg.ModelExecution = string(domain.ModelExecutionCenter)
+			cfg.ScoreRoute = string(domain.ScoreRouteCenter)
+		},
+		failTranscribe: map[int]string{
+			1: "center_result_invalid/model_load", 2: "center_result_invalid/model_load", 3: "center_result_invalid/model_load",
+		},
+	})
+	first := fixture.writeEpisode(t, 1)
+	second := fixture.writeEpisode(t, 2)
+	third := fixture.writeEpisode(t, 3)
+	task := fixture.createTask(t, "consecutive-native-failures", "full", 4, first, second, third)
+	run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
+	err := run.wait(t)
+	if err == nil || !strings.Contains(err.Error(), "原生流式 Whisper 后端不可用") || !strings.Contains(err.Error(), "center_result_invalid/model_load") {
+		t.Fatalf("三连失败未返回稳定后端终态: %v", err)
+	}
+	stored := fixture.storedTask(t, task.ID)
+	value, loadErr := catalog.NewStreamStore(stored.WorkDir).Load()
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+	if stored.Status != store.TaskFailed || value.AnalysisSummary.EpisodeFailures != 2 || value.AnalysisSummary.UnprocessedEpisodes != 1 {
+		t.Fatalf("三连失败状态或统计错误: %+v summary=%+v", stored, value.AnalysisSummary)
+	}
+	if requests := fixture.centerRequests("highlight.transcribe"); len(requests) != 6 {
+		t.Fatalf("每集必须只恢复重试一次: %+v", requests)
+	}
+	var messages []string
+	for _, event := range run.snapshotEvents() {
+		messages = append(messages, event.Msg)
+	}
+	joined := strings.Join(messages, "\n")
+	for episodeNumber := 1; episodeNumber <= 3; episodeNumber++ {
+		for _, message := range []string{
+			fmt.Sprintf("第 %d 集零进度转写失败后恢复并重试一次（center_result_invalid/model_load）", episodeNumber),
+			fmt.Sprintf("第 %d 集零进度转写重试后仍失败（center_result_invalid/model_load）", episodeNumber),
+		} {
+			if !strings.Contains(joined, message) {
+				t.Fatalf("开发版可见日志缺少 %q: %s", message, joined)
+			}
+		}
+	}
 }
 
 func TestHighlightSimGlobalAuthorizationFailures(t *testing.T) {

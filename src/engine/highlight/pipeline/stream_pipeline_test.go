@@ -85,8 +85,10 @@ type fakeStreamingTranscriber struct {
 	startErrorsByEp map[int][]error
 	endErrByEp      map[int]error
 	onEmit          func(episodeNumber, commitIndex int)
+	beforeReturn    func(episodeNumber, call int)
 	emitted         int
 	calls           []int
+	attemptsByEp    map[int]int
 	optionsByEp     map[int]transcript.StreamOptions
 	active          int
 	maxActive       int
@@ -97,6 +99,11 @@ func (f *fakeStreamingTranscriber) Identity() string { return f.identity }
 func (f *fakeStreamingTranscriber) TranscribeStream(ctx context.Context, episode domain.Episode, prepared audio.PreparedAudio, options transcript.StreamOptions, emit func(transcript.StreamCommit) error) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, episode.EpisodeNumber)
+	if f.attemptsByEp == nil {
+		f.attemptsByEp = map[int]int{}
+	}
+	f.attemptsByEp[episode.EpisodeNumber]++
+	call := f.attemptsByEp[episode.EpisodeNumber]
 	if f.optionsByEp == nil {
 		f.optionsByEp = map[int]transcript.StreamOptions{}
 	}
@@ -113,6 +120,9 @@ func (f *fakeStreamingTranscriber) TranscribeStream(ctx context.Context, episode
 	endErr := f.endErrByEp[episode.EpisodeNumber]
 	commits := f.commitsByEp[episode.EpisodeNumber]
 	f.mu.Unlock()
+	if f.beforeReturn != nil {
+		f.beforeReturn(episode.EpisodeNumber, call)
+	}
 	defer func() {
 		f.mu.Lock()
 		f.active--
@@ -440,15 +450,204 @@ func TestAnalyzeStreamingRetriesOnlyZeroProgressResultInvalid(t *testing.T) {
 	}
 }
 
-func TestStreamEpisodeDiagnosticPreservesAllowlistedCenterCode(t *testing.T) {
-	err := transcript.NewStreamFailure("center_result_invalid/model_load", errors.New("private stderr token=secret"))
-	got := sanitizeStreamEpisodeError(err)
-	if got == nil || !strings.Contains(got.Error(), "center_result_invalid/model_load") || strings.Contains(got.Error(), "private") || strings.Contains(got.Error(), "secret") {
-		t.Fatalf("diagnostic=%v", got)
+func TestAnalyzeStreamingStopsAfterThreeRetryExhaustedZeroProgressFailures(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 4, target: 12, workers: 1})
+	h.deps.StreamTranscriptionWorkers = 1
+	h.transcriber.startErrorsByEp = map[int][]error{
+		1: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+		2: {streamTestFailure("center_result_invalid/model_load"), streamTestFailure("center_result_invalid/model_load")},
+		3: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+		4: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
 	}
-	forged := sanitizeStreamEpisodeError(transcript.NewStreamFailure("center_result_invalid/private_secret", errors.New("secret")))
-	if forged == nil || strings.Contains(forged.Error(), "private_secret") {
-		t.Fatalf("forged code leaked: %v", forged)
+	recovered := 0
+	h.deps.RecoverStreaming = func(context.Context) error { recovered++; return nil }
+	outcome, err := h.run()
+	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) || outcome.ProcessedEpisodes != 0 || outcome.EpisodeFailures != 2 || outcome.UnprocessedEpisodes != 2 {
+		t.Fatalf("outcome=%+v err=%v", outcome, err)
+	}
+	calls := h.transcriber.callCount()
+	if calls < 6 || calls > 8 || recovered < 3 || recovered > 4 {
+		t.Fatalf("calls=%d recovered=%d, want settled episodes plus at most one in-flight episode", calls, recovered)
+	}
+	if len(outcome.EpisodeErrors) != 2 {
+		t.Fatalf("fatal episode must not also be an ordinary failure: %+v", outcome.EpisodeErrors)
+	}
+}
+
+func TestAnalyzeStreamingLogsRetryExhaustedZeroProgressFailure(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
+	h.transcriber.startErrorsByEp = map[int][]error{1: {
+		transcript.NewStreamFailure("center_result_invalid", errors.New("private stderr token=secret")),
+		transcript.NewStreamFailure("center_result_invalid", errors.New("private stderr token=secret")),
+	}}
+	h.deps.RecoverStreaming = func(context.Context) error { return nil }
+	var mu sync.Mutex
+	var logs []string
+	h.deps.Log = func(message string) {
+		mu.Lock()
+		logs = append(logs, message)
+		mu.Unlock()
+	}
+	outcome, err := h.run()
+	if err != nil || outcome.EpisodeFailures != 1 {
+		t.Fatalf("outcome=%+v err=%v", outcome, err)
+	}
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+	if !strings.Contains(joined, "第 1 集零进度转写重试后仍失败") || !strings.Contains(joined, "center_result_invalid") {
+		t.Fatalf("missing exhausted-retry diagnostic: %s", joined)
+	}
+	if strings.Contains(joined, "private") || strings.Contains(joined, "secret") {
+		t.Fatalf("private error detail leaked: %s", joined)
+	}
+}
+
+func TestAnalyzeStreamingLogsSafeFallbackCodeAfterRetry(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
+	h.transcriber.startErrorsByEp = map[int][]error{1: {
+		streamTestFailure("center_result_invalid"), errors.New("private stderr token=secret"),
+	}}
+	h.deps.RecoverStreaming = func(context.Context) error { return nil }
+	var logs []string
+	h.deps.Log = func(message string) { logs = append(logs, message) }
+	outcome, err := h.run()
+	if err != nil || outcome.EpisodeFailures != 1 {
+		t.Fatalf("outcome=%+v err=%v", outcome, err)
+	}
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "第 1 集零进度转写重试后仍失败（center_stream_protocol_error）") {
+		t.Fatalf("missing sanitized fallback diagnostic: %s", joined)
+	}
+	if strings.Contains(joined, "private") || strings.Contains(joined, "secret") {
+		t.Fatalf("private error detail leaked: %s", joined)
+	}
+}
+
+func TestAnalyzeStreamingConsecutiveFailureCounterIncludesWhisperFailure(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, target: 9, workers: 1})
+	h.deps.StreamTranscriptionWorkers = 1
+	h.transcriber.startErrorsByEp = map[int][]error{}
+	for episodeNumber := 1; episodeNumber <= 3; episodeNumber++ {
+		h.transcriber.startErrorsByEp[episodeNumber] = []error{
+			streamTestFailure("center_result_invalid"), streamTestFailure("center_whisper_failed"),
+		}
+	}
+	h.deps.RecoverStreaming = func(context.Context) error { return nil }
+	outcome, err := h.run()
+	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) || outcome.EpisodeFailures != 2 || outcome.UnprocessedEpisodes != 1 || h.transcriber.callCount() != 6 {
+		t.Fatalf("outcome=%+v err=%v calls=%d", outcome, err, h.transcriber.callCount())
+	}
+}
+
+func TestZeroProgressBackendFailureCode(t *testing.T) {
+	for _, code := range []string{
+		"center_result_invalid", "center_result_invalid/model_load", "center_result_invalid/decode_failed",
+		"center_whisper_failed", "center_executor_failed", "center_executor_failed/exit_3221225477",
+	} {
+		if !isZeroProgressBackendFailureCode(code) {
+			t.Fatalf("backend code excluded: %s", code)
+		}
+	}
+	for _, code := range []string{
+		"center_result_invalid/window_unstable", "center_result_invalid/window_limit", "center_result_invalid/cancelled",
+		"center_request_invalid", "center_stream_transport_failed", "center_job_timeout", "center_stream_protocol_error",
+	} {
+		if isZeroProgressBackendFailureCode(code) {
+			t.Fatalf("non-backend code included: %s", code)
+		}
+	}
+}
+
+func TestAnalyzeStreamingConsecutiveFailuresUseEpisodeOrderUnderConcurrency(t *testing.T) {
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 4, target: 12, workers: 1})
+	h.deps.StreamTranscriptionWorkers = 2
+	h.transcriber.startErrorsByEp = map[int][]error{
+		1: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+		2: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+		3: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+		4: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+	}
+	secondStarted := make(chan struct{})
+	var secondOnce sync.Once
+	h.transcriber.beforeReturn = func(episodeNumber, call int) {
+		if episodeNumber == 2 && call >= 1 {
+			secondOnce.Do(func() { close(secondStarted) })
+		}
+		if episodeNumber == 1 && call == 1 {
+			select {
+			case <-secondStarted:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
+	h.deps.RecoverStreaming = func(context.Context) error { return nil }
+	outcome, err := h.run()
+	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) || outcome.EpisodeFailures != 2 || outcome.UnprocessedEpisodes != 2 {
+		t.Fatalf("outcome=%+v err=%v calls=%d", outcome, err, h.transcriber.callCount())
+	}
+	if h.transcriber.maxActiveCalls() < 2 {
+		t.Fatal("test did not exercise concurrent transcription")
+	}
+}
+
+func TestAnalyzeStreamingConsecutiveFailureCounterResets(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		reset     string
+		processed int
+		failures  int
+	}{{"RRSRR", "success", 1, 4}, {"RRNRR", "no_speech", 1, 4}, {"RRPRR", "preparation", 0, 5}, {"RRERR", "progress", 0, 5}, {"RRXRR", "other", 0, 5}, {"RRWRR", "window_limit", 0, 5}, {"RRCRR", "cancelled", 0, 5}} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newStreamHarness(t, streamHarnessConfig{episodes: 5, target: 15, workers: 1})
+			h.deps.StreamTranscriptionWorkers = 1
+			h.transcriber.startErrorsByEp = map[int][]error{
+				1: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+				2: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+				4: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+				5: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
+			}
+			switch test.reset {
+			case "no_speech":
+				h.transcriber.startErrorsByEp[3] = []error{transcript.ErrNoSpeech}
+			case "preparation":
+				if err := os.Remove(h.episodes[2].VideoPath); err != nil {
+					t.Fatal(err)
+				}
+			case "progress":
+				h.transcriber.endErrByEp = map[int]error{3: streamTestFailure("center_request_invalid")}
+			case "other":
+				h.transcriber.startErrorsByEp[3] = []error{streamTestFailure("center_request_invalid")}
+			case "window_limit", "cancelled":
+				code := "center_result_invalid/" + test.reset
+				h.transcriber.startErrorsByEp[3] = []error{streamTestFailure(code), streamTestFailure(code)}
+			}
+			h.deps.RecoverStreaming = func(context.Context) error { return nil }
+			outcome, err := h.run()
+			if err != nil || !outcome.Exhausted || outcome.ProcessedEpisodes != test.processed || outcome.EpisodeFailures != test.failures || outcome.UnprocessedEpisodes != 0 {
+				t.Fatalf("outcome=%+v err=%v", outcome, err)
+			}
+		})
+	}
+}
+
+func TestStreamEpisodeDiagnosticPreservesAllowlistedCenterCode(t *testing.T) {
+	for _, code := range []string{"center_result_invalid/model_load", "center_result_invalid/decode_failed", "center_result_invalid/message_decode"} {
+		err := transcript.NewStreamFailure(code, errors.New("private stderr token=secret"))
+		got := sanitizeStreamEpisodeError(err)
+		if got == nil || !strings.Contains(got.Error(), code) || strings.Contains(got.Error(), "private") || strings.Contains(got.Error(), "secret") {
+			t.Fatalf("diagnostic=%v", got)
+		}
+	}
+	for _, code := range []string{
+		"center_result_invalid/private_secret", "center_result_invalid/model_load/extra", "center_result_invalid/模型损坏",
+		"center_executor_failed/exit_-1", "center_executor_failed/exit_abc", "center_executor_failed/exit_+1",
+		"center_executor_failed/exit_01", "center_executor_failed/exit_4294967296",
+	} {
+		forged := sanitizeStreamEpisodeError(transcript.NewStreamFailure(code, errors.New("secret")))
+		if forged == nil || strings.Contains(forged.Error(), code) {
+			t.Fatalf("forged code leaked: %v", forged)
+		}
 	}
 }
 

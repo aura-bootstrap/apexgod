@@ -3,6 +3,7 @@ package shim
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
 	"github.com/coder/websocket"
 )
 
@@ -39,6 +41,8 @@ type streamHarness struct {
 	url      string
 	model    string
 	vadModel string
+	startErr error
+	newChild func() *fakeChild
 
 	mu       sync.Mutex
 	children []*trackedStreamChild
@@ -50,7 +54,14 @@ func newStreamHarness(t *testing.T) *streamHarness {
 	t.Helper()
 	h := &streamHarness{model: filepath.Join(t.TempDir(), "asr.bin"), vadModel: filepath.Join(t.TempDir(), "vad.bin")}
 	start := func(ctx context.Context, target string, args []string, lim Limits) (Child, error) {
-		child := &trackedStreamChild{fakeChild: newEchoChild()}
+		if h.startErr != nil {
+			return nil, h.startErr
+		}
+		fake := newEchoChild()
+		if h.newChild != nil {
+			fake = h.newChild()
+		}
+		child := &trackedStreamChild{fakeChild: fake}
 		h.mu.Lock()
 		h.children = append(h.children, child)
 		h.contexts = append(h.contexts, ctx)
@@ -287,5 +298,65 @@ func TestStreamWorkerDisconnectPoisonsChild(t *testing.T) {
 	children, _, _ := h.snapshot()
 	if len(children) != 2 || children[0].closes.Load() != 1 {
 		t.Fatalf("disconnect did not poison child: children=%d", len(children))
+	}
+}
+
+func TestStreamWorkerStartFailureHasDistinctCode(t *testing.T) {
+	h := newStreamHarness(t)
+	h.startErr = errors.New("private native launch detail")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, response := openStreamEpisode(t, ctx, h, "start-failed", 1, 1, "", false)
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	if response["error_code"] != "component_start_failed" {
+		t.Fatalf("start failure response: %#v", response)
+	}
+	if raw, _ := json.Marshal(response); strings.Contains(string(raw), "private native launch detail") {
+		t.Fatalf("start failure leaked private detail: %s", raw)
+	}
+}
+
+func TestStreamWorkerExitFailureReturnsBoundedExitCode(t *testing.T) {
+	h := newStreamHarness(t)
+	h.newChild = func() *fakeChild {
+		return &fakeChild{wait: func() error { return &runtimeprocess.ExitError{Code: 3221225477} }}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, response := openStreamEpisode(t, ctx, h, "exit-failed", 1, 1, "", false)
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	if response["error_code"] != "component_failed" || response["exit_code"] != float64(3221225477) {
+		t.Fatalf("exit failure response: %#v", response)
+	}
+	children, _, _ := h.snapshot()
+	deadline := time.Now().Add(time.Second)
+	for len(children) == 1 && children[0].closes.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(children) != 1 || children[0].waits.Load() != 1 || children[0].closes.Load() != 1 {
+		t.Fatalf("failed child must be waited and closed: children=%d waits=%v closes=%v", len(children), children[0].waits.Load(), children[0].closes.Load())
+	}
+}
+
+func TestStreamWorkerExitWaitIsBounded(t *testing.T) {
+	h := newStreamHarness(t)
+	releaseWait := make(chan struct{})
+	var closeOnce sync.Once
+	h.newChild = func() *fakeChild {
+		return &fakeChild{
+			wait:  func() error { <-releaseWait; return &runtimeprocess.ExitError{Code: 3221225477} },
+			close: func() error { closeOnce.Do(func() { close(releaseWait) }); return nil },
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, response := openStreamEpisode(t, ctx, h, "wait-timeout", 1, 1, "", false)
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	if response["error_code"] != "component_failed" || response["exit_code"] != nil {
+		t.Fatalf("unbounded or late exit detail crossed response: %#v", response)
+	}
+	children, _, _ := h.snapshot()
+	if len(children) != 1 || children[0].waits.Load() != 1 {
+		t.Fatalf("bounded wait was not attempted: %+v", children)
 	}
 }

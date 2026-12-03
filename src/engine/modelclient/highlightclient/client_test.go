@@ -603,7 +603,18 @@ func TestTerminalFailureCodesThroughScorer(t *testing.T) {
 		{"busy", "center_runtime_busy", "center_runtime_busy"},
 		{"executor", "center_executor_failed", "center_executor_failed"},
 		{"native-subcode", "center_result_invalid/model_load", "center_result_invalid/model_load"},
+		{"native-decode", "center_result_invalid/decode_failed", "center_result_invalid/decode_failed"},
+		{"native-exception", "center_result_invalid/message_decode", "center_result_invalid/message_decode"},
 		{"exit-subcode", "center_executor_failed/exit_3221225477", "center_executor_failed/exit_3221225477"},
+		{"exit-zero", "center_executor_failed/exit_0", "center_executor_failed/exit_0"},
+		{"exit-max", "center_executor_failed/exit_4294967295", "center_executor_failed/exit_4294967295"},
+		{"exit-negative", "center_executor_failed/exit_-1", "center_executor_failed"},
+		{"exit-text", "center_executor_failed/exit_abc", "center_executor_failed"},
+		{"exit-plus", "center_executor_failed/exit_+1", "center_executor_failed"},
+		{"exit-leading-zero", "center_executor_failed/exit_01", "center_executor_failed"},
+		{"exit-overflow", "center_executor_failed/exit_4294967296", "center_executor_failed"},
+		{"native-extra-slash", "center_result_invalid/model_load/extra", "center_executor_failed"},
+		{"native-chinese", "center_result_invalid/模型损坏", "center_executor_failed"},
 		{"forged-native", "center_result_invalid/private_secret", "center_executor_failed"},
 		{"job-timeout", "center_job_timeout", "center_job_timeout"},
 		{"queue-timeout", "center_queue_timeout", "center_queue_timeout"},
@@ -622,6 +633,10 @@ func TestTerminalFailureCodesThroughScorer(t *testing.T) {
 		{"windows-path", `C:\private\models\secret.gguf`, "center_executor_failed"},
 		{"unix-path", "/private/models/secret.gguf", "center_executor_failed"},
 		{"model-text", "center_llama_inference_failed: private model dialogue", "center_executor_failed"},
+	}
+	for _, subcode := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range"} {
+		code := "center_result_invalid/" + subcode
+		cases = append(cases, struct{ name, code, want string }{"allowlisted-" + subcode, code, code})
 	}
 	for _, state := range []integration.RuntimeState{"failed", "cancelled"} {
 		for _, tc := range cases {

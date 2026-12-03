@@ -7,17 +7,23 @@ import (
 	"errors"
 	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
-	"strings"
+	"github.com/coder/websocket"
 )
 
 func TestWhisperRejectsUndeclaredProtocolBeforeAssets(t *testing.T) {
@@ -197,7 +203,7 @@ func TestWhisperWindowFallbackKeepsCommittedPrefix(t *testing.T) {
 
 func TestWhisperNativeErrorSafeDiagnostic(t *testing.T) {
 	for _, kind := range []string{"ready", "hypothesis", "final"} {
-		for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled"} {
+		for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range"} {
 			t.Run(kind+"/"+code, func(t *testing.T) {
 				revision := uint64(7)
 				if kind == "ready" {
@@ -274,6 +280,104 @@ func TestWhisperNativeErrorRejectsUnsafeFrames(t *testing.T) {
 	missing := strings.Replace(good, `"revision":1,`, "", 1)
 	if _, err := whisperReadMessage(strings.NewReader(missing+"\n"), "ready", "request", 2, 0); err != errWhisperResult {
 		t.Fatal("accepted missing zero revision")
+	}
+}
+
+func readWhisperWSFailure(t *testing.T, code string, exitCode *uint32) error {
+	t.Helper()
+	frame := map[string]any{
+		"protocol": componentprotocol.StreamWSv1, "type": "error", "request_id": "request",
+		"episode_number": 2, "error_code": code,
+	}
+	if exitCode != nil {
+		frame["exit_code"] = *exitCode
+	}
+	return readWhisperWSFrame(t, frame)
+}
+
+func readWhisperWSFrame(t *testing.T, frame map[string]any) error {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		raw, _ := json.Marshal(frame)
+		_ = conn.Write(r.Context(), websocket.MessageText, raw)
+	}))
+	defer ts.Close()
+	client, err := componentclient.New(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stream, err := client.DialStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	_, err = whisperWSRead(ctx, stream, "ready", "request", 2, 0)
+	return err
+}
+
+func TestWhisperWSErrorPreservesControlledClassification(t *testing.T) {
+	t.Run("busy", func(t *testing.T) {
+		if err := readWhisperWSFailure(t, "component_busy", nil); !errors.Is(err, errWhisperWorkerBusy) {
+			t.Fatalf("busy collapsed to %v", err)
+		}
+	})
+	for _, test := range []struct {
+		code string
+		want string
+	}{{"component_start_failed", "center_executor_failed"}, {"component_failed", "center_executor_failed"}, {"component_request", "center_protocol_unsupported"}} {
+		t.Run(test.code, func(t *testing.T) {
+			if err := readWhisperWSFailure(t, test.code, nil); err == nil || err.Error() != test.want {
+				t.Fatalf("%s collapsed to %v", test.code, err)
+			}
+		})
+	}
+	t.Run("exit code", func(t *testing.T) {
+		exitCode := uint32(3221225477)
+		err := readWhisperWSFailure(t, "component_failed", &exitCode)
+		var exit *runtimeprocess.ExitError
+		if !errors.As(err, &exit) || exit.Code != exitCode {
+			t.Fatalf("exit code collapsed to %v", err)
+		}
+	})
+	t.Run("unknown stays generic", func(t *testing.T) {
+		if err := readWhisperWSFailure(t, "private native detail", nil); !errors.Is(err, errWhisperResult) {
+			t.Fatalf("unknown code escaped generic boundary: %v", err)
+		}
+	})
+}
+
+func TestWhisperWSErrorRejectsUnsafeFrames(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"private reason", func(frame map[string]any) { frame["reason"] = "private stderr" }},
+		{"native revision", func(frame map[string]any) { frame["revision"] = 0 }},
+		{"wrong protocol", func(frame map[string]any) { frame["protocol"] = transcript.StreamProtocolVersion }},
+		{"missing request", func(frame map[string]any) { delete(frame, "request_id") }},
+		{"exit on busy", func(frame map[string]any) { frame["error_code"] = "component_busy"; frame["exit_code"] = 1 }},
+		{"negative exit", func(frame map[string]any) { frame["exit_code"] = -1 }},
+		{"overflow exit", func(frame map[string]any) { frame["exit_code"] = uint64(1) << 32 }},
+		{"null exit", func(frame map[string]any) { frame["exit_code"] = nil }},
+		{"null code", func(frame map[string]any) { frame["error_code"] = nil }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			frame := map[string]any{
+				"protocol": componentprotocol.StreamWSv1, "type": "error", "request_id": "request",
+				"episode_number": 2, "error_code": "component_failed",
+			}
+			test.mutate(frame)
+			if err := readWhisperWSFrame(t, frame); !errors.Is(err, errWhisperResult) || strings.Contains(err.Error(), "private") {
+				t.Fatalf("unsafe WS error was not generically rejected: %v", err)
+			}
+		})
 	}
 }
 

@@ -334,7 +334,9 @@ func whisperReadMessage(reader io.Reader, kind, id string, episode int, revision
 		}
 		// Decoder failure constants in external/whisper/stream/main.cpp.
 		switch m.ErrorCode {
-		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
+		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
+			"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
+			"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
 			return whisperWire{}, &whisperInferenceError{code: m.ErrorCode}
 		default:
 			return whisperWire{}, errWhisperResult
@@ -369,28 +371,45 @@ func whisperWSRead(ctx context.Context, stream *componentclient.Stream, kind, id
 	if err != nil {
 		return whisperWire{}, err
 	}
+	var e struct {
+		Protocol      string          `json:"protocol"`
+		Type          string          `json:"type"`
+		RequestID     string          `json:"request_id"`
+		EpisodeNumber int             `json:"episode_number"`
+		ErrorCode     string          `json:"error_code"`
+		ExitCode      json.RawMessage `json:"exit_code"`
+	}
+	if componentprotocol.StrictJSON(raw, &e) == nil && e.Protocol == componentprotocol.StreamWSv1 {
+		hasExitCode := len(e.ExitCode) > 0
+		if e.Type == "error" && e.RequestID == id && e.EpisodeNumber == episode && (!hasExitCode || e.ErrorCode == "component_failed") {
+			var exitCode *uint32
+			if hasExitCode {
+				if bytes.Equal(bytes.TrimSpace(e.ExitCode), []byte("null")) {
+					return whisperWire{}, errWhisperResult
+				}
+				var value uint32
+				if componentprotocol.StrictJSON(e.ExitCode, &value) != nil {
+					return whisperWire{}, errWhisperResult
+				}
+				exitCode = &value
+			}
+			switch e.ErrorCode {
+			case "component_busy":
+				return whisperWire{}, errWhisperWorkerBusy
+			case "component_start_failed", "component_failed":
+				if exitCode != nil {
+					return whisperWire{}, &runtimeprocess.ExitError{Code: *exitCode}
+				}
+				return whisperWire{}, errors.New("center_executor_failed")
+			case "component_request":
+				return whisperWire{}, errors.New("center_protocol_unsupported")
+			}
+		}
+		return whisperWire{}, errWhisperResult
+	}
 	data := bytes.ReplaceAll(raw, []byte(componentprotocol.StreamWSv1), []byte(transcript.StreamProtocolVersion))
 	data = append(data, '\n')
-	m, readErr := whisperReadMessage(bytes.NewReader(data), kind, id, episode, revision)
-	if readErr == nil {
-		return m, nil
-	}
-	var e struct {
-		Protocol      string `json:"protocol"`
-		Type          string `json:"type"`
-		RequestID     string `json:"request_id"`
-		EpisodeNumber int    `json:"episode_number"`
-		ErrorCode     string `json:"error_code"`
-	}
-	if json.Unmarshal(raw, &e) == nil && e.Protocol == transcript.StreamProtocolVersion && e.Type == "error" && e.RequestID == id && e.EpisodeNumber == episode {
-		switch e.ErrorCode {
-		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled":
-			return whisperWire{}, &whisperInferenceError{code: e.ErrorCode}
-		case "component_busy":
-			return whisperWire{}, errWhisperWorkerBusy
-		}
-	}
-	return whisperWire{}, readErr
+	return whisperReadMessage(bytes.NewReader(data), kind, id, episode, revision)
 }
 
 var errWhisperWorkerBusy = errors.New("whisper_worker_busy")

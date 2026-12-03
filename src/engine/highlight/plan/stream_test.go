@@ -491,25 +491,26 @@ type streamPlanHarnessConfig struct {
 }
 
 type streamPlanHarness struct {
-	t           *testing.T
-	root        string
-	workDir     string
-	outputDir   string
-	taskID      string
-	catalogPath string
-	execution   catalog.Execution
-	fingerprint string
-	episodes    []domain.Episode
-	target      int
-	options     pipeline.Options
-	scorer      *fakePlanScorer
-	media       *fakePlanMedia
-	preparer    *fakePlanAudioPreparer
-	analyzer    *fakePlanAnalyzer
-	transcriber *fakePlanStreamingTranscriber
-	queueConfig fakeOutputQueueConfig
-	hasOutput   bool
-	hasOutputFn func(context.Context) (bool, error)
+	t                *testing.T
+	root             string
+	workDir          string
+	outputDir        string
+	taskID           string
+	catalogPath      string
+	execution        catalog.Execution
+	fingerprint      string
+	episodes         []domain.Episode
+	target           int
+	options          pipeline.Options
+	scorer           *fakePlanScorer
+	media            *fakePlanMedia
+	preparer         *fakePlanAudioPreparer
+	analyzer         *fakePlanAnalyzer
+	transcriber      *fakePlanStreamingTranscriber
+	queueConfig      fakeOutputQueueConfig
+	hasOutput        bool
+	hasOutputFn      func(context.Context) (bool, error)
+	recoverStreaming func(context.Context) error
 
 	mu     sync.Mutex
 	queue  *fakeOutputQueue
@@ -582,6 +583,7 @@ func (h *streamPlanHarness) dependencies() pipeline.Dependencies {
 	return pipeline.Dependencies{
 		Scorer: h.scorer, Media: h.media, AudioPreparer: h.preparer, AudioAnalyzer: h.analyzer,
 		StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber { return h.transcriber },
+		RecoverStreaming:            h.recoverStreaming,
 		StageProgress:               h.recordStage,
 	}
 }
@@ -1124,6 +1126,35 @@ func TestRunStreamingUnprocessedEpisodesNotFakedAsSuccess(t *testing.T) {
 		t.Fatalf("unprocessed episodes were faked as success: state=%s", result.AnalysisState.State)
 	}
 	assertNoPlanStreamGoroutineLeak(t, baseline)
+}
+
+func TestRunStreamingConsecutiveNativeFailuresUseExistingFatalProtocol(t *testing.T) {
+	h := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 4, workers: 1})
+	h.recoverStreaming = func(context.Context) error { return nil }
+	h.transcriber.startErrByEp = map[int]error{}
+	for _, episodeNumber := range []int{2, 3, 4} {
+		h.transcriber.startErrByEp[episodeNumber] = transcript.NewStreamFailure("center_result_invalid/model_load", errors.New("private native detail"))
+	}
+	result, err := h.run(context.Background())
+	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("fatal backend error missing: %v", err)
+	}
+	if result.AnalysisState.State != catalog.StreamStateFailed || result.AnalysisState.StopReason != "streaming_backend_unavailable" || result.Summary.AnalysisStopReason != "streaming_backend_unavailable" {
+		t.Fatalf("fatal protocol changed: state=%+v summary=%+v", result.AnalysisState, result.Summary)
+	}
+	if result.Summary.ProcessedEpisodes != 1 || result.Summary.EpisodeFailures != 2 || result.Summary.UnprocessedEpisodes != 1 || result.SelectedCount == 0 {
+		t.Fatalf("prior output or episode accounting lost: %+v selected=%d", result.Summary, result.SelectedCount)
+	}
+	data, readErr := os.ReadFile(filepath.Join(h.workDir, "highlight_stream_diagnostics.json"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	var diagnostics struct {
+		StopReason string `json:"stop_reason"`
+	}
+	if json.Unmarshal(data, &diagnostics) != nil || diagnostics.StopReason != "streaming_backend_unavailable" {
+		t.Fatalf("diagnostics stop reason missing: %s", data)
+	}
 }
 
 func TestRunStreamingSummaryStopReasonAndWhitelistAudit(t *testing.T) {

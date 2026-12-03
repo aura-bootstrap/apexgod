@@ -114,7 +114,7 @@ func (e nativeTestFailure) Error() string         { return "private native detai
 func (e nativeTestFailure) NativeSubcode() string { return string(e) }
 
 func TestExecutorNativeAndExitSubcodes(t *testing.T) {
-	for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled"} {
+	for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range"} {
 		if got := executorFailureCode(nativeTestFailure(code)); got != "center_result_invalid/"+code {
 			t.Fatalf("native %s = %s", code, got)
 		}
