@@ -350,7 +350,7 @@ func newHighlightSimFixture(t *testing.T, options highlightSimOptions) *highligh
 		newMedia: func(_, _ string, _ float64) highlightTaskMedia { return fixture.media },
 		audio: func(_, _ string) (audio.AudioPreparer, audio.Analyzer) {
 			if options.stream {
-				return fixture.audio, &streamProjectionAnalyzer{*fixture.analyzer}
+				return fixture.audio, &streamProjectionAnalyzer{analyzer: fixture.analyzer}
 			}
 			return fixture.audio, fixture.analyzer
 		},

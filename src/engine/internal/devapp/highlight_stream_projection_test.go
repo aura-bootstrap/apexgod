@@ -31,7 +31,15 @@ func (s unusedStreamProjectionScorer) ScoreEvents(context.Context, scoring.Candi
 	return nil, errors.New("unexpected scoring")
 }
 
-type streamProjectionAnalyzer struct{ fakeHighlightAudioAnalyzer }
+type streamProjectionAnalyzer struct{ analyzer *fakeHighlightAudioAnalyzer }
+
+func (a *streamProjectionAnalyzer) Analyze(ctx context.Context, prepared audio.PreparedAudio) (audio.AudioAnalysis, error) {
+	analyzer := a.analyzer
+	if analyzer == nil {
+		analyzer = &fakeHighlightAudioAnalyzer{}
+	}
+	return analyzer.Analyze(ctx, prepared)
+}
 
 func (a *streamProjectionAnalyzer) AnalyzeWithOptions(ctx context.Context, prepared audio.PreparedAudio, _ audio.AnalysisOptions) (audio.AudioAnalysis, error) {
 	return a.Analyze(ctx, prepared)

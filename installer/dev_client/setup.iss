@@ -3,8 +3,8 @@
 ; 产物: installer\dev_client\output\挂载生成器-开发版-v3.0.0-installer.exe
 
 #define MyAppName "挂载生成器(开发版)"
-#define MyAppVersion "3.13.14"
-#define MyAppBuild "28"
+#define MyAppVersion "3.13.15"
+#define MyAppBuild "29"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 #define MyAssetsRoot "{app}\assets"
