@@ -15,21 +15,23 @@ import (
 )
 
 type Config struct {
-	Project            string         `json:"project"`
-	SrcDir             string         `json:"src_dir"`
-	OutDir             string         `json:"out_dir"`
-	EpisodeRegex       string         `json:"episode_regex"`
-	EpisodeFiles       []string       `json:"episode_files"`
-	MasterFile         string         `json:"master_file"`
-	OutName            string         `json:"out_name"`
-	VersionsPerProcess int            `json:"versions_per_process"`
-	Master             MasterCfg      `json:"master"`
-	Dedup              DedupCfg       `json:"dedup"`
-	Overlay            OverlayCfg     `json:"overlay"`
-	Encoding           EncodingCfg    `json:"encoding"`
-	Spec               SpecCfg        `json:"spec"`
-	Concurrency        ConcurrencyCfg `json:"concurrency"`
-	Env                EnvCfg         `json:"env"`
+	Project             string         `json:"project"`
+	SrcDir              string         `json:"src_dir"`
+	OutDir              string         `json:"out_dir"`
+	EpisodeRegex        string         `json:"episode_regex"`
+	EpisodeFiles        []string       `json:"episode_files"`
+	MasterFile          string         `json:"master_file"`
+	OutName             string         `json:"out_name"`
+	VersionsPerProcess  int            `json:"versions_per_process"`
+	Master              MasterCfg      `json:"master"`
+	Dedup               DedupCfg       `json:"dedup"`
+	Overlay             OverlayCfg     `json:"overlay"`
+	Encoding            EncodingCfg    `json:"encoding"`
+	Spec                SpecCfg        `json:"spec"`
+	Concurrency         ConcurrencyCfg `json:"concurrency"`
+	Subtitle            SubtitleCfg    `json:"subtitle"`
+	Env                 EnvCfg         `json:"env"`
+	subtitleOverlayMask subtitleOverlayMask
 	// Highlight 是版本化高光执行档的原始 JSON(config.json highlight 域),由
 	// dev/highlight 管理器严格解码与改写;此处用 RawMessage 避免配置↔高光包循环 import。
 	Highlight json.RawMessage `json:"highlight,omitempty"`
@@ -325,6 +327,7 @@ type CoreProfile struct {
 	Encoding    EncodingCfg    `json:"encoding"`
 	Spec        SpecCfg        `json:"spec"`
 	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Subtitle    SubtitleCfg    `json:"subtitle"`
 }
 
 func (c *CoreProfile) IsZero() bool { return reflect.ValueOf(*c).IsZero() }
@@ -345,7 +348,9 @@ func (c *Config) ZeroizeCore() {
 	windowDuration := c.Master.Cropping.WindowDurationSec
 	overlay := c.Overlay
 	highlightRaw := c.Highlight
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Env: c.Env, Highlight: highlightRaw}
+	subtitle := subtitleLocalOnly(c.Subtitle)
+	subtitleMask := c.subtitleOverlayMask
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Subtitle: subtitle, Env: c.Env, Highlight: highlightRaw, subtitleOverlayMask: subtitleMask}
 }
 
 // MergeCore 运行时把本地参数库的 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -368,6 +373,7 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	out.Encoding = core.Encoding
 	out.Spec = core.Spec
 	out.Concurrency = core.Concurrency
+	out.Subtitle = mergeSubtitleOverlay(local, core.Subtitle)
 	return &out
 }
 func (c *Config) CoreEmpty() bool {
@@ -377,7 +383,7 @@ func (c *Config) CoreEmpty() bool {
 	master.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
 		Master: master, Dedup: c.Dedup, Overlay: OverlayCfg{},
-		Encoding: c.Encoding, Spec: c.Spec,
+		Encoding: c.Encoding, Spec: c.Spec, Subtitle: subtitleServerOnly(c.Subtitle),
 	}).IsZero()
 }
 
@@ -385,6 +391,7 @@ func (c *Config) SecretEmpty() bool {
 	return (&CoreProfile{
 		Master: c.Master, Dedup: c.Dedup,
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+		Subtitle: subtitleServerOnly(c.Subtitle),
 	}).SecretEmpty()
 }
 
@@ -397,7 +404,7 @@ func (c *CoreProfile) SecretEmpty() bool {
 	master.Cropping.WindowDurationSec = RangeF{}
 	return reflect.ValueOf(CoreProfile{
 		Master: master, Dedup: c.Dedup,
-		Encoding: c.Encoding, Spec: c.Spec,
+		Encoding: c.Encoding, Spec: c.Spec, Subtitle: subtitleServerOnly(c.Subtitle),
 	}).IsZero()
 }
 
@@ -405,7 +412,7 @@ func DefaultConcurrency() ConcurrencyCfg {
 	return ConcurrencyCfg{AutomaticConcurrency: AutomaticConcurrencyCfg{Enabled: true}, TaskScheduling: TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}
 }
 
-// DefaultCoreProfile 与管理版 params_defaults.json 的六域默认逐项一致。
+// DefaultCoreProfile 与管理版 params_defaults.json 的七域默认逐项一致。
 // Default 是空参数库的执行起点;DefaultLocal 仍会剥离秘方域,本地 config.json
 // 与任务快照的字段边界不变。
 
@@ -441,6 +448,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{Enabled: true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{Enabled: true}},
 		Spec:        SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}},
 		Concurrency: DefaultConcurrency(),
+		Subtitle:    DefaultSubtitle(),
 	}
 }
 func bandColors() []string {
@@ -472,10 +480,10 @@ func Default() *Config {
 	p := DefaultCoreProfile()
 	// 管理版默认表不含 env;字体回退由 textimg.FallbackFont 的内置 fonts 目录
 	// 与系统字体兜底,空值安全。
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Env: EnvCfg{}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Subtitle: p.Subtitle, Env: EnvCfg{}, subtitleOverlayMask: subtitleOverlayAll}
 }
 
-var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency"}
+var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "subtitle"}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var coreShape = map[string]any{
@@ -519,6 +527,7 @@ var coreShape = map[string]any{
 	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
+	"subtitle":    subtitleCoreShape,
 }
 
 // optionalShape 标记一个「可选 + 宽松」子域:键可缺省(零值=未覆盖),出现的键
@@ -578,8 +587,13 @@ func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) 
 		if !ok {
 			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
 		}
-		if childShape, ok := child.(map[string]any); ok {
+		switch childShape := child.(type) {
+		case map[string]any:
 			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
+		case optionalShape:
+			if err := validateLooseShape(value, map[string]any(childShape), path+"."+key); err != nil {
 				return err
 			}
 		}
@@ -587,10 +601,11 @@ func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) 
 	return nil
 }
 
-// normalizeOptionalFeatures upgrades complete older seven-domain snapshots.
-// Only absent feature groups get defaults; partial groups, nulls and unknown
-// fields are intentionally preserved for the strict schema check to reject.
-func normalizeOptionalFeatures(data []byte) ([]byte, error) {
+// normalizeOptionalFeatures upgrades complete older snapshots. Only absent
+// feature groups get defaults; partial groups, nulls and unknown fields remain
+// for the strict schema check to reject. Local projections pass false so their
+// sparse subtitle Overlay is not expanded with server-owned fields.
+func normalizeOptionalFeatures(data []byte, includeSubtitle ...bool) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
@@ -634,6 +649,15 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if len(includeSubtitle) == 0 || includeSubtitle[0] {
+		if _, exists := object["subtitle"]; !exists {
+			value, err := json.Marshal(DefaultSubtitle())
+			if err != nil {
+				return nil, err
+			}
+			object["subtitle"] = value
+		}
+	}
 	return json.Marshal(object)
 }
 
@@ -648,7 +672,13 @@ func DecodeStrict(data []byte, out any) error {
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	return d.Decode(out)
+	if err := d.Decode(out); err != nil {
+		return err
+	}
+	if c, ok := out.(*Config); ok {
+		c.subtitleOverlayMask = subtitleOverlayAll
+	}
+	return nil
 }
 func RequireFullSchema(data []byte) error {
 	var err error
@@ -717,6 +747,9 @@ func (c *Config) ValidateForSave() []FieldError {
 func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
+	if c.Subtitle != (SubtitleCfg{}) || c.subtitleOverlayMask != 0 {
+		es = append(es, validateSubtitleConfig(c.Subtitle, !c.CoreEmpty())...)
+	}
 
 	re, err := regexp.Compile(c.EpisodeRegex)
 	if err != nil {

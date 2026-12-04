@@ -21,28 +21,30 @@ const (
 // 依赖 id(注册表键名)。ffmpeg 为两模式共享探针(同项同检)。
 // localauth/modelconfig 仅开发版清单引用(本地授权、模型/Provider 配置就绪)。
 const (
-	IDFFmpeg      = "ffmpeg"
-	IDOpenCL      = "opencl"
-	IDMask        = "mask"
-	IDFonts       = "fonts"
-	IDCardKey     = "cardkey"
-	IDLocalAuth   = "localauth"
-	IDGeneration  = "generation"
-	IDFaceDetect  = "facedetect"
-	IDModelConfig = "modelconfig"
+	IDFFmpeg        = "ffmpeg"
+	IDLibASS        = "libass"
+	IDOpenCL        = "opencl"
+	IDMask          = "mask"
+	IDFonts         = "fonts"
+	IDSubtitleFonts = "subtitlefonts"
+	IDCardKey       = "cardkey"
+	IDLocalAuth     = "localauth"
+	IDGeneration    = "generation"
+	IDFaceDetect    = "facedetect"
+	IDModelConfig   = "modelconfig"
 )
 
 // ChecksFor 返回 (mode, edition) 的依赖检查清单;未知 mode 返回 error(端点据此 400)。
 // 顺序 = 三中心分组展平:资源中心 → 模型中心 → 授权中心(客户端 depsGroupsFor 同源)。
 //
-//	traditional(user) = [assets ffmpeg opencl mask fonts | modelcenter modelcomponents modelweights | cardkey]
+//	traditional(user) = [assets ffmpeg libass opencl mask fonts subtitlefonts | modelcenter modelcomponents modelweights | cardkey]
 //	traditional(dev)  = 同上,授权中心换 localauth
 //	ai(user)          = [assets ffmpeg | modelcenter modelcomponents modelweights generation facedetect | cardkey]
 //	ai(dev)           = 同上,模型中心加 modelconfig,授权中心 localauth
 func ChecksFor(mode string, edition Edition) ([]string, error) {
 	switch mode {
 	case ModeTraditional:
-		ids := []string{IDAssets, IDFFmpeg, IDOpenCL, IDMask, IDFonts,
+		ids := []string{IDAssets, IDFFmpeg, IDLibASS, IDOpenCL, IDMask, IDFonts, IDSubtitleFonts,
 			IDModelCenter, IDModelComponents, IDModelWeights}
 		if edition == EditionUser {
 			ids = append(ids, IDCardKey)

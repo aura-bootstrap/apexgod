@@ -292,13 +292,13 @@ func TestCompleteParamsPayloadIdempotent(t *testing.T) {
 // 开发版默认值调整后此表须同步重导,失败即提醒同步。
 func TestParamsDefaultsTableContract(t *testing.T) {
 	def := defsDecode(t, paramsDefaultsJSON)
-	for _, d := range []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"} {
+	for _, d := range []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "subtitle", "highlight"} {
 		if _, ok := def[d]; !ok {
 			t.Errorf("默认值表缺配置域 %s", d)
 		}
 	}
-	if len(def) != 7 {
-		t.Errorf("默认值表应恰有七域,得 %d", len(def))
+	if len(def) != 8 {
+		t.Errorf("默认值表应恰有八域,得 %d", len(def))
 	}
 	leaves := map[string]any{}
 	defsLeaves(def, "", leaves)
@@ -306,8 +306,9 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	// dedup.stem_separation.device 共六条叶路径;后续三级同构仅移动路径,叶数不变。
 	// 285 → 251:generation/V3 下线,generation 域 34 条叶路径退出默认表。
 	// 251 → 253:highlight.media 新增字幕开关与镜头阈值两条叶路径。
-	if len(leaves) != 253 {
-		t.Errorf("默认值表叶路径应 253 条(range 计 min/max 两条),得 %d", len(leaves))
+	// 253 → 275:新增 subtitle 规范域 22 条叶路径。
+	if len(leaves) != 275 {
+		t.Errorf("默认值表叶路径应 275 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {

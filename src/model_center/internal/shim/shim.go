@@ -64,6 +64,7 @@ type Server struct {
 	llamaCancel  context.CancelFunc
 	llamaBase    string
 	llamaStarted bool
+	llamaLogDone chan struct{}
 }
 
 func New(cfg Config) (*Server, error) {

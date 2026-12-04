@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_user_client/modes/traditional/app_shell.dart';
 import 'package:fengshen_user_client/cardkey.dart';
+import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   test('getPath/setPath 嵌套读写', () {
@@ -27,9 +30,143 @@ void main() {
         {'min': 2.0, 'max': 3.0});
   });
 
-  test('部分完成状态有独立中文标签', () {
-    final task = TaskInfo.fromJson(const {'id': 1, 'status': 'partial'});
+  test('部分完成状态有独立中文标签，零产出按失败展示', () {
+    final task = TaskInfo.fromJson(const {
+      'id': 1, 'status': 'partial', 'done': 2, 'target': 3,
+    });
     expect(task.statusLabel, '部分完成');
+    expect(task.partialWithOutput, isTrue);
+    final zero = TaskInfo.fromJson(const {'id': 2, 'status': 'partial'});
+    expect(zero.statusLabel, '失败');
+    expect(zero.zeroOutputPartial, isTrue);
+  });
+
+  test('字幕五叶保留显式 false/none，旧快照只读回退 off', () {
+    const options = SubtitleTaskOptions(
+      mode: 'remove',
+      conversion: 'none',
+      rewrite: false,
+      overrideFont: false,
+      fontFile: SubtitleTaskOptions.defaultFontFile,
+    );
+    expect(options.toJson(), {
+      'mode': 'remove',
+      'text': {'conversion': 'none', 'rewrite': false},
+      'style': {
+        'override_font': false,
+        'font_file': 'SourceHanSansCN-Regular.otf',
+      },
+    });
+    final old = TaskInfo.fromJson(const {'params_json': '{"project":"legacy"}'});
+    expect(old.subtitle.mode, 'off');
+    expect(old.subtitle.toJson(), SubtitleTaskOptions.off.toJson());
+    expect(SubtitleTaskOptions.fromParams('{bad json').mode, 'off');
+    expect(SubtitleTaskOptions.fromParams(null).mode, 'off');
+  });
+
+  test('字幕快照支持 remaster 续跑读取与非法字体回退', () {
+    final params = jsonEncode({
+      'subtitle': {
+        'mode': 'remaster',
+        'text': {'conversion': 's2t', 'rewrite': true},
+        'style': {'override_font': true, 'font_file': 'NotoSansCJK.ttc'},
+      },
+    });
+    final task = TaskInfo.fromJson({'params_json': params});
+    expect(task.subtitle.remaster, isTrue);
+    expect(task.subtitle.conversion, 's2t');
+    expect(task.subtitle.rewrite, isTrue);
+    expect(task.subtitle.fontFile, 'NotoSansCJK.ttc');
+    expect(SubtitleTaskOptions.fromJson(task.subtitle.toJson()).toJson(),
+        task.subtitle.toJson());
+    final unsafe = SubtitleTaskOptions.fromJson({
+      'mode': 'remaster',
+      'style': {'font_file': r'..\secret.otf'},
+    });
+    expect(unsafe.fontFile, SubtitleTaskOptions.defaultFontFile);
+    expect(SubtitleTaskOptions.validFontID('Noto..Sans.otf'), isFalse);
+    expect(SubtitleTaskOptions.validFontID(r'fonts\a.otf'), isFalse);
+  });
+
+  test('fake 后端:普通/高光创建保留字幕五叶，续跑只调用 run 且快照不变', () async {
+    var nextId = 0;
+    final tasks = <int, Map<String, dynamic>>{};
+    final createBodies = <Map<String, dynamic>>[];
+    final runBodies = <String>[];
+    final client = EngineClient(httpClient: MockClient((request) async {
+      if (request.method == 'POST' && request.url.path == '/api/tasks') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        createBodies.add(body);
+        final id = ++nextId;
+        final task = <String, dynamic>{
+          'id': id,
+          'name': body['name'],
+          'status': 'created',
+          'target': body['target'],
+          'task_mode': body['task_mode'] == 'highlight' ? 'highlight' : 'standard',
+          'params_json': jsonEncode({'subtitle': body['subtitle']}),
+        };
+        tasks[id] = task;
+        return http.Response(jsonEncode({'task': task}), 200);
+      }
+      if (request.method == 'POST' && request.url.path.endsWith('/run')) {
+        runBodies.add(request.body);
+        return http.Response(jsonEncode({'status': 'started'}), 200);
+      }
+      if (request.method == 'GET') {
+        final id = int.parse(request.url.pathSegments.last);
+        return http.Response(jsonEncode(tasks[id]), 200);
+      }
+      return http.Response(jsonEncode({'error': 'unexpected'}), 404);
+    }));
+    client.attach('http://127.0.0.1:34567', 'token');
+    addTearDown(client.dispose);
+
+    final ordinary = await client.createTask(
+      name: 'ordinary',
+      srcDir: r'W:\src',
+      target: 2,
+      subtitle: const SubtitleTaskOptions(
+        mode: 'remaster',
+        conversion: 'none',
+        rewrite: false,
+        overrideFont: false,
+        fontFile: 'TaskFont.otf',
+      ),
+    );
+    final highlight = await client.createTask(
+      name: 'highlight',
+      srcDir: r'W:\src',
+      target: 2,
+      taskMode: 'highlight',
+      subtitle: const SubtitleTaskOptions(
+        mode: 'remove',
+        conversion: 'none',
+        rewrite: false,
+        overrideFont: false,
+        fontFile: 'TaskFont.otf',
+      ),
+    );
+    expect(createBodies[0].containsKey('task_mode'), isFalse);
+    expect(createBodies[1]['task_mode'], 'highlight');
+    expect(createBodies[0]['subtitle'], {
+      'mode': 'remaster',
+      'text': {'conversion': 'none', 'rewrite': false},
+      'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
+    });
+    expect(createBodies[1]['subtitle'], {
+      'mode': 'remove',
+      'text': {'conversion': 'none', 'rewrite': false},
+      'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
+    });
+
+    expect(await client.runTask(ordinary.id), 'started');
+    expect(await client.runTask(highlight.id), 'started');
+    expect(runBodies, everyElement('{}'));
+    expect((await client.taskDetail(ordinary.id)).subtitle.toJson(),
+        ordinary.subtitle.toJson());
+    expect((await client.taskDetail(highlight.id)).subtitle.toJson(),
+        highlight.subtitle.toJson());
   });
 
   test('EngineEvent 反序列化', () {
@@ -40,6 +177,9 @@ void main() {
     expect(ev.pct, 0.62);
     expect(ev.stageId, '');
     expect(ev.overallPct, isNull);
+    expect(ev.stagePct, isNull);
+    expect(ev.framesDone, isNull);
+    expect(ev.cacheHit, isNull);
 
     final highlight = EngineEvent.fromJson({
       'type': 'stage_progress',
@@ -49,6 +189,37 @@ void main() {
     });
     expect(highlight.stageId, 'traditional_generate');
     expect(highlight.overallPct, 0.75);
+
+    final subtitle = EngineEvent.fromJson({
+      'type': 'stage_progress',
+      'taskId': 7,
+      'pct': 0.625,
+      'msg': '字幕渲染',
+      'ts': '14:32:09',
+      'stageId': 'subtitle_render',
+      'stagePct': 0.5,
+      'framesDone': 120,
+      'framesTotal': 240,
+      'eventsDone': 8,
+      'eventsTotal': 16,
+      'cuesDone': 30,
+      'cuesTotal': 60,
+      'segmentIndex': 1,
+      'segmentCount': 3,
+      'cacheHit': true,
+    });
+    expect(subtitle.taskId, 7);
+    expect(subtitle.pct, 0.625);
+    expect(subtitle.stagePct, 0.5);
+    expect(subtitle.framesDone, 120);
+    expect(subtitle.framesTotal, 240);
+    expect(subtitle.eventsDone, 8);
+    expect(subtitle.eventsTotal, 16);
+    expect(subtitle.cuesDone, 30);
+    expect(subtitle.cuesTotal, 60);
+    expect(subtitle.segmentIndex, 1);
+    expect(subtitle.segmentCount, 3);
+    expect(subtitle.cacheHit, isTrue);
   });
 
   test('CardkeyStatus 脱敏态与到期标签', () {

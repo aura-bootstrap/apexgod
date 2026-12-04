@@ -20,6 +20,9 @@ import (
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/master"
+
+	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"fengshen-slicer/engine/internal/shared/subtitleproc"
 )
 
 func sourceTestConfig() *config.Config {
@@ -144,6 +147,7 @@ type fakeSourceOps struct {
 	analyzes      []string
 	analysisByMap map[string]*master.Analysis
 	composes      []fakeComposeCall
+	subtitleCues  [][]subtitlecue.Cue
 	composeFn     func(seq int, masterPath string, cfg *config.Config) (string, error)
 	validateErr   error
 }
@@ -189,6 +193,12 @@ func newFakeSourceOps() *fakeSourceOps {
 		if f.composeFn != nil {
 			return f.composeFn(seq, masterPath, cfg)
 		}
+		return fmt.Sprintf("out_%d.mp4", seq), nil
+	}
+	f.composeSubtitles = func(_ context.Context, _ *ffmpeg.Runner, _ *dedup.Params, seq int, _, _ string, _ *config.Config, _, _ string, _, _ func(string), _ func(float64), _ *subtitleproc.Processor, cues []subtitlecue.Cue) (string, error) {
+		f.mu.Lock()
+		f.subtitleCues = append(f.subtitleCues, append([]subtitlecue.Cue(nil), cues...))
+		f.mu.Unlock()
 		return fmt.Sprintf("out_%d.mp4", seq), nil
 	}
 	return f
@@ -521,6 +531,59 @@ func TestSourceCleanupGuardJoinsRunError(t *testing.T) {
 	err := withTraditionalSourceCleanup(t.TempDir(), func() error { return guardErr }, func() error { return runErr })
 	if !errors.Is(err, runErr) || !errors.Is(err, guardErr) {
 		t.Fatalf("joined error=%v", err)
+	}
+}
+
+func TestSubtitleStageProgressKeepsVersionAndStableStage(t *testing.T) {
+	events := make(chan Event, 1)
+	emitSubtitleStageProgress(events, 7, subtitleproc.Progress{
+		StageID: subtitleproc.StageDetect, Stage: "detect", Pct: .25, StagePct: .5,
+		FramesDone: 5, FramesTotal: 10, EventsDone: 2, EventsTotal: 4,
+		CuesDone: 1, CuesTotal: 3, SegmentIndex: 1, SegmentCount: 2, CacheHit: true,
+	})
+	event := <-events
+	if event.Type != EvStageProgress || event.TaskID != 7 || event.StageID != subtitleproc.StageDetect || event.Pct != .25 || event.Msg != "detect" ||
+		event.StagePct != .5 || event.FramesDone != 5 || event.FramesTotal != 10 || event.EventsDone != 2 || event.EventsTotal != 4 ||
+		event.CuesDone != 1 || event.CuesTotal != 3 || event.SegmentIndex != 1 || event.SegmentCount != 2 || !event.CacheHit {
+		t.Fatalf("subtitle stage_progress mismatch: %+v", event)
+	}
+}
+
+func TestTraditionalComposeProgressDoesNotRewriteSubtitleAggregate(t *testing.T) {
+	events := make(chan Event, 2)
+	emitTraditionalComposeProgress(events, 7, .03, true)
+	emitTraditionalComposeProgress(events, 8, .37, false)
+	subtitled := <-events
+	if subtitled.Type != EvTaskProgress || subtitled.TaskID != 7 || subtitled.Pct != -1 || subtitled.StageID != "traditional_generate" || subtitled.Msg == "" {
+		t.Fatalf("subtitle traditional progress=%+v", subtitled)
+	}
+	legacy := <-events
+	if legacy.Type != EvTaskProgress || legacy.TaskID != 8 || legacy.Pct != .37 || legacy.StageID != "" || legacy.Msg != "" {
+		t.Fatalf("legacy progress changed: %+v", legacy)
+	}
+}
+
+func TestOrdinaryCompletionUsesRealOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		succeeded, failed int
+		wantType          EventType
+		wantError         bool
+	}{
+		{name: "all success", succeeded: 2, wantType: EvAllDone},
+		{name: "partial", succeeded: 1, failed: 1, wantType: EvPartialDone},
+		{name: "zero output", failed: 2, wantType: EvError, wantError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			event, err := ordinaryCompletion(nil, test.succeeded, test.failed, test.succeeded+test.failed)
+			if event.Type != test.wantType || (err != nil) != test.wantError {
+				t.Fatalf("event=%+v err=%v", event, err)
+			}
+		})
+	}
+	event, err := ordinaryCompletion(context.Canceled, 1, 0, 2)
+	if event.Type != EvError || !errors.Is(err, context.Canceled) {
+		t.Fatalf("停止被误报全部成功: event=%+v err=%v", event, err)
 	}
 }
 
@@ -1141,6 +1204,35 @@ func TestRunSourcesValidateOutputFailurePreservesUnownedFile(t *testing.T) {
 	if len(st.doneSeqs) != 0 {
 		t.Fatalf("marked done despite invalid output: %v", st.doneSeqs)
 	}
+}
+
+func TestRunSourcesSubtitleElapsedIncludesProcessing(t *testing.T) {
+	cfg := sourceTestConfig()
+	st := newFakeSourceStore(1, nil, nil)
+	ops := newFakeSourceOps()
+	const subtitleDelay = 60 * time.Millisecond
+	ops.composeSubtitles = func(ctx context.Context, _ *ffmpeg.Runner, _ *dedup.Params, seq int, _, _ string, _ *config.Config, _, _ string, _, _ func(string), _ func(float64), _ *subtitleproc.Processor, _ []subtitlecue.Cue) (string, error) {
+		select {
+		case <-time.After(subtitleDelay):
+			return fmt.Sprintf("out_%d.mp4", seq), nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	events := make(chan Event, 256)
+	opts := SourceOptions{subtitleProcessor: &subtitleproc.Processor{}}
+	if err := runQueueEventsForTest(context.Background(), t.TempDir(), cfg, []SourceVersion{{Seq: 1, Path: "a"}}, opts, st, ops, events); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range takeSourceEvents(events) {
+		if event.Type == EvTaskDone && event.Msg == "成功" {
+			if event.Stat == nil || !event.Stat.OK || event.Stat.ElapsedMS < subtitleDelay.Milliseconds() {
+				t.Fatalf("subtitle work missing from version elapsed/ETA sample: %+v", event.Stat)
+			}
+			return
+		}
+	}
+	t.Fatal("subtitle version success stat not emitted")
 }
 
 func TestRunSourcesVersionStatOnDoneEvents(t *testing.T) {

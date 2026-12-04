@@ -12,12 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"fengshen-slicer/engine/internal/shared/mediadur"
+	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"fengshen-slicer/engine/internal/shared/subtitleproc"
+	"fengshen-slicer/engine/internal/shared/textimg"
+
 	"fengshen-slicer/engine/internal/dev/colorstat"
 	"fengshen-slicer/engine/internal/dev/config"
 	"fengshen-slicer/engine/internal/dev/dedup"
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/mediadur"
-	"fengshen-slicer/engine/internal/shared/textimg"
 )
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }
@@ -724,8 +727,9 @@ func serialSegmentsHead(p *dedup.Params, vfStr, listPath, masterPath string, lay
 func segmentsAudioInputs(p *dedup.Params, masterPath string) []string {
 	var args []string
 	for _, seg := range p.Segments {
-		args = append(args, "-ss", trimFloat(seg.Start, 2), "-t", trimFloat(seg.Dur, 2),
-			"-i", ffpath(masterPath))
+		path, start, dur := seg.Input(masterPath)
+		args = append(args, "-ss", trimFloat(start, 3), "-t", trimFloat(dur, 3),
+			"-i", ffpath(path))
 	}
 	return args
 }
@@ -785,7 +789,8 @@ func transitionWindows(p *dedup.Params) []dedup.Segment {
 func transitionInputs(wins []dedup.Segment, masterPath string) []string {
 	var args []string
 	for _, w := range wins {
-		args = append(args, "-ss", trimFloat(w.Start, 3), "-t", trimFloat(w.Dur, 3), "-i", ffpath(masterPath))
+		path, start, dur := w.Input(masterPath)
+		args = append(args, "-ss", trimFloat(start, 3), "-t", trimFloat(dur, 3), "-i", ffpath(path))
 	}
 	return args
 }
@@ -855,17 +860,18 @@ func writeSegmentList(path, masterPath string, segments []dedup.Segment) error {
 	if len(segments) == 0 {
 		return fmt.Errorf("串行分段清单为空")
 	}
-	escaped := strings.ReplaceAll(ffpath(masterPath), `'`, `'\''`)
 	var b strings.Builder
 	b.WriteString("ffconcat version 1.0\n")
 	for _, segment := range segments {
 		if segment.Dur <= 0 {
 			return fmt.Errorf("串行分段时长必须大于 0")
 		}
+		segmentPath, start, dur := segment.Input(masterPath)
+		escaped := strings.ReplaceAll(ffpath(segmentPath), `'`, `'\''`)
 		b.WriteString("file '" + escaped + "'\n")
-		b.WriteString("inpoint " + trimFloat(segment.Start, 2) + "\n")
-		b.WriteString("outpoint " + trimFloat(segment.Start+segment.Dur, 2) + "\n")
-		b.WriteString("duration " + trimFloat(segment.Dur, 2) + "\n")
+		b.WriteString("inpoint " + trimFloat(start, 3) + "\n")
+		b.WriteString("outpoint " + trimFloat(start+dur, 3) + "\n")
+		b.WriteString("duration " + trimFloat(dur, 3) + "\n")
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
@@ -1064,6 +1070,20 @@ func publishUnique(ctx context.Context, temporary, finalOutPath string) (string,
 // batch=批次号(任务 ID),注入命名模板 {task} 占位;headless 传 "0"。
 // onLog 进运行日志;onPhase 是无进度相位(预处理中/后处理中),只上版本卡不进日志、不露操作手法。
 func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64)) (string, error) {
+	return version(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress, nil)
+}
+
+func VersionWithSubtitles(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64), processor *subtitleproc.Processor, sourceCues []subtitlecue.Cue) (string, error) {
+	if cfg.Subtitle.Mode == "" || cfg.Subtitle.Mode == "off" {
+		return Version(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress)
+	}
+	if processor == nil {
+		return "", fmt.Errorf("字幕处理器为空")
+	}
+	return version(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress, &subtitleSources{processor: processor, sourceCues: sourceCues})
+}
+
+func version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64), sources *subtitleSources) (string, error) {
 	name, err := config.RenderOutName(cfg.OutName, prefix, batch, seq)
 	if err != nil {
 		return "", err
@@ -1141,6 +1161,13 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 	layers.TopScroll = renderScroll(p.TopScrollText, p.TopScrollColor, filepath.Join(workDir, fmt.Sprintf("text_topscroll_%d.png", seq)), "上滚动")
 	layers.BottomScroll = renderScroll(p.ScrollText, p.ScrollFontColor, filepath.Join(workDir, fmt.Sprintf("text_botscroll_%d.png", seq)), "下滚动")
 	layers.BottomTitle = renderTitle(p.BottomTitleText, p.BottomTitleColor, filepath.Join(workDir, fmt.Sprintf("text_bottitle_%d.png", seq)), "下标题")
+
+	if sources != nil {
+		p, masterPath, err = sources.prepare(ctx, r, p, seq, cfg, masterPath, workDir, finish, layers)
+		if err != nil {
+			return "", err
+		}
+	}
 
 	// 逐源色彩平衡:分析母带平均色×本版本强度,注入 p 供滤镜链使用(失败则跳过)
 	if p.ColorbalanceStrength > 0 {
@@ -1279,9 +1306,17 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 		trace.displayMatrix = true
 	}
 	trace.sizeMB = sizeMB
-	published, err := publishUnique(ctx, outPath, finalOutPath)
-	if err != nil {
-		return "", err
+	published := ""
+	if sources != nil && sources.prepared != nil && sources.prepared.Request.Config.Mode != subtitleproc.ModeOff {
+		published, err = finishSubtitleVersion(ctx, sources.processor, sources.prepared, outPath, finalOutPath)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		published, err = publishUnique(ctx, outPath, finalOutPath)
+		if err != nil {
+			return "", err
+		}
 	}
 	if onLog != nil {
 		onLog(trace.Summary())

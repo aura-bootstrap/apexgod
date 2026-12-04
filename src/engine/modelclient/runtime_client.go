@@ -113,7 +113,7 @@ func runtimeResponseError(response *http.Response) error {
 		Code string `json:"code"`
 	}
 	code := "center_http_error"
-	if e == nil && runtimeDecode(raw, &out) == nil && strings.HasPrefix(out.Code, "center_") && safeCode(out.Code) {
+	if e == nil && runtimeDecode(raw, &out) == nil && (strings.HasPrefix(out.Code, "center_") || strings.HasPrefix(out.Code, "subtitle_rewrite_")) && safeCode(out.Code) {
 		code = out.Code
 	}
 	if response.StatusCode == 410 {
@@ -216,6 +216,22 @@ type RuntimeConvertInput struct {
 	ReferenceAssetID string `json:"reference_asset_id"`
 	Pitch            int    `json:"pitch"`
 }
+type RuntimeRewriteInput struct {
+	Cues []RuntimeRewriteCue `json:"cues"`
+}
+type RuntimeRewriteCue struct {
+	ID            string `json:"id"`
+	Text          string `json:"text"`
+	ContextBefore string `json:"context_before"`
+	ContextAfter  string `json:"context_after"`
+}
+type RuntimeRewriteResult struct {
+	Items []RuntimeRewriteItem `json:"items"`
+}
+type RuntimeRewriteItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
 type RuntimeBody struct {
 	Component  ExecutionComponentRef   `json:"component"`
 	Transcribe *RuntimeTranscribeInput `json:"transcribe,omitempty"`
@@ -224,6 +240,7 @@ type RuntimeBody struct {
 	Separate   *RuntimeAssetInput      `json:"separate,omitempty"`
 	Convert    *RuntimeConvertInput    `json:"convert,omitempty"`
 	Face       *RuntimeAssetInput      `json:"face,omitempty"`
+	Rewrite    *RuntimeRewriteInput    `json:"rewrite,omitempty"`
 }
 type RuntimeTranscriptWord struct {
 	StartSec    float64  `json:"start_sec"`
@@ -372,6 +389,7 @@ type RuntimeResult struct {
 	Events    []*RuntimeRawEvent      `json:"events"`
 	Media     []RuntimeMediaResult    `json:"media,omitempty"`
 	Face      RuntimeFaceResult       `json:"face,omitempty"`
+	Rewrite   *RuntimeRewriteResult   `json:"rewrite,omitempty"`
 }
 type RuntimeAssetMetadata struct {
 	Kind            string  `json:"kind"`
@@ -412,7 +430,7 @@ func (b RuntimeBody) validate(scene string) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil} {
+	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil} {
 		if v {
 			n++
 		}
@@ -434,6 +452,8 @@ func (b RuntimeBody) validate(scene string) bool {
 		return b.Convert != nil && opaqueRuntimeID(b.Convert.AssetID) && opaqueRuntimeID(b.Convert.ReferenceAssetID) && b.Convert.Pitch >= -24 && b.Convert.Pitch <= 24
 	case "image.face":
 		return b.Face != nil && opaqueRuntimeID(b.Face.AssetID)
+	case "subtitle.rewrite":
+		return b.Rewrite != nil && b.Rewrite.valid() && b.Component.Protocol == "subtitle_rewrite/v1"
 	}
 	return false
 }
@@ -444,6 +464,39 @@ func runtimeRange(a, b float64) bool {
 }
 func runtimeText(s string) bool {
 	return utf8.ValidString(s) && strings.TrimSpace(s) != "" && len(s) <= 8192
+}
+func runtimeRewriteText(s string) bool {
+	return runtimeText(s) && len(s) <= 4096 && !strings.ContainsAny(s, "\r\n\x00")
+}
+func runtimeRewriteContext(s string) bool {
+	return utf8.ValidString(s) && len(s) <= 8192 && !strings.ContainsRune(s, '\x00')
+}
+func (r *RuntimeRewriteInput) valid() bool {
+	if r == nil || len(r.Cues) == 0 || len(r.Cues) > 256 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(r.Cues))
+	for _, cue := range r.Cues {
+		if !runtimeSafeID(cue.ID) || !runtimeRewriteText(cue.Text) || !runtimeRewriteContext(cue.ContextBefore) || !runtimeRewriteContext(cue.ContextAfter) {
+			return false
+		}
+		if _, exists := seen[cue.ID]; exists {
+			return false
+		}
+		seen[cue.ID] = struct{}{}
+	}
+	return true
+}
+func RuntimeRewriteResultValid(input *RuntimeRewriteInput, result *RuntimeRewriteResult) bool {
+	if !input.valid() || result == nil || len(result.Items) != len(input.Cues) {
+		return false
+	}
+	for i, item := range result.Items {
+		if item.ID != input.Cues[i].ID || !runtimeRewriteText(item.Text) || !runtimeRewriteFactsPreserved(input.Cues[i].Text, item.Text) {
+			return false
+		}
+	}
+	return true
 }
 func runtimeWords(words []RuntimeTranscriptWord, start, end float64) bool {
 	last := start
@@ -616,7 +669,7 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != ""} {
+	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil} {
 		if v {
 			n++
 		}
@@ -653,6 +706,8 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return true
 	case "image.face":
 		return r.Face == RuntimeFrontal || r.Face == RuntimeProfile || r.Face == RuntimeNoFace
+	case "subtitle.rewrite":
+		return RuntimeRewriteResultValid(req.Body.Rewrite, r.Rewrite)
 	case "timbre.separate", "timbre.convert":
 		want := 1
 		if req.Binding.Scene == "timbre.separate" {
@@ -1162,38 +1217,113 @@ func (c *RuntimeClient) Upload(ctx context.Context, s *RuntimeSessionHandle, con
 	return v, nil
 }
 
-// Events consumes exactly one connection, starting after cursor. An EOF is not
-// proof of job success; query the snapshot/result. Callback errors stop reading.
+const runtimeEventConnectionLimit = 4
+
+var errRuntimeEventsIncomplete = errors.New("center_events_incomplete")
+
+type runtimeEventCallbackError struct{ err error }
+
+func (e *runtimeEventCallbackError) Error() string { return e.err.Error() }
+func (e *runtimeEventCallbackError) Unwrap() error { return e.err }
+
+func runtimeEventRetryable(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, errRuntimeInvalid) || errors.Is(err, ErrRuntimeEventCursorExpired) {
+		return false
+	}
+	var httpErr *RuntimeHTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.Status == http.StatusRequestTimeout || httpErr.Status == http.StatusTooEarly ||
+			httpErr.Status == http.StatusTooManyRequests || httpErr.Status >= 500
+	}
+	return err.Error() == "center_transport_failed"
+}
+
+// Events resumes after the last successfully delivered cursor. A clean EOF is
+// never success: the same-job snapshot decides whether to finish or reconnect.
+// Callback errors are not retried because the callback may already have published.
 func (c *RuntimeClient) Events(ctx context.Context, s *RuntimeSessionHandle, j *RuntimeJob, cursor uint64, emit func(RuntimeEvent) error) error {
 	if j == nil || emit == nil || !runtimeSnapshotValid(j.snapshot, s, nil) {
 		return errRuntimeInvalid
 	}
-	response, e := c.request(ctx, s, "GET", RuntimeJobsPath+"/"+j.snapshot.ID+"/events", nil, 0, "", strconv.FormatUint(cursor, 10))
-	if e != nil {
-		return e
-	}
-	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return runtimeResponseError(response)
-	}
-	if response.Header.Get("Content-Type") != "text/event-stream" || response.ContentLength > 0 {
-		return errRuntimeInvalid
-	}
 	var previous *RuntimeStreamCommit
-	return runtimeReadEvents(ctx, response.Body, cursor, func(v RuntimeEvent) error {
-		if v.Commit != nil {
-			if !runtimeCommit(*v.Commit, j.body.Transcribe, previous) {
-				return errRuntimeInvalid
-			}
-			raw, _ := json.Marshal(v.Commit)
-			var owned RuntimeStreamCommit
-			if runtimeDecode(raw, &owned) != nil {
-				return errRuntimeInvalid
-			}
-			previous = &owned
+	var terminalState RuntimeState
+	for connection := 0; connection < runtimeEventConnectionLimit; connection++ {
+		response, readErr := c.request(ctx, s, "GET", RuntimeJobsPath+"/"+j.snapshot.ID+"/events", nil, 0, "", strconv.FormatUint(cursor, 10))
+		if readErr == nil && response.StatusCode != 200 {
+			readErr = runtimeResponseError(response)
+			_ = response.Body.Close()
+			response = nil
 		}
-		return emit(v)
-	})
+		if readErr == nil && (response.Header.Get("Content-Type") != "text/event-stream" || response.ContentLength > 0) {
+			readErr = errRuntimeInvalid
+			_ = response.Body.Close()
+			response = nil
+		}
+		if readErr == nil {
+			readErr = runtimeReadEvents(ctx, response.Body, cursor, func(v RuntimeEvent) error {
+				if v.Commit != nil {
+					if !runtimeCommit(*v.Commit, j.body.Transcribe, previous) {
+						return errRuntimeInvalid
+					}
+					raw, _ := json.Marshal(v.Commit)
+					var owned RuntimeStreamCommit
+					if runtimeDecode(raw, &owned) != nil {
+						return errRuntimeInvalid
+					}
+					previous = &owned
+				}
+				if callbackErr := emit(v); callbackErr != nil {
+					return &runtimeEventCallbackError{err: callbackErr}
+				}
+				cursor = v.Sequence
+				if v.State.Terminal() {
+					terminalState = v.State
+				}
+				return nil
+			})
+			_ = response.Body.Close()
+		}
+		var callbackErr *runtimeEventCallbackError
+		if errors.As(readErr, &callbackErr) {
+			return callbackErr.err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if readErr != nil && !runtimeEventRetryable(readErr) {
+			return readErr
+		}
+		snapshot, queryErr := c.Query(ctx, s, j)
+		if queryErr != nil {
+			if connection+1 < runtimeEventConnectionLimit && runtimeEventRetryable(queryErr) {
+				continue
+			}
+			return errors.Join(readErr, queryErr)
+		}
+		if snapshot.Cursor < cursor {
+			return errRuntimeInvalid
+		}
+		if snapshot.Cursor > cursor {
+			if connection+1 == runtimeEventConnectionLimit {
+				return errRuntimeEventsIncomplete
+			}
+			continue
+		}
+		if terminalState != "" && (snapshot.State != terminalState || !snapshot.State.Terminal()) {
+			return errRuntimeInvalid
+		}
+		if snapshot.State.Terminal() {
+			return nil
+		}
+		if connection+1 == runtimeEventConnectionLimit {
+			if readErr != nil {
+				return readErr
+			}
+			return errRuntimeEventsIncomplete
+		}
+	}
+	return errRuntimeEventsIncomplete
 }
 func runtimeReadEvents(ctx context.Context, src io.Reader, cursor uint64, emit func(RuntimeEvent) error) error {
 	scanner := bufio.NewScanner(src)

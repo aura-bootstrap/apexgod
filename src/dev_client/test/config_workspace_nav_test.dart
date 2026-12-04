@@ -42,12 +42,13 @@ void main() {
   test('配置导航仅含当前原始 id,不再提供旧剪辑重定向', () {
     final ids = navConfig.map((item) => item.id).toList();
     expect(ids, [
-      'master', 'highlight', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency', 'versions',
+      'master', 'highlight', 'dedup', 'overlay', 'encoding', 'spec', 'subtitle', 'concurrency', 'versions',
     ]);
     expect(ids, isNot(contains('clip')));
     expect(ids, isNot(contains('v2:clip')));
     expect(ids, contains('master'));
     expect(ids, isNot(contains('v2:master')));
+    expect(ids, contains('subtitle'), reason: '字幕使用独立配置页与侧栏入口');
   });
 
   testWidgets('外壳按原始 id 导航,未知 nav 回落任务标题', (t) async {
@@ -110,6 +111,22 @@ void main() {
     ));
     await t.pump();
   }
+
+  testWidgets('独立字幕页包含完整分组，侧栏提供 subtitle 顶级入口', (t) async {
+    final page = configPages.singleWhere((p) => p.navId == 'subtitle');
+    await pumpWide(t, page: page);
+    for (final title in const [
+      '处理模式', '检测与修复', '台词文本', '字幕样式', '字幕输出',
+    ]) {
+      expect(find.text(title), findsWidgets);
+    }
+    for (final (index, _) in page.groups.indexed) {
+      expect(_nav(_id(page, index)), findsOneWidget);
+    }
+    expect(navConfig.map((item) => item.id), contains('subtitle'));
+    expect(find.text('subtitle.mode'), findsNothing, reason: 'UI 标签不得平铺 JSON 键');
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('宽窗口:导航卡只列当前页分块且点击可定位', (t) async {
     await pumpWide(t);

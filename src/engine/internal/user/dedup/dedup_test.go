@@ -945,9 +945,9 @@ func TestGenParamsMicroCuts(t *testing.T) {
 func TestMicroCutsHashInclusion(t *testing.T) {
 	base := hashFixture()
 	micro := hashFixture()
-	micro.Segments = []Segment{{1.234, 490}, {491.274, 490}}
+	micro.Segments = []Segment{{Start: 1.234, Dur: 490}, {Start: 491.274, Dur: 490}}
 	micro2 := hashFixture()
-	micro2.Segments = []Segment{{1.234, 490}, {491.294, 490}}
+	micro2.Segments = []Segment{{Start: 1.234, Dur: 490}, {Start: 491.294, Dur: 490}}
 	if CHash(base) == CHash(micro) {
 		t.Fatal("micro segments must change CHash")
 	}
@@ -970,9 +970,9 @@ func TestCHash(t *testing.T) {
 		t.Fatal("different head_cut should give different hash")
 	}
 	// shuffle:不同段序列给出不同哈希,同序列给出相同哈希
-	s1 := &Params{Segments: []Segment{{10, 60}, {200, 70}}}
-	s2 := &Params{Segments: []Segment{{200, 70}, {10, 60}}}
-	s3 := &Params{Segments: []Segment{{10, 60}, {200, 70}}}
+	s1 := &Params{Segments: []Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}}
+	s2 := &Params{Segments: []Segment{{Start: 200, Dur: 70}, {Start: 10, Dur: 60}}}
+	s3 := &Params{Segments: []Segment{{Start: 10, Dur: 60}, {Start: 200, Dur: 70}}}
 	if CHash(s1) != CHash(s3) {
 		t.Fatal("same segments should give same hash")
 	}

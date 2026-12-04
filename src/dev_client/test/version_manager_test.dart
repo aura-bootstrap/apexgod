@@ -469,6 +469,60 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('版本管理页:新字幕版本完整展示，旧六域查看/复制不迁移不写回', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    final subtitle = jsonDecode(jsonEncode(subtitleDefaults))
+        as Map<String, dynamic>;
+    subtitle['text'] = {'conversion': 'none', 'rewrite': false};
+    subtitle['style'] = {
+      ...subtitle['style'] as Map<String, dynamic>,
+      'override_font': false,
+      'font_size': 0,
+    };
+    subtitle['output'] = {
+      ...subtitle['output'] as Map<String, dynamic>,
+      'crf': 0,
+    };
+    c.cfg = {...c.cfg, 'subtitle': subtitle};
+    c.hist[3] = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
+    String historySnapshot() =>
+        jsonEncode(c.hist.map((key, value) => MapEntry('$key', value)));
+    final before = historySnapshot();
+    String? clip;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clip = call.arguments['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    t.view.physicalSize = const Size(1440, 4000);
+    await t.pumpWidget(_page(_state(c), theme));
+    await t.pumpAndSettle();
+    expect(find.text('当前版本 3'), findsOneWidget);
+    expect(find.textContaining('"subtitle"'), findsWidgets);
+    expect(find.textContaining('"conversion": "none"'), findsOneWidget);
+    expect(find.textContaining('"rewrite": false'), findsOneWidget);
+    expect(find.textContaining('"font_size": 0'), findsOneWidget);
+    expect(find.textContaining('"crf": 0'), findsOneWidget);
+    expect(c.putCalls, 0);
+
+    await t.tap(find.byKey(const Key('version-item-2')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"subtitle"'), findsNothing);
+    await t.tap(find.byKey(const Key('copy-btn')));
+    await t.pumpAndSettle();
+    expect(clip, isNot(contains('subtitle')));
+    expect(clip, contains('"target_duration_sec": 900'));
+    expect(historySnapshot(), before);
+    expect(c.putCalls, 0);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
   testWidgets('版本管理页:右键版本行——菜单拷贝配置 / 回滚配置(不经显式按钮)', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();

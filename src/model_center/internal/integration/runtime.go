@@ -35,6 +35,7 @@ func RuntimeScenes() []SceneDefinition {
 		{ID: "highlight.transcribe", RequiredModels: []string{"whisper-asr"}, OptionalModels: []string{"whisper-vad"}, Components: []string{"whisper-batch", "whisper-stream"}},
 		{ID: "highlight.score", RequiredModels: []string{"local-text"}, Components: []string{"llama-runtime"}},
 		{ID: "highlight.vision", RequiredModels: []string{"local-vision"}, Components: []string{"llama-runtime"}},
+		{ID: "subtitle.rewrite", RequiredModels: []string{"local-text"}, Components: []string{"llama-runtime"}},
 		{ID: "timbre.separate", RequiredModels: []string{"demucs"}, OptionalModels: []string{"demucs-ft"}, AlternativeModels: [][]string{{"demucs"}, {"demucs-ft"}}, Components: []string{"demucs-runner"}},
 		{ID: "timbre.convert", RequiredModels: []string{"seed-vc", "seed-whisper", "campplus", "bigvgan"}, Components: []string{"seedvc-runner"}},
 		{ID: "image.face", RequiredModels: []string{"haar-frontal", "haar-profile"}, Components: []string{"haar-consumer"}},

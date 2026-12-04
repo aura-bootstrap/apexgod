@@ -1,19 +1,23 @@
 package config
 
-// 旧开发版 config.json(完整七域 + 任务级标量 + env)向新形态的拆分:
+// 旧开发版 config.json(旧六域或当前七域 + 任务级标量 + env)向新形态的拆分:
 // 本地投影留在 config.json,完整参数 seeding 进本地参数库。
 // 同时剥除已下线的 env.ffmpeg_url——它会让 DisallowUnknownFields 整包拒绝旧文件。
 
 import "encoding/json"
 
-// LooksLikeLegacyFull 只做形态判定(顶层七域是否齐全),不校验形状:
+// LooksLikeLegacyFull 只做形态判定(旧六域或当前七域是否齐全),不校验形状:
 // 形状校验交给 SplitLegacyFull,失败时上层保留原文件并如实报错。
 func LooksLikeLegacyFull(data []byte) bool {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil || object == nil {
 		return false
 	}
-	for _, domain := range fullDomains {
+	domains := fullDomains
+	if _, hasSubtitle := object["subtitle"]; !hasSubtitle {
+		domains = fullDomains[:len(fullDomains)-1]
+	}
+	for _, domain := range domains {
 		if _, ok := object[domain]; !ok {
 			return false
 		}

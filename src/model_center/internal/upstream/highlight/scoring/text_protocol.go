@@ -22,13 +22,13 @@ type ModelConfig = Config
 // TextRequest is the text-only OpenAI Chat Completions wire request. String
 // message content makes multimodal content impossible on this path.
 type TextRequest struct {
-	Model          string             `json:"model"`
-	Messages       []TextMessage      `json:"messages"`
-	Temperature    float64            `json:"temperature"`
-	N              int                `json:"n"`
-	ResponseFormat TextResponseFormat `json:"response_format"`
-	MaxTokens      int                `json:"max_tokens,omitempty"`
-	Grammar        string             `json:"grammar,omitempty"`
+	Model          string              `json:"model"`
+	Messages       []TextMessage       `json:"messages"`
+	Temperature    float64             `json:"temperature"`
+	N              int                 `json:"n"`
+	ResponseFormat *TextResponseFormat `json:"response_format,omitempty"`
+	MaxTokens      int                 `json:"max_tokens,omitempty"`
+	Grammar        string              `json:"grammar,omitempty"`
 }
 
 type TextMessage struct {
@@ -157,7 +157,7 @@ func BuildTextRequest(input CandidateInput, config ModelConfig) (TextRequest, er
 			{Role: "system", Content: audioTextSystemPrompt},
 			{Role: "user", Content: prompt},
 		},
-		Temperature: 0.2, N: 1, ResponseFormat: TextResponseFormat{Type: "json_object"},
+		Temperature: 0.2, N: 1, ResponseFormat: &TextResponseFormat{Type: "json_object"},
 		MaxTokens: MaxScoringOutputTokens,
 		Grammar:   textScoringGrammar(normalized),
 	}, nil

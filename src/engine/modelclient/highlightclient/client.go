@@ -124,7 +124,9 @@ func newJobFailure(state integration.RuntimeState, code string) error {
 		"center_session_expired",
 		"center_closed",
 		"center_job_timeout",
-		"center_queue_timeout":
+		"center_queue_timeout",
+		"subtitle_rewrite_invalid",
+		"subtitle_rewrite_failed":
 		return &jobFailure{state: state, code: code}
 	default:
 		return &jobFailure{state: state, code: "center_executor_failed"}
@@ -163,7 +165,8 @@ func newClient(transport runtimeTransport, grant func() integration.SessionScope
 	}
 	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, reject: reject, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
 	for _, b := range bindings {
-		if !strings.HasPrefix(b.Binding.Scene, "highlight.") || b.Binding.Validate() != nil || b.Component.Validate(b.Binding.Scene) != nil || !g.Allows(g.TaskID, b.Binding) {
+		sceneAllowed := b.Binding.Scene == "highlight.transcribe" || b.Binding.Scene == "highlight.score" || b.Binding.Scene == "highlight.vision" || b.Binding.Scene == integration.SceneSubtitleRewrite
+		if !sceneAllowed || b.Binding.Validate() != nil || b.Component.Validate(b.Binding.Scene) != nil || !g.Allows(g.TaskID, b.Binding) {
 			return nil, errors.New("center_session_denied")
 		}
 		key := bindingKey(b.Binding.Scene, b.Component.ID)
@@ -202,7 +205,7 @@ type streamSubmitError struct{ err error }
 func (e *streamSubmitError) Error() string { return e.err.Error() }
 func (e *streamSubmitError) Unwrap() error { return e.err }
 
-// run submits once and consumes a single SSE connection from its beginning.
+// run submits once and resumes its event cursor across bounded reconnects.
 // A disconnected event stream is not cancellation and never causes a replay.
 func (c *Client) run(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(integration.RuntimeResult) error) (result integration.RuntimeResult, err error) {
 	if err = ctx.Err(); err != nil {
@@ -216,12 +219,14 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 		return result, errResult
 	}
 	consumerCancelled := false
-	terminalSuccess := false
+	terminalSettled := false
+	var callbackErr error
 	defer func() {
 		if ctx.Err() != nil {
 			err = errors.Join(err, ctx.Err())
 		}
-		if err != nil && !terminalSuccess && (ctx.Err() != nil || consumerCancelled) {
+		streamCursorExpired := consume != nil && errors.Is(err, integration.ErrRuntimeEventCursorExpired)
+		if err != nil && !terminalSettled && (ctx.Err() != nil || consumerCancelled || callbackErr != nil || streamCursorExpired) {
 			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			snapshot, cancelErr := c.transport.Cancel(cancelCtx, j)
@@ -234,7 +239,6 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 	if err = c.record(j.snapshot); err != nil {
 		return result, err
 	}
-	var callbackErr error
 	var commits []integration.RuntimeStreamCommit
 	commitBytes := 0
 	err = c.transport.Events(ctx, j, 0, func(v integration.RuntimeEvent) error {
@@ -257,6 +261,7 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 		}
 		if consume == nil {
 			if v.Commit != nil {
+				callbackErr = errResult
 				return errResult
 			}
 			return nil
@@ -291,10 +296,10 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 	if !snapshot.State.Terminal() {
 		return result, errors.New("center_job_not_terminal")
 	}
+	terminalSettled = true
 	if snapshot.State != "succeeded" {
 		return result, newJobFailure(snapshot.State, snapshot.Code)
 	}
-	terminalSuccess = true
 	result, err = c.transport.Result(ctx, j)
 	if err == nil && result.Component != b.Component {
 		err = errResult

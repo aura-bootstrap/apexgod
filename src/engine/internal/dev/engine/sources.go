@@ -18,6 +18,8 @@ import (
 	"fengshen-slicer/engine/internal/dev/ffmpeg"
 	"fengshen-slicer/engine/internal/dev/master"
 	"fengshen-slicer/engine/internal/dev/timbre"
+	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"fengshen-slicer/engine/internal/shared/subtitleproc"
 	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
@@ -33,6 +35,10 @@ type SourceVersion struct {
 	SourceEnd      float64
 	SourceCut      *domain.SourceCutEvidence
 	SourceIdentity string // Shared size:mtime version, not a content hash.
+	// SubtitleTranscript is an immutable snapshot of this episode's real analysis
+	// product. SourceCues use the exported raw clip's local timeline.
+	SubtitleTranscript *domain.Transcript
+	SourceCues         []subtitlecue.Cue
 	// CandidateFallback marks an unscored guarantee clip exempt from center cut evidence.
 	CandidateFallback bool
 }
@@ -61,6 +67,8 @@ type SourceOptions struct {
 	// 启用 VRAM 硬护栏(封顶 NVENC 会话)与 OpenCL 色彩 SM 退避。仅流式高光出片队列置 true;
 	// 传统/非流式任务保持 false,出片行为逐字不变。
 	GPUContentionAware bool
+	Subtitles          SubtitleOptions
+	subtitleProcessor  *subtitleproc.Processor
 
 	PrepareConfig  func(*config.Config) *config.Config
 	PrepareSource  func(context.Context, SourceVersion) (SourceVersion, error)
@@ -78,10 +86,11 @@ type sourceVersionStore interface {
 }
 
 type sourceVersionOperations struct {
-	validateMaster func(context.Context, *ffmpeg.Runner, string, float64) error
-	probeDuration  func(context.Context, *ffmpeg.Runner, string) (float64, error)
-	analyze        func(context.Context, *ffmpeg.Runner, string, float64, master.BadDetect) (*master.Analysis, error)
-	composeVersion func(context.Context, *ffmpeg.Runner, *dedup.Params, int, string, string, *config.Config, string, string, func(string), func(string), func(float64)) (string, error)
+	validateMaster   func(context.Context, *ffmpeg.Runner, string, float64) error
+	probeDuration    func(context.Context, *ffmpeg.Runner, string) (float64, error)
+	analyze          func(context.Context, *ffmpeg.Runner, string, float64, master.BadDetect) (*master.Analysis, error)
+	composeVersion   func(context.Context, *ffmpeg.Runner, *dedup.Params, int, string, string, *config.Config, string, string, func(string), func(string), func(float64)) (string, error)
+	composeSubtitles func(context.Context, *ffmpeg.Runner, *dedup.Params, int, string, string, *config.Config, string, string, func(string), func(string), func(float64), *subtitleproc.Processor, []subtitlecue.Cue) (string, error)
 }
 
 func defaultSourceVersionOperations() sourceVersionOperations {
@@ -92,6 +101,9 @@ func defaultSourceVersionOperations() sourceVersionOperations {
 		},
 		analyze:        master.Analyze,
 		composeVersion: compose.Version,
+		composeSubtitles: func(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog, onPhase func(string), onProgress func(float64), processor *subtitleproc.Processor, sourceCues []subtitlecue.Cue) (string, error) {
+			return compose.VersionWithSubtitles(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress, processor, sourceCues)
+		},
 	}
 }
 
@@ -136,15 +148,17 @@ func runSources(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workD
 			return "", err
 		}
 		defer run.cleanup()
+		opts.subtitleProcessor = run.subtitleProcessor
 		return runSourceVersionQueue(run.ctx, run.cfg, r, workDir, batch, vf, events, sources, opts, run.store, defaultSourceVersionOperations())
 	})
 }
 
 type preparedSourceRun struct {
-	ctx     context.Context
-	cfg     *config.Config
-	store   *dedup.Store
-	cleanup func()
+	ctx               context.Context
+	cfg               *config.Config
+	store             *dedup.Store
+	subtitleProcessor *subtitleproc.Processor
+	cleanup           func()
 }
 
 // prepareSourceRun performs the same one-time setup for fixed and dynamic source
@@ -181,6 +195,11 @@ func prepareSourceRun(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner,
 		err := fmt.Errorf("%s", msg)
 		emit(events, Event{Type: EvError, Msg: msg})
 		return run, err
+	}
+	run.subtitleProcessor, returnErr = opts.Subtitles.resolve(cfg, r, workDir)
+	if returnErr != nil {
+		emit(events, Event{Type: EvError, Msg: "字幕处理初始化失败: " + returnErr.Error()})
+		return run, returnErr
 	}
 	// 与普通 Run 相同，先固化本机自动并发/自动编码结果，再把同一快照传给每个来源。
 	autoConc := cfg.Concurrency.AutomaticConcurrency.Enabled
@@ -255,6 +274,14 @@ type preparedSourceVersion struct {
 
 func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, workDir string, source SourceVersion, opts SourceOptions, ops sourceVersionOperations, events chan<- Event) (preparedSourceVersion, SourceFailureStage, error) {
 	prepared := preparedSourceVersion{source: source}
+	if cfg.Subtitle.ProcessorConfig().Mode == subtitleproc.ModeRemaster && opts.Subtitles.PrepareSubtitleSource != nil {
+		updated, err := opts.Subtitles.PrepareSubtitleSource(ctx, prepared.source)
+		if err != nil {
+			return prepared, SourceStagePrepare, err
+		}
+		prepared.source = updated
+		source = updated
+	}
 	if opts.PrepareSource != nil {
 		updated, err := opts.PrepareSource(ctx, source)
 		if err != nil {
@@ -273,10 +300,16 @@ func prepareSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 			return prepared, SourceStagePrepare, err
 		}
 		logf := func(msg string, args ...any) { logEv(events, msg, args...) }
+		previousPath := prepared.source.Path
 		prepared.source.Path, _, err = timbre.ProcessWithModels(ctx, r, sourceCfg.Dedup, prepared.source.Path,
 			sourceDir, sourceCfg.Spec.OutputSpec.AudioBitrate, logf, opts.TimbreModels)
 		if err != nil {
 			return prepared, SourceStagePrepare, err
+		}
+		if prepared.source.Path != previousPath {
+			for i := range prepared.source.SourceCues {
+				prepared.source.SourceCues[i].SourcePath = prepared.source.Path
+			}
 		}
 	}
 

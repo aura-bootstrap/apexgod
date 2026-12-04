@@ -56,7 +56,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,.git,*\.git\*,sidecar,sidecar\*,assets,assets\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,work\*,cache\*,.cache\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,*.subtitle-report.json,*.subtitle-tmp.mp4,.subtitle-input.ass,.git,*\.git\*,sidecar,sidecar\*,assets,assets\*"
 
 ; 所有资源直接装入用户选择的程序目录 assets 子目录;卸载时保留,供重装继续使用。
 Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; \

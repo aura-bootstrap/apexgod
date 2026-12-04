@@ -30,8 +30,9 @@ var localShape = map[string]any{
 		"bookends": map[string]any{"intro_enabled": nil, "intro_path": nil, "outro_enabled": nil, "outro_path": nil},
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
-	"overlay": coreShape["overlay"],
-	"env":     map[string]any{"font": nil, "proxy": nil},
+	"overlay":  coreShape["overlay"],
+	"subtitle": optionalShape(subtitleLocalShape),
+	"env":      map[string]any{"font": nil, "proxy": nil},
 	// highlight 是可选执行档:非高光任务缺省,高光任务由 dev/highlight 管理器写入。
 	// 嵌套字段含 omitempty,键集不固定,故用宽松形状;严格解码由管理器负责。
 	"highlight": optionalShape(devHighlightShape),
@@ -66,8 +67,9 @@ type localProjection struct {
 			WindowDurationSec RangeF `json:"window_duration_sec"`
 		} `json:"cropping"`
 	} `json:"master"`
-	Overlay OverlayCfg `json:"overlay"`
-	Env     EnvCfg     `json:"env"`
+	Overlay  OverlayCfg       `json:"overlay"`
+	Subtitle *SubtitleOverlay `json:"subtitle,omitempty"`
+	Env      EnvCfg           `json:"env"`
 	// Highlight 是可选高光执行档原始 JSON,由 dev/highlight 管理器严格解码与改写。
 	Highlight json.RawMessage `json:"highlight,omitempty"`
 }
@@ -77,6 +79,7 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Master.Bookends = c.Master.Bookends
 	p.Master.Cropping.Mode = c.Master.Cropping.Mode
 	p.Master.Cropping.WindowDurationSec = c.Master.Cropping.WindowDurationSec
+	p.Subtitle = subtitleOverlayProjection(c)
 	p.Highlight = c.Highlight
 	return p
 }
@@ -110,7 +113,7 @@ func DecodeLocal(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err = normalizeOptionalFeatures(data)
+	data, err = normalizeOptionalFeatures(data, false)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +136,10 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Master.Cropping.Mode = p.Master.Cropping.Mode
 	c.Master.Cropping.WindowDurationSec = p.Master.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
+	if p.Subtitle != nil {
+		c.subtitleOverlayMask = 0
+		c.ApplySubtitleOverlay(p.Subtitle)
+	}
 	c.Env = p.Env
 	c.Highlight = p.Highlight
 	c.ZeroizeCore()

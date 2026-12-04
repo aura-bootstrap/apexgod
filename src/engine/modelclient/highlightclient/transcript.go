@@ -107,6 +107,24 @@ func (t *BatchTranscriber) TranscribeWithAudio(ctx context.Context, ep domain.Ep
 	}
 	return out, nil
 }
+
+// TranscribeSubtitleCues reuses the established batch upload, job, receipt and
+// timestamp validation path, then performs only the final-cue DTO adaptation.
+func (t *BatchTranscriber) TranscribeSubtitleCues(ctx context.Context, ep domain.Episode, p audio.PreparedAudio, progress transcript.ProgressFunc) ([]integration.SubtitleCue, error) {
+	transcribed, err := t.TranscribeWithAudio(ctx, ep, p, progress)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]integration.RuntimeTranscriptItem, len(transcribed.Items))
+	for i, item := range transcribed.Items {
+		items[i] = integration.RuntimeTranscriptItem{StartSec: item.StartSec, EndSec: item.EndSec, Text: item.Text, Probability: item.Probability}
+		for _, word := range item.Words {
+			items[i].Words = append(items[i].Words, integration.RuntimeTranscriptWord{StartSec: word.StartSec, EndSec: word.EndSec, Text: word.Text, Probability: word.Probability})
+		}
+	}
+	return integration.SubtitleCuesFromTranscript(items, audioDuration(p))
+}
+
 func audioDuration(p audio.PreparedAudio) float64 {
 	d := p.DurationSec
 	if p.MediaDurationSec > 0 && p.MediaDurationSec < d {

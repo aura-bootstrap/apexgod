@@ -134,6 +134,37 @@ func TestFFmpegPreparerExtractsFixedAnalysisWAV(t *testing.T) {
 	}
 }
 
+func TestFFmpegPreparerClipsExactSourceInterval(t *testing.T) {
+	root := t.TempDir()
+	runner := &fakeAudioRunner{probeStdout: probeJSON(10, true)}
+	runner.onFFmpeg = func(_ context.Context, args []string) error {
+		return writeTestWAV(args[len(args)-1], make([]int16, 2*AnalysisSampleRate))
+	}
+	preparer := NewFFmpegPreparer("ffmpeg-test", "ffprobe-test", runner)
+	result, err := preparer.Prepare(context.Background(), AudioPrepareRequest{
+		SourceVideoPath: "video.mp4", EpisodeNumber: 4, TaskTempDir: root,
+		SourceStart: 1.25, SourceEnd: 3.25, CPUThreads: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MediaDurationSec != 2 || result.DurationSec != 2 {
+		t.Fatalf("clip timeline was not projected to the source interval: %+v", result)
+	}
+	calls := runner.snapshotCalls()
+	if len(calls) != 2 {
+		t.Fatalf("runner calls = %d, want probe and extraction", len(calls))
+	}
+	want := []string{
+		"ffmpeg-test", "-hide_banner", "-loglevel", "error", "-threads", "2",
+		"-ss", "1.250000", "-i", "video.mp4", "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+		"-filter_threads", "2", "-t", "2.000000", "-f", "wav", "-y", AnalysisWAVPath(root, 4),
+	}
+	if !reflect.DeepEqual(calls[1].args, want) {
+		t.Fatalf("ffmpeg arguments:\n got %#v\nwant %#v", calls[1].args, want)
+	}
+}
+
 func TestFFmpegPreparerUsesExplicitCPUThreads(t *testing.T) {
 	root := t.TempDir()
 	runner := &fakeAudioRunner{probeStdout: probeJSON(1, true)}

@@ -15,6 +15,7 @@ import (
 	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/engine/internal/dev/timbre"
 	integration "fengshen-slicer/engine/modelclient"
+	"fengshen-slicer/engine/modelclient/highlightclient"
 	"fengshen-slicer/engine/modelclient/mediaclient"
 	"fengshen-slicer/engine/modelclient/safefs"
 )
@@ -102,10 +103,18 @@ func (s *server) prepareCenterTimbre(w http.ResponseWriter, r *http.Request, cfg
 }
 
 func openCenterTimbreJournal(workDir, taskID string, snapshot localhighlight.FrozenCenterTimbre) (*centerJobJournal, error) {
+	return openCenterTimbreSubtitleJournal(workDir, taskID, snapshot, nil)
+}
+
+func openCenterTimbreSubtitleJournal(workDir, taskID string, snapshot localhighlight.FrozenCenterTimbre, subtitles *subtitleCenterPlan) (*centerJobJournal, error) {
 	if err := snapshot.Validate(); err != nil {
 		return nil, err
 	}
-	hash, err := catalog.PublicConfigSHA256(snapshot)
+	baseHash, err := catalog.PublicConfigSHA256(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := subtitleCenterJournalHash(baseHash, subtitles, true)
 	if err != nil {
 		return nil, err
 	}
@@ -162,21 +171,35 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	if centerTimbreSelection(core.Dedup) != (domain.CenterTimbreConfig{Separate: snapshot.Separate, Convert: snapshot.Convert}) {
 		return errors.New("center_timbre_configuration_changed")
 	}
-	journal, err := openCenterTimbreJournal(tk.WorkDir, fmt.Sprint(tk.ID), snapshot)
+	var subtitlePlan *subtitleCenterPlan
+	if cfg.Subtitle.ProcessorConfig().Mode == "remaster" {
+		if err := s.ensureCenter(ctx); err != nil {
+			return err
+		}
+		caps, err := s.readCenterCapabilities(ctx)
+		if err != nil {
+			return err
+		}
+		subtitlePlan, err = standardSubtitleCenterPlan(cfg, caps)
+		if err != nil {
+			return err
+		}
+	}
+	journal, err := openCenterTimbreSubtitleJournal(tk.WorkDir, fmt.Sprint(tk.ID), snapshot, subtitlePlan)
 	if err != nil {
 		return err
 	}
-	run := func(runCtx context.Context, models timbre.Models) error {
+	run := func(runCtx context.Context, models timbre.Models, subtitles engine.SubtitleOptions) error {
 		if err := journal.begin(); err != nil {
 			return err
 		}
-		if err := engine.RunWithOptions(runCtx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), prepared, taskInfo, events, engine.RunOptions{TimbreModels: models, BeforeCleanup: journal.beforeSourceCleanup}); err != nil {
+		if err := engine.RunWithOptions(runCtx, cfg, s.runner, tk.WorkDir, fmt.Sprint(tk.ID), prepared, taskInfo, events, engine.RunOptions{TimbreModels: models, Subtitles: subtitles, BeforeCleanup: journal.beforeSourceCleanup}); err != nil {
 			return err
 		}
 		return journal.finish()
 	}
-	if len(snapshot.Bindings) == 0 {
-		return run(ctx, nil)
+	if len(snapshot.Bindings) == 0 && subtitlePlan == nil {
+		return run(ctx, nil, engine.SubtitleOptions{})
 	}
 	if err := s.ensureCenter(ctx); err != nil {
 		return err
@@ -189,19 +212,47 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 	if !ok {
 		return errors.New("center_identity_unconfirmed")
 	}
-	refs := make([]integration.ExecutionBindingRef, 0, len(snapshot.Bindings))
+	refs := make([]integration.ExecutionBindingRef, 0, len(snapshot.Bindings)+2)
 	bindings := make([]mediaclient.Binding, 0, len(snapshot.Bindings))
 	for _, binding := range snapshot.Bindings {
 		refs = append(refs, binding.Binding)
 		bindings = append(bindings, mediaclient.Binding{Binding: binding.Binding, Component: binding.Component})
 	}
+	if subtitlePlan != nil {
+		refs = append(refs, subtitlePlan.Transcribe.Binding)
+		if subtitlePlan.Rewrite != nil {
+			refs = append(refs, subtitlePlan.Rewrite.Binding)
+		}
+	}
 	return withCenterTaskSession(ctx, client, fmt.Sprint(tk.ID), refs, func(runCtx context.Context, session *integration.RuntimeSessionHandle) error {
 		runtime := integration.NewRuntimeClient(client)
 		defer runtime.CloseIdleConnections()
-		models, err := mediaclient.New(runtime, session, bindings, journal.recordMedia, func(path string) error { return safefs.PersistParents(path, tk.WorkDir) })
-		if err != nil {
-			return err
+		var models timbre.Models
+		if len(bindings) > 0 {
+			mediaModels, err := mediaclient.New(runtime, session, bindings, journal.recordMedia, func(path string) error { return safefs.PersistParents(path, tk.WorkDir) })
+			if err != nil {
+				return err
+			}
+			models = mediaModels
 		}
-		return run(runCtx, models)
+		subtitles := engine.SubtitleOptions{}
+		if subtitlePlan != nil {
+			highlightAdapter, err := highlightclient.New(runtime, session, []highlightclient.Binding{subtitlePlan.Transcribe}, journal.record, journal.recordCompletion, journal.recordRejection)
+			if err != nil {
+				return err
+			}
+			state, err := newSubtitleCenterState(runtime, session, highlightAdapter, subtitlePlan, false, journal)
+			if err != nil {
+				return err
+			}
+			ffmpegPath, ffprobePath, _ := s.runner.Snapshot()
+			preparer, _ := s.highlightAudio(ffmpegPath, ffprobePath, domain.AnalysisChainAudioTextV1)
+			adapter, err := newReplaceableSubtitleCenter(state, preparer, tk.WorkDir)
+			if err != nil {
+				return err
+			}
+			subtitles = adapter.options()
+		}
+		return run(runCtx, models, subtitles)
 	})
 }

@@ -43,7 +43,7 @@ func TestFixtureFullRecipe(t *testing.T) {
 	}
 }
 
-// 开发版空参数库直接使用管理版完整默认,六域逐字段以服务端权威表为准。
+// 开发版空参数库直接使用管理版完整默认,七域逐字段以服务端权威表为准。
 func TestProductionDefaultMatchesAdmin(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "billing_server", "internal", "core", "params_defaults.json"))
 	if err != nil {
@@ -60,7 +60,7 @@ func TestProductionDefaultMatchesAdmin(t *testing.T) {
 	}
 	var want config.CoreProfile
 	if err := config.DecodeStrict(raw, &want); err != nil {
-		t.Fatalf("管理版默认表应通过开发版六域 Schema: %v", err)
+		t.Fatalf("管理版默认表应通过开发版七域 Schema: %v", err)
 	}
 	if got := config.DefaultCoreProfile(); !reflect.DeepEqual(*got, want) {
 		t.Fatalf("DefaultCoreProfile 未逐字段对齐管理版\n got=%+v\nwant=%+v", *got, want)
@@ -74,7 +74,7 @@ func TestProductionDefaultMatchesAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("Default 未使用管理版六域默认")
+		t.Fatal("Default 未使用管理版七域默认")
 	}
 	if got.SecretEmpty() {
 		t.Fatal("管理版完整默认不得被空核门禁拒绝")

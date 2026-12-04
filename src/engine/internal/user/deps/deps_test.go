@@ -188,9 +188,9 @@ func TestChecksForModeLists(t *testing.T) {
 		want    []string
 	}{
 		{"traditional user", deps.ModeTraditional, deps.EditionUser,
-			[]string{"assets", "ffmpeg", "opencl", "mask", "fonts", "modelcenter", "modelcomponents", "modelweights", "cardkey"}},
+			[]string{"assets", "ffmpeg", "libass", "opencl", "mask", "fonts", "subtitlefonts", "modelcenter", "modelcomponents", "modelweights", "cardkey"}},
 		{"traditional dev", deps.ModeTraditional, deps.EditionDev,
-			[]string{"assets", "ffmpeg", "opencl", "mask", "fonts", "modelcenter", "modelcomponents", "modelweights"}},
+			[]string{"assets", "ffmpeg", "libass", "opencl", "mask", "fonts", "subtitlefonts", "modelcenter", "modelcomponents", "modelweights"}},
 		{"ai user", deps.ModeAI, deps.EditionUser,
 			[]string{"assets", "ffmpeg", "modelcenter", "modelcomponents", "modelweights", "generation", "facedetect", "cardkey"}},
 		{"ai dev", deps.ModeAI, deps.EditionDev,

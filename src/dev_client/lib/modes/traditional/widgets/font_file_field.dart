@@ -34,6 +34,7 @@ class _FontFileDropdownState extends State<FontFileDropdown> {
   @override
   Widget build(BuildContext context) {
     const defaultKey = '';
+    final isSubtitle = widget.def.key == 'subtitle.style.font_file';
     final fonts = _fonts;
     if (fonts == null) {
       return const SizedBox(
@@ -43,7 +44,7 @@ class _FontFileDropdownState extends State<FontFileDropdown> {
                   width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2))));
     }
-    final options = [defaultKey, ...fonts];
+    final options = [if (!isSubtitle) defaultKey, ...fonts];
     final missing = widget.value.isNotEmpty && !fonts.contains(widget.value);
     return StyledDropdown(
       value: options.contains(widget.value) ? widget.value : null,
@@ -53,7 +54,11 @@ class _FontFileDropdownState extends State<FontFileDropdown> {
         return o;
       },
       decoration: InputDecoration(
-        helperText: missing ? '当前值 ${widget.value} 不在 fonts/ 目录,渲染时将回退内置默认字体' : null,
+        helperText: missing
+            ? (isSubtitle
+                ? '当前值 ${widget.value} 不在 fonts/ 目录，字幕任务会明确失败，请改选有效预植字体'
+                : '当前值 ${widget.value} 不在 fonts/ 目录,渲染时将回退内置默认字体')
+            : null,
         helperMaxLines: 2,
       ),
       onChanged: (v) {

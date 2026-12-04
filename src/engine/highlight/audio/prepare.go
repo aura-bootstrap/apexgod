@@ -98,11 +98,16 @@ func (p *FFmpegPreparer) Prepare(ctx context.Context, request AudioPrepareReques
 	if err := workspace.ValidatePath(root, outputPath); err != nil {
 		return PreparedAudio{}, &PreparationError{EpisodeNumber: request.EpisodeNumber, Kind: FailurePath, Err: errors.Join(ErrUnsafeOutput, err)}
 	}
-	_, _, commandErr := p.commandRunner().Run(ctx,
-		p.ffmpegPath(),
+	args := []string{
 		"-hide_banner",
 		"-loglevel", "error",
 		"-threads", strconv.Itoa(request.CPUThreads),
+	}
+	clipped := request.SourceStart != 0 || request.SourceEnd != 0
+	if clipped {
+		args = append(args, "-ss", strconv.FormatFloat(request.SourceStart, 'f', 6, 64))
+	}
+	args = append(args,
 		"-i", request.SourceVideoPath,
 		"-map", "0:a:0",
 		"-vn",
@@ -110,9 +115,13 @@ func (p *FFmpegPreparer) Prepare(ctx context.Context, request AudioPrepareReques
 		"-ar", "16000",
 		"-c:a", "pcm_s16le",
 		"-filter_threads", strconv.Itoa(request.CPUThreads),
-		"-f", "wav",
-		"-y", outputPath,
 	)
+	if clipped {
+		args = append(args, "-t", strconv.FormatFloat(request.SourceEnd-request.SourceStart, 'f', 6, 64))
+	}
+	args = append(args, "-f", "wav", "-y", outputPath)
+	command := append([]string{p.ffmpegPath()}, args...)
+	_, _, commandErr := p.commandRunner().Run(ctx, command...)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		commandErr = errors.Join(commandErr, ctxErr)
 	}
@@ -144,6 +153,10 @@ func (p *FFmpegPreparer) Prepare(ctx context.Context, request AudioPrepareReques
 	mediaDuration := info.DurationSec
 	if request.MediaDurationSec > 0 {
 		mediaDuration = request.MediaDurationSec
+	}
+	if clipped {
+		mediaDuration = request.SourceEnd - request.SourceStart
+		prepared.MediaDurationSec = mediaDuration
 	}
 	timelineOptions := TimelineOptions{}
 	if p != nil {

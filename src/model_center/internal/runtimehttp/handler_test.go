@@ -201,6 +201,40 @@ func waitTerminal(t *testing.T, h *Handler, s runtimejobs.Snapshot) runtimejobs.
 		}
 	}
 }
+func TestRewriteAdmissionRejectsStaleAndMissingBinding(t *testing.T) {
+	for _, stage := range []string{"stale_revision", "missing_binding"} {
+		t.Run(stage, func(t *testing.T) {
+			h, auth, executor, _ := setup(t)
+			auth.mu.Lock()
+			auth.grant.Bindings = []integration.ExecutionBindingRef{{Scene: "subtitle.rewrite", Revision: 7, SHA256: strings.Repeat("a", 64)}}
+			auth.mu.Unlock()
+			binding := integration.ExecutionBindingRef{Scene: "subtitle.rewrite", Revision: 7, SHA256: strings.Repeat("a", 64)}
+			if stage == "stale_revision" {
+				binding.Revision = 6
+			}
+			component := integration.ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "subtitle_rewrite/v1"}
+			h.validate = func(_ context.Context, gotBinding integration.ExecutionBindingRef, gotComponent integration.ExecutionComponentRef) error {
+				if gotBinding != binding || gotComponent != component {
+					t.Fatalf("validator identity: binding=%+v component=%+v", gotBinding, gotComponent)
+				}
+				return errors.New("private model path and token must not escape")
+			}
+			raw, err := json.Marshal(struct {
+				RequestID string                          `json:"request_id"`
+				Binding   integration.ExecutionBindingRef `json:"binding"`
+				Body      runtimejobs.Body                `json:"body"`
+			}{"rewrite-admission", binding, runtimejobs.Body{Component: component, Rewrite: &runtimejobs.RewriteInput{Cues: []runtimejobs.RewriteCue{{ID: "cue-1", Text: "张三没有迟到。"}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response := request(h, "POST", integration.RuntimeJobsPath, "application/json", raw)
+			if response.Code != 409 || response.Body.String() != `{"code":"center_binding_stale"}` || strings.Contains(response.Body.String(), "private") || executor.count.Load() != 0 {
+				t.Fatalf("admission response=%d %s executor=%d", response.Code, response.Body.String(), executor.count.Load())
+			}
+		})
+	}
+}
+
 func TestIdempotencyOwnershipAndValidation(t *testing.T) {
 	h, a, ex, checks := setup(t)
 	id := upload(t, h)

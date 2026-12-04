@@ -567,6 +567,7 @@ class StyledDropdown extends StatefulWidget {
   final ValueChanged<String?> onChanged;
   final InputDecoration? decoration;
   final String Function(String)? labelOf;
+  final bool enabled;
   // false=未选占位态:框内显示 label,值隐藏;true=显示值,label 浮在框缘
   final bool showValue;
   const StyledDropdown(
@@ -576,6 +577,7 @@ class StyledDropdown extends StatefulWidget {
       required this.onChanged,
       this.decoration,
       this.labelOf,
+      this.enabled = true,
       this.showValue = true});
 
   @override
@@ -591,9 +593,22 @@ class _StyledDropdownState extends State<StyledDropdown> {
 
   bool get _open => _entry != null;
 
-  void _toggle() => _open ? _close() : _show();
+  void _toggle() {
+    if (!widget.enabled || widget.options.isEmpty) return;
+    _open ? _close() : _show();
+  }
+
+  @override
+  void didUpdateWidget(StyledDropdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((!widget.enabled || widget.options.isEmpty) && _entry != null) {
+      _entry!.remove();
+      _entry = null;
+    }
+  }
 
   void _show() {
+    if (!widget.enabled || widget.options.isEmpty) return;
     final box = _triggerKey.currentContext!.findRenderObject() as RenderBox;
     final t = context.tokens;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -679,15 +694,21 @@ class _StyledDropdownState extends State<StyledDropdown> {
                     color: t.primarySoft, borderRadius: BorderRadius.circular(8))
                 : null,
             child: Row(children: [
-              Text(_label(o),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: sel ? t.primaryInk : t.ink,
-                    fontWeight: sel ? FontWeight.w600 : null,
-                    fontFamily: AppConst.fontFamily,
-                  )),
-              const Spacer(),
-              if (sel) Icon(Icons.check, size: 15, color: t.primary),
+              Expanded(
+                child: Text(_label(o),
+                    textAlign: TextAlign.left,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: sel ? t.primaryInk : t.ink,
+                      fontWeight: sel ? FontWeight.w600 : null,
+                      fontFamily: AppConst.fontFamily,
+                    )),
+              ),
+              if (sel) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.check, size: 15, color: t.primary),
+              ],
             ]),
           ),
         ),
@@ -721,11 +742,11 @@ class _StyledDropdownState extends State<StyledDropdown> {
     return CompositedTransformTarget(
       link: _link,
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+        cursor: widget.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         child: GestureDetector(
           key: _triggerKey,
           behavior: HitTestBehavior.opaque,
-          onTap: _toggle,
+          onTap: widget.enabled ? _toggle : null,
           child: InputDecorator(
             decoration: d,
             isEmpty: !widget.showValue,
@@ -744,11 +765,12 @@ class _StyledDropdownState extends State<StyledDropdown> {
                           // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
                           style: TextStyle(
                               fontSize: 13,
-                              color: t.ink,
+                              color: widget.enabled ? t.ink : t.faint,
                               fontFamily: AppConst.fontFamily),
                         ),
                 ),
-                Icon(Icons.expand_more_rounded, size: 18, color: t.dim),
+                Icon(Icons.expand_more_rounded,
+                    size: 18, color: widget.enabled ? t.dim : t.faint),
               ]),
             ),
           ),

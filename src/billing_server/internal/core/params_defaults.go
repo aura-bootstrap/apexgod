@@ -8,7 +8,7 @@ import (
 	"sync"
 )
 
-// params_defaults.json 为最新配置参数默认值全集(master 六域 + highlight 域)。
+// params_defaults.json 为最新配置参数默认值全集(master 六域 + subtitle + highlight)。
 // 内容自开发版引擎 config.DefaultCoreProfile() 导出(开发版是参数的调优母本,
 // 见 src/dev_client/backend/internal/config/config.go),两处独立维护:
 // 开发版默认值调整后须同步重导此文件,params_defaults_test.go 锁定关键档位值防漂移。
@@ -115,6 +115,9 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 		return nil, err
 	}
 	if err := completeHighlightDomain(cur); err != nil {
+		return nil, err
+	}
+	if err := completeSubtitleDomain(cur); err != nil {
 		return nil, err
 	}
 	if err := rejectStemSeparationDevice(cur); err != nil {

@@ -360,6 +360,7 @@ function New-AssemblyFixture {
     -Extra ([pscustomobject]@{
       internal_flavor = [bool]$definition.InternalFlavor
       engine_sha256 = $engineSha256
+      subtitle_delivery = Get-SubtitleDeliveryContract
     })) | Out-Null
 
   # --- resource center ------------------------------------------------------
@@ -1431,7 +1432,7 @@ Invoke-Test 'assembly reads only the extra keys the matching build script writes
     }
   }
   Assert-Equal 'app_so_sha256,deployed_ui_name,file_version,fusion_png_count' ((Get-AssemblyExtraReads -Variable 'ui') -join ',') 'UI extra contract.'
-  Assert-Equal 'engine_sha256,internal_flavor' ((Get-AssemblyExtraReads -Variable 'engine') -join ',') 'Engine extra contract.'
+  Assert-Equal 'engine_sha256,internal_flavor,subtitle_delivery' ((Get-AssemblyExtraReads -Variable 'engine') -join ',') 'Engine extra contract.'
   Assert-Equal 'groups,install_writer_sha256,layout_migration_sha256' ((Get-AssemblyExtraReads -Variable 'resource') -join ',') 'Resource-center extra contract.'
   Assert-Equal 'binaries,in_package' ((Get-AssemblyExtraReads -Variable 'devServer') -join ',') 'Dev-server extra contract.'
   Assert-Equal 'center_commit,center_exe_sha256,center_version,delivery_sha256,native_lock_sha256' ((Get-AssemblyExtraReads -Variable 'modelCenter') -join ',') 'Model-center extra contract.'

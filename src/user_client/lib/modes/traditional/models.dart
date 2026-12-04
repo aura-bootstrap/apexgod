@@ -350,6 +350,94 @@ final configPages = <ConfigPage>[
   ]),
 ];
 
+/// 用户任务可冻结的字幕五叶。只映射公开 Overlay，不包含 detection/output
+/// 或高级样式；显式 false/none 必须在创建请求与快照往返中保留。
+class SubtitleTaskOptions {
+  static const defaultFontFile = 'SourceHanSansCN-Regular.otf';
+  static const off = SubtitleTaskOptions();
+
+  final String mode; // off | remove | remaster
+  final String conversion; // none | s2t | t2s
+  final bool rewrite;
+  final bool overrideFont;
+  final String fontFile;
+
+  const SubtitleTaskOptions({
+    this.mode = 'off',
+    this.conversion = 'none',
+    this.rewrite = false,
+    this.overrideFont = false,
+    this.fontFile = defaultFontFile,
+  });
+
+  static bool validFontID(String value) =>
+      value.isNotEmpty &&
+      value.trim() == value &&
+      value != '.' &&
+      value != '..' &&
+      !value.contains('..') &&
+      !value.contains('/') &&
+      !value.contains('\\');
+
+  factory SubtitleTaskOptions.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return off;
+    final text = json['text'];
+    final style = json['style'];
+    final textMap = text is Map ? text.cast<String, dynamic>() : const <String, dynamic>{};
+    final styleMap = style is Map ? style.cast<String, dynamic>() : const <String, dynamic>{};
+    final rawMode = json['mode'];
+    final rawConversion = textMap['conversion'];
+    final rawFont = styleMap['font_file'];
+    return SubtitleTaskOptions(
+      mode: const {'off', 'remove', 'remaster'}.contains(rawMode) ? rawMode as String : 'off',
+      conversion: const {'none', 's2t', 't2s'}.contains(rawConversion)
+          ? rawConversion as String
+          : 'none',
+      rewrite: textMap['rewrite'] == true,
+      overrideFont: styleMap['override_font'] == true,
+      fontFile: rawFont is String && validFontID(rawFont) ? rawFont : defaultFontFile,
+    );
+  }
+
+  /// params_json 是引擎保存的原始快照字符串；旧任务、空值和坏 JSON 均只读
+  /// 解释为 off，绝不回写或重组原快照。
+  factory SubtitleTaskOptions.fromParams(Object? params) {
+    Map<String, dynamic>? root;
+    if (params is Map) {
+      root = params.cast<String, dynamic>();
+    } else if (params is String && params.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(params);
+        if (decoded is Map) root = decoded.cast<String, dynamic>();
+      } catch (_) {}
+    }
+    final subtitle = root?['subtitle'];
+    return subtitle is Map
+        ? SubtitleTaskOptions.fromJson(subtitle.cast<String, dynamic>())
+        : off;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'mode': mode,
+        'text': {'conversion': conversion, 'rewrite': rewrite},
+        'style': {'override_font': overrideFont, 'font_file': fontFile},
+      };
+
+  bool get enabled => mode != 'off';
+  bool get remaster => mode == 'remaster';
+  String get modeLabel => switch (mode) {
+        'remove' => '仅去字幕',
+        'remaster' => '去字幕后重做',
+        _ => '关闭',
+      };
+  String get conversionLabel => switch (conversion) {
+        's2t' => '简体转繁体',
+        't2s' => '繁体转简体',
+        _ => '不转换',
+      };
+  String get fontLabel => overrideFont ? fontFile : '默认字体（不覆盖）';
+}
+
 /// 任务全局字段(归任务页顶部,不在配置页里)。
 /// 全局默认值:创建任务时快照进任务参数,改它只影响之后新建的任务。
 const runFields = [
@@ -383,12 +471,14 @@ class TaskInfo {
   final String taskMode; // standard|highlight;旧记录缺省 standard
   final int? plannedTotal; // 高光目录实际计划数;null=沿用 target,0=合法零产出
   final HighlightTaskSnapshot? highlightExecution; // null=普通任务
+  final SubtitleTaskOptions subtitle; // 旧快照缺字段时只读解释为 off
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
       [this.workers = 0, this.masterFile = '',
-      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution]);
+      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution,
+      this.subtitle = SubtitleTaskOptions.off]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -413,6 +503,7 @@ class TaskInfo {
         (j['task_mode'] as String?) == 'highlight'
             ? HighlightTaskSnapshot.fromParams(j['params_json'])
             : null,
+        SubtitleTaskOptions.fromParams(j['params_json']),
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
@@ -463,11 +554,14 @@ class TaskInfo {
       ? (done / displayTotal).clamp(0.0, 1.0)
       : 0;
 
+  bool get partialWithOutput => status == 'partial' && done > 0;
+  bool get zeroOutputPartial => status == 'partial' && done == 0;
+
   String get statusLabel => switch (status) {
         'queued' => '排队中',
         'running' => '运行中',
         'done' => '已完成',
-        'partial' => '部分完成',
+        'partial' => done > 0 ? '部分完成' : '失败',
         'failed' => '失败',
         'stopped' => '已暂停',
         _ => '待启动',
@@ -519,8 +613,25 @@ class EngineEvent {
   final String ts;
   final String stageId;
   final double? overallPct;
+  final double? stagePct;
+  final int? framesDone, framesTotal;
+  final int? eventsDone, eventsTotal;
+  final int? cuesDone, cuesTotal;
+  final int? segmentIndex, segmentCount;
+  final bool? cacheHit;
   EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts,
-      {this.stageId = '', this.overallPct});
+      {this.stageId = '',
+      this.overallPct,
+      this.stagePct,
+      this.framesDone,
+      this.framesTotal,
+      this.eventsDone,
+      this.eventsTotal,
+      this.cuesDone,
+      this.cuesTotal,
+      this.segmentIndex,
+      this.segmentCount,
+      this.cacheHit});
 
   factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
         j['type'] as String? ?? 'log',
@@ -531,6 +642,16 @@ class EngineEvent {
         j['ts'] as String? ?? '',
         stageId: j['stageId'] as String? ?? '',
         overallPct: (j['overallPct'] as num?)?.toDouble(),
+        stagePct: (j['stagePct'] as num?)?.toDouble(),
+        framesDone: (j['framesDone'] as num?)?.toInt(),
+        framesTotal: (j['framesTotal'] as num?)?.toInt(),
+        eventsDone: (j['eventsDone'] as num?)?.toInt(),
+        eventsTotal: (j['eventsTotal'] as num?)?.toInt(),
+        cuesDone: (j['cuesDone'] as num?)?.toInt(),
+        cuesTotal: (j['cuesTotal'] as num?)?.toInt(),
+        segmentIndex: (j['segmentIndex'] as num?)?.toInt(),
+        segmentCount: (j['segmentCount'] as num?)?.toInt(),
+        cacheHit: j['cacheHit'] as bool?,
       );
 }
 

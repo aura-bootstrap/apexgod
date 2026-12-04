@@ -188,6 +188,21 @@ void main() {
     const subtitleKey = Key('highlight-field-subtitle_enabled');
     Switch subtitleSwitch() => t.widget<Switch>(find.byKey(subtitleKey));
     expect(subtitleSwitch().value, isTrue);
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is RichText && w.text.toPlainText().contains('优先使用同名字幕')),
+        findsOneWidget);
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is RichText && w.text.toPlainText().contains('同名的 SRT/VTT sidecar')),
+        findsOneWidget);
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is RichText &&
+            w.text.toPlainText().contains('不控制成片是否生成或烧录新字幕')),
+        findsOneWidget);
+    expect(find.text('启用字幕'), findsNothing);
+    expect(find.text('控制高光成片是否生成字幕。'), findsNothing);
     expect(fieldText(t, 'scene_threshold'), '0.3');
     expect(highlightGroupOf['subtitle_enabled'], 'media');
     expect(highlightGroupOf['scene_threshold'], 'media');

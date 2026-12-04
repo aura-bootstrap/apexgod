@@ -230,7 +230,8 @@ func TestConcurrentRevisionAndSceneRetry(t *testing.T) {
 	if success != 1 || s.Snapshot().Revision != 1 {
 		t.Fatal(success)
 	}
-	for _, definition := range integration.RuntimeScenes() {
+	scenes := integration.RuntimeScenes()
+	for _, definition := range scenes {
 		binding := fixture(t, definition.ID)
 		wg.Add(1)
 		go func() {
@@ -250,7 +251,7 @@ func TestConcurrentRevisionAndSceneRetry(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if s.Snapshot().Revision != 7 || len(s.Snapshot().Bindings) != 6 {
+	if s.Snapshot().Revision != uint64(1+len(scenes)) || len(s.Snapshot().Bindings) != len(scenes) {
 		t.Fatal(s.Snapshot())
 	}
 }

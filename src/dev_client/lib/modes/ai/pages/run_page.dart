@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
@@ -628,7 +629,7 @@ class _LogConsoleState extends State<_LogConsole> {
       controller: _scroll,
       shrinkWrap: !zoomed,
       // 全量布局:懒布局的估算高度会让跟随跳底/回底判定失准
-      cacheExtent: 1000000,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(1000000),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       children: [for (final l in st.logs) _logLine(l)],
     );

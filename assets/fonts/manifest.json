@@ -1,5 +1,5 @@
 {
-  "comment": "预植字体清单(色带标题/滚动字幕可选字体)。唯一数据源:installer/fetch_fonts.ps1 按本表下载;admin_client config_def.dart 的 bundledFontFiles 与 file 列表逐字一致;make.ps1 把 fonts/ 拷进 release/<client>/fonts/ 随安装包分发。全部免费可商用;许可原文见 source 仓库 README 与各字体官网。",
+  "comment": "预植字体清单(色带标题/滚动字幕与字幕重制可选字体)。唯一数据源:installer/fetch_fonts.ps1 按本表下载并核验大小/SHA256;资源中心按本表逐文件打包到 assets/fonts;运行时经 assets_manifest.json 定位。admin_client config_def.dart 与 user/dev traditional models.dart 的 bundledFontFiles 须与 file 列表逐字一致。全部免费可商用;许可原文见 source 仓库 README 与各字体官网。",
   "source": {
     "repo": "wordshub/free-font",
     "commit": "8de624069342f03a78e83e81636126e37c9c7ac9",
@@ -12,6 +12,7 @@
       "name": "思源黑体 Regular",
       "path": "assets/font/中文/思源字体系列/思源黑体/SourceHanSansCN-Regular.otf",
       "size": 8364840,
+      "sha256": "14ec9d09dad83098938370be17170a747d63084022b05710e3d34b4ddb359091",
       "license": "SIL OFL 1.1"
     },
     {
@@ -19,6 +20,7 @@
       "name": "思源黑体 Bold",
       "path": "assets/font/中文/思源字体系列/思源黑体/SourceHanSansCN-Bold.otf",
       "size": 8608184,
+      "sha256": "97e5eff6dd208ccb814726458c8c7ab4b59327c62b9ee8df3440e7e835209ab9",
       "license": "SIL OFL 1.1"
     },
     {
@@ -26,6 +28,7 @@
       "name": "思源宋体 Regular",
       "path": "assets/font/中文/思源字体系列/思源宋体/SourceHanSerifCN-Regular.ttf",
       "size": 14495132,
+      "sha256": "da293f645cabeaba88468ef3aab9d0326a679fc0c3539cbf0797c6f5c0121f80",
       "license": "SIL OFL 1.1"
     },
     {
@@ -33,6 +36,7 @@
       "name": "站酷高端黑",
       "path": "assets/font/中文/站酷字体系列/ 站酷高端黑.ttf",
       "size": 3952284,
+      "sha256": "6bec7a834824673a3bc7103928815ba51a3b1f1553817fe08a32829f36b915cf",
       "license": "站酷免费字体授权(免费商用)"
     },
     {
@@ -40,6 +44,7 @@
       "name": "站酷酷黑体",
       "path": "assets/font/中文/站酷字体系列/站酷酷黑体.ttf",
       "size": 2144072,
+      "sha256": "e7f52420861444677dc8e1c4ad8ae96182277ffe351b9e08d198f967df0bb158",
       "license": "站酷免费字体授权(免费商用)"
     },
     {
@@ -47,6 +52,7 @@
       "name": "站酷快乐体",
       "path": "assets/font/中文/站酷字体系列/站酷快乐体.ttf",
       "size": 1669784,
+      "sha256": "302d8dee7d2cb7d25d6bc89399e43513d2cafd031862bd46bce47f573c68807e",
       "license": "站酷免费字体授权(免费商用)"
     },
     {
@@ -54,6 +60,7 @@
       "name": "站酷文艺体",
       "path": "assets/font/中文/站酷字体系列/站酷文艺体.ttf",
       "size": 3973176,
+      "sha256": "92f38e2c2cfbfe2760a26a4273c3505c1a1aec41aada725eeba416c15e131fbd",
       "license": "站酷免费字体授权(免费商用)"
     },
     {
@@ -61,6 +68,7 @@
       "name": "庞门正道标题体",
       "path": "assets/font/中文/庞门正道字体系列/庞门正道标题体.ttf",
       "size": 3066528,
+      "sha256": "6ea2614bf6c4f422202f6e1b620117141837a28c79facdfcaaddec27ceac1293",
       "license": "庞门正道免费商用授权"
     },
     {
@@ -68,6 +76,7 @@
       "name": "庞门正道粗书体",
       "path": "assets/font/中文/庞门正道字体系列/庞门正道粗书体.ttf",
       "size": 11094836,
+      "sha256": "06b2048c592b1dae43b7ab895c941fbc7cfe11060da1c0cb8e68cb178ae6735a",
       "license": "庞门正道免费商用授权"
     },
     {
@@ -75,6 +84,7 @@
       "name": "优设标题黑",
       "path": "assets/font/中文/其他字体/优设标题黑.ttf",
       "size": 1414784,
+      "sha256": "dab883d69fb713233ea5d9aff8d1f27ccc2b71e249143edf6ea08367784c5dba",
       "license": "优设免费商用授权"
     },
     {
@@ -82,6 +92,7 @@
       "name": "演示悠然小楷",
       "path": "assets/font/中文/其他字体/演示悠然小楷.ttf",
       "size": 12639808,
+      "sha256": "10a92c32d388f119db8a975fe6f0507ec48d15e3050e7ff2971c3784ad878580",
       "license": "演示字体免费商用授权"
     },
     {
@@ -89,6 +100,7 @@
       "name": "钟齐志莽行书",
       "path": "assets/font/中文/其他字体/钟齐志莽行书.ttf",
       "size": 4063532,
+      "sha256": "644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969",
       "license": "钟齐字库免费商用授权"
     }
   ]

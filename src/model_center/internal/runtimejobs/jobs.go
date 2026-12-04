@@ -60,7 +60,7 @@ func New(executor Executor, options Options) (*Manager, error) {
 }
 
 func scoreScene(scene string) bool {
-	return scene == "highlight.score" || scene == "highlight.vision"
+	return scene == "highlight.score" || scene == "highlight.vision" || scene == "subtitle.rewrite"
 }
 
 func faceScene(scene string) bool { return scene == "image.face" }
@@ -294,7 +294,9 @@ func executorFailureCode(err error) string {
 		"center_llama_inference_failed",
 		"center_result_invalid",
 		"center_request_invalid",
-		"center_runtime_busy":
+		"center_runtime_busy",
+		"subtitle_rewrite_invalid",
+		"subtitle_rewrite_failed":
 		return code
 	default:
 		return "center_executor_failed"

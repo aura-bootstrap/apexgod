@@ -33,10 +33,15 @@ class _FakeClient extends EngineClient {
     'encoding': <String, dynamic>{},
     'spec': <String, dynamic>{},
     'concurrency': <String, dynamic>{},
+    'subtitle': jsonDecode(jsonEncode(subtitleDefaults)),
   };
   int putCalls = 0;
   Map<String, dynamic>? lastPut;
   Object? putError;
+
+  @override
+  Future<List<String>> fonts() async =>
+      const [defaultSubtitleFontFile, 'TaskFont.otf'];
 
   @override
   Future<Map<String, dynamic>> getConfig() async => cfg;
@@ -77,6 +82,7 @@ class _MergingClient extends EngineClient {
     'encoding': <String, dynamic>{},
     'spec': <String, dynamic>{},
     'concurrency': <String, dynamic>{},
+    'subtitle': jsonDecode(jsonEncode(subtitleDefaults)),
   };
   int putCalls = 0;
 
@@ -157,6 +163,36 @@ Finder _targetDurationField() => find.byWidgetPredicate((widget) =>
     widget.def.key == 'master.assembly.target_duration_sec');
 
 void main() {
+  testWidgets('旧配置缺 subtitle 时表单显示默认值且不迁移原始数据', (t) async {
+    final c = _FakeClient();
+    c.cfg = <String, dynamic>{
+      'subtitle': <String, dynamic>{
+        'text': <String, dynamic>{'rewrite': false},
+      },
+    };
+    final st = _stateWith(c);
+    final page = configPages.singleWhere((page) => page.navId == 'subtitle');
+    await t.pumpWidget(
+      _app(st, () => ConfigPageView(state: st, page: page), await _uiTheme(t)),
+    );
+    await t.pump();
+    await t.pump();
+    expect(find.text('保留原字幕 (off)'), findsOneWidget);
+    expect(find.text('0.58'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is BoolField &&
+            widget.def.key == 'subtitle.text.rewrite' &&
+            !widget.value,
+      ),
+      findsOneWidget,
+    );
+    expect(getPath(st.config, 'subtitle.mode'), isNull);
+    expect(getPath(st.config, 'subtitle.detection.band_start'), isNull);
+    expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
+  });
+
   testWidgets('表单编辑:configPrettyJson 投影跟随 + 防抖 1s 自动保存 + 状态栏自动保存态', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
@@ -183,6 +219,54 @@ void main() {
     expect(c.putCalls, 1);
     expect(getPath(c.lastPut!, 'master.assembly.target_duration_sec'), 1200);
     expect(find.text('已自动保存'), findsNothing); // saved 不播报(自动保存是默认行为)
+  });
+
+  testWidgets('字幕表单与 JSON 同树:显式 false/none/0 经自动保存原样保留', (t) async {
+    final theme = await _uiTheme(t);
+    final c = _FakeClient();
+    final st = _stateWith(c);
+    addTearDown(st.dispose);
+    st.editConfig('subtitle.mode', 'remaster');
+    final page = configPages.singleWhere((p) => p.navId == 'subtitle');
+    await t.pumpWidget(_app(st, () => ConfigPageView(state: st, page: page), theme));
+    await t.pump();
+
+    TextFieldWidget number(String key) => t.widget(find.byWidgetPredicate(
+        (widget) => widget is TextFieldWidget && widget.def.key == key));
+    BoolField flag(String key) => t.widget(find.byWidgetPredicate(
+        (widget) => widget is BoolField && widget.def.key == key));
+    DropdownField dropdown(String key) => t.widget(find.byWidgetPredicate(
+        (widget) => widget is DropdownField && widget.def.key == key));
+
+    dropdown('subtitle.text.conversion').onChanged('none');
+    flag('subtitle.text.rewrite').onChanged(false);
+    flag('subtitle.style.override_font').onChanged(false);
+    number('subtitle.style.font_size').onChanged('0');
+    number('subtitle.output.crf').onChanged('0');
+    await t.pump();
+    expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
+    expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.font_size'), 0);
+    expect(getPath(st.config, 'subtitle.output.crf'), 0);
+    expect(st.configPrettyJson, contains('"conversion": "none"'));
+    expect(st.configPrettyJson, contains('"rewrite": false'));
+    expect(st.configPrettyJson, contains('"override_font": false'));
+    expect(st.configPrettyJson, contains('"font_size": 0'));
+    expect(st.configPrettyJson, contains('"crf": 0'));
+    expect(st.jsonError, isEmpty);
+
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pump();
+    await t.pump();
+    expect(c.putCalls, 1);
+    expect(getPath(c.lastPut!, 'subtitle.text.conversion'), 'none');
+    expect(getPath(c.lastPut!, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(c.lastPut!, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(c.lastPut!, 'subtitle.style.font_size'), 0);
+    expect(getPath(c.lastPut!, 'subtitle.output.crf'), 0);
+    expect(c.lastPut!.containsKey('subtitle.mode'), isFalse);
+    expect(c.lastPut!['subtitle'], isA<Map<String, dynamic>>());
   });
 
   testWidgets('JSON → 表单:setConfigJson 合法值反映到表单控件', (t) async {

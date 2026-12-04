@@ -834,14 +834,24 @@ func (h *eventHub) publish(ev engine.Event) {
 }
 
 type sseEvent struct {
-	Type       string   `json:"type"`
-	Level      string   `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
-	TaskID     int      `json:"taskId,omitempty"`
-	Pct        float64  `json:"pct,omitempty"`
-	Msg        string   `json:"msg,omitempty"`
-	Ts         string   `json:"ts"`
-	StageID    string   `json:"stageId,omitempty"`
-	OverallPct *float64 `json:"overallPct,omitempty"`
+	Type         string   `json:"type"`
+	Level        string   `json:"level,omitempty"` // debug/info/warn/error(仅 log/error 事件)
+	TaskID       int      `json:"taskId,omitempty"`
+	Pct          float64  `json:"pct"`
+	Msg          string   `json:"msg,omitempty"`
+	Ts           string   `json:"ts"`
+	StageID      string   `json:"stageId,omitempty"`
+	OverallPct   *float64 `json:"overallPct,omitempty"`
+	StagePct     float64  `json:"stagePct"`
+	FramesDone   int      `json:"framesDone"`
+	FramesTotal  int      `json:"framesTotal"`
+	EventsDone   int      `json:"eventsDone"`
+	EventsTotal  int      `json:"eventsTotal"`
+	CuesDone     int      `json:"cuesDone"`
+	CuesTotal    int      `json:"cuesTotal"`
+	SegmentIndex int      `json:"segmentIndex"`
+	SegmentCount int      `json:"segmentCount"`
+	CacheHit     bool     `json:"cacheHit"`
 }
 
 var eventTypeNames = map[engine.EventType]string{
@@ -917,7 +927,10 @@ func (h *eventHub) handleSSE(w http.ResponseWriter, r *http.Request) {
 			out := sseEvent{
 				Type: eventTypeNames[ev.Type], Level: ev.Level, TaskID: ev.TaskID,
 				Pct: ev.Pct, Msg: ev.Msg, Ts: ev.Ts.Format("15:04:05"),
-				StageID: ev.StageID, OverallPct: ev.OverallPct,
+				StageID: ev.StageID, OverallPct: ev.OverallPct, StagePct: ev.StagePct,
+				FramesDone: ev.FramesDone, FramesTotal: ev.FramesTotal, EventsDone: ev.EventsDone,
+				EventsTotal: ev.EventsTotal, CuesDone: ev.CuesDone, CuesTotal: ev.CuesTotal,
+				SegmentIndex: ev.SegmentIndex, SegmentCount: ev.SegmentCount, CacheHit: ev.CacheHit,
 			}
 			data, _ := json.Marshal(out)
 			fmt.Fprintf(w, "data: %s\n\n", data)

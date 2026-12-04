@@ -211,10 +211,12 @@ func (c *Client) run(ctx context.Context, b Binding, body integration.RuntimeBod
 	if j == nil || !c.snapshotValid(j.snapshot, b, id, hash, nil) {
 		return errResult
 	}
-	terminalSuccess := false
+	terminalSettled := false
 	defer func() {
-		if ctx.Err() != nil && !terminalSuccess {
-			err = errors.Join(err, ctx.Err())
+		if err != nil && !terminalSettled {
+			if ctx.Err() != nil {
+				err = errors.Join(err, ctx.Err())
+			}
 			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			s, e := c.transport.Cancel(cancelCtx, j)
@@ -253,13 +255,13 @@ func (c *Client) run(ctx context.Context, b Binding, body integration.RuntimeBod
 	if e = c.save(id, b, body, &s); e != nil {
 		return e
 	}
+	if !s.State.Terminal() {
+		return errors.New("center_job_not_terminal")
+	}
+	terminalSettled = true
 	if s.State != "succeeded" {
-		if !s.State.Terminal() {
-			return errors.New("center_job_not_terminal")
-		}
 		return errors.New("center_job_" + string(s.State))
 	}
-	terminalSuccess = true
 	r, e := c.transport.Result(ctx, j)
 	if e != nil {
 		return e

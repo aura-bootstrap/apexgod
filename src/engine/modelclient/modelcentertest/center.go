@@ -38,22 +38,30 @@ type Response struct {
 	Events  []*integration.RuntimeRawEvent
 	Commits []integration.RuntimeStreamCommit
 	Stream  *integration.RuntimeStreamCommit
+	Rewrite *integration.RuntimeRewriteResult
 	Code    string
 	Hold    bool
 }
 
 type Options struct {
-	Handler func(Request) Response
+	Handler              func(Request) Response
+	DropFirstEventStream bool
+	EventHTTPStatus      int
 }
 
 type Center struct {
 	URL string
 
-	server *httptest.Server
-	mu     sync.Mutex
-	jobs   map[string]*job
-	assets map[string][]byte
-	seen   []Request
+	server               *httptest.Server
+	mu                   sync.Mutex
+	jobs                 map[string]*job
+	assets               map[string][]byte
+	seen                 []Request
+	eventRequests        int
+	eventCursors         []uint64
+	eventHTTPStatus      int
+	dropFirstEventStream bool
+	droppedEventStream   bool
 }
 
 type job struct {
@@ -67,13 +75,14 @@ type job struct {
 	state                        integration.RuntimeState
 	code                         string
 	acknowledged                 bool
+	cancelCalls                  int
 	response                     Response
 	release                      chan struct{}
 	released                     bool
 }
 
 func New(options Options) *Center {
-	c := &Center{jobs: map[string]*job{}, assets: map[string][]byte{}}
+	c := &Center{jobs: map[string]*job{}, assets: map[string][]byte{}, dropFirstEventStream: options.DropFirstEventStream, eventHTTPStatus: options.EventHTTPStatus}
 	handler := options.Handler
 	if handler == nil {
 		handler = func(Request) Response { return Response{Code: "center_executor_failed"} }
@@ -92,6 +101,33 @@ func (c *Center) Requests() []Request {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]Request(nil), c.seen...)
+}
+
+func (c *Center) EventRequests() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.eventRequests
+}
+
+// EventCursors returns the Last-Event-ID value observed on each connection.
+// A missing header is the initial cursor zero.
+func (c *Center) EventCursors() []uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]uint64(nil), c.eventCursors...)
+}
+
+// Snapshot exposes server-side lifecycle evidence for a submitted request. The
+// cancel count proves that the client sent POST /cancel; a local context error
+// alone cannot satisfy cancellation tests.
+func (c *Center) Snapshot(requestID string) (integration.RuntimeSnapshot, int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	j := c.jobs["job-"+requestID]
+	if j == nil {
+		return integration.RuntimeSnapshot{}, 0, false
+	}
+	return j.snapshot(), j.cancelCalls, true
 }
 
 func (c *Center) serve(w http.ResponseWriter, r *http.Request, handler func(Request) Response) {
@@ -257,6 +293,20 @@ func (c *Center) jobRoute(w http.ResponseWriter, r *http.Request, rest string) {
 		c.mu.Unlock()
 		writeJSON(w, http.StatusOK, snapshot)
 	case len(parts) == 2 && parts[1] == "events" && r.Method == http.MethodGet:
+		cursor, _ := strconv.ParseUint(r.Header.Get("Last-Event-ID"), 10, 64)
+		c.mu.Lock()
+		c.eventRequests++
+		c.eventCursors = append(c.eventCursors, cursor)
+		status := c.eventHTTPStatus
+		c.mu.Unlock()
+		if status != 0 {
+			code := "center_request_invalid"
+			if status == http.StatusGone {
+				code = integration.ErrRuntimeEventCursorExpired.Error()
+			}
+			writeJSON(w, status, map[string]string{"code": code})
+			return
+		}
 		c.events(w, r, j)
 	case len(parts) == 2 && parts[1] == "ack" && r.Method == http.MethodPost:
 		c.mu.Lock()
@@ -267,13 +317,16 @@ func (c *Center) jobRoute(w http.ResponseWriter, r *http.Request, rest string) {
 		writeJSON(w, http.StatusOK, snapshot)
 	case len(parts) == 2 && parts[1] == "cancel" && r.Method == http.MethodPost:
 		c.mu.Lock()
-		if !j.released {
-			j.released = true
-			close(j.release)
+		j.cancelCalls++
+		if !j.state.Terminal() {
+			if !j.released {
+				j.released = true
+				close(j.release)
+			}
+			j.state, j.code = "cancelled", "center_job_cancelled"
+			j.cursor++
+			j.finishedAt = time.Now().UTC()
 		}
-		j.state, j.code = "cancelled", "center_job_cancelled"
-		j.cursor++
-		j.finishedAt = time.Now().UTC()
 		snapshot := j.snapshot()
 		c.mu.Unlock()
 		writeJSON(w, http.StatusOK, snapshot)
@@ -285,7 +338,7 @@ func (c *Center) jobRoute(w http.ResponseWriter, r *http.Request, rest string) {
 			http.Error(w, "unavailable", http.StatusConflict)
 			return
 		}
-		result := integration.RuntimeResult{Component: body.Component, Items: response.Items, Stream: response.Stream}
+		result := integration.RuntimeResult{Component: body.Component, Items: response.Items, Stream: response.Stream, Rewrite: response.Rewrite}
 		if body.Score != nil || body.Vision != nil {
 			result.Events = response.Events
 			if result.Events == nil {
@@ -319,8 +372,12 @@ func (c *Center) events(w http.ResponseWriter, r *http.Request, j *job) {
 		}
 		c.mu.Lock()
 		j.cursor = cursor
+		drop := c.dropFirstEventStream && !c.droppedEventStream
+		if drop {
+			c.droppedEventStream = true
+		}
 		c.mu.Unlock()
-		return r.Context().Err() == nil
+		return !drop && r.Context().Err() == nil
 	}
 	c.mu.Lock()
 	response := j.response
@@ -329,7 +386,7 @@ func (c *Center) events(w http.ResponseWriter, r *http.Request, j *job) {
 		c.mu.Lock()
 		j.state = "running"
 		c.mu.Unlock()
-		if !emit("running", "", nil) {
+		if cursor == 0 && !emit("running", "", nil) {
 			return
 		}
 		select {
@@ -343,7 +400,18 @@ func (c *Center) events(w http.ResponseWriter, r *http.Request, j *job) {
 		emit(state, code, nil)
 		return
 	}
+	// Non-stream jobs normally emit only a terminal frame. In drop-first mode,
+	// precede it with a running frame so the test exercises an actual reconnect
+	// instead of accepting the first terminal snapshot without another stream.
+	if len(response.Commits) == 0 && cursor == 0 && c.dropFirstEventStream {
+		if !emit("running", "", nil) {
+			return
+		}
+	}
 	for i := range response.Commits {
+		if uint64(i) < cursor {
+			continue
+		}
 		if !emit("running", "", &response.Commits[i]) {
 			return
 		}

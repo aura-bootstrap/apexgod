@@ -17,15 +17,119 @@ enum EditOrigin { form, json, remote }
 class TaskState {
   final int id;
   double pct;
-  String status; // running | done | failed
+  double? stagePct;
+  bool pseudo;
+  String status; // running | done | failed | stopped
   String msg;
+  String stageId;
+  String stageMsg;
+  int? framesDone, framesTotal;
+  int? eventsDone, eventsTotal;
+  int? cuesDone, cuesTotal;
+  int? segmentIndex, segmentCount;
+  bool? cacheHit;
   DateTime startedAt;
   DateTime? finishedAt;
   TaskState(this.id)
     : pct = 0,
+      pseudo = false,
       status = 'running',
       msg = '',
+      stageId = '',
+      stageMsg = '',
       startedAt = DateTime.now();
+
+  /// 紧凑展示引擎实测计数；缺字段、零总量与普通缓存未命中不制造噪声。
+  String get progressDetail {
+    final parts = <String>[];
+    void counter(String label, int? done, int? total) {
+      if (done != null && total != null && total > 0) {
+        parts.add('$label $done/$total');
+      }
+    }
+    if (segmentIndex != null &&
+        segmentCount != null &&
+        segmentIndex! >= 0 &&
+        segmentIndex! < segmentCount! &&
+        segmentCount! > 0) {
+      // Go 契约的 segmentIndex 为零基，展示为一基。
+      parts.add('段 ${segmentIndex! + 1}/$segmentCount');
+    }
+    counter('帧', framesDone, framesTotal);
+    counter('事件', eventsDone, eventsTotal);
+    counter('cue', cuesDone, cuesTotal);
+    if (cacheHit == true) parts.add('缓存命中');
+    return parts.join(' · ');
+  }
+}
+
+// 运行中的版本不直接进入 100%；task_done 再按成功/失败/中断的既有终态语义处理。
+double _runningTaskPct(double value) => value.clamp(0.0, 0.99).toDouble();
+
+void _clearSubtitleStage(TaskState t) {
+  t.stageId = '';
+  t.stageMsg = '';
+  t.stagePct = null;
+  t.framesDone = null;
+  t.framesTotal = null;
+  t.eventsDone = null;
+  t.eventsTotal = null;
+  t.cuesDone = null;
+  t.cuesTotal = null;
+  t.segmentIndex = null;
+  t.segmentCount = null;
+  t.cacheHit = null;
+}
+
+void _applyStageProgress(TaskState t, EngineEvent ev) {
+  if (t.status != 'running') return;
+  if (ev.stageId.isNotEmpty) {
+    if (t.stageId.startsWith('subtitle_') &&
+        !ev.stageId.startsWith('subtitle_')) {
+      _clearSubtitleStage(t);
+    }
+    t.stageId = ev.stageId;
+    t.stageMsg = ev.msg;
+  }
+  t.msg = ev.msg;
+  if (ev.pct < 0) {
+    // 无可靠总量时只切换阶段/相位，保留最后的真实数值与计数。
+    t.pseudo = true;
+    return;
+  }
+  t.pseudo = false;
+  t.pct = _runningTaskPct(ev.pct);
+  if (ev.stagePct != null) {
+    t.stagePct = ev.stagePct!.clamp(0.0, 1.0).toDouble();
+  }
+  if (ev.framesDone != null) t.framesDone = ev.framesDone;
+  if (ev.framesTotal != null) t.framesTotal = ev.framesTotal;
+  if (ev.eventsDone != null) t.eventsDone = ev.eventsDone;
+  if (ev.eventsTotal != null) t.eventsTotal = ev.eventsTotal;
+  if (ev.cuesDone != null) t.cuesDone = ev.cuesDone;
+  if (ev.cuesTotal != null) t.cuesTotal = ev.cuesTotal;
+  if (ev.segmentIndex != null) t.segmentIndex = ev.segmentIndex;
+  if (ev.segmentCount != null) t.segmentCount = ev.segmentCount;
+  if (ev.cacheHit != null) t.cacheHit = ev.cacheHit;
+}
+
+void _applyLegacyTaskProgress(TaskState t, EngineEvent ev) {
+  if (t.status != 'running') return;
+  final leavingSubtitle = t.stageId.startsWith('subtitle_') &&
+      !ev.stageId.startsWith('subtitle_');
+  if (leavingSubtitle) _clearSubtitleStage(t);
+  if (ev.pct >= 0 && !leavingSubtitle) {
+    t.pct = _runningTaskPct(ev.pct);
+    // 旧 task_progress 以非空消息表示相位；新 stage_progress 不走此推断。
+    t.pseudo = ev.msg.isNotEmpty;
+  } else {
+    t.pseudo = true;
+  }
+  t.msg = ev.msg;
+  if (ev.stageId.isNotEmpty) {
+    t.stageId = ev.stageId;
+    t.stageMsg = ev.msg;
+  }
 }
 
 class LogLine {
@@ -353,6 +457,7 @@ class AppState extends ChangeNotifier {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
+    SubtitleTaskSnapshot subtitle = const SubtitleTaskSnapshot(),
   }) async {
     validateHighlightCreateRoute(
         taskMode, modelExecution, exportDurationSec, exportPolicyRef);
@@ -381,6 +486,7 @@ class AppState extends ChangeNotifier {
       modelExecution: modelExecution,
       exportDurationSec: exportDurationSec,
       exportPolicyRef: exportPolicyRef,
+      subtitle: subtitle,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);
@@ -789,9 +895,16 @@ class AppState extends ChangeNotifier {
 
   String _eventError(EngineEvent ev) {
     final task = _eventTask(ev.taskId);
-    // dev 扩展:无任务上下文时按 highlight_ 阶段 ID 兜底脱敏,宁紧不松。
+    // dev 扩展:无任务上下文时按阶段 ID 兜底脱敏,宁紧不松。
+    final eventStage = ev.stageId.isNotEmpty ? ev.stageId : stageId;
+    final subtitleMessage = subtitleDiagnostic(
+      ev.msg,
+      subtitleTask: task?.subtitle.enabled ?? false,
+      stageId: eventStage,
+    );
+    if (subtitleMessage != null) return subtitleMessage;
     final highlight =
-        task?.highlight == true || stageId.startsWith('highlight_');
+        task?.highlight == true || eventStage.startsWith('highlight_');
     if (!highlight) return ev.msg;
     return highlightDiagnostic(
       ev.msg,
@@ -810,7 +923,7 @@ class AppState extends ChangeNotifier {
     }
     switch (ev.type) {
       case 'log':
-        final message = ev.level == 'error' ? _eventError(ev) : ev.msg;
+        final message = ev.level == 'error' || ev.level == 'warn' ? _eventError(ev) : ev.msg;
         _appendLog(ev.ts, message, switch (ev.level) {
           'debug' => LogKind.debug,
           'warn' => LogKind.warn,
@@ -828,17 +941,18 @@ class AppState extends ChangeNotifier {
         // 出片阶段引擎上报实际生效并发(version_workers),及时刷新「并发数」徽章
         if (running) refreshRunState();
       case 'stage_progress':
+        // 全局总进度沿用高光 overallPct/既有 stagePct；版本卡按版本序号独立归约。
         stagePct = ev.pct;
+        if (ev.taskId > 0) {
+          // 重连可能错过 task_start：首条真实版本进度可恢复卡片，后续不得重置墙钟。
+          final t = tasks.putIfAbsent(ev.taskId, () => TaskState(ev.taskId));
+          _applyStageProgress(t, ev);
+        }
       case 'task_start':
         tasks[ev.taskId] = TaskState(ev.taskId);
       case 'task_progress':
         final t = tasks[ev.taskId];
-        if (t != null) {
-          // pct<0 = 相位消息(等 GPU 槽/色偏分析/会话重试/时长改写等静默段),
-          // 只更新版本卡状态文本;正常进度事件的空 msg 顺带清除相位
-          if (ev.pct >= 0) t.pct = ev.pct;
-          t.msg = ev.msg;
-        }
+        if (t != null) _applyLegacyTaskProgress(t, ev);
       case 'task_done':
         final t = tasks[ev.taskId];
         final interrupted = ev.msg == '中断';
@@ -847,9 +961,11 @@ class AppState extends ChangeNotifier {
         if (t != null) {
           t.msg = message;
           t.finishedAt = DateTime.now();
+          t.pseudo = false;
           // 中断=暂停掐断的在制版本:不算成功也不算失败,
           // 进度保留在断点处,版本卡显示「已暂停」,续跑重跑
           if (!interrupted) t.pct = 1;
+          if (!interrupted && !failed && t.stagePct != null) t.stagePct = 1;
           t.status = interrupted ? 'stopped' : (failed ? 'failed' : 'done');
           if (failed) {
             failCount++;
@@ -880,7 +996,7 @@ class AppState extends ChangeNotifier {
         final message = _eventError(ev);
         _appendLog(ev.ts, '错误: $message', LogKind.err);
         _afterRunEnd();
-        // 高光错误只展示固定分类诊断，普通任务保持原文。
+        // 字幕/高光中心错误只展示固定分类诊断，不泄露原始响应。
         onErrorToast?.call(message);
       case 'all_done':
         running = false;

@@ -14,6 +14,7 @@ import (
 	"fengshen-slicer/engine/internal/user/config/configfixture"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
+
 	"fengshen-slicer/engine/internal/shared/fusion"
 )
 
@@ -213,7 +214,10 @@ func TestFinishingPreservesDisplayAspectAndAudioOffset(t *testing.T) {
 func installTestTemplates(t *testing.T, cfg *config.Config, templates string) string {
 	t.Helper()
 	root := t.TempDir()
-	dst := filepath.Join(root, "data", "template_fusion", cfg.Overlay.TemplateFusion.Mode)
+	fusionRoot := filepath.Join(root, "data", "template_fusion")
+	fusion.SetAssetsRoot(fusionRoot)
+	t.Cleanup(func() { fusion.SetAssetsRoot("") })
+	dst := filepath.Join(fusionRoot, cfg.Overlay.TemplateFusion.Mode)
 	if err := os.MkdirAll(dst, 0700); err != nil {
 		t.Fatal(err)
 	}

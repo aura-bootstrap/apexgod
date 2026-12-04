@@ -16,22 +16,24 @@ import (
 )
 
 type Config struct {
-	Project            string         `json:"project"`
-	SrcDir             string         `json:"src_dir"`
-	OutDir             string         `json:"out_dir"`
-	EpisodeRegex       string         `json:"episode_regex"`
-	EpisodeFiles       []string       `json:"episode_files"`
-	MasterFile         string         `json:"master_file"`
-	OutName            string         `json:"out_name"`
-	VersionsPerProcess int            `json:"versions_per_process"`
-	Master             MasterCfg      `json:"master"`
-	Dedup              DedupCfg       `json:"dedup"`
-	Overlay            OverlayCfg     `json:"overlay"`
-	Encoding           EncodingCfg    `json:"encoding"`
-	Spec               SpecCfg        `json:"spec"`
-	Concurrency        ConcurrencyCfg `json:"concurrency"`
-	Highlight          HighlightCfg   `json:"highlight"`
-	Env                EnvCfg         `json:"env"`
+	Project             string         `json:"project"`
+	SrcDir              string         `json:"src_dir"`
+	OutDir              string         `json:"out_dir"`
+	EpisodeRegex        string         `json:"episode_regex"`
+	EpisodeFiles        []string       `json:"episode_files"`
+	MasterFile          string         `json:"master_file"`
+	OutName             string         `json:"out_name"`
+	VersionsPerProcess  int            `json:"versions_per_process"`
+	Master              MasterCfg      `json:"master"`
+	Dedup               DedupCfg       `json:"dedup"`
+	Overlay             OverlayCfg     `json:"overlay"`
+	Encoding            EncodingCfg    `json:"encoding"`
+	Spec                SpecCfg        `json:"spec"`
+	Concurrency         ConcurrencyCfg `json:"concurrency"`
+	Subtitle            SubtitleCfg    `json:"subtitle"`
+	Highlight           HighlightCfg   `json:"highlight"`
+	Env                 EnvCfg         `json:"env"`
+	subtitleOverlayMask subtitleOverlayMask
 	// HighlightOverride / HighlightExportOverride 是用户版本地高光覆盖层(管理版
 	// 子集),仅存在于本地投影 config.json,运行时经 MergeCore 恒胜叠加服务器高光。
 	// json:"-" 保证不进入完整配方/服务器 schema,也不改变既有配置字节与哈希。
@@ -333,6 +335,7 @@ type CoreProfile struct {
 	Encoding    EncodingCfg    `json:"encoding"`
 	Spec        SpecCfg        `json:"spec"`
 	Concurrency ConcurrencyCfg `json:"concurrency"`
+	Subtitle    SubtitleCfg    `json:"subtitle"`
 	Highlight   HighlightCfg   `json:"highlight"`
 }
 
@@ -347,7 +350,9 @@ func (c *Config) ZeroizeCore() {
 	highlightOverride := c.HighlightOverride
 	highlightExportOverride := c.HighlightExportOverride
 	highlightModel := c.HighlightModel
-	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride, HighlightModel: highlightModel}
+	subtitle := subtitleLocalOnly(c.Subtitle)
+	subtitleMask := c.subtitleOverlayMask
+	*c = Config{Project: c.Project, SrcDir: c.SrcDir, OutDir: c.OutDir, EpisodeRegex: c.EpisodeRegex, EpisodeFiles: c.EpisodeFiles, MasterFile: c.MasterFile, OutName: c.OutName, VersionsPerProcess: c.VersionsPerProcess, Master: MasterCfg{Bookends: bookends, Cropping: CroppingCfg{Mode: mode, WindowDurationSec: windowDuration}}, Overlay: overlay, Subtitle: subtitle, Highlight: HighlightCfg{Local: highlightLocal}, Env: c.Env, HighlightOverride: highlightOverride, HighlightExportOverride: highlightExportOverride, HighlightModel: highlightModel, subtitleOverlayMask: subtitleMask}
 }
 
 // MergeCore 运行时把服务器下发的秘方 CoreProfile 合并进本地配置(内存态,不落盘)。
@@ -371,6 +376,7 @@ func MergeCore(local *Config, core *CoreProfile) *Config {
 	out.Encoding = core.Encoding
 	out.Spec = core.Spec
 	out.Concurrency = core.Concurrency
+	out.Subtitle = mergeSubtitleOverlay(local, core.Subtitle)
 	out.Highlight = core.Highlight
 	out.Highlight.Local = local.Highlight.Local
 	// 高光与剪辑页同款层级叠加:服务器/base 高光为底,本地子集非零字段恒胜。
@@ -387,6 +393,7 @@ func (c *Config) CoreEmpty() bool {
 	return reflect.ValueOf(CoreProfile{
 		Master: master, Dedup: c.Dedup, Overlay: OverlayCfg{},
 		Encoding: c.Encoding, Spec: c.Spec, Concurrency: c.Concurrency,
+		Subtitle:  subtitleServerOnly(c.Subtitle),
 		Highlight: HighlightCfg{AnalysisChain: c.Highlight.AnalysisChain, AudioFeatureSchema: c.Highlight.AudioFeatureSchema, Media: c.Highlight.Media, HighlightAnalysisCfg: c.Highlight.HighlightAnalysisCfg, Export: c.Highlight.Export},
 	}).IsZero()
 }
@@ -408,6 +415,7 @@ func DefaultCoreProfile() *CoreProfile {
 		Encoding:    EncodingCfg{AutomaticEncoding: AutomaticEncodingCfg{true}, Encoder: EncoderCfg{"h264_nvenc", "p6", 1800}, GPUColorPipeline: GPUColorPipelineCfg{false}},
 		Spec:        SpecCfg{OutputSpec: OutputSpecCfg{"4000k", "4500k", "8000k", "128k", 44100, 5}},
 		Concurrency: DefaultConcurrency(),
+		Subtitle:    DefaultSubtitle(),
 		Highlight:   DefaultHighlightCore(),
 	}
 }
@@ -438,7 +446,7 @@ func scrollTexts() []string {
 }
 func Default() *Config {
 	p := DefaultCoreProfile()
-	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Media: p.Highlight.Media, HighlightAnalysisCfg: p.Highlight.HighlightAnalysisCfg}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}}
+	return &Config{Project: "传奇捕蟹王：从被岳父赶下船开始", SrcDir: `W:\localhost\video_workflow\传奇捕蟹王：从被岳父赶下船开始`, EpisodeRegex: `^第(\d+)集\.mp4$`, OutName: "捕蟹王-{task}-{seq:03d}.mp4", VersionsPerProcess: 30, Master: p.Master, Dedup: p.Dedup, Overlay: p.Overlay, Encoding: p.Encoding, Spec: p.Spec, Concurrency: p.Concurrency, Subtitle: p.Subtitle, Highlight: HighlightCfg{Local: DefaultHighlightLocal(), Media: p.Highlight.Media, HighlightAnalysisCfg: p.Highlight.HighlightAnalysisCfg}, Env: EnvCfg{`C:\Windows\Fonts\msyh.ttc`, "", FFmpegBuilds[0].URL}, subtitleOverlayMask: subtitleOverlayAll}
 }
 
 // DefaultLocal 用户版本地出厂态(全新安装无 config.json 时的起点):
@@ -571,7 +579,7 @@ func MigrateLegacy(raw []byte) ([]byte, bool, error) {
 	return out, true, err
 }
 
-var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "highlight"}
+var fullDomains = []string{"master", "dedup", "overlay", "encoding", "spec", "concurrency", "subtitle", "highlight"}
 
 var rangeShape = map[string]any{"min": nil, "max": nil}
 var highlightLocalShape = map[string]any{
@@ -676,6 +684,7 @@ var coreShape = map[string]any{
 	"encoding":    map[string]any{"automatic_encoding": map[string]any{"enabled": nil}, "encoder": map[string]any{"codec": nil, "preset": nil, "timeout_sec": nil}, "gpu_color_pipeline": map[string]any{"enabled": nil}},
 	"spec":        map[string]any{"output_spec": map[string]any{"video_target_bitrate": nil, "video_max_bitrate": nil, "video_buffer_size": nil, "audio_bitrate": nil, "audio_sample_rate_hz": nil, "minimum_file_size_mb": nil}},
 	"concurrency": map[string]any{"automatic_concurrency": map[string]any{"enabled": nil}, "task_scheduling": map[string]any{"worker_count": nil, "versions_per_task": nil}, "ffmpeg_threads": map[string]any{"decoder_threads": nil, "filter_threads": nil, "complex_filter_threads": nil, "encoder_threads": nil}},
+	"subtitle":    subtitleCoreShape,
 	"highlight": map[string]any{
 		"analysis_chain": optionalValue{}, "audio_feature_schema": optionalValue{},
 		"local": optionalShape(highlightLocalShape), "media": highlightMediaShape,
@@ -749,8 +758,13 @@ func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) 
 		if !ok {
 			return fmt.Errorf("不支持配置字段 %s.%s", path, key)
 		}
-		if childShape, ok := child.(map[string]any); ok {
+		switch childShape := child.(type) {
+		case map[string]any:
 			if err := validateShape(value, childShape, path+"."+key); err != nil {
+				return err
+			}
+		case optionalShape:
+			if err := validateLooseShape(value, map[string]any(childShape), path+"."+key); err != nil {
 				return err
 			}
 		}
@@ -787,10 +801,11 @@ func pruneToShape(raw json.RawMessage, shape map[string]any) json.RawMessage {
 	return out
 }
 
-// normalizeOptionalFeatures upgrades complete older seven-domain snapshots.
-// Only absent feature groups get defaults; partial groups, nulls and unknown
-// fields are intentionally preserved for the strict schema check to reject.
-func normalizeOptionalFeatures(data []byte) ([]byte, error) {
+// normalizeOptionalFeatures upgrades complete older snapshots. Only absent
+// feature groups get defaults; partial groups, nulls and unknown fields remain
+// for the strict schema check to reject. Local projections pass false so their
+// sparse subtitle Overlay is not expanded with server-owned fields.
+func normalizeOptionalFeatures(data []byte, includeSubtitle ...bool) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
 		return nil, err
@@ -857,6 +872,15 @@ func normalizeOptionalFeatures(data []byte) ([]byte, error) {
 			return nil, err
 		}
 		object["highlight"] = value
+	}
+	if len(includeSubtitle) == 0 || includeSubtitle[0] {
+		if _, exists := object["subtitle"]; !exists {
+			value, err := json.Marshal(DefaultSubtitle())
+			if err != nil {
+				return nil, err
+			}
+			object["subtitle"] = value
+		}
 	}
 	return json.Marshal(object)
 }
@@ -964,7 +988,13 @@ func DecodeStrict(data []byte, out any) error {
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	return d.Decode(out)
+	if err := d.Decode(out); err != nil {
+		return err
+	}
+	if c, ok := out.(*Config); ok {
+		c.subtitleOverlayMask = subtitleOverlayAll
+	}
+	return nil
 }
 func RequireFullSchema(data []byte) error {
 	var err error
@@ -977,7 +1007,7 @@ func RequireFullSchema(data []byte) error {
 		return err
 	}
 	if len(m) != len(fullDomains) {
-		return fmt.Errorf("顶层必须且只能包含七个配置域")
+		return fmt.Errorf("顶层必须且只能包含八个配置域")
 	}
 	for _, k := range fullDomains {
 		v, ok := m[k]
@@ -1005,6 +1035,7 @@ var localShape = map[string]any{
 		"cropping": map[string]any{"mode": nil, "window_duration_sec": rangeShape},
 	},
 	"overlay":   coreShape["overlay"],
+	"subtitle":  optionalShape(subtitleLocalShape),
 	"highlight": map[string]any{"local": optionalShape(highlightLocalShape), "quality": optionalShape(highlightQualityOverrideShape), "window": optionalShape(highlightWindowOverrideShape), "export": optionalShape(highlightExportShape), "model": highlightModelShape},
 	"env":       optionalShape(map[string]any{"font": nil, "proxy": nil, "ffmpeg_url": nil}),
 }
@@ -1025,7 +1056,8 @@ type localProjection struct {
 			WindowDurationSec RangeF `json:"window_duration_sec"`
 		} `json:"cropping"`
 	} `json:"master"`
-	Overlay   OverlayCfg `json:"overlay"`
+	Overlay   OverlayCfg       `json:"overlay"`
+	Subtitle  *SubtitleOverlay `json:"subtitle,omitempty"`
 	Highlight struct {
 		Local   *HighlightLocalCfg           `json:"local,omitempty"`
 		Quality *HighlightQualityOverrideCfg `json:"quality,omitempty"`
@@ -1041,6 +1073,7 @@ func makeLocalProjection(c *Config) localProjection {
 	p.Master.Bookends = c.Master.Bookends
 	p.Master.Cropping.Mode = c.Master.Cropping.Mode
 	p.Master.Cropping.WindowDurationSec = c.Master.Cropping.WindowDurationSec
+	p.Subtitle = subtitleOverlayProjection(c)
 	if c.Highlight.Local != (HighlightLocalCfg{}) && c.Highlight.Local != DefaultHighlightLocal() {
 		local := c.Highlight.Local
 		p.Highlight.Local = &local
@@ -1070,7 +1103,7 @@ func DecodeLocal(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err = normalizeOptionalFeatures(data)
+	data, err = normalizeOptionalFeatures(data, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1097,6 +1130,10 @@ func DecodeLocal(data []byte) (*Config, error) {
 	c.Master.Cropping.Mode = p.Master.Cropping.Mode
 	c.Master.Cropping.WindowDurationSec = p.Master.Cropping.WindowDurationSec
 	c.Overlay = p.Overlay
+	if p.Subtitle != nil {
+		c.subtitleOverlayMask = 0
+		c.ApplySubtitleOverlay(p.Subtitle)
+	}
 	c.Highlight.Local = DefaultHighlightLocal()
 	if p.Highlight.Local != nil {
 		c.Highlight.Local = *p.Highlight.Local
@@ -1195,6 +1232,9 @@ func (c *Config) ValidateForSave() []FieldError {
 func (c *Config) validate(requireMediaPaths bool, skipTraditionalEditing bool, allowEmptyTaskFields bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{field, msg}) }
+	if c.Subtitle != (SubtitleCfg{}) || c.subtitleOverlayMask != 0 {
+		es = append(es, validateSubtitleConfig(c.Subtitle, !c.CoreEmpty())...)
+	}
 	es = append(es, c.validateHighlight()...)
 
 	if !allowEmptyTaskFields || strings.TrimSpace(c.EpisodeRegex) != "" {

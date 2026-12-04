@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"fengshen-slicer/engine/internal/shared/sysinfo"
+
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
@@ -74,6 +75,7 @@ func NewDynamicSourceQueue(ctx context.Context, cfg *config.Config, r *ffmpeg.Ru
 	if err != nil {
 		return nil, err
 	}
+	opts.subtitleProcessor = run.subtitleProcessor
 	queue, err := newDynamicSourceQueue(run.ctx, run.cfg, r, workDir, batch, vf, events, opts, run.store, defaultSourceVersionOperations(), capacity)
 	if err != nil {
 		run.cleanup()

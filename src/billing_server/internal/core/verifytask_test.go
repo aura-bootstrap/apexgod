@@ -73,6 +73,13 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 	if got["master"].(map[string]any)["assembly"].(map[string]any)["target_duration_sec"].(float64) != 3600 {
 		t.Fatalf("master 段与参数库不一致: %v", got["master"])
 	}
+	subtitle := got["subtitle"].(map[string]any)
+	if subtitle["mode"] != "off" || subtitle["text"].(map[string]any)["conversion"] != "none" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
+		t.Fatalf("verify-task 应原路径下发完整 subtitle 域: %v", subtitle)
+	}
+	if got["highlight"].(map[string]any)["media"].(map[string]any)["subtitle_enabled"] != true {
+		t.Fatal("highlight.media.subtitle_enabled 旧 wire 不得改变")
+	}
 	overlay := got["overlay"].(map[string]any)
 	for _, group := range []string{"top_band", "bottom_band"} {
 		if overlay[group].(map[string]any)["enabled"] != false {

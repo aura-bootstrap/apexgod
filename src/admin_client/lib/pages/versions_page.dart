@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../config_def.dart';
 import '../diff.dart';
 import '../params_store.dart';
 import '../state.dart';
@@ -1109,6 +1110,11 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         return;
       }
       final value = v.cast<String, dynamic>();
+      final combinationError = validateSubtitleOutputCombination(value);
+      if (combinationError != null) {
+        setState(() => _err = combinationError);
+        return;
+      }
       Navigator.pop(context, value);
     } catch (_) {
       setState(() => _err = 'JSON 语法错误');

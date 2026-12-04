@@ -449,7 +449,7 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 					}
 					return finishCenterHighlight(&tk, out, engine.NewHighlightProgressEmitter(inner), inner, domain.AnalysisSummary{SelectedEvents: 2}, 2, runErr)
 				})
-				if (err == nil) != (scenario == "success") {
+				if (err == nil) != (scenario == "success" || scenario == "partial") {
 					t.Fatalf("err=%v", err)
 				}
 				if err != nil {
@@ -474,6 +474,8 @@ func TestCenterOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 				wantType, wantStatus := engine.EvError, store.TaskFailed
 				if scenario == "success" {
 					wantType, wantStatus = engine.EvAllDone, store.TaskDone
+				} else if scenario == "partial" {
+					wantType, wantStatus = engine.EvPartialDone, store.TaskPartial
 				}
 				stored, err := s.taskDB.GetTask(tk.ID)
 				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("%d/2", wantCount)) {
@@ -590,6 +592,10 @@ func TestCenterBatchOutputFailureCannotForwardQueueAllDone(t *testing.T) {
 			if scenario == "success" {
 				if err != nil || done != 1 {
 					t.Fatalf("err=%v done=%d", err, done)
+				}
+			} else if scenario == "partial" {
+				if err != nil || done != 0 {
+					t.Fatalf("有产出的逐版本失败应部分完成: err=%v done=%d", err, done)
 				}
 			} else if err == nil || done != 0 || !strings.Contains(err.Error(), "highlight_output_shortfall") {
 				t.Fatalf("err=%v done=%d", err, done)

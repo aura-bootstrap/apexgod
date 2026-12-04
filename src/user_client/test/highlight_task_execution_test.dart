@@ -143,6 +143,7 @@ class _FakeTaskClient extends EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
+    SubtitleTaskOptions? subtitle,
   }) async {
     lastTaskMode = taskMode;
     lastSrcDir = srcDir;

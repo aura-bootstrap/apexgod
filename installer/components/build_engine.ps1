@@ -53,6 +53,7 @@ try {
     engine_sha256 = $engineHash
     engine_bytes = (Get-Item -LiteralPath $enginePath).Length
     require_fresh = [bool]$RequireFresh
+    subtitle_delivery = Get-SubtitleDeliveryContract
   }
 
   $manifest = New-ComponentManifest -Component 'engine' -Channel $Channel -SourceCommit $sourceCommit `

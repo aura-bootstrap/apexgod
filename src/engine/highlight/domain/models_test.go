@@ -33,4 +33,23 @@ func TestTranscriptValidation(t *testing.T) {
 	if err := (Transcript{Items: []TranscriptItem{item}, ConfirmedNoSpeech: true}).Validate(); err == nil {
 		t.Fatal("speech and confirmed silence are mutually exclusive")
 	}
+	wordOnly := TranscriptItem{Text: "词级台词", Words: []TranscriptWord{{StartSec: 1, EndSec: 1.5, Text: "词级"}, {StartSec: 1.5, EndSec: 2, Text: "台词"}}}
+	if err := (Transcript{Items: []TranscriptItem{wordOnly}}).Validate(); err != nil {
+		t.Fatalf("valid word-only transcript rejected: %v", err)
+	}
+	wordOnly.Words = nil
+	if err := (Transcript{Items: []TranscriptItem{wordOnly}}).Validate(); err != nil {
+		t.Fatalf("timestamp-less transcript evidence rejected: %v", err)
+	}
+	invalid := []TranscriptItem{
+		{StartSec: 2, EndSec: 1, Text: "非法句级时间"},
+		{StartSec: 1, EndSec: 2, Text: "非法词级时间", Words: []TranscriptWord{{StartSec: 1, EndSec: 1, Text: "词"}}},
+		{Text: "非法词级时间", Words: []TranscriptWord{{StartSec: 2, EndSec: 1, Text: "词"}}},
+		{Text: " "},
+	}
+	for i, item := range invalid {
+		if err := (Transcript{Items: []TranscriptItem{item}}).Validate(); err == nil {
+			t.Fatalf("invalid transcript case %d was accepted", i)
+		}
+	}
 }

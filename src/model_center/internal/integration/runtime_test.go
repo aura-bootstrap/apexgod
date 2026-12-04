@@ -7,7 +7,7 @@ import (
 
 func TestRuntimeScenesAndAssets(t *testing.T) {
 	scenes := RuntimeScenes()
-	if len(scenes) != 6 {
+	if len(scenes) != 7 {
 		t.Fatalf("scenes=%d", len(scenes))
 	}
 	assets := map[string]bool{}

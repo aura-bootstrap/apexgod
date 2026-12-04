@@ -172,6 +172,7 @@ func (s *server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		cfg = config.DefaultLocal()
 	}
+	cfg.ApplySubtitleOverlay(req.Subtitle)
 	// 任务字段覆盖快照;空值不覆盖(手动模式无正则时沿用配置里的有效值)
 	cfg.Project = req.Name
 	cfg.SrcDir = req.SrcDir

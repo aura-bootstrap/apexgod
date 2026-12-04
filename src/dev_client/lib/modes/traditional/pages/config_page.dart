@@ -45,6 +45,11 @@ const Map<String, IconData> kGroupIcons = {
   '编码器': Icons.memory,
   'GPU 色彩流水线': Icons.bolt,
   '产出规格': Icons.straighten,
+  '字幕处理': Icons.subtitles_outlined,
+  '字幕检测与修复': Icons.healing_outlined,
+  '字幕文本处理': Icons.translate,
+  '字幕样式与预植字体': Icons.font_download_outlined,
+  '字幕输出与复检': Icons.fact_check_outlined,
   '自动并发': Icons.account_tree_outlined,
   '任务调度': Icons.schedule,
   'FFmpeg 线程': Icons.dns,
@@ -75,6 +80,7 @@ class ConfigPageView extends StatelessWidget {
           'overlay' => Icons.palette_outlined,
           'encoding' => Icons.memory,
           'spec' => Icons.straighten,
+          'subtitle' => Icons.subtitles_outlined,
           'concurrency' => Icons.account_tree_outlined,
           _ => Icons.tune,
         },
@@ -147,7 +153,10 @@ class _GroupFields extends StatelessWidget {
                 def: def,
                 fontsLoader: state.loadFonts,
                 onBrowse: () => _browse(context, def),
-                value: getPath(state.config, def.key),
+                value: getPath(state.config, def.key) ??
+                    (def.key.startsWith('subtitle.')
+                        ? getPath(const {'subtitle': subtitleDefaults}, def.key)
+                        : null),
                 onChanged: (key, value) {
                   if (def.kind == FieldKind.range && value is Map) {
                     final lo = asDouble(value['min']);

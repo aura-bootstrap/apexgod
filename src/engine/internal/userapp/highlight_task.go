@@ -105,6 +105,18 @@ func (s *server) runPreparedHighlight(
 	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
 	center config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
 ) error {
+	return s.runPreparedHighlightWithSubtitles(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, execution, center, models, cleanupGuard, engine.SubtitleOptions{})
+}
+
+func (s *server) runPreparedHighlightWithSubtitles(
+	ctx context.Context, tk *store.Task, cfg *config.Config,
+	vf engine.Verifier, taskInfo json.RawMessage, events chan<- engine.Event,
+	progress *engine.HighlightProgressEmitter, mediaClient highlightTaskMedia,
+	catalogExecution catalog.Execution, episodes []domain.Episode,
+	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
+	center config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
+	subtitles engine.SubtitleOptions,
+) error {
 	catalogStore := catalog.NewStore(tk.WorkDir)
 	_, catalogBeforeErr := os.Lstat(catalogStore.Path)
 	catalogExisted := catalogBeforeErr == nil
@@ -116,7 +128,7 @@ func (s *server) runPreparedHighlight(
 	}
 
 	if domain.AnalysisChain(execution.AnalysisChain) == domain.AnalysisChainAudioTextStreamV1 {
-		return s.runHighlightStreaming(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, execution, center, models, cleanupGuard)
+		return s.runHighlightStreamingWithSubtitles(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, execution, center, models, cleanupGuard, subtitles)
 	}
 
 	analysisOptions := pipeline.Options{
@@ -179,14 +191,14 @@ func (s *server) runPreparedHighlight(
 	}
 	sources := make([]engine.SourceVersion, 0, len(result.Selected))
 	for _, selected := range result.Selected {
-		sources = append(sources, engine.SourceVersion{
+		sources = append(sources, subtitles.AttachSource(engine.SourceVersion{
 			Seq: selected.Seq, HighlightID: selected.HighlightID,
 			Path:       filepath.Join(tk.WorkDir, filepath.FromSlash(selected.RawRelativePath)),
 			Duration:   selected.EndSec - selected.StartSec,
 			SourcePath: selected.SourcePath, SourceStart: selected.StartSec, SourceEnd: selected.EndSec,
 			SourceCut: selected.SourceCut, SourceIdentity: fmt.Sprintf("%d:%d", selected.SourceSize, selected.SourceMTimeNS),
 			CandidateFallback: selected.CandidateFallback,
-		})
+		}))
 	}
 	if _, err := workspace.CreateSourceDir(tk.WorkDir, "highlight_sources"); err != nil {
 		return err
@@ -206,6 +218,7 @@ func (s *server) runPreparedHighlight(
 		close(forwarded)
 	}()
 	options := engine.SourceOptions{
+		Subtitles:           subtitles,
 		BeforeSourceCleanup: cleanupGuard,
 		PrepareSource: func(ctx context.Context, source engine.SourceVersion) (engine.SourceVersion, error) {
 			progress.StartSourceExport(len(sources))
@@ -245,6 +258,18 @@ func (s *server) runHighlightStreaming(
 	catalogExecution catalog.Execution, episodes []domain.Episode,
 	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
 	center config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
+) error {
+	return s.runHighlightStreamingWithSubtitles(ctx, tk, cfg, vf, taskInfo, events, progress, mediaClient, catalogExecution, episodes, dependencies, execution, center, models, cleanupGuard, engine.SubtitleOptions{})
+}
+
+func (s *server) runHighlightStreamingWithSubtitles(
+	ctx context.Context, tk *store.Task, cfg *config.Config,
+	vf engine.Verifier, taskInfo json.RawMessage, events chan<- engine.Event,
+	progress *engine.HighlightProgressEmitter, mediaClient highlightTaskMedia,
+	catalogExecution catalog.Execution, episodes []domain.Episode,
+	dependencies pipeline.Dependencies, execution config.HighlightExecutionSnapshot,
+	center config.FrozenCenterExecution, models timbre.Models, cleanupGuard func() error,
+	subtitles engine.SubtitleOptions,
 ) error {
 	options := pipeline.Options{
 		CandidateWorkers:        execution.Analysis.Quality.CandidateWorkers,
@@ -320,6 +345,7 @@ func (s *server) runHighlightStreaming(
 				return nil
 			}
 			opts := engine.SourceOptions{
+				Subtitles:           subtitles,
 				BeforeSourceCleanup: cleanupGuard,
 				// 流式高光:选片(转写/评分)与出片并发争用 GPU,启用 VRAM 硬护栏与
 				// OpenCL 色彩 SM 退避(传统/非流式出片不启用,行为不变)。
@@ -354,7 +380,7 @@ func (s *server) runHighlightStreaming(
 				queueConstructionErr = queueErr
 				return nil
 			}
-			return engine.NewStreamOutputAdapter(queue, tk.WorkDir)
+			return engine.NewStreamOutputAdapterWithSubtitles(queue, tk.WorkDir, subtitles)
 		},
 		HasOutputState: func(context.Context) (bool, error) { return userHighlightOutputState(tk, cfg.OutDir) },
 	})
@@ -410,11 +436,7 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 	if plannedTotal < completed {
 		plannedTotal = completed
 	}
-	if completed < plannedTotal {
-		emitSummary()
-		return fmt.Errorf("highlight_output_shortfall: %s", message)
-	}
-	if shortfall > 0 {
+	if completed < plannedTotal || shortfall > 0 {
 		if completed == 0 {
 			emitSummary()
 			return fmt.Errorf("highlight_output_shortfall: %s", message)

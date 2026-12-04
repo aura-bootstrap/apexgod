@@ -101,6 +101,7 @@ type devTaskCreateRequest struct {
 	ModelExecution    string                  `json:"model_execution"`
 	ExportDurationSec json.RawMessage         `json:"export_duration_sec"`
 	ExportPolicyRef   *domain.ExportPolicyRef `json:"export_policy_ref"`
+	Subtitle          *config.SubtitleOverlay `json:"subtitle"`
 }
 
 func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCreateRequest) bool {
@@ -120,13 +121,16 @@ func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCre
 	var fields map[string]json.RawMessage
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	_ = decoder.Decode(&fields)
-	hasContract := false
+	hasCenterContract, hasSubtitle := false, false
 	for key := range fields {
 		if strings.EqualFold(key, "model_execution") || strings.EqualFold(key, "export_duration_sec") || strings.EqualFold(key, "export_policy_ref") {
-			hasContract = true
+			hasCenterContract = true
+		}
+		if strings.EqualFold(key, "subtitle") {
+			hasSubtitle = true
 		}
 	}
-	if !hasContract {
+	if !hasCenterContract && !hasSubtitle {
 		return true
 	}
 	if _, err := io.Copy(&captured, io.LimitReader(r.Body, int64(maxRequestBytes-captured.Len()+1))); err != nil || captured.Len() > maxRequestBytes {
@@ -134,8 +138,11 @@ func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCre
 		return false
 	}
 	if domain.DecodeCenterJSON(captured.Bytes(), req) != nil || !devTaskCreateExactFields(fields) {
-		modelCenterError(w, http.StatusBadRequest, "request_invalid", "中心契约包含重复、空值、未知字段或多余 JSON")
+		modelCenterError(w, http.StatusBadRequest, "request_invalid", "字幕或中心契约包含重复、空值、未知字段或多余 JSON")
 		return false
+	}
+	if !hasCenterContract {
+		return true
 	}
 	if req.ModelExecution != "center" {
 		modelCenterError(w, http.StatusUnprocessableEntity, "request_invalid", "执行和导出字段仅适用于显式中心高光任务")
@@ -167,7 +174,7 @@ func decodeDevTaskCreate(w http.ResponseWriter, r *http.Request, req *devTaskCre
 func devTaskCreateExactFields(fields map[string]json.RawMessage) bool {
 	for key, raw := range fields {
 		switch key {
-		case "name", "src_dir", "episode_regex", "episode_files", "master_file", "out_dir", "out_name", "target", "run_now", "task_mode", "model_execution", "export_duration_sec":
+		case "name", "src_dir", "episode_regex", "episode_files", "master_file", "out_dir", "out_name", "target", "run_now", "task_mode", "model_execution", "export_duration_sec", "subtitle":
 		case "export_policy_ref":
 			var ref map[string]json.RawMessage
 			if json.Unmarshal(raw, &ref) != nil {
@@ -255,6 +262,7 @@ func (s *server) handleV2TaskCreate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		cfg = config.DefaultLocal()
 	}
+	cfg.ApplySubtitleOverlay(req.Subtitle)
 	// 任务字段覆盖快照;空值不覆盖(手动模式无正则时沿用配置里的有效值)
 	cfg.Project = req.Name
 	cfg.SrcDir = req.SrcDir

@@ -6,7 +6,7 @@ import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
 
 /// 字段表镜像守护:admin config_def 是语义基准,dev traditional models 是本地超集。
 /// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量与分组归属。
-/// dev 仅允许 versions_per_process 任务全局字段;共享配置不允许控件或文案例外。
+/// dev 仅允许多 versions_per_process；字幕 22 叶与 admin 逐字段同构。
 void main() {
   final adminSrc = _readRepoFile('../admin_client/lib/config_def.dart');
   final devSrc = _readRepoFile('lib/modes/traditional/models.dart');
@@ -20,9 +20,9 @@ void main() {
         reason: '解析器须读到 dev runFields');
     expect(admin.keys.toSet().difference(dev.keys.toSet()), isEmpty,
         reason: 'admin 键必须全部落在 dev');
-    expect(dev.keys.toSet().difference(admin.keys.toSet()),
-        {'versions_per_process'},
-        reason: 'dev 额外键仅允许任务全局字段');
+    expect(dev.keys.toSet().difference(admin.keys.toSet()), {
+      'versions_per_process',
+    }, reason: 'dev 额外键仅允许任务全局字段');
   });
 
   test('共享键控件、选项、标签与字段参数逐字一致', () {
@@ -196,7 +196,6 @@ void main() {
       'modes/traditional/widgets/param_field.dart',
       'modes/traditional/widgets/color_swatch.dart',
       'modes/traditional/widgets/episode_picker_dialog.dart',
-      'modes/traditional/widgets/font_file_field.dart',
       'modes/traditional/widgets/scan_dialog.dart',
       'modes/traditional/diff.dart',
       'modes/traditional/highlight_export_models.dart',
@@ -208,6 +207,17 @@ void main() {
           File('../user_client/lib/$rel').readAsBytesSync();
       expect(devBytes, userBytes, reason: '$rel 共用段漂移(须 cp 同步)');
     }
+  });
+
+  test('字幕字体缺失明确失败，标题字体共享回退语义不变', () {
+    final dev = _readRepoFile('lib/modes/traditional/widgets/font_file_field.dart');
+    final user = _readRepoFile('../user_client/lib/modes/traditional/widgets/font_file_field.dart');
+    expect(dev, isNot(user), reason: '字幕缺失语义只允许本阶段 dev 扩展');
+    expect(dev.contains("widget.def.key == 'subtitle.style.font_file'"), isTrue);
+    expect(dev.contains('字幕任务会明确失败'), isTrue);
+    expect(dev.contains('渲染时将回退内置默认字体'), isTrue);
+    expect(user.contains('渲染时将回退内置默认字体'), isTrue);
+    expect(user.contains('subtitle.style.font_file'), isFalse);
   });
 
   test('生成策略六键 dev 侧覆盖', () {
@@ -227,6 +237,12 @@ void main() {
         reason: 'dev 策略面缺 $key',
       );
     }
+    expect(devCard.contains('subtitle'), isFalse,
+        reason: 'AI 正脸生成配置不得出现字幕字段');
+    final aiWizard =
+        _readRepoFile('lib/modes/ai/widgets/task_wizard_dialog.dart');
+    expect(aiWizard.contains('subtitle'), isFalse,
+        reason: 'AI 正脸生成向导不得出现字幕字段');
   });
 
   test('向导 center 字段与创建 wire 键 dev↔user 同构', () {
@@ -246,9 +262,14 @@ void main() {
         '../user_client/lib/modes/traditional/engine_client.dart');
     final dev = _parseCreateTask(devClient);
     final user = _parseCreateTask(userClient);
-    expect(dev.params, user.params, reason: 'createTask 命名参数集漂移');
+    expect(user.params.difference(dev.params), isEmpty,
+        reason: 'user createTask 参数必须保留在 dev');
+    expect(dev.params.difference(user.params), isEmpty,
+        reason: 'dev/user createTask 参数必须同构');
     expect(dev.params, containsAll(dartParams));
-    expect(dev.bodyMap, user.bodyMap, reason: 'createTask 请求体 wire 键漂移');
+    expect(dev.bodyMap, contains("'subtitle': subtitleCreateOverlay("));
+    expect(dev.bodyMap, isNot(contains('detection')));
+    expect(dev.bodyMap, isNot(contains('output')));
     expect(dev.modeField, user.modeField, reason: 'taskCreateModeField 漂移');
     for (final key in [...wireKeys, 'task_mode']) {
       final haystack = '${dev.bodyMap}${dev.modeField}';
@@ -262,9 +283,13 @@ void main() {
     final userWizard = _readRepoFile(
         '../user_client/lib/modes/traditional/widgets/task_wizard_dialog.dart');
     final devFields = _wizardResultFields(devWizard);
-    expect(devFields, _wizardResultFields(userWizard),
-        reason: 'TaskWizardResult 字段集漂移');
-    expect(devFields, hasLength(12));
+    final userFields = _wizardResultFields(userWizard);
+    expect(userFields.difference(devFields), isEmpty,
+        reason: 'user TaskWizardResult 字段必须保留在 dev');
+    expect(devFields.difference(userFields), isEmpty,
+        reason: 'dev/user TaskWizardResult 字段必须同构');
+    expect(devFields, hasLength(13));
+    expect(userFields, hasLength(13));
     expect(devFields, containsAll(dartParams));
     for (final needle in const [
       'st.client.highlightExportPolicy()',

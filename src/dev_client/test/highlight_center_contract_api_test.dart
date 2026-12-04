@@ -30,13 +30,13 @@ void main() {
   final ref = HighlightExportPolicyRef.fromJson(policyJson()['policy_ref']);
 
   for (final mode in ['standard', 'highlight']) {
-    test('省略契约保持 $mode 请求字节逐字不变', () async {
+    test('默认 off 显式冻结五叶且保持 $mode 路由字节契约', () async {
       final client = EngineClient(httpClient: MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.toString(), 'http://127.0.0.1:18100/api/tasks');
         expect(request.headers['X-Fengshen-Token'], 'local-token');
         expect(request.body,
-            '{"name":"","src_dir":"episodes","episode_regex":"","episode_files":[],"master_file":"","out_dir":"","target":0,"run_now":false${mode == 'highlight' ? ',"task_mode":"highlight"' : ''}}');
+            '{"name":"","src_dir":"episodes","episode_regex":"","episode_files":[],"master_file":"","out_dir":"","target":0,"run_now":false,"subtitle":{"mode":"off","text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf"}}${mode == 'highlight' ? ',"task_mode":"highlight"' : ''}}');
         return jsonResponse({'task': {'id': 42, 'status': 'created'}}, 201);
       }))..attach('http://127.0.0.1:18100', 'local-token');
       addTearDown(client.dispose);

@@ -95,6 +95,7 @@ class _TasksPageState extends State<TasksPage> {
             modelExecution: r.modelExecution,
             exportDurationSec: r.exportDurationSec,
             exportPolicyRef: r.exportPolicyRef,
+            subtitle: r.subtitle,
           );
         } on ApiException {
           // 立即运行失败时后端可能已建行；只对账，不自动重提。
@@ -299,7 +300,9 @@ class _TaskCard extends StatelessWidget {
       'queued' => ('排队中', t.primaryInk, t.primarySoft),
       'running' => ('运行中', t.primary, t.primarySoft),
       'done' => ('已完成', t.accent1, t.accent1Soft),
-      'partial' => ('部分完成', t.accent2Ink, t.accent2Soft),
+      'partial' => tk.done > 0
+          ? ('部分完成', t.accent2Ink, t.accent2Soft)
+          : ('失败', t.danger, t.dangerSoft),
       'failed' => ('失败', t.danger, t.dangerSoft),
       'stopped' => ('已暂停', t.accent2, t.primarySoft),
       _ => ('待启动', t.dim, t.bg),
@@ -358,12 +361,14 @@ class _TaskCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(foregroundColor: t.accent2),
                 ),
                 const SizedBox(width: 8),
-              ] else if (tk.status != 'done' && tk.status != 'partial') ...[
+              ] else if (tk.status != 'done' && !tk.partialWithOutput) ...[
                 OutlinedButton.icon(
                   onPressed: onRun,
                   icon: const Icon(Icons.play_arrow, size: 16),
                   label: Text(
-                      tk.done > 0 || tk.status == 'stopped' ? '续跑' : '运行'),
+                      tk.done > 0 || tk.status == 'stopped' || tk.zeroOutputPartial
+                          ? '续跑'
+                          : '运行'),
                 ),
                 const SizedBox(width: 8),
               ],

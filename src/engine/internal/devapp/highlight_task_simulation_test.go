@@ -1475,10 +1475,13 @@ func TestHighlightSimOutputFailureIsolation(t *testing.T) {
 			testCase.setup(fixture, task)
 			run := fixture.startTask(task, fixture.configForTask(t, task), context.Background())
 			err := run.wait(t)
-			if err == nil || !strings.Contains(err.Error(), "highlight_output_shortfall") {
-				t.Fatalf("单版本失败未按缺口契约收口: %v", err)
+			if err != nil {
+				t.Fatalf("有真实产出的单版本失败不应失败整任务: %v", err)
 			}
 			stored := fixture.storedTask(t, task.ID)
+			if stored.Status != store.TaskPartial {
+				t.Fatalf("单版本失败未按部分完成收口: %+v", stored)
+			}
 			assertHighlightSimSourcesRemoved(t, stored)
 			manifest := readHighlightSimManifest(t, stored)
 			if len(manifest.Highlights) != 1 || manifest.Highlights[0].Seq != 2 {
@@ -1492,14 +1495,17 @@ func TestHighlightSimOutputFailureIsolation(t *testing.T) {
 			if _, err := os.Stat(failedOutput); !os.IsNotExist(err) {
 				t.Fatalf("失败的最终成片残留: %v", err)
 			}
-			foundDiagnostic := false
+			foundDiagnostic, foundPartial := false, false
 			for _, event := range run.snapshotEvents() {
 				if strings.Contains(event.Msg, "失败") {
 					foundDiagnostic = true
 				}
+				if event.Type == engine.EvPartialDone {
+					foundPartial = true
+				}
 			}
-			if !foundDiagnostic {
-				t.Fatal("传统失败没有诊断事件")
+			if !foundDiagnostic || !foundPartial {
+				t.Fatalf("传统失败诊断或部分完成事件缺失: diagnostic=%t partial=%t", foundDiagnostic, foundPartial)
 			}
 			assertHighlightSimPlannedTotal(t, fixture, stored, 2, 2)
 			assertHighlightSimSecurity(t, fixture, stored, run.snapshotEvents())

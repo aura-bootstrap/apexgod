@@ -1,21 +1,100 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../engine_client.dart';
 import '../highlight_diagnostics.dart';
+import '../models.dart';
 import '../../../responsive.dart';
 import '../../../theme.dart';
 import '../../../widgets/page_banner.dart';
 import '../../../widgets/primary_action_button.dart';
 import '../../../widgets/top_toast.dart';
+import '../widgets/ffmpeg_help_dialog.dart';
+
+typedef RunPathOpener = Future<void> Function(String path);
+typedef RunFileExists = bool Function(String path);
+
+bool _runFileExists(String path) => File(path).existsSync();
+
+/// 与 Go 的 RenderOutName 支持的模板变量保持一致；缺参数时宁缺毋滥。
+String? renderTaskOutName(String template, TaskInfo task, int seq) {
+  var out = template;
+  if (out.contains('{prefix}')) {
+    if (task.name.trim().isEmpty) return null;
+    out = out.replaceAll('{prefix}', task.name);
+  }
+  out = out.replaceAll('{task}', '${task.id}');
+  out = out.replaceAllMapped(
+    RegExp(r'\{seq(?::0([1-9][0-9]*)d)?\}'),
+    (m) {
+      final width = int.tryParse(m.group(1) ?? '') ?? 0;
+      return width > 0 ? seq.toString().padLeft(width, '0') : '$seq';
+    },
+  );
+  // 其他模板变量可能是引擎高级功能，用户页不能猜测其值。
+  if (out.contains('{') || out.contains('}')) return null;
+  if (out.trim().isEmpty || out.contains(RegExp(r'[\x00-\x1f]'))) return null;
+  return out;
+}
+
+bool _absoluteOutputPath(String path) =>
+    path.startsWith('/') ||
+    path.startsWith(r'\\') ||
+    RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path);
+
+String _joinOutputPath(String left, String right) {
+  if (right.isEmpty) return left;
+  if (left.isEmpty) return right;
+  final normalized = right.replaceAll('\\', '/');
+  final windows = RegExp(r'^[A-Za-z]:').hasMatch(left) ||
+      left.startsWith(r'\\') ||
+      left.contains('\\');
+  final separator = windows ? r'\' : '/';
+  var result = left;
+  if (!result.endsWith('/') && !result.endsWith(r'\')) {
+    result += separator;
+  }
+  return result + (windows ? normalized.replaceAll('/', r'\') : normalized);
+}
+
+String taskOutputDirectory(TaskInfo task) {
+  final outDir = task.outDir.trim();
+  final srcDir = task.srcDir.trim();
+  if (outDir.isEmpty || _absoluteOutputPath(outDir)) return outDir;
+  return _joinOutputPath(srcDir, outDir);
+}
+
+String? taskVideoPath(TaskInfo task, int seq) {
+  final name = renderTaskOutName(task.outName, task, seq);
+  if (name == null) return null;
+  return _joinOutputPath(taskOutputDirectory(task), name);
+}
+
+String? taskSubtitleArtifactPath(String? videoPath, String suffix) {
+  if (videoPath == null || videoPath.isEmpty) return null;
+  final dot = videoPath.lastIndexOf('.');
+  final slash = videoPath.lastIndexOf(RegExp(r'[/\\]'));
+  if (dot <= slash) return null;
+  return videoPath.substring(0, dot) + suffix;
+}
 
 /// 运行监控页:统计卡 + 总进度 + 版本卡滚动窗(固定高度,内部滚动,不挤压日志区) + 深色日志控制台。
 /// 头部指明当前运行的任务(含队列数);空闲时「开始生成」作用于选中的任务,
 /// 引擎忙时在任务页点运行=入队,一轮结束自动逐个运行。
 class RunPage extends StatefulWidget {
   final AppState state;
-  const RunPage({super.key, required this.state});
+  final RunPathOpener pathOpener;
+  final RunFileExists fileExists;
+  const RunPage({
+    super.key,
+    required this.state,
+    this.pathOpener = openLocalPath,
+    this.fileExists = _runFileExists,
+  });
 
   @override
   State<RunPage> createState() => _RunPageState();
@@ -45,13 +124,17 @@ class _RunPageState extends State<RunPage> {
       if (status == 'queued') _toast('引擎忙,任务 #$id 已加入队列');
     } on ApiException catch (e) {
       final snapshot = task?.highlightExecution;
+      final subtitleMessage = task?.subtitle.enabled == true
+          ? subtitleDiagnostic(e)
+          : null;
       _toast(
-        task?.highlight == true
-            ? highlightDiagnostic(
-                e,
-                ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
-              )
-            : e.message,
+        subtitleMessage ??
+            (task?.highlight == true
+                ? highlightDiagnostic(
+                    e,
+                    ambiguousSnapshot: snapshot?.isAmbiguous ?? false,
+                  )
+                : e.message),
         error: true,
       );
     }
@@ -106,6 +189,10 @@ class _RunPageState extends State<RunPage> {
                 _statRow(),
                 const SizedBox(height: 16),
                 _totalCard(pct),
+                if (tk.subtitle.enabled) ...[
+                  const SizedBox(height: 16),
+                  _subtitleDeliveryCard(tk),
+                ],
                 if (st.tasks.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _taskGrid(),
@@ -155,7 +242,7 @@ class _RunPageState extends State<RunPage> {
     final canRun = !st.running &&
         tk != null &&
         tk.status != 'done' &&
-        tk.status != 'partial';
+        !tk.partialWithOutput;
     // 忙=运行中或队列非空:主按钮切到暂停态(停止即暂停,断点保留可续跑)
     final busy = st.running || st.queuedCount > 0;
     // 运行中指明当前运行的任务;空闲时显示已选任务(开始生成作用于它)
@@ -193,7 +280,7 @@ class _RunPageState extends State<RunPage> {
         tk == null
             ? '尚未选择任务——到「任务」页创建或点击一个任务'
             : tk.status == 'partial'
-                ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 部分完成'
+                ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · ${tk.zeroOutputPartial ? '失败，未产出成片' : '部分完成'}'
                 : tk.status == 'done'
                     ? '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 已完成'
                     : '已选任务 #${tk.id}「${tk.name}」 · ${tk.highlight ? '高光切片 · ' : ''}$selectedTarget · 断点续跑已开启',
@@ -217,11 +304,14 @@ class _RunPageState extends State<RunPage> {
         icon: busy ? Icons.pause : Icons.play_arrow,
         label: busy
             ? (st.queuedCount > 0 ? '暂停全部' : '暂停')
-            : (tk != null && tk.status == 'partial'
+            : (tk != null && tk.partialWithOutput
                 ? '部分完成'
                 : (tk != null && tk.status == 'done'
                     ? '已完成'
-                    : (tk != null && (tk.done > 0 || tk.status == 'stopped')
+                    : (tk != null &&
+                            (tk.done > 0 ||
+                                tk.status == 'stopped' ||
+                                tk.zeroOutputPartial)
                         ? '续跑任务'
                         : '开始生成'))),
         danger: busy,
@@ -359,6 +449,122 @@ class _RunPageState extends State<RunPage> {
     });
   }
 
+  Widget _subtitleDeliveryCard(TaskInfo tk) {
+    final t = context.tokens;
+    final subtitle = tk.subtitle;
+    final outputDir = taskOutputDirectory(tk);
+    final sequences = <int>{
+      ...st.tasks.keys,
+      for (var i = 1; i <= tk.displayTotal; i++) i,
+    }.toList()
+      ..sort();
+    return Card(
+      key: const Key('run-subtitle-delivery'),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.subtitles_outlined, size: 20, color: t.primaryInk),
+            const SizedBox(width: 8),
+            Text('字幕处理与交付',
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
+          ]),
+          const SizedBox(height: 10),
+          Text(
+            '模式：${subtitle.modeLabel}　转换：${subtitle.conversionLabel}　'
+            '微改：${subtitle.rewrite ? '开启' : '关闭'}　字体：${subtitle.fontLabel}',
+            style: TextStyle(fontSize: 12, height: 1.5, color: t.dim),
+          ),
+          if (st.stage.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text('当前阶段：${st.stage}',
+                style: TextStyle(fontSize: 12, color: t.primaryInk)),
+          ],
+          if (tk.partialWithOutput) ...[
+            const SizedBox(height: 8),
+            Text('部分完成：已交付 ${tk.done}/${tk.target} 个版本，其余版本失败；可打开已存在的产物。',
+                style: TextStyle(fontSize: 12, height: 1.5, color: t.accent2)),
+          ],
+          if (tk.zeroOutputPartial) ...[
+            const SizedBox(height: 8),
+            Text('失败：任务未产出任何成片，不能按部分完成交付。请查看失败诊断后续跑。',
+                key: const Key('run-subtitle-zero-output'),
+                style: TextStyle(fontSize: 12, height: 1.5, color: t.danger)),
+          ],
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(
+              key: const Key('run-open-output-dir'),
+              onPressed: outputDir.isEmpty ? null : () => _openPath(outputDir),
+              icon: const Icon(Icons.folder_open, size: 17),
+              label: const Text('打开输出目录'),
+            ),
+          ]),
+          if (sequences.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('暂无可交付成片；文件生成后会在这里提供入口。',
+                  style: TextStyle(fontSize: 12, color: t.faint)),
+            )
+          else
+            for (final seq in sequences) _subtitleVersionArtifacts(tk, seq),
+        ]),
+      ),
+    );
+  }
+
+  Widget _subtitleVersionArtifacts(TaskInfo tk, int seq) {
+    final video = taskVideoPath(tk, seq);
+    final srt = taskSubtitleArtifactPath(video, '.srt');
+    final ass = taskSubtitleArtifactPath(video, '.ass');
+    final report = taskSubtitleArtifactPath(video, '.subtitle-report.json');
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('版本 $seq',
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
+        const SizedBox(height: 7),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _artifactButton('video', seq, '成片', Icons.movie_outlined, video),
+          if (tk.subtitle.remaster) ...[
+            _artifactButton('srt', seq, 'SRT', Icons.subtitles_outlined, srt),
+            _artifactButton('ass', seq, 'ASS', Icons.subtitles, ass),
+          ],
+          _artifactButton(
+              'report', seq, '风险报告', Icons.fact_check_outlined, report),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _artifactButton(
+      String kind, int seq, String label, IconData icon, String? path) {
+    final available = path != null && path.isNotEmpty && widget.fileExists(path);
+    final disabledReason = path == null
+        ? '无法从任务模板确定产物路径'
+        : '文件尚未生成或当前路径不存在：$path';
+    return Tooltip(
+      message: available ? path : disabledReason,
+      child: OutlinedButton.icon(
+        key: Key('run-subtitle-$kind-$seq'),
+        onPressed: available ? () => _openPath(path) : null,
+        icon: Icon(icon, size: 16),
+        label: Text(label),
+      ),
+    );
+  }
+
+  Future<void> _openPath(String path) async {
+    try {
+      await widget.pathOpener(path);
+    } catch (_) {
+      _toast('无法打开本地产物，请通过“打开输出目录”查看', error: true);
+    }
+  }
+
   Widget _taskGrid() {
     final tasks = st.tasks.values.toList()
       ..sort((a, b) => a.id.compareTo(b.id));
@@ -417,9 +623,14 @@ class _RunPageState extends State<RunPage> {
         'stopped' => ('已暂停', t.accent2, t.primarySoft),
         _ => ('进行中', t.primaryInk, t.primarySoft),
       };
-      // 运行中且带相位文本 = 无进度静默段(预处理中/后处理中/等槽位等):
-      // 阶段名上卡,进度条转伪进度;无相位文本的处理段走真实百分比
-      final phasing = t2.status == 'running' && t2.msg.isNotEmpty;
+      // 伪进度由事件语义显式驱动；真实 stage_progress 即使带阶段消息也显示实测百分比。
+      final phasing = t2.status == 'running' && t2.pseudo;
+      final stagePct = t2.stagePct;
+      final showStagePct = !phasing &&
+          stagePct != null &&
+          (t2.status != 'running' || stagePct < 1);
+      final stageLabel = t2.stageMsg.isNotEmpty ? t2.stageMsg : t2.stageId;
+      final progressDetail = t2.progressDetail;
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -438,6 +649,27 @@ class _RunPageState extends State<RunPage> {
                         fontSize: 11, fontWeight: FontWeight.w700, color: color)),
               ),
             ]),
+            if (t2.stageId.startsWith('subtitle_')) ...[
+              const SizedBox(height: 8),
+              Text(
+                '字幕阶段：$stageLabel'
+                '${showStagePct ? ' · 阶段 ${(stagePct * 100).floor()}%' : ''}',
+                key: Key('run-version-subtitle-stage-${t2.id}'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: t.primaryInk),
+              ),
+              if (progressDetail.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  progressDetail,
+                  key: Key('run-version-progress-detail-${t2.id}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, color: t.faint),
+                ),
+              ],
+            ],
             const SizedBox(height: 11),
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
@@ -452,10 +684,13 @@ class _RunPageState extends State<RunPage> {
             Row(children: [
               Expanded(
                 child: Text(
-                    t2.status == 'running' && t2.msg.isEmpty
-                        ? '处理中…'
-                        : t2.msg,
+                    t2.status == 'failed'
+                        ? '失败'
+                        : (t2.status == 'running' && t2.msg.isEmpty
+                            ? '处理中…'
+                            : t2.msg),
                     style: TextStyle(fontSize: 11, color: t.faint),
+                    maxLines: t2.status == 'failed' ? 4 : 1,
                     overflow: TextOverflow.ellipsis),
               ),
               if (!phasing)
@@ -465,6 +700,13 @@ class _RunPageState extends State<RunPage> {
                         fontWeight: FontWeight.w700,
                         color: t.dim)),
             ]),
+            if (t2.status == 'failed' && t2.msg.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('失败诊断：${t2.msg}',
+                  maxLines: 5,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, height: 1.45, color: t.danger)),
+            ],
           ]),
         ),
       );
@@ -649,7 +891,7 @@ class _LogConsoleState extends State<_LogConsole> {
       controller: _scroll,
       shrinkWrap: !zoomed,
       // 全量布局:懒布局的估算高度会让跟随跳底/回底判定失准
-      cacheExtent: 1000000,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(1000000),
       padding:
           const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       children: [for (final l in st.logs) _logLine(l)],

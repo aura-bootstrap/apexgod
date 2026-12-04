@@ -21,7 +21,7 @@ import (
 )
 
 // coreFields 是两渠道必须同构的秘方/可见域(highlight 为用户版独有,刻意排除)。
-var coreFields = []string{"Master", "Dedup", "Overlay", "Encoding", "Spec", "Concurrency"}
+var coreFields = []string{"Master", "Dedup", "Overlay", "Encoding", "Spec", "Concurrency", "Subtitle"}
 
 // localFields 是归零后仍保留的本地可见域。Env 因 ffmpeg_url 不对称,单列不入镜像。
 var localFields = []string{"Project", "SrcDir", "OutDir", "EpisodeRegex", "EpisodeFiles", "MasterFile", "OutName", "VersionsPerProcess"}

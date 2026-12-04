@@ -13,15 +13,20 @@ import 'tasks_page_test.dart' show demoTask;
 void main() {
   AppState makeState() => AppState(EngineClient());
 
-  Future<void> pump(WidgetTester t, AppState state) async {
+  Future<void> pump(WidgetTester t, AppState state,
+      {RunPathOpener? pathOpener, RunFileExists? fileExists, bool settle = true}) async {
     t.view.physicalSize = const Size(1280, 860);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
-      home: Scaffold(body: RunPage(state: state)),
+      home: Scaffold(body: RunPage(
+        state: state,
+        pathOpener: pathOpener ?? (_) async {},
+        fileExists: fileExists ?? (_) => false,
+      )),
     ));
-    await t.pumpAndSettle();
+    if (settle) await t.pumpAndSettle();
   }
 
   testWidgets('运行页头部:运行中指明任务名并带队列数,暂停键可用', (t) async {
@@ -206,6 +211,180 @@ void main() {
     state.selectedTaskId = 56;
     await pump(t, state);
     expect(find.textContaining('执行位置：'), findsNothing);
+  });
+
+  testWidgets('运行页字幕五叶来自任务快照，旧任务按 off 且不读当前全局配置', (t) async {
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson({
+      'id': 57,
+      'name': '字幕任务',
+      'status': 'running',
+      'target': 2,
+      'params_json': '''{"subtitle":{
+        "mode":"remaster",
+        "text":{"conversion":"t2s","rewrite":false},
+        "style":{"override_font":false,"font_file":"TaskFont.otf"},
+        "detection":{"motion":true},"output":{"crf":17}
+      }}''',
+    })];
+    state.selectedTaskId = 57;
+    state.running = true;
+    state.runningTaskId = 57;
+    state.config = {
+      'subtitle': {
+        'mode': 'off',
+        'text': {'conversion': 's2t', 'rewrite': true},
+        'style': {'override_font': true, 'font_file': 'WrongFont.otf'},
+      },
+    };
+    await pump(t, state);
+    expect(find.byKey(const Key('run-subtitle-snapshot')), findsOneWidget);
+    expect(find.text('字幕任务快照 · 去除并重做字幕'), findsOneWidget);
+    expect(find.textContaining('繁体转简体 · 微改关 · 字体覆盖关 · TaskFont.otf'),
+        findsOneWidget);
+    expect(find.textContaining('WrongFont'), findsNothing);
+
+    state.taskList = [TaskInfo.fromJson(const {'id': 58, 'status': 'done'})];
+    state.selectedTaskId = 58;
+    state.running = false;
+    await pump(t, state);
+    expect(find.text('字幕任务快照 · 关闭字幕处理'), findsOneWidget);
+    expect(find.textContaining('旧任务缺少 subtitle 时也按关闭处理'), findsOneWidget);
+  });
+
+  test('字幕产物路径按任务模板与同 basename 派生，未知模板不猜测', () {
+    final task = TaskInfo.fromJson({
+      'id': 59,
+      'name': '剧集',
+      'src_dir': r'W:\src',
+      'out_dir': '切片',
+      'out_name': '{prefix}-{task}-{seq:03d}.mp4',
+    });
+    final video = taskVideoPath(task, 1);
+    expect(video, r'W:\src\切片\剧集-59-001.mp4');
+    expect(taskSubtitleArtifactPath(video, '.srt'),
+        r'W:\src\切片\剧集-59-001.srt');
+    expect(taskSubtitleArtifactPath(video, '.ass'),
+        r'W:\src\切片\剧集-59-001.ass');
+    expect(taskSubtitleArtifactPath(video, '.subtitle-report.json'),
+        r'W:\src\切片\剧集-59-001.subtitle-report.json');
+    expect(taskVideoPath(TaskInfo.fromJson(const {
+      'name': '剧集', 'out_name': '{unknown}-{seq}.mp4',
+    }), 1), isNull);
+  });
+
+  testWidgets('字幕运行页:成片/SRT/ASS/报告按文件存在性开放并可点击', (t) async {
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson(const {
+      'id': 60,
+      'name': '剧集',
+      'src_dir': r'W:\src',
+      'out_dir': '切片',
+      'out_name': '{prefix}-{task}-{seq:03d}.mp4',
+      'status': 'partial',
+      'done': 1,
+      'target': 2,
+      'params_json': '{"subtitle":{"mode":"remaster","text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}',
+    })];
+    state.selectedTaskId = 60;
+    final opened = <String>[];
+    await pump(t, state,
+        pathOpener: (path) async => opened.add(path),
+        fileExists: (path) =>
+            path.endsWith('.mp4') ||
+            path.endsWith('.srt') ||
+            path.endsWith('.subtitle-report.json'));
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const Key('run-subtitle-delivery')), findsOneWidget);
+    expect(find.textContaining('部分完成：已交付 1/2'), findsOneWidget);
+    OutlinedButton artifact(String kind) => t.widget(find.byKey(
+        Key('run-subtitle-$kind-1')));
+    expect(artifact('video').onPressed, isNotNull);
+    expect(artifact('srt').onPressed, isNotNull);
+    expect(artifact('ass').onPressed, isNull);
+    expect(artifact('report').onPressed, isNotNull);
+    for (final kind in const ['video', 'srt', 'report']) {
+      await t.tap(find.byKey(Key('run-subtitle-$kind-1')));
+      await t.pump();
+    }
+    await t.tap(find.byKey(const Key('run-open-output-dir')));
+    await t.pump();
+    expect(opened, [
+      r'W:\src\切片\剧集-60-001.mp4',
+      r'W:\src\切片\剧集-60-001.srt',
+      r'W:\src\切片\剧集-60-001.subtitle-report.json',
+      r'W:\src\切片',
+    ]);
+  });
+
+  testWidgets('remove 只展示成片与报告，零产出 partial 按失败且可续跑', (t) async {
+    final state = makeState();
+    Map<String, dynamic> task(int done) => {
+      'id': 61,
+      'name': '剧集',
+      'src_dir': r'W:\src',
+      'out_dir': '切片',
+      'out_name': '{prefix}-{task}-{seq:03d}.mp4',
+      'status': 'partial',
+      'done': done,
+      'target': 1,
+      'params_json': '{"subtitle":{"mode":"remove"}}',
+    };
+    state.taskList = [TaskInfo.fromJson(task(0))];
+    state.selectedTaskId = 61;
+    state.tasks[1] = TaskState(1)
+      ..status = 'failed'
+      ..msg = '字幕依赖缺失：请检查 FFmpeg libass 与字幕资源。';
+    await pump(t, state, fileExists: (_) => true);
+    expect(find.byKey(const Key('run-subtitle-zero-output')), findsOneWidget);
+    expect(find.textContaining('失败，未产出成片'), findsOneWidget);
+    expect(find.byKey(const Key('run-subtitle-video-1')), findsOneWidget);
+    expect(find.byKey(const Key('run-subtitle-report-1')), findsOneWidget);
+    expect(find.byKey(const Key('run-subtitle-srt-1')), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-ass-1')), findsNothing);
+    expect(find.textContaining('失败诊断：字幕依赖缺失'), findsOneWidget);
+    final resume = t.widget<FilledButton>(find.ancestor(
+        of: find.text('续跑任务'), matching: find.byType(FilledButton)));
+    expect(resume.onPressed, isNotNull);
+
+    state.taskList = [TaskInfo.fromJson(task(1))];
+    await pump(t, state, fileExists: (_) => true);
+    expect(find.byKey(const Key('run-subtitle-zero-output')), findsNothing);
+    final partial = t.widget<FilledButton>(find.ancestor(
+        of: find.text('部分完成'), matching: find.byType(FilledButton)));
+    expect(partial.onPressed, isNull);
+  });
+
+  test('普通与高光字幕/中心错误均固定脱敏', () {
+    final state = makeState();
+    String? toast;
+    state.onErrorToast = (message) => toast = message;
+    for (final mode in const ['standard', 'highlight']) {
+      final task = TaskInfo.fromJson({
+        'id': 92,
+        'task_mode': mode,
+        'params_json': '''{"subtitle":{
+          "mode":"remaster",
+          "text":{"conversion":"none","rewrite":false},
+          "style":{"override_font":false,"font_file":"TaskFont.otf"}
+        }${mode == 'highlight' ? ',"highlight":{"version":1,"analysis_chain":"audio_text_v1"}' : ''}}''',
+      });
+      state.taskList = [task];
+      state.selectedTaskId = 92;
+      state.runningTaskId = 92;
+      state.running = true;
+      state.handleEvent(EngineEvent('error', '', 0, 0,
+          'subtitle_rewrite_failed sk-secret /private/center 原始台词', '12:02',
+          stageId: 'subtitle_remaster'));
+      expect(toast, '字幕微改失败：请检查模型中心改写绑定与运行状态。', reason: mode);
+      expect(state.logs.last.text, isNot(contains('sk-secret')), reason: mode);
+      expect(state.logs.last.text, isNot(contains('原始台词')), reason: mode);
+      state.handleEvent(EngineEvent('error', '', 0, 0,
+          'center_binding_missing https://secret.example token=secret', '12:03',
+          stageId: 'subtitle_remaster'));
+      expect(toast, contains('中心模型绑定缺失或已变化'), reason: mode);
+      expect(toast, isNot(contains('secret')), reason: mode);
+    }
   });
 
   test('高光 ambiguous 错误固定脱敏,普通任务错误保持原文', () {
@@ -443,6 +622,110 @@ void main() {
     expect(find.byKey(const Key('run-log-console')), findsOneWidget);
   });
 
+  testWidgets('逐版本字幕阶段独立保存并展示，非字幕阶段会清除本卡字幕标记', (t) async {
+    final state = makeState();
+    state.taskList = [TaskInfo.fromJson(const {
+      'id': 15,
+      'name': '字幕任务',
+      'status': 'running',
+      'target': 2,
+      'params_json': '{"subtitle":{"mode":"remaster"}}',
+    })];
+    state.selectedTaskId = 15;
+    state.running = true;
+    state.runningTaskId = 15;
+    state.handleEvent(EngineEvent('task_start', '', 1, 0, '', ''));
+    state.handleEvent(EngineEvent('task_start', '', 2, 0, '', ''));
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.2,
+      'msg': '检测硬字幕', 'ts': '12:00:01',
+      'stageId': 'subtitle_detect', 'stagePct': 0.5,
+      'framesDone': 12, 'framesTotal': 30,
+      'eventsDone': 4, 'eventsTotal': 8,
+      'cuesDone': 6, 'cuesTotal': 12,
+      'segmentIndex': 1, 'segmentCount': 3, 'cacheHit': true,
+    }));
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 2, 'pct': 0.4,
+      'msg': '台词文本处理', 'ts': '12:00:02',
+      'stageId': 'subtitle_text', 'stagePct': 0.25,
+      'cuesDone': 8, 'cuesTotal': 20, 'cacheHit': false,
+    }));
+    expect(state.tasks[1]!.stageId, 'subtitle_detect');
+    expect(state.tasks[1]!.stagePct, 0.5);
+    expect(state.tasks[1]!.pct, 0.2);
+    expect(state.tasks[2]!.stageId, 'subtitle_text');
+    expect(state.tasks[2]!.stagePct, 0.25);
+    expect(state.tasks[2]!.pct, 0.4);
+    expect(state.tasks[1]!.pseudo, isFalse);
+    expect(state.tasks[2]!.pseudo, isFalse);
+    await pump(t, state);
+    expect(find.byKey(const Key('run-version-subtitle-stage-1')), findsOneWidget);
+    expect(find.byKey(const Key('run-version-subtitle-stage-2')), findsOneWidget);
+    expect(find.text('字幕阶段：检测硬字幕 · 阶段 50%'), findsOneWidget);
+    expect(find.text('字幕阶段：台词文本处理 · 阶段 25%'), findsOneWidget);
+    expect(find.text('段 2/3 · 帧 12/30 · 事件 4/8 · cue 6/12 · 缓存命中'),
+        findsOneWidget);
+    expect(find.text('cue 8/20'), findsOneWidget);
+    expect(find.textContaining('缓存未命中'), findsNothing);
+
+    state.handleEvent(EngineEvent('task_progress', '', 1, 0.5, '', '',
+        stageId: 'traditional_generate'));
+    expect(state.tasks[1]!.stageId, 'traditional_generate');
+    await pump(t, state, settle: false);
+    expect(find.byKey(const Key('run-version-subtitle-stage-1')), findsNothing);
+    expect(find.byKey(const Key('run-version-subtitle-stage-2')), findsOneWidget);
+    state.handleEvent(EngineEvent('log', 'warn', 1, 0,
+        '版本重试失败: subtitle_rewrite_invalid 原台词SECRET', '12:00:03'));
+    expect(state.logs.last.text, contains('未通过'));
+    expect(state.logs.last.text, contains('校验'));
+    expect(state.logs.last.text, isNot(contains('SECRET')));
+  });
+
+  test('字幕与传统合成混序列不倒退，后续真实阶段恢复且版本互不影响', () {
+    final st = makeState();
+    st.handleEvent(EngineEvent('task_start', '', 1, 0, '', ''));
+    st.handleEvent(EngineEvent('task_start', '', 2, 0, '', ''));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.45,
+      'msg': '清理完成', 'stageId': 'subtitle_repair', 'stagePct': 1.0,
+      'framesDone': 30, 'framesTotal': 30, 'cacheHit': false,
+    }));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 2, 'pct': 0.1,
+      'msg': '检测中', 'stageId': 'subtitle_detect', 'stagePct': 0.5,
+    }));
+    st.handleEvent(EngineEvent('task_progress', '', 1, 0.03, '传统合成中…', '',
+        stageId: 'traditional_generate'));
+    expect(st.tasks[1]!.pct, 0.45);
+    expect(st.tasks[1]!.pseudo, isTrue);
+    expect(st.tasks[1]!.stageId, 'traditional_generate');
+    expect(st.tasks[1]!.stagePct, isNull);
+    expect(st.tasks[1]!.framesDone, isNull);
+    expect(st.tasks[2]!.pct, 0.1);
+    expect(st.tasks[2]!.stageId, 'subtitle_detect');
+
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.5,
+      'msg': '补转写', 'stageId': 'subtitle_transcribe', 'stagePct': 0.3,
+      'eventsDone': 2, 'eventsTotal': 5,
+    }));
+    expect(st.tasks[1]!.pct, 0.5);
+    expect(st.tasks[1]!.pseudo, isFalse);
+    expect(st.tasks[1]!.stageId, 'subtitle_transcribe');
+    expect(st.tasks[1]!.eventsDone, 2);
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.75,
+      'msg': '烧录', 'stageId': 'subtitle_render', 'stagePct': 0.25,
+    }));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.96,
+      'msg': '复检', 'stageId': 'subtitle_verify', 'stagePct': 0.6,
+    }));
+    expect(st.tasks[1]!.pct, 0.96);
+    expect(st.tasks[1]!.stageId, 'subtitle_verify');
+  });
+
   test('版本卡相位消息:pct<0 只更新状态文本,正常进度顺带清除', () {
     final st = makeState();
     st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));
@@ -457,6 +740,224 @@ void main() {
     st.handleEvent(EngineEvent('task_progress', '', 7, 0.55, '', ''));
     expect(st.tasks[7]!.pct, 0.55);
     expect(st.tasks[7]!.msg, '');
+  });
+
+  test('真实 stage_progress 按六阶段消费引擎值，不按阶段名估算进度', () {
+    final st = makeState();
+    st.handleEvent(EngineEvent('task_start', '', 1, 0, '', ''));
+    const stages = [
+      'subtitle_detect',
+      'subtitle_repair',
+      'subtitle_transcribe',
+      'subtitle_text',
+      'subtitle_render',
+      'subtitle_verify',
+    ];
+    const aggregate = [0.08, 0.21, 0.43, 0.58, 0.79, 0.96];
+    for (final (index, stage) in stages.indexed) {
+      st.handleEvent(EngineEvent.fromJson({
+        'type': 'stage_progress', 'taskId': 1, 'pct': aggregate[index],
+        'msg': '阶段 $index', 'ts': '12:01:00', 'stageId': stage,
+        'stagePct': (index + 1) / 10,
+        'cuesDone': index, 'cuesTotal': stages.length,
+        'cacheHit': false,
+      }));
+      expect(st.tasks[1]!.stageId, stage);
+      expect(st.tasks[1]!.pct, aggregate[index]);
+      expect(st.tasks[1]!.stagePct, (index + 1) / 10);
+      expect(st.tasks[1]!.cuesDone, index);
+      expect(st.tasks[1]!.cuesTotal, stages.length);
+    }
+  });
+
+  test('真实 stage_progress 伪进度保留数值和计数，后续真实事件恢复', () {
+    final st = makeState();
+    st.handleEvent(EngineEvent('task_start', '', 7, 0, '', ''));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 7, 'pct': 0.4,
+      'msg': '检测硬字幕', 'ts': '12:02:00',
+      'stageId': 'subtitle_detect', 'stagePct': 0.75,
+      'framesDone': 12, 'framesTotal': 30,
+      'eventsDone': 4, 'eventsTotal': 8, 'cacheHit': true,
+    }));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 7, 'pct': -1,
+      'msg': '等待台词模型', 'ts': '12:02:01',
+      'stageId': 'subtitle_transcribe', 'stagePct': 0,
+      'framesDone': 0, 'framesTotal': 0,
+      'eventsDone': 0, 'eventsTotal': 0, 'cacheHit': false,
+    }));
+    final task = st.tasks[7]!;
+    expect(task.stageId, 'subtitle_transcribe');
+    expect(task.stageMsg, '等待台词模型');
+    expect(task.pseudo, isTrue);
+    expect(task.pct, 0.4);
+    expect(task.stagePct, 0.75);
+    expect(task.framesDone, 12);
+    expect(task.framesTotal, 30);
+    expect(task.eventsDone, 4);
+    expect(task.eventsTotal, 8);
+    expect(task.cacheHit, isTrue);
+    expect(task.progressDetail, '帧 12/30 · 事件 4/8 · 缓存命中');
+
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 7, 'pct': 0.55,
+      'msg': '获取台词', 'ts': '12:02:02',
+      'stageId': 'subtitle_transcribe', 'stagePct': 0.2,
+      'cuesDone': 3, 'cuesTotal': 10, 'cacheHit': false,
+    }));
+    expect(task.pseudo, isFalse);
+    expect(task.pct, 0.55);
+    expect(task.stagePct, 0.2);
+    expect(task.cuesDone, 3);
+    expect(task.cuesTotal, 10);
+    expect(task.cacheHit, isFalse);
+  });
+
+  test('版本终态:运行中不提前100%，成功/失败/中断与零产出 partial 不混态', () async {
+    final st = makeState();
+    st.running = true;
+    for (final id in [1, 2, 3]) {
+      st.handleEvent(EngineEvent('task_start', '', id, 0, '', ''));
+    }
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 1,
+      'msg': '输出复检', 'stageId': 'subtitle_verify', 'stagePct': 1,
+    }));
+    expect(st.tasks[1]!.status, 'running');
+    expect(st.tasks[1]!.pct, lessThan(1));
+    st.handleEvent(EngineEvent('task_done', '', 1, 0, '成功', '12:03:01'));
+    expect(st.tasks[1]!.status, 'done');
+    expect(st.tasks[1]!.pct, 1);
+    expect(st.tasks[1]!.stagePct, 1);
+    expect(st.tasks[1]!.pseudo, isFalse);
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 1, 'pct': 0.2,
+      'msg': '迟到进度', 'stageId': 'subtitle_verify', 'stagePct': 0.2,
+    }));
+    expect(st.tasks[1]!.pct, 1, reason: '成功终态不被迟到进度覆盖');
+    expect(st.tasks[1]!.stagePct, 1);
+
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 2, 'pct': 0.35,
+      'msg': '修复画面', 'stageId': 'subtitle_repair', 'stagePct': 0.5,
+    }));
+    st.handleEvent(EngineEvent('task_done', '', 2, 0, '中断', '12:03:02'));
+    expect(st.tasks[2]!.status, 'stopped');
+    expect(st.tasks[2]!.pct, 0.35);
+    expect(st.tasks[2]!.pseudo, isFalse);
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 2, 'pct': 0.9,
+      'msg': '迟到进度', 'stageId': 'subtitle_render', 'stagePct': 0.9,
+    }));
+    expect(st.tasks[2]!.pct, 0.35, reason: '中断断点不被迟到进度覆盖');
+
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 3, 'pct': 0.8,
+      'msg': '输出复检', 'stageId': 'subtitle_verify', 'stagePct': 0,
+      'framesDone': 0, 'framesTotal': 0, 'eventsDone': 0,
+      'eventsTotal': 0, 'cuesDone': 0, 'cuesTotal': 0,
+      'segmentIndex': 0, 'segmentCount': 0, 'cacheHit': false,
+    }));
+    expect(st.tasks[3]!.progressDetail, isEmpty);
+    st.handleEvent(
+        EngineEvent('task_done', '', 3, 0, '零产出失败', '12:03:03'));
+    expect(st.tasks[3]!.status, 'failed');
+    expect(st.tasks[3]!.status, isNot('done'));
+    expect(st.tasks[3]!.pct, 1, reason: '失败终态沿用现有数值语义');
+    expect(st.tasks[3]!.pseudo, isFalse);
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 3, 'pct': 0.1,
+      'msg': '迟到进度', 'stageId': 'subtitle_verify', 'stagePct': 0.1,
+    }));
+    expect(st.tasks[3]!.status, 'failed');
+    expect(st.tasks[3]!.pct, 1, reason: '失败终态不被迟到进度覆盖');
+    st.handleEvent(
+        EngineEvent('partial_done', 'warn', 0, 0, '部分版本失败', '12:03:04'));
+    expect(st.running, isFalse);
+    expect(st.doneCount, 1);
+    expect(st.failCount, 1);
+    expect(st.logs.last.kind, LogKind.warn);
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+  });
+
+  test('取消保留断点，续跑重置新轮次；重连后按版本恢复且不重置墙钟', () async {
+    final st = makeState();
+    st.handleEvent(EngineEvent('task_start', '', 4, 0, '', ''));
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 4, 'pct': 0.35,
+      'msg': '检测硬字幕', 'stageId': 'subtitle_detect', 'stagePct': 0.5,
+      'framesDone': 5, 'framesTotal': 20,
+    }));
+    st.handleEvent(EngineEvent('task_done', '', 4, 0, '中断', '12:04:00'));
+    expect(st.tasks[4]!.status, 'stopped');
+    expect(st.tasks[4]!.pct, 0.35);
+    expect(st.tasks[4]!.framesDone, 5);
+    expect(st.doneCount, 0);
+    expect(st.failCount, 0);
+
+    st.handleEvent(EngineEvent('task_start', '', 4, 0, '', ''));
+    expect(st.tasks[4]!.pct, 0);
+    expect(st.tasks[4]!.framesDone, isNull);
+    st.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 4, 'pct': 0.7,
+      'msg': '输出复检', 'stageId': 'subtitle_verify', 'stagePct': 0.4,
+    }));
+    expect(st.tasks[4]!.status, 'running');
+    expect(st.tasks[4]!.pct, 0.7);
+
+    final reconnected = makeState();
+    // 模拟断流期间错过 task_start：首条版本进度补卡，后续事件沿用同一开始时间。
+    reconnected.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 9, 'pct': 0.45,
+      'msg': '获取台词', 'stageId': 'subtitle_transcribe', 'stagePct': 0.3,
+    }));
+    final startedAt = reconnected.tasks[9]!.startedAt;
+    reconnected.engineConnected = false;
+    reconnected.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 9, 'pct': 0.65,
+      'msg': '文本处理', 'stageId': 'subtitle_text', 'stagePct': 0.5,
+    }));
+    expect(reconnected.engineConnected, isTrue);
+    expect(reconnected.tasks, hasLength(1));
+    expect(reconnected.tasks[9]!.startedAt, startedAt);
+    expect(reconnected.tasks[9]!.pct, 0.65);
+    expect(reconnected.tasks[9]!.stageId, 'subtitle_text');
+    reconnected.handleEvent(EngineEvent('stage_progress', '', 0, 0.2, '', '',
+        stageId: 'highlight_score', overallPct: 0.8));
+    expect(reconnected.tasks, hasLength(1), reason: '全局高光事件不得伪造版本卡');
+    expect(reconnected.overallPct, 0.8);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  });
+
+  test('ETA:task_start 到 task_done 墙钟包含字幕耗时，off 沿用相同公式', () async {
+    Future<List<double?>> measure(bool subtitle) async {
+      final st = makeState();
+      st.targetTotal = 4;
+      st.versionWorkers = 2;
+      st.handleEvent(EngineEvent('task_start', '', 1, 0, '', ''));
+      st.tasks[1]!.startedAt =
+          DateTime.now().subtract(const Duration(seconds: 180));
+      if (subtitle) {
+        for (final stage in const ['subtitle_detect', 'subtitle_transcribe']) {
+          st.handleEvent(EngineEvent.fromJson({
+            'type': 'stage_progress', 'taskId': 1, 'pct': 0.5,
+            'msg': stage, 'stageId': stage, 'stagePct': 0.5,
+          }));
+        }
+      }
+      st.handleEvent(EngineEvent('task_done', '', 1, 0, '成功', '12:05:00'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      return [st.avgSeconds, st.etaSeconds];
+    }
+
+    final subtitle = await measure(true);
+    final off = await measure(false);
+    // 两者都是 180 秒单版本墙钟；剩余 3 个、并发 2，ETA=180×3/2=270 秒。
+    expect(subtitle[0], closeTo(180, 1));
+    expect(off[0], closeTo(180, 1));
+    expect(subtitle[1], closeTo(270, 2));
+    expect(off[1], closeTo(270, 2));
   });
 
   test('预计剩余:按引擎实际生效并发折算,并发未知时不折算', () {
@@ -478,17 +979,38 @@ void main() {
     expect(st.etaSeconds, closeTo(4800, 1));
   });
 
-  testWidgets('版本卡:相位段转伪进度条并显示阶段文本', (t) async {
-    t.view.physicalSize = const Size(1280, 860);
+  testWidgets('版本卡:真实 stage_progress 区分伪进度与带消息的真实进度', (t) async {
+    t.view.physicalSize = const Size(1280, 1600);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     final state = makeState();
-    state.taskList = [demoTask(id: 1, status: 'running')];
+    state.taskList = [TaskInfo.fromJson(const {
+      'id': 1, 'name': '字幕任务', 'status': 'running', 'target': 2,
+      'params_json': '{"subtitle":{"mode":"remaster"}}',
+    })];
     state.selectedTaskId = 1;
-    state.tasks[3] = TaskState(3)
-      ..pct = 0.4
-      ..msg = '后处理中…';
-    state.tasks[4] = TaskState(4)..pct = 0.4; // 正常进度对照
+    state.running = true;
+    state.runningTaskId = 1;
+    state.targetTotal = 2;
+    state.stage = '出片';
+    for (final id in [3, 4]) {
+      state.handleEvent(EngineEvent('task_start', '', id, 0, '', ''));
+    }
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 3, 'pct': 0.4,
+      'msg': '检测硬字幕', 'stageId': 'subtitle_detect', 'stagePct': 0.5,
+      'framesDone': 4, 'framesTotal': 10,
+    }));
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 4, 'pct': 0.4,
+      'msg': '修复画面', 'stageId': 'subtitle_repair', 'stagePct': 0.4,
+      'framesDone': 0, 'framesTotal': 0, 'cacheHit': false,
+    }));
+    state.handleEvent(EngineEvent.fromJson({
+      'type': 'stage_progress', 'taskId': 3, 'pct': -1,
+      'msg': '后处理中…', 'stageId': 'subtitle_transcribe', 'stagePct': 0,
+      'framesDone': 0, 'framesTotal': 0,
+    }));
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: RunPage(state: state)),
@@ -500,14 +1022,19 @@ void main() {
             (w) => w is LinearProgressIndicator && w.value == null),
         findsOneWidget);
     expect(find.text('后处理中…'), findsOneWidget);
-    // 伪进度段不显示百分比数字;处理段显示「处理中…」+真实百分比
+    expect(find.text('字幕阶段：后处理中…'), findsOneWidget);
+    expect(find.byKey(const Key('run-version-progress-detail-3')), findsOneWidget);
+    expect(find.text('帧 4/10'), findsOneWidget);
+    // 伪进度段不显示百分比；另一条带消息的真实进度仍显示 40%。
     expect(find.text('40%'), findsOneWidget);
-    expect(find.text('处理中…'), findsOneWidget);
-    // 无相位文本的卡仍是确定进度
+    expect(find.text('修复画面'), findsOneWidget);
+    expect(find.text('字幕阶段：修复画面 · 阶段 40%'), findsOneWidget);
     expect(
         find.byWidgetPredicate(
             (w) => w is LinearProgressIndicator && w.value == 0.4),
         findsOneWidget);
+    expect(find.byKey(const Key('run-version-progress-detail-4')), findsNothing,
+        reason: '全零计数和 cacheHit=false 不展示噪声');
   });
 
   test('高光总进度:无需版本卡即可跨阶段单调推进', () {

@@ -381,8 +381,15 @@ func TestUncertainSubmitAndSSE(t *testing.T) {
 		if _, e := c.Face(context.Background(), input(t, b.Bytes()), digest(b.Bytes())); e == nil {
 			t.Fatal("connection loss succeeded")
 		}
-		if f.submits != 1 || f.cancels != 0 || len(*r) == 0 || (*r)[0].RequestID == "" {
-			t.Fatal("lost receipt or retried uncertain write")
+		wantCancels := 1
+		if post {
+			wantCancels = 0
+		}
+		if f.submits != 1 || f.cancels != wantCancels || len(*r) == 0 || (*r)[0].RequestID == "" {
+			t.Fatalf("lost receipt, retried uncertain write or wrong cancellation: submits=%d cancels=%d want=%d", f.submits, f.cancels, wantCancels)
+		}
+		if !post && !f.cancelDeadline {
+			t.Fatal("admitted SSE failure did not use a bounded live cancellation context")
 		}
 	}
 }

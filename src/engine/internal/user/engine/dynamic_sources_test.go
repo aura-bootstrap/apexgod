@@ -18,6 +18,9 @@ import (
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
+
+	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"fengshen-slicer/engine/internal/shared/subtitleproc"
 )
 
 func newDynamicQueueForTest(t *testing.T, ctx context.Context, workDir string, cfg *config.Config, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, capacity int) *DynamicSourceQueue {
@@ -378,6 +381,64 @@ func TestFixedAndDynamicQueuesShareSingleVersionCore(t *testing.T) {
 			}
 			if attempts[1] != 2 || attempts[2] != 1 || len(store.doneSeqs) != 2 || len(store.skipSeqs) != 0 {
 				t.Fatalf("traditional core differs: attempts=%v done=%v skipped=%v", attempts, store.doneSeqs, store.skipSeqs)
+			}
+		})
+	}
+}
+
+type subtitleTranscriptResolverFunc func(string) (domain.Transcript, bool)
+
+func (f subtitleTranscriptResolverFunc) SubtitleTranscript(path string) (domain.Transcript, bool) {
+	return f(path)
+}
+
+func TestFixedAndDynamicQueuesForwardHighlightSourceCues(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dynamic=%t", dynamic), func(t *testing.T) {
+			cfg := sourceTestConfig()
+			cfg.Subtitle.Mode = "remaster"
+			transcript := domain.Transcript{Source: "analysis", Items: []domain.TranscriptItem{{StartSec: 10, EndSec: 11, Text: "已有转写"}}}
+			opts := SourceOptions{Subtitles: SubtitleOptions{
+				Transcripts: subtitleTranscriptResolverFunc(func(path string) (domain.Transcript, bool) {
+					if path != "episode.mp4" {
+						t.Fatalf("wrong transcript path: %q", path)
+					}
+					return transcript, true
+				}),
+			}}
+			opts.subtitleProcessor = &subtitleproc.Processor{}
+			opts.Subtitles.PrepareSubtitleSource = func(_ context.Context, source SourceVersion) (SourceVersion, error) {
+				if source.SubtitleTranscript == nil || len(source.SubtitleTranscript.Items) != 1 {
+					return source, errors.New("transcript reference was not attached")
+				}
+				source.SourceCues = []subtitlecue.Cue{{
+					ID: "highlight-1", SourcePath: source.Path, SourceStart: 0, SourceEnd: 1, Start: 0, End: 1,
+					SourceText: "已有转写", FinalText: "已有转写", Origin: subtitlecue.Origin("highlight_transcript"),
+				}}
+				return source, nil
+			}
+			ops := newFakeSourceOps()
+			store := newFakeSourceStore(1, nil, nil)
+			workDir := t.TempDir()
+			if dynamic {
+				queue := newDynamicQueueForTest(t, context.Background(), workDir, cfg, opts, store, ops, 1)
+				adapter := NewStreamOutputAdapterWithSubtitles(queue, workDir, opts.Subtitles)
+				if err := adapter.Submit(context.Background(), catalog.Selected{
+					Seq: 1, HighlightID: "h1", SourcePath: "episode.mp4", StartSec: 10, EndSec: 11, RawRelativePath: "raw.mp4",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := queue.CloseAndWait(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				source := opts.Subtitles.AttachSource(SourceVersion{Seq: 1, Path: "raw.mp4", SourcePath: "episode.mp4", SourceStart: 10, SourceEnd: 11})
+				if err := runQueueForTest(t, cfg, []SourceVersion{source}, opts, store, ops); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(ops.subtitleCues) != 1 || len(ops.subtitleCues[0]) != 1 || ops.subtitleCues[0][0].ID != "highlight-1" {
+				t.Fatalf("compose did not receive attached source cues: %+v", ops.subtitleCues)
 			}
 		})
 	}

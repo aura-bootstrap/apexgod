@@ -1,0 +1,206 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestSubtitleDefaultsStrictSchemaAndExplicitOverlay(t *testing.T) {
+	if got := Default().Subtitle; !reflect.DeepEqual(got, DefaultSubtitle()) || got.Mode != "off" {
+		t.Fatalf("完整字幕默认漂移: %+v", got)
+	}
+	local := DefaultLocal()
+	if !local.CoreEmpty() || local.Subtitle.Mode != "off" || local.Subtitle.Detection != (SubtitleDetectionCfg{}) || local.Subtitle.Output != (SubtitleOutputCfg{}) {
+		t.Fatalf("本地出厂应只保留五叶选择且 Core 为空: %+v", local.Subtitle)
+	}
+	raw, err := MarshalLocal(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	var subtitle map[string]json.RawMessage
+	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
+		t.Fatal(err)
+	}
+	if len(subtitle) != 3 || subtitle["mode"] == nil || subtitle["text"] == nil || subtitle["style"] == nil {
+		t.Fatalf("本地字幕投影键集错误: %s", object["subtitle"])
+	}
+	for _, forbidden := range []string{"detection", "output"} {
+		if _, exists := subtitle[forbidden]; exists {
+			t.Fatalf("高级字段 %s 不得进入本地快照", forbidden)
+		}
+	}
+
+	// 默认本地显式 off/false/none/font ID 必须胜过参数库中的非零值。
+	core := DefaultCoreProfile()
+	core.Subtitle.Mode = "remaster"
+	core.Subtitle.Text.Conversion = "s2t"
+	core.Subtitle.Text.Rewrite = true
+	core.Subtitle.Style.OverrideFont = true
+	core.Subtitle.Style.FontFile = "Server.otf"
+	core.Subtitle.Detection.BandStart = 0.73
+	core.Subtitle.Output.CRF = 23
+	merged := MergeCore(local, core)
+	if merged.Subtitle.Mode != "off" || merged.Subtitle.Text.Conversion != "none" || merged.Subtitle.Text.Rewrite || merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != DefaultSubtitle().Style.FontFile {
+		t.Fatalf("显式本地值被服务端覆盖: %+v", merged.Subtitle)
+	}
+	if merged.Subtitle.Detection.BandStart != 0.73 || merged.Subtitle.Output.CRF != 23 {
+		t.Fatalf("高级参数应每次从 Core 叠加: %+v", merged.Subtitle)
+	}
+	merged.ZeroizeCore()
+	if !merged.CoreEmpty() || merged.Subtitle.Detection != (SubtitleDetectionCfg{}) || merged.Subtitle.Output != (SubtitleOutputCfg{}) {
+		t.Fatal("ZeroizeCore 必须清除字幕高级参数")
+	}
+
+	// 稀疏键存在性:只出现 rewrite=false 时，其余四叶继续采用 Core。
+	object["subtitle"] = json.RawMessage(`{"text":{"rewrite":false}}`)
+	raw, _ = json.Marshal(object)
+	sparse, err := DecodeLocal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged = MergeCore(sparse, core)
+	if merged.Subtitle.Mode != "remaster" || merged.Subtitle.Text.Conversion != "s2t" || merged.Subtitle.Text.Rewrite || !merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != "Server.otf" {
+		t.Fatalf("稀疏 Overlay 合并错误: %+v", merged.Subtitle)
+	}
+	snapshot, err := MarshalLocal(sparse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(snapshot, []byte(`"subtitle":{"text":{"rewrite":false}}`)) {
+		t.Fatalf("快照应保留稀疏显式 false: %s", snapshot)
+	}
+}
+
+func TestSubtitleLegacyDefaultsAndStrictValidation(t *testing.T) {
+	full, err := json.Marshal(DefaultCoreProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	object = make(map[string]json.RawMessage)
+	_ = json.Unmarshal(full, &object)
+	delete(object, "subtitle")
+	legacy, _ := json.Marshal(object)
+	var restored CoreProfile
+	if err := DecodeStrict(legacy, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored.Subtitle, DefaultSubtitle()) {
+		t.Fatalf("旧完整 Core 应只在内存补 off 默认: %+v", restored.Subtitle)
+	}
+	if err := RequireFullSchema(legacy); err != nil {
+		t.Fatalf("旧完整 Schema 应允许缺省字幕域: %v", err)
+	}
+
+	local, _ := MarshalLocal(DefaultLocal())
+	object = make(map[string]json.RawMessage)
+	_ = json.Unmarshal(local, &object)
+	delete(object, "subtitle")
+	oldLocal, err := DecodeLocal(mustJSON(object))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldLocal.Subtitle.Mode != "off" || oldLocal.Subtitle.Text.Conversion != "none" {
+		t.Fatalf("旧本地配置应恢复 off/none: %+v", oldLocal.Subtitle)
+	}
+
+	object = make(map[string]json.RawMessage)
+	_ = json.Unmarshal(full, &object)
+	object["subtitle"] = json.RawMessage(`{"mode":"off"}`)
+	if err := RequireFullSchema(mustJSON(object)); err == nil {
+		t.Fatal("完整 Core 的部分 subtitle 域必须拒绝")
+	}
+	object["subtitle"] = json.RawMessage(`{"mode":"off","detection":{"band_start":0.58,"scene_threshold":0.35,"close_gap":24,"edge_pad":2,"motion":true,"alpha":true,"grain":true,"unknown":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":17}}`)
+	if err := RequireFullSchema(mustJSON(object)); err == nil {
+		t.Fatal("subtitle 未知嵌套字段必须拒绝")
+	}
+
+	object = make(map[string]json.RawMessage)
+	_ = json.Unmarshal(local, &object)
+	object["subtitle"] = json.RawMessage(`{"output":{"crf":0}}`)
+	if _, err := DecodeLocal(mustJSON(object)); err == nil {
+		t.Fatal("本地 Overlay 不得接收高级 output 字段")
+	}
+}
+
+func TestSubtitleValueValidation(t *testing.T) {
+	for _, lines := range []int{1, 2} {
+		cfg := DefaultSubtitle()
+		cfg.Style.MaxLines = lines
+		if errs := validateSubtitleConfig(cfg, true); len(errs) != 0 {
+			t.Fatalf("max_lines=%d 应合法: %v", lines, errs)
+		}
+	}
+	if errs := validateSubtitleConfig(DefaultSubtitle(), true); len(errs) != 0 {
+		t.Fatalf("权威默认域应合法: %v", errs)
+	}
+	if errs := validateSubtitleConfig(subtitleLocalOnly(DefaultSubtitle()), false); len(errs) != 0 {
+		t.Fatalf("稀疏本地默认不应按零值高级组误判: %v", errs)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*SubtitleCfg)
+		field  string
+	}{
+		{"mode", func(s *SubtitleCfg) { s.Mode = "bad" }, "subtitle.mode"},
+		{"conversion", func(s *SubtitleCfg) { s.Text.Conversion = "bad" }, "subtitle.text.conversion"},
+		{"band", func(s *SubtitleCfg) { s.Detection.BandStart = 1 }, "subtitle.detection.band_start"},
+		{"font path", func(s *SubtitleCfg) { s.Style.FontFile = `C:\\Fonts\\a.otf` }, "subtitle.style.font_file"},
+		{"font auto", func(s *SubtitleCfg) { s.Style.FontSize = 0 }, ""},
+		{"lines", func(s *SubtitleCfg) { s.Style.MaxLines = 3 }, "subtitle.style.max_lines"},
+		{"crf", func(s *SubtitleCfg) { s.Output.CRF = 52 }, "subtitle.output.crf"},
+		{"remaster output", func(s *SubtitleCfg) { s.Mode = "remaster"; s.Output.WriteSRT = false }, "subtitle.output"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultSubtitle()
+			tc.mutate(&cfg)
+			errs := validateSubtitleConfig(cfg, true)
+			found := false
+			for _, fieldErr := range errs {
+				if fieldErr.Field == tc.field {
+					found = true
+				}
+			}
+			if tc.field == "" && len(errs) != 0 {
+				t.Fatalf("合法 font_size=0 被拒绝: %v", errs)
+			}
+			if tc.field != "" && !found {
+				t.Fatalf("缺少字段 %s 的错误: %v", tc.field, errs)
+			}
+		})
+	}
+}
+
+func TestSubtitleDefaultMatchesBillingTable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "billing_server", "internal", "core", "params_defaults.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var domains map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &domains); err != nil {
+		t.Fatal(err)
+	}
+	var billing SubtitleCfg
+	if err := DecodeStrict(domains["subtitle"], &billing); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(DefaultSubtitle(), billing) {
+		t.Fatalf("user 默认与 billing 默认漂移\nuser=%+v\nbilling=%+v", DefaultSubtitle(), billing)
+	}
+}
+
+func mustJSON(value any) []byte {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}

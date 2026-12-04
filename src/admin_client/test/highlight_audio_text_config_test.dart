@@ -603,6 +603,22 @@ void main() {
         'highlight.media.subtitle_enabled');
     expect(highlightAnalysisPath('scene_threshold'),
         'highlight.media.scene_threshold');
+    expect(
+      find.textContaining('优先读取同名字幕文件', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('同名的 SRT/VTT sidecar', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('不控制成片是否生成或烧录新字幕', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('控制高光成片是否生成字幕', findRichText: true),
+      findsNothing,
+    );
     expect(_subtitleSwitch(tester).value, isTrue);
     expect(_fieldText(tester, 'scene_threshold'), '0.3');
     final sceneDef = highlightFieldDefs['scene_threshold']!;

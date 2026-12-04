@@ -733,7 +733,7 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 	if streamer == nil {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: fmt.Errorf("%w: 第 %d 集流式转写器未配置", ErrStreamingRouteInvalid, episodeNumber)}
 	}
-	identity := streamSourceIdentity(streamer)
+	identity := streamSourceIdentity(streamer, currentEpisode, state.prepared)
 	if identity == "" {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: fmt.Errorf("%w: 第 %d 集流式转写器缺少模型身份", ErrStreamingRouteInvalid, episodeNumber)}
 	}
@@ -1079,10 +1079,16 @@ func (r *streamEpisodeRunner) partialCheckpoint(episodeNumber int, identitySHA25
 	}, warning: fmt.Sprintf("第 %d 集：流式检查点保存失败", episodeNumber)}
 }
 
-// streamSourceIdentity resolves the model identity used as transcript source.
+// streamSourceIdentity resolves the actual per-episode transcript source. A
+// sidecar wrapper may select a non-ASR source after inspecting the episode.
 // It fails closed: an empty identity makes the episode task-fatal instead of
 // writing an anonymous checkpoint.
-func streamSourceIdentity(streamer transcript.StreamingTranscriber) string {
+func streamSourceIdentity(streamer transcript.StreamingTranscriber, episode domain.Episode, prepared audio.PreparedAudio) string {
+	if identified, ok := streamer.(interface {
+		IdentityForEpisode(domain.Episode, audio.PreparedAudio) string
+	}); ok {
+		return strings.TrimSpace(identified.IdentityForEpisode(episode, prepared))
+	}
 	if identified, ok := streamer.(interface{ Identity() string }); ok {
 		return strings.TrimSpace(identified.Identity())
 	}

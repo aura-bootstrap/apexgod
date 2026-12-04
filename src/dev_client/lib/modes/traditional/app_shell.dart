@@ -37,6 +37,7 @@ const navConfig = [
   NavItem('overlay', '蒙版', Icons.palette_outlined),
   NavItem('encoding', '编码', Icons.memory),
   NavItem('spec', '规格', Icons.straighten),
+  NavItem('subtitle', '字幕', Icons.subtitles_outlined),
   NavItem('concurrency', '并发', Icons.account_tree_outlined),
   NavItem('versions', '版本管理', Icons.history),
 ];

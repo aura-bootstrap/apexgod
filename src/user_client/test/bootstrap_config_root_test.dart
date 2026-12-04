@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// 真实进程集成验证:EngineBootstrap.start 把 UI 解析的配置根经 FENGSHEN_DATA_DIR
 /// 钉给引擎,引擎据此落 logs/配置。需外部注入沙盒根与隔离引擎,缺省跳过(不污染真机)。
-/// 运行: FENGSHEN_DATA_DIR=<sandbox> FS_TEST_ENGINE=<engine.exe> flutter test 本文件。
+/// 运行: `FENGSHEN_DATA_DIR=<sandbox> FS_TEST_ENGINE=<engine.exe> flutter test 本文件`。
 void main() {
   test('bootstrap 把 FENGSHEN_DATA_DIR 钉给引擎(真实进程)', () async {
     final sandbox = Platform.environment['FENGSHEN_DATA_DIR'];

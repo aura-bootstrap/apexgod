@@ -14,7 +14,18 @@ import 'highlight_center_snapshot_test.dart' show policyJson;
 
 class _FakeClient extends EngineClient {
   int policyCalls = 0;
+  int fontCalls = 0;
   bool policyFailure = false;
+  bool fontFailure = false;
+  List<String> fontFiles = const [defaultSubtitleFontFile, 'TaskFont.otf'];
+
+  @override
+  Future<List<String>> fonts() async {
+    fontCalls++;
+    if (fontFailure) throw const ApiException(503, '字体清单不可用');
+    return fontFiles;
+  }
+
   @override
   Future<HighlightExportPolicyResponse> highlightExportPolicy() async {
     policyCalls++;
@@ -78,7 +89,7 @@ void main() {
   AppState makeState([_FakeClient? client]) {
     final s = AppState(client ?? _FakeClient());
     s.config = {'versions_per_process': 30};
-    // 默认 ffmpeg 就绪:第四步完成按钮可点(未就绪门禁用例单独构造)
+    // 默认 ffmpeg 就绪:第五步完成按钮可点(未就绪门禁用例单独构造)
     s.ffmpegReady = true;
     s.ffmpegPhase = 'ready';
     s.ffmpegSource = '内置';
@@ -115,7 +126,7 @@ void main() {
     final box = <TaskWizardResult?>[];
     await openWizard(t, makeState(), box)();
 
-    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 5 步'), findsOneWidget);
     // 空目录:下一步禁用
     FilledButton next = t.widget(find.ancestor(
         of: find.text('下一步'), matching: find.byType(FilledButton)));
@@ -125,7 +136,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 2 步 / 共 4 步 · 选择剧集'), findsOneWidget);
+    expect(find.textContaining('第 2 步 / 共 5 步 · 选择剧集'), findsOneWidget);
     expect(find.text('自动识别'), findsOneWidget);
     expect(find.text('手动选取'), findsOneWidget);
     // 未选剧集:下一步禁用
@@ -134,7 +145,7 @@ void main() {
     expect(next.onPressed, isNull);
   });
 
-  testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第四步仅创建', (t) async {
+  testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第五步仅创建', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -157,14 +168,17 @@ void main() {
     // 第三步:默认值预填(basename / <dir>\切片;命名不再手填,引擎按项目名派生)
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 3 步 / 共 4 步 · 填写信息'), findsOneWidget);
+    expect(find.textContaining('第 3 步 / 共 5 步 · 填写信息'), findsOneWidget);
     expect(find.widgetWithText(TextField, '素材'), findsOneWidget);
     expect(find.widgetWithText(TextField, r'W:\素材\切片'), findsOneWidget);
 
-    // 第四步:摘要(切片命名预览 = 项目名-批次号-001.mp4) + 仅创建
+    // 字幕步保留显式默认 off/none/false，再进入第五步摘要。
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
+    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕设置'), findsOneWidget);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 5 步 / 共 5 步 · 确认运行'), findsOneWidget);
     expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
     expect(find.text('素材-批次号-001.mp4'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
@@ -177,6 +191,11 @@ void main() {
     expect(r.episodeRegex, r'^第(\d+)集\.mp4$');
     expect(r.episodeFiles, isEmpty);
     expect(r.outDir, r'W:\素材\切片');
+    expect(r.subtitleMode, 'off');
+    expect(r.subtitleConversion, 'none');
+    expect(r.subtitleRewrite, isFalse);
+    expect(r.subtitleOverrideFont, isFalse);
+    expect(r.subtitleFontFile, defaultSubtitleFontFile);
   });
 
   testWidgets('向导:手动选取嵌套对话框 → 立即运行返回 runNow=true', (t) async {
@@ -213,6 +232,8 @@ void main() {
     await t.enterText(nameField, '捕蟹王二季');
     await t.pumpAndSettle();
 
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     // 摘要:切片命名预览跟随项目名(含引擎同款净化,仅预览用)
@@ -278,8 +299,10 @@ void main() {
         of: find.text('下一步'), matching: find.byType(FilledButton)));
     expect(next.onPressed, isNull);
 
-    // 改为 5 → 第四步摘要显示所填值,结果带 target=5
+    // 改为 5 → 第五步摘要显示所填值,结果带 target=5
     await t.enterText(find.byType(TextField).at(2), '5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
@@ -325,7 +348,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('高光切片'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 5 步'), findsOneWidget);
     expect(find.text('自定义母版'), findsNothing);
     expect(find.widgetWithText(TextField, '母版文件'), findsNothing);
 
@@ -345,6 +368,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('期望成片总数至少为 1'), findsOneWidget);
     await t.enterText(find.byType(TextField).at(2), '2');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
@@ -412,6 +437,8 @@ void main() {
     expect(retry.onPressed, isNotNull);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     final create = t.widget<OutlinedButton>(find.ancestor(
         of: find.text('暂不运行,仅创建'), matching: find.byType(OutlinedButton)));
     expect(create.onPressed, isNotNull);
@@ -432,6 +459,8 @@ void main() {
     expect(t.widget<TextField>(find.byType(TextField).at(2)).controller!.text, '1',
         reason: '高光默认最多成片数 1,不沿用普通预填 30');
     await t.enterText(find.byType(TextField).at(2), '5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
@@ -459,6 +488,8 @@ void main() {
     await t.tap(find.text('自动识别'));
     await t.pumpAndSettle();
     await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
@@ -494,12 +525,16 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box, isEmpty);
-    expect(find.textContaining('第 3 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 3 步 / 共 5 步'), findsOneWidget);
     expect(find.text('策略已更新，请核对新范围和原输入后再次按创建按钮'), findsOneWidget);
     expect(t.widget<TextField>(find.byType(TextField).at(2)).controller!.text, '3');
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('暂不运行,仅创建'));
@@ -519,6 +554,8 @@ void main() {
       throw const ApiException(422, 'sk-secret-原始细节', 'center_binding_missing');
     })();
     await toHighlightInfo(t, dir.path);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('暂不运行,仅创建'));
@@ -543,6 +580,8 @@ void main() {
     await toHighlightInfo(t, dir.path);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box, isEmpty);
@@ -560,13 +599,13 @@ void main() {
     await openWizard(t, makeState(), box)();
 
     // 缺省「引擎拼接」:四步,第一步是素材目录
-    expect(find.textContaining('第 1 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 5 步'), findsOneWidget);
     expect(find.widgetWithText(TextField, '素材目录'), findsOneWidget);
 
     // 切自定义母版:变三步,素材目录换成母版文件
     await t.tap(find.text('自定义母版'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 1 步 / 共 3 步 · 选取母版'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 4 步 · 选取母版'), findsOneWidget);
     expect(find.widgetWithText(TextField, '素材目录'), findsNothing);
     expect(find.widgetWithText(TextField, '母版文件'), findsOneWidget);
     FilledButton next = t.widget(find.ancestor(
@@ -579,16 +618,19 @@ void main() {
     // 第二步直接是填写信息(无选集步),按母版预填项目名与切片目录
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 2 步 / 共 3 步 · 填写信息'), findsOneWidget);
+    expect(find.textContaining('第 2 步 / 共 4 步 · 填写信息'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(3)); // 项目名/切片目录/总切片数
     expect(t.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
         '我的母带');
     expect(find.widgetWithText(TextField, r'W:\母版\切片'), findsOneWidget);
 
-    // 第三步确认:母版行替换素材目录行,剧集行说明跳过拼接与重叠
+    // 第三步字幕、第四步确认:母版行替换素材目录行,剧集行说明跳过拼接与重叠
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 3 步 / 共 3 步 · 确认运行'), findsOneWidget);
+    expect(find.textContaining('第 3 步 / 共 4 步 · 字幕设置'), findsOneWidget);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(find.text('母版'), findsOneWidget);
     expect(find.text(r'W:\母版\我的母带.mp4'), findsOneWidget);
     expect(find.text('素材目录'), findsNothing);
@@ -619,7 +661,7 @@ void main() {
     expect(box.single, isNull);
   });
 
-  testWidgets('向导:第四步 ffmpeg 未就绪阻塞创建,就绪后解禁', (t) async {
+  testWidgets('向导:第五步 ffmpeg 未就绪阻塞创建,就绪后解禁', (t) async {
     t.view.physicalSize = const Size(1280, 960);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -644,8 +686,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
 
-    expect(find.textContaining('第 4 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 5 步 / 共 5 步'), findsOneWidget);
     expect(find.textContaining('ffmpeg 安装中 42%'), findsOneWidget);
     expect(find.textContaining('就绪前不能创建任务'), findsOneWidget);
     OutlinedButton create = t.widget(find.ancestor(
@@ -673,7 +717,7 @@ void main() {
     expect(box.single!.runNow, isFalse);
   });
 
-  Future<void> advanceToConfirm(WidgetTester t) async {
+  Future<void> advanceToSubtitle(WidgetTester t) async {
     await t.enterText(find.byType(TextField).first, r'W:\素材');
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
@@ -687,6 +731,132 @@ void main() {
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
   }
+
+  Future<void> advanceToConfirm(WidgetTester t) async {
+    await advanceToSubtitle(t);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> selectSubtitleDropdown(
+      WidgetTester t, String key, String option) async {
+    await t.ensureVisible(find.byKey(Key(key)));
+    await t.tap(find.byKey(Key(key)));
+    await t.pumpAndSettle();
+    await t.tap(find.text(option).last);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('向导:重做字幕冻结五叶且 remove/off 联动不清空显式值', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final box = <TaskWizardResult?>[];
+    final client = _FakeClient();
+    await openWizard(t, makeState(client), box)();
+    await advanceToSubtitle(t);
+    expect(client.fontCalls, 1);
+    expect(t.widget<SwitchListTile>(find.byKey(const Key('subtitle-rewrite'))).onChanged,
+        isNull);
+
+    await t.tap(find.byKey(const Key('subtitle-mode-remove')));
+    await t.pumpAndSettle();
+    expect(t.widget<SwitchListTile>(find.byKey(const Key('subtitle-rewrite'))).onChanged,
+        isNull);
+    await t.tap(find.byKey(const Key('subtitle-mode-remaster')));
+    await t.pumpAndSettle();
+    await selectSubtitleDropdown(t, 'subtitle-conversion', '繁体转简体');
+    await t.tap(find.byKey(const Key('subtitle-rewrite')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('subtitle-override-font')));
+    await t.pumpAndSettle();
+    await selectSubtitleDropdown(t, 'subtitle-font-file', 'TaskFont.otf');
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.text('去除并重做字幕'), findsOneWidget);
+    expect(find.text('繁体转简体'), findsOneWidget);
+    expect(find.text('TaskFont.otf'), findsOneWidget);
+
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    final result = box.single!;
+    expect(result.subtitleMode, 'remaster');
+    expect(result.subtitleConversion, 't2s');
+    expect(result.subtitleRewrite, isTrue);
+    expect(result.subtitleOverrideFont, isTrue);
+    expect(result.subtitleFontFile, 'TaskFont.otf');
+  });
+
+  testWidgets('向导:字体加载失败可重试，缺失字体阻止创建而非静默回退', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final box = <TaskWizardResult?>[];
+    final client = _FakeClient()
+      ..fontFailure = true
+      ..fontFiles = const ['TaskFont.otf'];
+    await openWizard(t, makeState(client), box)();
+    await advanceToSubtitle(t);
+    await t.tap(find.byKey(const Key('subtitle-mode-remaster')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('subtitle-override-font')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('预植字体清单加载失败'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+
+    client.fontFailure = false;
+    await t.tap(find.byKey(const Key('subtitle-fonts-retry')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('当前字体 $defaultSubtitleFontFile 已缺失'), findsOneWidget);
+    expect(find.textContaining('不能静默回退'), findsOneWidget);
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+    await selectSubtitleDropdown(t, 'subtitle-font-file', 'TaskFont.otf');
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNotNull);
+    expect(client.fontCalls, 2);
+  });
+
+  testWidgets('向导:字幕中心失败脱敏且保留五叶选择，重试仍提交原值', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final box = <TaskWizardResult?>[];
+    var fail = true;
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      if (fail) {
+        throw const ApiException(503, 'sk-secret /private/center', 'subtitle_rewrite_failed');
+      }
+    })();
+    await advanceToSubtitle(t);
+    await t.tap(find.byKey(const Key('subtitle-mode-remaster')));
+    await t.pumpAndSettle();
+    await selectSubtitleDropdown(t, 'subtitle-conversion', '繁体转简体');
+    await t.tap(find.byKey(const Key('subtitle-rewrite')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('字幕微改失败'), findsOneWidget);
+    expect(find.textContaining('输入已保留'), findsOneWidget);
+    expect(find.textContaining('sk-secret'), findsNothing);
+    expect(find.textContaining('/private/center'), findsNothing);
+    fail = false;
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box.single!.subtitleMode, 'remaster');
+    expect(box.single!.subtitleConversion, 't2s');
+    expect(box.single!.subtitleRewrite, isTrue);
+    expect(box.single!.subtitleOverrideFont, isFalse);
+  });
 
   testWidgets('向导:onSubmit 失败保留输入与框体内联错误,重试成功才关框', (t) async {
     t.view.physicalSize = const Size(1280, 960);
@@ -703,10 +873,10 @@ void main() {
 
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
-    // 失败:框不关、不返回结果,内联错误可见,输入保留在第四步
+    // 失败:框不关、不返回结果,内联错误可见,输入保留在第五步
     expect(find.text('创建任务'), findsOneWidget);
     expect(find.text('引擎拒绝创建'), findsOneWidget);
-    expect(find.textContaining('第 4 步 / 共 4 步'), findsOneWidget);
+    expect(find.textContaining('第 5 步 / 共 5 步'), findsOneWidget);
     expect(find.textContaining('自动识别 · 捕蟹王 共 52 集'), findsOneWidget);
     expect(box, isEmpty);
     // 失败后按钮复位可重试
@@ -773,6 +943,8 @@ void main() {
     await t.tap(find.text('自定义母版'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, r'W:\母版\我的母带.mp4');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();

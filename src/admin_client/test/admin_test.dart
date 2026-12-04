@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -96,6 +97,55 @@ String _sixDomainJson({
   encoderThreads: encoderThreads,
   includeTaskMetadata: includeTaskMetadata,
 ));
+
+Map<String, dynamic> _mutableSubtitleDefaults() =>
+    (jsonDecode(jsonEncode(subtitleDefaults)) as Map).cast<String, dynamic>();
+
+Map<String, dynamic> _configWithSubtitle({
+  String mode = 'off',
+  Map<String, dynamic>? subtitle,
+}) {
+  final config = _sixDomainConfig();
+  config['subtitle'] = subtitle ?? _mutableSubtitleDefaults();
+  if (subtitle == null && mode != 'off') {
+    (config['subtitle'] as Map<String, dynamic>)['mode'] = mode;
+  }
+  return config;
+}
+
+Directory _repositoryRoot() {
+  final starts = <Directory>[Directory.current.absolute];
+  if (Platform.script.scheme == 'file') {
+    starts.add(File.fromUri(Platform.script).parent.absolute);
+  }
+  for (final start in starts) {
+    var current = start;
+    for (var depth = 0; depth < 12; depth++) {
+      if (File(
+        '${current.path}/src/billing_server/internal/core/params_defaults.json',
+      ).existsSync()) {
+        return current;
+      }
+      if (current.parent.path == current.path) break;
+      current = current.parent;
+    }
+  }
+  throw StateError('无法从 ${Directory.current.path} 定位仓库根目录');
+}
+
+Map<String, Object?> _leafValues(Map<dynamic, dynamic> map, [String prefix = '']) {
+  final result = <String, Object?>{};
+  for (final entry in map.entries) {
+    final path = prefix.isEmpty ? '${entry.key}' : '$prefix.${entry.key}';
+    final value = entry.value;
+    if (value is Map) {
+      result.addAll(_leafValues(value, path));
+    } else {
+      result[path] = value;
+    }
+  }
+  return result;
+}
 
 /// 简化版服务端补全:仅填充测试所需缺项(master.cropping.mode 默认 shuffle)。
 void _fillMissingDefaults(Map<String, dynamic> m) {
@@ -328,12 +378,17 @@ class _FakeApi extends AdminApi {
     final e = rollbackError;
     if (e != null) throw e;
     lastRollback = version;
+    final historical = histDetails[version];
+    if (historical != null && rollbackResult > 0) {
+      paramsValue = (rollbackResult, jsonEncode(historical.payload));
+    }
     return rollbackResult;
   }
 
   // ---- 配置版本锁定线 ----
   List<ParamLockEntry> locks = [];
   ({int version, String max})? lastLockCreate;
+  Map<String, dynamic>? lastLockPayload;
   Object? lockCreateError;
   int? lastLockDelete;
   Object? lockDeleteError;
@@ -349,6 +404,7 @@ class _FakeApi extends AdminApi {
     final e = lockCreateError;
     if (e != null) throw e;
     lastLockCreate = (version: version, max: maxClientVersion);
+    lastLockPayload = histDetails[version]?.payload;
     final entry = ParamLockEntry(
       locks.length + 1,
       maxClientVersion,
@@ -494,14 +550,14 @@ void main() {
     expect(api.cardRequests, hasLength(2));
   });
 
-  test('配置 Schema 审计:154 字段/严格三级同构/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:176 字段/规范层级同构/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(154));
+    expect(fields, hasLength(176));
     expect(configPages.map((page) => page.navId),
-        ['master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
+        ['master', 'dedup', 'overlay', 'subtitle', 'encoding', 'spec', 'concurrency']);
     final master = configPages.singleWhere((page) => page.navId == 'master');
     expect(master.groups.map((group) => group.title), [
       '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
@@ -516,7 +572,11 @@ void main() {
         expect(group.fields, isNotEmpty, reason: '${page.navId}/${group.title} 空栏目');
         for (final field in group.fields) {
           final parts = field.key.split('.');
-          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          if (field.key == 'subtitle.mode') {
+            expect(parts, hasLength(2), reason: 'subtitle.mode 是规范顶层叶字段');
+          } else {
+            expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          }
           expect(parts.first, page.navId, reason: '${field.key} 页面归属');
         }
         expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
@@ -551,6 +611,165 @@ void main() {
       'dedup.soft_glow.implementation',
       'dedup.soft_glow.sigma',
     ]);
+  });
+
+  test('字幕静态契约:admin 声明与 billing/user/dev 默认路径和值一致', () {
+    final root = _repositoryRoot();
+    final adminLeaves = _leafValues({'subtitle': subtitleDefaults});
+    final subtitleFields = configPages
+        .singleWhere((page) => page.navId == 'subtitle')
+        .groups
+        .expand((group) => group.fields)
+        .map((field) => field.key)
+        .toSet();
+    expect(subtitleFields, adminLeaves.keys.toSet());
+
+    final billing = jsonDecode(File(
+      '${root.path}/src/billing_server/internal/core/params_defaults.json',
+    ).readAsStringSync()) as Map<String, dynamic>;
+    expect(_leafValues({'subtitle': billing['subtitle']}), adminLeaves);
+
+    // path: (Go 结构体, Go 字段, JSON 标签)。同时校验 user/dev 的 wire 路径。
+    const goFields = {
+      'subtitle.mode': ('SubtitleCfg', 'Mode', 'mode'),
+      'subtitle.detection.band_start': ('SubtitleDetectionCfg', 'BandStart', 'band_start'),
+      'subtitle.detection.scene_threshold': ('SubtitleDetectionCfg', 'SceneThreshold', 'scene_threshold'),
+      'subtitle.detection.close_gap': ('SubtitleDetectionCfg', 'CloseGap', 'close_gap'),
+      'subtitle.detection.edge_pad': ('SubtitleDetectionCfg', 'EdgePad', 'edge_pad'),
+      'subtitle.detection.motion': ('SubtitleDetectionCfg', 'Motion', 'motion'),
+      'subtitle.detection.alpha': ('SubtitleDetectionCfg', 'Alpha', 'alpha'),
+      'subtitle.detection.grain': ('SubtitleDetectionCfg', 'Grain', 'grain'),
+      'subtitle.text.conversion': ('SubtitleTextCfg', 'Conversion', 'conversion'),
+      'subtitle.text.rewrite': ('SubtitleTextCfg', 'Rewrite', 'rewrite'),
+      'subtitle.style.override_font': ('SubtitleStyleCfg', 'OverrideFont', 'override_font'),
+      'subtitle.style.font_file': ('SubtitleStyleCfg', 'FontFile', 'font_file'),
+      'subtitle.style.font_size': ('SubtitleStyleCfg', 'FontSize', 'font_size'),
+      'subtitle.style.max_lines': ('SubtitleStyleCfg', 'MaxLines', 'max_lines'),
+      'subtitle.style.bottom_margin': ('SubtitleStyleCfg', 'BottomMargin', 'bottom_margin'),
+      'subtitle.style.outline': ('SubtitleStyleCfg', 'Outline', 'outline'),
+      'subtitle.style.shadow': ('SubtitleStyleCfg', 'Shadow', 'shadow'),
+      'subtitle.output.write_srt': ('SubtitleOutputCfg', 'WriteSRT', 'write_srt'),
+      'subtitle.output.write_ass': ('SubtitleOutputCfg', 'WriteASS', 'write_ass'),
+      'subtitle.output.burn_in': ('SubtitleOutputCfg', 'BurnIn', 'burn_in'),
+      'subtitle.output.verify': ('SubtitleOutputCfg', 'Verify', 'verify'),
+      'subtitle.output.crf': ('SubtitleOutputCfg', 'CRF', 'crf'),
+    };
+    expect(goFields.keys.toSet(), adminLeaves.keys.toSet());
+
+    for (final client in ['user', 'dev']) {
+      final source = File(
+        '${root.path}/src/engine/internal/$client/config/subtitle.go',
+      ).readAsStringSync();
+      for (final entry in goFields.entries) {
+        final (structName, fieldName, tag) = entry.value;
+        final struct = RegExp(
+          'type $structName struct \\{([\\s\\S]*?)\\}',
+        ).firstMatch(source);
+        expect(struct, isNotNull, reason: '$client 缺少 $structName');
+        expect(
+          RegExp('$fieldName\\s+[^\\n]+`json:"$tag"`')
+              .hasMatch(struct!.group(1)!),
+          isTrue,
+          reason: '$client ${entry.key} 的 Go/JSON 路径漂移',
+        );
+      }
+
+      final start = source.indexOf('func DefaultSubtitle() SubtitleCfg {');
+      final end = source.indexOf('// SubtitleOverlay', start);
+      expect(start, greaterThanOrEqualTo(0));
+      expect(end, greaterThan(start));
+      final defaults = source.substring(start, end);
+      for (final entry in goFields.entries) {
+        final fieldName = entry.value.$2;
+        final match = RegExp(
+          '\\b$fieldName:\\s*("(?:[^"\\\\]|\\\\.)*"|true|false|-?\\d+(?:\\.\\d+)?)',
+        ).firstMatch(defaults);
+        final expected = adminLeaves[entry.key];
+        Object? actual;
+        if (match == null) {
+          // Go 零值字段无需在 composite literal 中重复写出。
+          expect(expected == false || expected == 0, isTrue,
+              reason: '$client ${entry.key} 缺少非零默认值');
+          actual = expected;
+        } else {
+          final token = match.group(1)!;
+          if (token == 'true' || token == 'false') {
+            actual = token == 'true';
+          } else if (token.startsWith('"')) {
+            actual = jsonDecode(token);
+          } else {
+            actual = num.parse(token);
+          }
+        }
+        expect(actual, expected, reason: '$client ${entry.key} 默认值漂移');
+      }
+    }
+  });
+
+  testWidgets('旧配置缺 subtitle 时表单显示默认值且不迁移原始数据', (t) async {
+    final mode = configPages
+        .singleWhere((page) => page.navId == 'subtitle')
+        .groups.singleWhere((group) => group.title == '处理模式')
+        .fields.single;
+    final detection = configPages
+        .singleWhere((page) => page.navId == 'subtitle')
+        .groups.singleWhere((group) => group.title == '检测与修复')
+        .fields.first;
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: Column(children: [
+        buildFieldControl(def: mode, value: null, onChanged: (_, _) {}),
+        buildFieldControl(def: detection, value: null, onChanged: (_, _) {}),
+        buildFieldControl(
+          def: configPages
+              .singleWhere((page) => page.navId == 'subtitle')
+              .groups.singleWhere((group) => group.title == '台词文本')
+              .fields.last,
+          value: false,
+          onChanged: (_, _) {},
+        ),
+      ])),
+    ));
+    expect(find.text('保留原字幕 (off)'), findsOneWidget);
+    expect(find.text('0.58'), findsOneWidget);
+    expect(find.text('已关闭'), findsOneWidget);
+  });
+
+  test('字幕 JSON:非法 remaster 拒绝,未知扩展保留,旧 Schema 不迁移', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    final store = st.paramsV2;
+    store.applyRemote({'marker': 'base'}, version: 1);
+
+    final invalid = _configWithSubtitle(mode: 'remaster');
+    (invalid['subtitle'] as Map<String, dynamic>)['output']['burn_in'] = false;
+    store.editFromJsonText(jsonEncode(invalid));
+    expect(store.data, {'marker': 'base'});
+    expect(store.jsonError, contains('subtitle.output.burn_in'));
+    await store.mergeConfigAndSave(invalid);
+    expect(api.lastPutPayload, isNull);
+    expect(store.data, {'marker': 'base'});
+
+    final valid = _configWithSubtitle(mode: 'remove');
+    final subtitle = valid['subtitle'] as Map<String, dynamic>;
+    (subtitle['output'] as Map<String, dynamic>)['write_srt'] = false;
+    subtitle['future_extension'] = {'enabled': true};
+    valid['future_domain'] = {'token': 'keep'};
+    store.editFromJsonText(jsonEncode(valid));
+    expect(getPath(store.data, 'subtitle.output.write_srt'), isFalse);
+    expect(getPath(store.data, 'subtitle.future_extension.enabled'), isTrue);
+    expect(getPath(store.data, 'future_domain.token'), 'keep');
+
+    store.editFromForm('subtitle.detection.motion', false);
+    expect(getPath(store.data, 'subtitle.detection.motion'), isFalse);
+    expect(getPath(store.data, 'subtitle.future_extension.enabled'), isTrue);
+    expect(getPath(store.data, 'future_domain.token'), 'keep');
+
+    store.applyRemote(_sixDomainConfig(), version: 2);
+    expect(store.data.containsKey('subtitle'), isFalse);
+    expect(store.prettyJson.contains('subtitle'), isFalse);
   });
 
   test('秒级时间戳显示完整本地时间', () {
@@ -1671,7 +1890,7 @@ void main() {
       find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
       findsNothing,
     );
-    for (final label in ['前段', '高光', '去重', '蒙版', '编码', '规格', '并发']) {
+    for (final label in ['前段', '高光', '去重', '蒙版', '字幕', '编码', '规格', '并发']) {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.text('剪辑'), findsNothing);
@@ -1762,6 +1981,73 @@ void main() {
     expect(getPath(st.paramsV2.data, 'master.cropping.mode'), 'shuffle'); // 服务端补全键立即呈现
     expect(st.paramsV2.version, 2);
     expect(st.paramsV2.savePhase, SavePhase.saved);
+  });
+
+  testWidgets('字幕页:既有导航/居左下拉/显式 false 自动保存并回读', (t) async {
+    _wide(t);
+    final subtitle = _mutableSubtitleDefaults();
+    subtitle['mode'] = 'remaster';
+    (subtitle['text'] as Map<String, dynamic>)['rewrite'] = true;
+    final config = _sixDomainConfig();
+    config['subtitle'] = subtitle;
+    config['future_domain'] = {'enabled': true};
+    final api = _FakeApi()
+      ..paramsValue = (3, jsonEncode(config))
+      ..putCompletes = (payload) => (4, jsonEncode(payload));
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const Key('nav-group-user-config')), findsOneWidget);
+    expect(find.byKey(const Key('nav-item-v2:subtitle')), findsOneWidget);
+    expect(find.byKey(const Key('nav-group-v3')), findsNothing);
+    await t.tap(find.byKey(const Key('nav-item-v2:subtitle')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('v2:subtitle')), findsOneWidget);
+    for (var index = 0; index < 5; index++) {
+      expect(
+        find.byKey(Key('config-section-nav-subtitle-$index')),
+        findsOneWidget,
+      );
+    }
+
+    final page = find.byKey(const ValueKey('v2:subtitle'));
+    final dropdowns = find.descendant(
+      of: page,
+      matching: find.byType(StyledDropdown),
+    );
+    expect(dropdowns, findsNWidgets(3)); // mode / conversion / font_file
+    for (final element in dropdowns.evaluate()) {
+      final texts = find.descendant(
+        of: find.byWidget(element.widget),
+        matching: find.byType(Text),
+      );
+      expect(texts, findsOneWidget);
+      expect(t.widget<Text>(texts).textAlign, TextAlign.left);
+    }
+
+    final rewrite = find.byWidgetPredicate(
+      (widget) => widget is BoolField && widget.def.key == 'subtitle.text.rewrite',
+    );
+    await t.ensureVisible(rewrite);
+    await t.pump();
+    final toggle = find.descendant(of: rewrite, matching: find.byType(Switch));
+    expect(t.widget<Switch>(toggle).value, isTrue);
+    await t.tap(toggle);
+    await t.pump();
+    expect(getPath(st.paramsV2.data, 'subtitle.text.rewrite'), isFalse);
+    await t.pump(const Duration(milliseconds: 1200));
+    await t.pump();
+    await t.pump();
+
+    expect(api.putBaseVersion, 3);
+    expect(getPath(api.lastPutPayload!, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(api.lastPutPayload!, 'future_domain.enabled'), isTrue);
+    expect(st.paramsV2.savePhase, SavePhase.saved);
+    expect(st.paramsV2.version, 4);
+    expect(getPath(st.paramsV2.data, 'subtitle.text.rewrite'), isFalse);
   });
 
   testWidgets('版本管理页:单击单看版本;Ctrl+点选两版本 → 统一红−/绿+对比', (t) async {
@@ -1877,6 +2163,136 @@ void main() {
       t.widget<OutlinedButton>(find.byKey(const Key('rollback-btn'))).onPressed,
       isNotNull,
     );
+  });
+
+  testWidgets('字幕历史:旧 Schema 只读不迁移,新旧 diff 携带完整字幕域', (t) async {
+    _wide(t);
+    final legacy = _sixDomainConfig();
+    final current = _configWithSubtitle(mode: 'remove');
+    (current['subtitle'] as Map<String, dynamic>)['text']['rewrite'] = false;
+    final api = _FakeApi()
+      ..paramsValue = (2, jsonEncode(current))
+      ..hist = const [
+        ParamHistEntry(2, 1759737600, 'root'),
+        ParamHistEntry(1, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        2: ParamHistDetail(2, 1759737600, 'root', current),
+        1: ParamHistDetail(1, 1759651200, 'admin1', legacy),
+      };
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await _openVersions(t);
+
+    await t.tap(find.byKey(const Key('v2:version-item-1')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"subtitle"'), findsNothing);
+    expect(api.histDetails[1]!.payload.containsKey('subtitle'), isFalse);
+    // 查看历史绝不把旧 payload 写入当前配置或补出新域。
+    expect(st.paramsV2.data.containsKey('subtitle'), isTrue);
+    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'remove');
+
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.byKey(const Key('v2:version-item-2')));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.textContaining('"subtitle": {'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.textContaining('"subtitle": {'), findsOneWidget);
+    for (final text in [
+      '"band_start": 0.58',
+      '"rewrite": false',
+      '"font_file": "SourceHanSansCN-Regular.otf"',
+      '"write_srt": true',
+      '"crf": 17',
+    ]) {
+      await t.scrollUntilVisible(
+        find.textContaining(text),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.textContaining(text), findsOneWidget);
+    }
+
+    await t.tap(find.byKey(const Key('v2:version-item-1')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('"subtitle"'), findsNothing);
+    expect(api.histDetails[1]!.payload.containsKey('subtitle'), isFalse);
+  });
+
+  testWidgets('字幕历史:复制与回滚使用完整 payload，显式 false/none 和扩展不丢且历史只读', (t) async {
+    _wide(t);
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final current = _configWithSubtitle();
+    final historical = _configWithSubtitle(mode: 'remaster');
+    final subtitle = historical['subtitle'] as Map<String, dynamic>;
+    (subtitle['text'] as Map<String, dynamic>)['conversion'] = 'none';
+    (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
+    (subtitle['style'] as Map<String, dynamic>)['override_font'] = false;
+    (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
+    subtitle['future_extension'] = {'enabled': true};
+    final before = jsonEncode(historical);
+    final api = _FakeApi()
+      ..paramsValue = (2, jsonEncode(current))
+      ..hist = const [
+        ParamHistEntry(2, 1759737600, 'root'),
+        ParamHistEntry(1, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        2: ParamHistDetail(2, 1759737600, 'root', current),
+        1: ParamHistDetail(1, 1759651200, 'admin1', historical),
+      }
+      ..rollbackResult = 3;
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await _openVersions(t);
+
+    await t.tap(find.byKey(const Key('v2:copy-version-1')));
+    await t.pumpAndSettle();
+    expect(copied, contains('"conversion": "none"'));
+    expect(copied, contains('"rewrite": false'));
+    expect(copied, contains('"verify": false'));
+    expect(copied, contains('"future_extension"'));
+    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'off');
+    expect(jsonEncode(historical), before);
+
+    await t.tap(find.byKey(const Key('v2:version-item-1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('rollback-btn')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('回滚'));
+    await t.pumpAndSettle();
+    expect(api.lastRollback, 1);
+    expect(st.paramsV2.version, 3);
+    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'remaster');
+    expect(getPath(st.paramsV2.data, 'subtitle.text.conversion'), 'none');
+    expect(getPath(st.paramsV2.data, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(st.paramsV2.data, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(st.paramsV2.data, 'subtitle.output.verify'), isFalse);
+    expect(getPath(st.paramsV2.data, 'subtitle.future_extension.enabled'), isTrue);
+    expect(jsonEncode(historical), before);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
   });
 
   testWidgets('版本管理:点击版本行仅切换查看,显式按钮确认回滚 → rollbackParams + Toast', (t) async {
@@ -2239,6 +2655,67 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastRollback, 2);
     expect(find.textContaining('已回滚到 v2(新版本 4)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('字幕锁定路由:新快照完整携带显式 false,旧 Schema 快照不补域', (t) async {
+    _wide(t);
+    final current = _configWithSubtitle(mode: 'remaster');
+    final subtitle = current['subtitle'] as Map<String, dynamic>;
+    (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
+    (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
+    subtitle['future_extension'] = {'enabled': true};
+    final legacy = _sixDomainConfig();
+    final api = _FakeApi()
+      ..paramsValue = (7, jsonEncode(current))
+      ..hist = const [
+        ParamHistEntry(7, 1759737600, 'root'),
+        ParamHistEntry(6, 1759651200, 'admin1'),
+      ]
+      ..histDetails = {
+        7: ParamHistDetail(7, 1759737600, 'root', current),
+        6: ParamHistDetail(6, 1759651200, 'admin1', legacy),
+      };
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    await t.pumpWidget(_app(st));
+    await t.pumpAndSettle();
+    await _openVersions(t);
+
+    await t.tap(find.byKey(const Key('lock-version-button')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '3.13.15',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockCreate, (version: 7, max: '3.13.15'));
+    expect(api.lastLockPayload, same(current));
+    expect(getPath(api.lastLockPayload!, 'subtitle.mode'), 'remaster');
+    expect(getPath(api.lastLockPayload!, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(api.lastLockPayload!, 'subtitle.output.verify'), isFalse);
+    expect(getPath(api.lastLockPayload!, 'subtitle.output.burn_in'), isTrue);
+    expect(getPath(api.lastLockPayload!, 'subtitle.future_extension.enabled'), isTrue);
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('v2:version-item-6')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('lock-version-button')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const Key('lock-max-version-field')),
+      '2.12.16',
+    );
+    await t.tap(find.byKey(const Key('lock-confirm-button')));
+    await t.pumpAndSettle();
+    expect(api.lastLockCreate, (version: 6, max: '2.12.16'));
+    expect(api.lastLockPayload, same(legacy));
+    expect(api.lastLockPayload!.containsKey('subtitle'), isFalse);
+    expect(api.histDetails[6]!.payload.containsKey('subtitle'), isFalse);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
   });

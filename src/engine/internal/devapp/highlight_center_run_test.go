@@ -768,7 +768,7 @@ func TestCenterRunOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 					}
 					return finishCenterHighlight(&tk, out, engine.NewHighlightProgressEmitter(inner), inner, domain.AnalysisSummary{SelectedEvents: 2}, 2, runErr)
 				})
-				if (err == nil) != (scenario == "success") {
+				if (err == nil) != (scenario == "success" || scenario == "partial") {
 					t.Fatalf("err=%v", err)
 				}
 				if err != nil {
@@ -793,6 +793,8 @@ func TestCenterRunOutputCompletionUsesManifestAndPersistedDone(t *testing.T) {
 				wantType, wantStatus := engine.EvError, store.TaskFailed
 				if scenario == "success" {
 					wantType, wantStatus = engine.EvAllDone, store.TaskDone
+				} else if scenario == "partial" {
+					wantType, wantStatus = engine.EvPartialDone, store.TaskPartial
 				}
 				stored, err := s.taskDB.GetTask(tk.ID)
 				if err != nil || stored.Status != wantStatus || terminal.Type != wantType || !strings.Contains(terminal.Msg, fmt.Sprintf("%d/2", wantCount)) {

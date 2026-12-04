@@ -472,6 +472,38 @@
       "encoder_threads": 1
     }
   },
+  "subtitle": {
+    "mode": "off",
+    "detection": {
+      "band_start": 0.58,
+      "scene_threshold": 0.35,
+      "close_gap": 24,
+      "edge_pad": 2,
+      "motion": true,
+      "alpha": true,
+      "grain": true
+    },
+    "text": {
+      "conversion": "none",
+      "rewrite": false
+    },
+    "style": {
+      "override_font": false,
+      "font_file": "SourceHanSansCN-Regular.otf",
+      "font_size": 0,
+      "max_lines": 2,
+      "bottom_margin": 48,
+      "outline": 2,
+      "shadow": 1
+    },
+    "output": {
+      "write_srt": true,
+      "write_ass": true,
+      "burn_in": true,
+      "verify": true,
+      "crf": 17
+    }
+  },
   "highlight": {
     "analysis_chain": "audio_text_stream_v1",
     "audio_feature_schema": "audio_features_v1",

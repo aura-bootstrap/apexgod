@@ -1,0 +1,109 @@
+package devapp
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"fengshen-slicer/engine/internal/dev/config"
+)
+
+func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(body)))
+		return rec
+	}
+	body := `{"name":"字幕任务","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","subtitle":{"mode":"remove","text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}`
+	rec := post(body)
+	if rec.Code != 201 {
+		t.Fatalf("创建字幕任务失败: %d %s", rec.Code, rec.Body)
+	}
+	var created map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	taskInfo := created["task"].(map[string]any)
+	params := taskInfo["params_json"].(string)
+	var snapshot map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(params), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	var subtitle map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot["subtitle"], &subtitle); err != nil {
+		t.Fatal(err)
+	}
+	if len(subtitle) != 3 {
+		t.Fatalf("快照只能保存 mode/text/style 五叶: %s", snapshot["subtitle"])
+	}
+	if _, exists := subtitle["detection"]; exists {
+		t.Fatal("快照不得冻结 detection")
+	}
+	if _, exists := subtitle["output"]; exists {
+		t.Fatal("快照不得冻结 output")
+	}
+	task, err := s.taskDB.GetTask(int64(taskInfo["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := cfgFromTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Subtitle.Mode != "remove" || resumed.Subtitle.Text.Conversion != "t2s" || resumed.Subtitle.Text.Rewrite || resumed.Subtitle.Style.OverrideFont || resumed.Subtitle.Style.FontFile != "TaskFont.otf" {
+		t.Fatalf("续跑字幕选择恢复错误: %+v", resumed.Subtitle)
+	}
+	for _, expected := range []struct {
+		band float64
+		crf  int
+	}{{0.61, 18}, {0.71, 29}} {
+		params := config.Default()
+		params.Subtitle.Detection.BandStart = expected.band
+		params.Subtitle.Output.CRF = expected.crf
+		payload, err := config.MarshalParams(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.saveParams(payload); err != nil {
+			t.Fatal(err)
+		}
+		core, _, err := s.paramsForClient("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		merged := config.MergeCore(resumed, core)
+		if merged.Subtitle.Mode != "remove" || merged.Subtitle.Text.Conversion != "t2s" || merged.Subtitle.Detection.BandStart != expected.band || merged.Subtitle.Output.CRF != expected.crf {
+			t.Fatalf("每次续跑应采用当次本地参数库高级值: %+v", merged.Subtitle)
+		}
+	}
+
+	oldParams := strings.Replace(params, `"subtitle":`+string(snapshot["subtitle"])+`,`, "", 1)
+	oldParams = strings.Replace(oldParams, `,"subtitle":`+string(snapshot["subtitle"]), "", 1)
+	if oldParams == params {
+		t.Fatal("测试应能移除快照 subtitle 键")
+	}
+	task.ParamsJSON = oldParams
+	legacy, err := cfgFromTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Subtitle.Mode != "off" || legacy.Subtitle.Text.Conversion != "none" || task.ParamsJSON != oldParams {
+		t.Fatal("旧任务应恢复 off 且不得改写存储字节")
+	}
+
+	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"mode":"off","unknown":true}}`); rec.Code != 400 {
+		t.Fatalf("字幕未知字段应严格拒绝: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"mode":"invalid"}}`); rec.Code != 422 {
+		t.Fatalf("非法字幕模式应拒绝: %d %s", rec.Code, rec.Body)
+	}
+}

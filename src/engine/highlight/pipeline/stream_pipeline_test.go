@@ -571,14 +571,12 @@ func TestAnalyzeStreamingConsecutiveFailuresUseEpisodeOrderUnderConcurrency(t *t
 	secondStarted := make(chan struct{})
 	var secondOnce sync.Once
 	h.transcriber.beforeReturn = func(episodeNumber, call int) {
-		if episodeNumber == 2 && call >= 1 {
+		if h.transcriber.maxActiveCalls() >= 2 {
 			secondOnce.Do(func() { close(secondStarted) })
 		}
-		if episodeNumber == 1 && call == 1 {
-			select {
-			case <-secondStarted:
-			case <-time.After(5 * time.Second):
-			}
+		select {
+		case <-secondStarted:
+		case <-time.After(5 * time.Second):
 		}
 	}
 	h.deps.RecoverStreaming = func(context.Context) error { return nil }

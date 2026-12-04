@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'highlight_export_models.dart';
+import 'subtitle_models.dart';
 
 export 'highlight_export_models.dart';
+export 'subtitle_models.dart';
 
 /// 与 assets/fonts/manifest.json 的 file 列表逐字一致。
 const bundledFontFiles = [
@@ -53,13 +55,12 @@ void setPath(Map<String, dynamic> cfg, String path, Object? value) {
   Map<String, dynamic> node = cfg;
   for (var i = 0; i < parts.length - 1; i++) {
     final next = node[parts[i]];
-    if (next is Map<String, dynamic>) {
-      node = next;
-    } else {
-      final created = <String, dynamic>{};
-      node[parts[i]] = created;
-      node = created;
-    }
+    // 配置默认值可能是 const 树；沿写入路径复制，避免修改共享只读默认表。
+    final child = next is Map
+        ? Map<String, dynamic>.from(next)
+        : <String, dynamic>{};
+    node[parts[i]] = child;
+    node = child;
   }
   node[parts.last] = value;
 }
@@ -123,6 +124,23 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key.startsWith('subtitle.')) {
+    if (key == 'subtitle.mode') return false;
+    final mode = getPath(cfg, 'subtitle.mode') ?? 'off';
+    if (key.startsWith('subtitle.detection.')) return mode == 'off';
+    if (key.startsWith('subtitle.text.') ||
+        key.startsWith('subtitle.style.')) {
+      if (mode != 'remaster') return true;
+      if (key == 'subtitle.style.font_file') {
+        return getPath(cfg, 'subtitle.style.override_font') != true;
+      }
+      return false;
+    }
+    if (key == 'subtitle.output.verify' || key == 'subtitle.output.crf') {
+      return mode == 'off';
+    }
+    if (key.startsWith('subtitle.output.')) return mode != 'remaster';
+  }
   if (key == 'master.bookends.intro_path') {
     return getPath(cfg, 'master.bookends.intro_enabled') != true;
   }
@@ -203,6 +221,9 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 }
 
 const configSchemaDomains = <String>{
+  'master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency', 'subtitle',
+};
+const legacyConfigSchemaDomains = <String>{
   'master', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency',
 };
 const legacyConfigTopKeys = <String>{
@@ -212,11 +233,14 @@ const legacyConfigTopKeys = <String>{
 String? validateSixDomainConfig(Map<String, dynamic> value) {
   final legacy = value.keys.where(legacyConfigTopKeys.contains).toList();
   if (legacy.isNotEmpty) return '不支持旧配置顶层键:${legacy.join(', ')}';
-  final missing = configSchemaDomains.where((key) => !value.containsKey(key)).toList();
+  final missing =
+      legacyConfigSchemaDomains.where((key) => !value.containsKey(key)).toList();
   if (missing.isNotEmpty) return '配置缺少六域:${missing.join(', ')}';
-  final invalid = configSchemaDomains.where((key) => value[key] is! Map).toList();
+  final invalid = configSchemaDomains
+      .where((key) => value.containsKey(key) && value[key] is! Map)
+      .toList();
   if (invalid.isNotEmpty) return '配置域必须是 object:${invalid.join(', ')}';
-  return null;
+  return validateSubtitleTree(value);
 }
 
 /// 与 Go Config 叶字段一一对应(环境项 env.* 为引擎内置默认,不进界面)。
@@ -655,6 +679,149 @@ final configPages = <ConfigPage>[
       FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
     ]),
   ]),
+  ConfigPage('subtitle', '字幕', '原字幕检测修复、台词处理、预植字体与输出默认值', [
+    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕必须同时烧录并写出文件', [
+      FieldDef(
+        'subtitle.mode',
+        '字幕处理模式',
+        FieldKind.dropdown,
+        options: ['off', 'remove', 'remaster'],
+        optionLabels: {
+          'off': '保留原字幕 (off)',
+          'remove': '仅去字幕 (remove)',
+          'remaster': '去字幕后重做字幕 (remaster)',
+        },
+        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+      ),
+    ]),
+    FieldGroup('检测与修复', '底部硬字幕检测、短漏检闭合、运动补偿、半透明底条与颗粒修复', [
+      FieldDef(
+        'subtitle.detection.band_start',
+        '底部检测带起点',
+        FieldKind.slider,
+        sliderMin: 0.5,
+        sliderMax: 0.95,
+        hardMin: 0.5,
+        hardMax: 0.999999,
+        hint: '占帧高比例，0.50（含）到 1（不含）；默认 0.58',
+      ),
+      FieldDef(
+        'subtitle.detection.scene_threshold',
+        '镜头切分阈值',
+        FieldKind.slider,
+        sliderMin: 0,
+        sliderMax: 1,
+        hardMin: 0,
+        hardMax: 1,
+        hint: '镜头切点强制拆分字幕事件，避免无条件跨镜头取样',
+      ),
+      FieldDef(
+        'subtitle.detection.close_gap',
+        '短漏检闭合间隔',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: '帧',
+        hint: '连接同一字幕事件中的短漏检；0 表示不闭合',
+      ),
+      FieldDef(
+        'subtitle.detection.edge_pad',
+        'mask 边缘扩边',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+        hint: '仅在检测与事件修正得到的字幕 mask 附近扩边',
+      ),
+      FieldDef('subtitle.detection.motion', '运动补偿修复', FieldKind.bool),
+      FieldDef('subtitle.detection.alpha', '半透明底条修复', FieldKind.bool),
+      FieldDef('subtitle.detection.grain', '颗粒匹配', FieldKind.bool),
+    ]),
+    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
+      FieldDef(
+        'subtitle.text.conversion',
+        '简繁转换',
+        FieldKind.dropdown,
+        options: ['none', 's2t', 't2s'],
+        optionLabels: {
+          'none': '不转换 (none)',
+          's2t': '简体转繁体 (s2t)',
+          't2s': '繁体转简体 (t2s)',
+        },
+      ),
+      FieldDef(
+        'subtitle.text.rewrite',
+        '保守台词微改',
+        FieldKind.bool,
+        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
+      ),
+    ]),
+    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
+      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
+      FieldDef(
+        'subtitle.style.font_file',
+        '字幕字体',
+        FieldKind.dropdown,
+        options: bundledFontFiles,
+        optionLabels: bundledFontLabels,
+        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
+      ),
+      FieldDef(
+        'subtitle.style.font_size',
+        '字幕字号',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+        hint: '0 表示按画幅自动计算',
+      ),
+      FieldDef(
+        'subtitle.style.max_lines',
+        '最大字幕行数',
+        FieldKind.integer,
+        hardMin: 1,
+        hardMax: 2,
+        hint: '只能为 1 或 2',
+      ),
+      FieldDef(
+        'subtitle.style.bottom_margin',
+        '底部安全边距',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+      FieldDef(
+        'subtitle.style.outline',
+        '字幕描边',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+      FieldDef(
+        'subtitle.style.shadow',
+        '字幕阴影',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+    ]),
+    FieldGroup('字幕输出', 'SRT 与 ASS 共享最终 cue；remaster 不允许仅软字幕组合', [
+      FieldDef('subtitle.output.write_srt', '写出 SRT', FieldKind.bool),
+      FieldDef('subtitle.output.write_ass', '写出 ASS', FieldKind.bool),
+      FieldDef('subtitle.output.burn_in', '烧录新字幕', FieldKind.bool),
+      FieldDef(
+        'subtitle.output.verify',
+        '输出残留与媒体复检',
+        FieldKind.bool,
+        hint: 'remove/remaster 可用；校验失败沿用单版本失败与部分完成语义',
+      ),
+      FieldDef(
+        'subtitle.output.crf',
+        '字幕阶段 CRF',
+        FieldKind.integer,
+        hardMin: 0,
+        hardMax: 51,
+        hint: '0–51；数值越小画质越高',
+      ),
+    ]),
+  ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64)', [
     FieldGroup('自动并发', '开启后按本机硬件实时指派并发,本页其余参数只读', [
       FieldDef('concurrency.automatic_concurrency.enabled', '自动并发', FieldKind.bool,
@@ -800,12 +967,14 @@ class TaskInfo {
   final String taskMode; // standard|highlight;旧记录缺省 standard
   final int? plannedTotal; // 高光目录实际计划数;null=沿用 target,0=合法零产出
   final HighlightTaskSnapshot? highlightExecution; // null=普通任务
+  final SubtitleTaskSnapshot subtitle; // 五叶任务快照；旧记录缺省 off，不回写
   const TaskInfo(this.id, this.name, this.srcDir, this.episodeRegex,
       this.episodeFiles, this.outDir, this.outName, this.status,
       this.target, this.done, this.failed,
       this.createdAt, this.startedAt, this.finishedAt, this.workdir,
       [this.workers = 0, this.masterFile = '',
-      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution]);
+      this.taskMode = 'standard', this.plannedTotal, this.highlightExecution,
+      this.subtitle = const SubtitleTaskSnapshot()]);
 
   factory TaskInfo.fromJson(Map<String, dynamic> j) => TaskInfo(
         (j['id'] as num?)?.toInt() ?? 0,
@@ -830,6 +999,7 @@ class TaskInfo {
         (j['task_mode'] as String?) == 'highlight'
             ? HighlightTaskSnapshot.fromParams(j['params_json'])
             : null,
+        SubtitleTaskSnapshot.fromParams(j['params_json']),
       );
 
   /// 并行任务数在 params_json(JSON 字符串)快照里,容错解析。
@@ -880,11 +1050,14 @@ class TaskInfo {
       ? (done / displayTotal).clamp(0.0, 1.0)
       : 0;
 
+  bool get partialWithOutput => status == 'partial' && done > 0;
+  bool get zeroOutputPartial => status == 'partial' && done == 0;
+
   String get statusLabel => switch (status) {
         'queued' => '排队中',
         'running' => '运行中',
         'done' => '已完成',
-        'partial' => '部分完成',
+        'partial' => done > 0 ? '部分完成' : '失败',
         'failed' => '失败',
         'stopped' => '已暂停',
         _ => '待启动',
@@ -936,8 +1109,25 @@ class EngineEvent {
   final String ts;
   final String stageId;
   final double? overallPct;
+  final double? stagePct;
+  final int? framesDone, framesTotal;
+  final int? eventsDone, eventsTotal;
+  final int? cuesDone, cuesTotal;
+  final int? segmentIndex, segmentCount;
+  final bool? cacheHit;
   EngineEvent(this.type, this.level, this.taskId, this.pct, this.msg, this.ts,
-      {this.stageId = '', this.overallPct});
+      {this.stageId = '',
+      this.overallPct,
+      this.stagePct,
+      this.framesDone,
+      this.framesTotal,
+      this.eventsDone,
+      this.eventsTotal,
+      this.cuesDone,
+      this.cuesTotal,
+      this.segmentIndex,
+      this.segmentCount,
+      this.cacheHit});
 
   factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
         j['type'] as String? ?? 'log',
@@ -948,6 +1138,16 @@ class EngineEvent {
         j['ts'] as String? ?? '',
         stageId: j['stageId'] as String? ?? '',
         overallPct: (j['overallPct'] as num?)?.toDouble(),
+        stagePct: (j['stagePct'] as num?)?.toDouble(),
+        framesDone: (j['framesDone'] as num?)?.toInt(),
+        framesTotal: (j['framesTotal'] as num?)?.toInt(),
+        eventsDone: (j['eventsDone'] as num?)?.toInt(),
+        eventsTotal: (j['eventsTotal'] as num?)?.toInt(),
+        cuesDone: (j['cuesDone'] as num?)?.toInt(),
+        cuesTotal: (j['cuesTotal'] as num?)?.toInt(),
+        segmentIndex: (j['segmentIndex'] as num?)?.toInt(),
+        segmentCount: (j['segmentCount'] as num?)?.toInt(),
+        cacheHit: j['cacheHit'] as bool?,
       );
 }
 

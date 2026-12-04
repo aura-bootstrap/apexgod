@@ -37,7 +37,10 @@ type TranscriptItem struct {
 }
 
 func (i TranscriptItem) Validate() error {
-	if !ValidRange(i.StartSec, i.EndSec) {
+	missingTiming := i.StartSec == 0 && i.EndSec == 0
+	// Timestamp-less text is persistable analysis evidence, not a usable cue.
+	// Highlight cue routing must select a timed source instead of emitting it.
+	if !missingTiming && !ValidRange(i.StartSec, i.EndSec) {
 		return fmt.Errorf("字幕时间范围无效")
 	}
 	if strings.TrimSpace(i.Text) == "" {

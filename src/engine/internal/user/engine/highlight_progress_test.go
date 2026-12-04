@@ -56,6 +56,41 @@ func TestHighlightProgressEmitterStagesAndMonotonicOverall(t *testing.T) {
 	}
 }
 
+func TestHighlightProgressPreservesSubtitleStageAndRunningCap(t *testing.T) {
+	events := make(chan Event, 2)
+	progress := NewHighlightProgressEmitter(events)
+	progress.Analysis("highlight_prepare", "准备", 100)
+	for index, wantType := range []EventType{EvStage, EvStageProgress} {
+		event := <-events
+		if event.Type != wantType || event.StageID != "highlight_prepare" || event.OverallPct == nil || *event.OverallPct != .99 {
+			t.Fatalf("setup event %d=%+v", index, event)
+		}
+	}
+	progress.Forward(Event{Type: EvStageProgress, TaskID: 3, StageID: "subtitle_detect", Pct: .5})
+	event := <-events
+	if event.StageID != "subtitle_detect" || event.TaskID != 3 || event.OverallPct == nil || *event.OverallPct != .99 {
+		t.Fatalf("subtitle stage overwritten or reached 100%%: %+v", event)
+	}
+}
+
+func TestHighlightProgressIndeterminateSubtitleAndTerminalCap(t *testing.T) {
+	events := make(chan Event, 4)
+	progress := NewHighlightProgressEmitter(events)
+	progress.Analysis("highlight_prepare", "准备", 100)
+	<-events
+	<-events
+	progress.Forward(Event{Type: EvStageProgress, TaskID: 4, StageID: "subtitle_render", Pct: -1})
+	event := <-events
+	if event.TaskID != 4 || event.StageID != "subtitle_render" || event.Pct != -1 || event.OverallPct == nil || *event.OverallPct != .99 {
+		t.Fatalf("indeterminate subtitle progress was invented or reached 100%%: %+v", event)
+	}
+	progress.Forward(Event{Type: EvAllDone, Msg: "完成 1/1"})
+	event = <-events
+	if event.OverallPct == nil || *event.OverallPct != 1 {
+		t.Fatalf("terminal event did not release 99%% running cap: %+v", event)
+	}
+}
+
 func TestHighlightProgressOverallTracksEpisodeProgress(t *testing.T) {
 	events := make(chan Event, 128)
 	progress := NewHighlightProgressEmitter(events)

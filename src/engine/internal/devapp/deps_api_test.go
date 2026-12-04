@@ -62,8 +62,8 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 	reg := deps.NewRegistry()
 	status := map[string]string{
 		"assets": deps.StatusPass,
-		"ffmpeg": deps.StatusPass, "opencl": deps.StatusDegraded, "mask": deps.StatusPass,
-		"fonts":     deps.StatusPass,
+		"ffmpeg": deps.StatusPass, "libass": deps.StatusPass, "opencl": deps.StatusDegraded, "mask": deps.StatusPass,
+		"fonts": deps.StatusPass, "subtitlefonts": deps.StatusPass,
 		"localauth": deps.StatusPass, "generation": deps.StatusPass,
 		"modelconfig": deps.StatusDegraded, "facedetect": deps.StatusFail,
 		"modelcenter": deps.StatusDegraded, "modelcomponents": deps.StatusDegraded, "modelweights": deps.StatusDegraded,
@@ -243,27 +243,27 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 		return resp
 	}
 
-	// 传统模式进程内可达(路由未包 traditionalOnly):dev 版传统清单 9 项、本地授权替代 cardkey。
+	// 传统模式进程内可达(路由未包 traditionalOnly):dev 版传统清单 11 项、本地授权替代 cardkey。
 	srv.setMode(modeTraditional)
 	resp := post("traditional")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("传统模式应可达 /api/deps/check,实为 %d", resp.StatusCode)
 	}
 	start := time.Now()
-	frames := readSSE(t, resp.Body, start, 10)
+	frames := readSSE(t, resp.Body, start, 12)
 	resp.Body.Close()
-	if len(frames) != 10 {
-		t.Fatalf("传统清单应回 9 dep-result + done,实得 %d", len(frames))
+	if len(frames) != 12 {
+		t.Fatalf("传统清单应回 11 dep-result + done,实得 %d", len(frames))
 	}
 	ids := map[string]bool{}
-	for _, f := range frames[:9] {
+	for _, f := range frames[:11] {
 		var res deps.Result
 		if err := json.Unmarshal([]byte(f.Data), &res); err != nil {
 			t.Fatal(err)
 		}
 		ids[res.ID] = true
 	}
-	for _, want := range []string{"assets", "ffmpeg", "opencl", "mask", "fonts", "localauth", "modelcenter", "modelcomponents", "modelweights"} {
+	for _, want := range []string{"assets", "ffmpeg", "libass", "opencl", "mask", "fonts", "subtitlefonts", "localauth", "modelcenter", "modelcomponents", "modelweights"} {
 		if !ids[want] {
 			t.Fatalf("传统清单缺 %s(实收 %v)", want, ids)
 		}
@@ -274,8 +274,8 @@ func TestDepsCheckReachableInBothModesAndValidatesMode(t *testing.T) {
 	if ids["sidemodel"] || ids["voices"] {
 		t.Fatal("音色 sidecar 与音色库检查项已随中心链路删除")
 	}
-	if frames[9].Event != "done" {
-		t.Fatalf("终止帧应为 done,实为 %q", frames[9].Event)
+	if frames[11].Event != "done" {
+		t.Fatalf("终止帧应为 done,实为 %q", frames[11].Event)
 	}
 
 	// AI 模式同样可达。

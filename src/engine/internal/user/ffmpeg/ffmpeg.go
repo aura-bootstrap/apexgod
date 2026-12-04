@@ -395,6 +395,15 @@ func (r *Runner) Run(ctx context.Context, args []string, stderrFile string) erro
 	return nil
 }
 
+func (r *Runner) Output(ctx context.Context, args []string) ([]byte, error) {
+	cmd := HiddenCommand(ctx, r.FFmpeg, ThreadArgs(ctx, args)...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("ffmpeg 失败: %v\n%s", err, output)
+	}
+	return output, nil
+}
+
 // ProbeDuration 读取媒体时长（秒）。
 func (r *Runner) ProbeDuration(ctx context.Context, file string) (float64, error) {
 	out, err := HiddenCommand(ctx, r.FFprobe,

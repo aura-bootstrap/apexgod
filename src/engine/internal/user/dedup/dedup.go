@@ -18,8 +18,17 @@ import (
 
 // Segment 乱序重组的一段(起点+时长,秒)。
 type Segment struct {
-	Start float64
-	Dur   float64
+	Start    float64
+	Dur      float64
+	Path     string
+	InputDur float64
+}
+
+func (s Segment) Input(fallback string) (string, float64, float64) {
+	if s.Path != "" {
+		return s.Path, 0, s.InputDur
+	}
+	return fallback, s.Start, s.Dur
 }
 
 // Transition 一处段间转场(清单型元素,design §6.3)。

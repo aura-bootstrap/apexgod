@@ -68,9 +68,13 @@ func (p *HighlightProgressEmitter) Forward(ev Event) {
 		p.stageID = ev.StageID
 		p.emitLocked(ev, p.last)
 	case EvStageProgress:
-		ev.StageID = p.stageID
+		// Subtitle workers provide their own stable stage IDs. Only legacy
+		// progress without an ID inherits the enclosing highlight stage.
 		if ev.StageID == "" {
-			ev.StageID = HighlightStageTraditional
+			ev.StageID = p.stageID
+			if ev.StageID == "" {
+				ev.StageID = HighlightStageTraditional
+			}
 		}
 		p.emitLocked(ev, p.last)
 	case EvTaskDone:

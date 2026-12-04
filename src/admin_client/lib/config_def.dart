@@ -140,11 +140,79 @@ class ConfigPage {
   const ConfigPage(this.navId, this.title, this.subtitle, this.groups);
 }
 
+/// 规范 subtitle 默认域。路径和值必须与 billing params_defaults.json 及
+/// user/dev Go DefaultSubtitle 完全一致；静态契约测试负责阻止三端漂移。
+const subtitleDefaults = <String, dynamic>{
+  'mode': 'off',
+  'detection': <String, dynamic>{
+    'band_start': 0.58,
+    'scene_threshold': 0.35,
+    'close_gap': 24,
+    'edge_pad': 2,
+    'motion': true,
+    'alpha': true,
+    'grain': true,
+  },
+  'text': <String, dynamic>{
+    'conversion': 'none',
+    'rewrite': false,
+  },
+  'style': <String, dynamic>{
+    'override_font': false,
+    'font_file': 'SourceHanSansCN-Regular.otf',
+    'font_size': 0,
+    'max_lines': 2,
+    'bottom_margin': 48,
+    'outline': 2,
+    'shadow': 1,
+  },
+  'output': <String, dynamic>{
+    'write_srt': true,
+    'write_ass': true,
+    'burn_in': true,
+    'verify': true,
+    'crf': 17,
+  },
+};
+
+/// 首版 remaster 必须同时交付 SRT、ASS 和烧录成片。
+/// 只拒绝显式非法组合；缺项仍交由服务端按当前值/默认值补全，未知扩展原样保留。
+String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
+  final subtitle = cfg['subtitle'];
+  if (subtitle is! Map || subtitle['mode'] != 'remaster') return null;
+  final output = subtitle['output'];
+  if (output is! Map) return null;
+  const requiredOutputs = ['write_srt', 'write_ass', 'burn_in'];
+  for (final key in requiredOutputs) {
+    if (output[key] == false) {
+      return 'subtitle.mode=remaster 时 subtitle.output.$key 必须开启';
+    }
+  }
+  return null;
+}
+
 /// 字段联动置灰规则(配置页逐字段求值):
 /// 色带关→该侧色带控件置灰;标题两开关全关→标题组样式/文案库置灰;滚动两开关全关→
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key.startsWith('subtitle.')) {
+    if (key == 'subtitle.mode') return false;
+    final mode = getPath(cfg, 'subtitle.mode') ?? 'off';
+    if (key.startsWith('subtitle.detection.')) return mode == 'off';
+    if (key.startsWith('subtitle.text.') ||
+        key.startsWith('subtitle.style.')) {
+      if (mode != 'remaster') return true;
+      if (key == 'subtitle.style.font_file') {
+        return getPath(cfg, 'subtitle.style.override_font') != true;
+      }
+      return false;
+    }
+    if (key == 'subtitle.output.verify' || key == 'subtitle.output.crf') {
+      return mode == 'off';
+    }
+    if (key.startsWith('subtitle.output.')) return mode != 'remaster';
+  }
   if (key.startsWith('overlay.template_fusion.') &&
       key != 'overlay.template_fusion.enabled') {
     return getPath(cfg, 'overlay.template_fusion.enabled') != true;
@@ -1088,6 +1156,149 @@ final configPages = <ConfigPage>[
         hardMax: 5000,
       ),
       FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
+    ]),
+  ]),
+  ConfigPage('subtitle', '字幕', '原字幕检测修复、台词处理、预植字体与输出默认值', [
+    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕必须同时烧录并写出文件', [
+      FieldDef(
+        'subtitle.mode',
+        '字幕处理模式',
+        FieldKind.dropdown,
+        options: ['off', 'remove', 'remaster'],
+        optionLabels: {
+          'off': '保留原字幕 (off)',
+          'remove': '仅去字幕 (remove)',
+          'remaster': '去字幕后重做字幕 (remaster)',
+        },
+        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+      ),
+    ]),
+    FieldGroup('检测与修复', '底部硬字幕检测、短漏检闭合、运动补偿、半透明底条与颗粒修复', [
+      FieldDef(
+        'subtitle.detection.band_start',
+        '底部检测带起点',
+        FieldKind.slider,
+        sliderMin: 0.5,
+        sliderMax: 0.95,
+        hardMin: 0.5,
+        hardMax: 0.999999,
+        hint: '占帧高比例，0.50（含）到 1（不含）；默认 0.58',
+      ),
+      FieldDef(
+        'subtitle.detection.scene_threshold',
+        '镜头切分阈值',
+        FieldKind.slider,
+        sliderMin: 0,
+        sliderMax: 1,
+        hardMin: 0,
+        hardMax: 1,
+        hint: '镜头切点强制拆分字幕事件，避免无条件跨镜头取样',
+      ),
+      FieldDef(
+        'subtitle.detection.close_gap',
+        '短漏检闭合间隔',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: '帧',
+        hint: '连接同一字幕事件中的短漏检；0 表示不闭合',
+      ),
+      FieldDef(
+        'subtitle.detection.edge_pad',
+        'mask 边缘扩边',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+        hint: '仅在检测与事件修正得到的字幕 mask 附近扩边',
+      ),
+      FieldDef('subtitle.detection.motion', '运动补偿修复', FieldKind.bool),
+      FieldDef('subtitle.detection.alpha', '半透明底条修复', FieldKind.bool),
+      FieldDef('subtitle.detection.grain', '颗粒匹配', FieldKind.bool),
+    ]),
+    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
+      FieldDef(
+        'subtitle.text.conversion',
+        '简繁转换',
+        FieldKind.dropdown,
+        options: ['none', 's2t', 't2s'],
+        optionLabels: {
+          'none': '不转换 (none)',
+          's2t': '简体转繁体 (s2t)',
+          't2s': '繁体转简体 (t2s)',
+        },
+      ),
+      FieldDef(
+        'subtitle.text.rewrite',
+        '保守台词微改',
+        FieldKind.bool,
+        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
+      ),
+    ]),
+    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
+      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
+      FieldDef(
+        'subtitle.style.font_file',
+        '字幕字体',
+        FieldKind.dropdown,
+        options: bundledFontFiles,
+        optionLabels: bundledFontLabels,
+        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
+      ),
+      FieldDef(
+        'subtitle.style.font_size',
+        '字幕字号',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+        hint: '0 表示按画幅自动计算',
+      ),
+      FieldDef(
+        'subtitle.style.max_lines',
+        '最大字幕行数',
+        FieldKind.integer,
+        hardMin: 1,
+        hardMax: 2,
+        hint: '只能为 1 或 2',
+      ),
+      FieldDef(
+        'subtitle.style.bottom_margin',
+        '底部安全边距',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+      FieldDef(
+        'subtitle.style.outline',
+        '字幕描边',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+      FieldDef(
+        'subtitle.style.shadow',
+        '字幕阴影',
+        FieldKind.integer,
+        hardMin: 0,
+        unit: 'px',
+      ),
+    ]),
+    FieldGroup('字幕输出', 'SRT 与 ASS 共享最终 cue；remaster 不允许仅软字幕组合', [
+      FieldDef('subtitle.output.write_srt', '写出 SRT', FieldKind.bool),
+      FieldDef('subtitle.output.write_ass', '写出 ASS', FieldKind.bool),
+      FieldDef('subtitle.output.burn_in', '烧录新字幕', FieldKind.bool),
+      FieldDef(
+        'subtitle.output.verify',
+        '输出残留与媒体复检',
+        FieldKind.bool,
+        hint: 'remove/remaster 可用；校验失败沿用单版本失败与部分完成语义',
+      ),
+      FieldDef(
+        'subtitle.output.crf',
+        '字幕阶段 CRF',
+        FieldKind.integer,
+        hardMin: 0,
+        hardMax: 51,
+        hint: '0–51；数值越小画质越高',
+      ),
     ]),
   ]),
   ConfigPage('encoding', '编码', '编码器与 GPU 色彩流水线(ffmpeg 已内置)', [

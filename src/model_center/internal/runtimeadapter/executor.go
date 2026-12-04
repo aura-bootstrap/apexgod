@@ -152,7 +152,7 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 		return runtimejobs.Result{}, err
 	}
 	defer done()
-	score := req.Binding.Scene == "highlight.score" || req.Binding.Scene == "highlight.vision"
+	score := req.Binding.Scene == "highlight.score" || req.Binding.Scene == "highlight.vision" || req.Binding.Scene == "subtitle.rewrite"
 	if req.Binding.Scene != "image.face" {
 		if score {
 			// Scores share one persistent llama-server via reference counting and
@@ -204,7 +204,7 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 		// may retain its pin beyond this episode; all other paths release it.
 		release = nil
 		return e.transcribe(ctx, req, resolved, emit)
-	case "highlight.score", "highlight.vision":
+	case "highlight.score", "highlight.vision", "subtitle.rewrite":
 		release = nil
 		return e.scoreLocked(ctx, req, resolved, emit)
 	case "timbre.separate", "timbre.convert":

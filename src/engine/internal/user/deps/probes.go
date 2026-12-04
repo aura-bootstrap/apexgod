@@ -56,9 +56,11 @@ func NewProductionRegistry(env Env) *Registry {
 	registerModelCenter(r, env)
 	registerAssets(r, env)
 	r.Register(IDFFmpeg, ffmpegProbe(env.Runner))
+	r.Register(IDLibASS, libassProbe(env.Runner))
 	r.Register(IDOpenCL, openclProbe(env.Runner))
 	r.Register(IDMask, maskProbe(env.ExeDir))
 	r.Register(IDFonts, fontsProbe(fontsDirOrDefault(env), env.FontPath))
+	r.Register(IDSubtitleFonts, subtitleFontsProbe(env.Assets, env.AssetsErr))
 	// 共享探针:cardkey 只此一份,traditional(user) 与 ai(user) 清单引用同一 id。
 	r.Register(IDCardKey, cardKeyProbe(env.Guard))
 	if env.Edition == EditionDev {

@@ -251,6 +251,9 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	if duration := targetDuration(locked); duration != 900 {
 		t.Fatalf("锁定线快照被污染: target_duration_sec=%v payload=%s", duration, d.Payload)
 	}
+	if subtitle, ok := locked["subtitle"].(map[string]any); !ok || subtitle["mode"] != "off" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
+		t.Fatalf("新锁定线应冻结完整 subtitle 域: %v", locked["subtitle"])
+	}
 	row, err := s.GetParamsForClient(ctx(), "0.0.0")
 	if err != nil {
 		t.Fatal(err)
@@ -510,6 +513,10 @@ func TestHistoricalLayoutReadLockAndEncryptedDelivery(t *testing.T) {
 	}
 	if !reflect.DeepEqual(generated, want) {
 		t.Fatalf("下发内容不得按当前 UI 清洗或迁移:\n got=%v\nwant=%v", generated, want)
+	}
+
+	if _, exists := generated["subtitle"]; exists {
+		t.Fatal("旧锁定 payload 不得被补入新 subtitle 域")
 	}
 
 	key := []byte("0123456789abcdef0123456789abcdef")

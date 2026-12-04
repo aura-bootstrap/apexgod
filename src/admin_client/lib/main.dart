@@ -291,6 +291,17 @@ class _AdminShellState extends State<AdminShell> {
         ),
       ),
       _NavItem(
+        'v2:subtitle',
+        Icons.subtitles_outlined,
+        '字幕',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:subtitle'),
+          store: st.paramsV2,
+          page: _cfgV2('subtitle'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
         'v2:encoding',
         Icons.memory,
         '编码',

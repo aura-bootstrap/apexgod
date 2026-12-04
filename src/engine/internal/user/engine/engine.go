@@ -53,14 +53,24 @@ const (
 const versionStartStagger = 700 * time.Millisecond
 
 type Event struct {
-	Type       EventType
-	Level      string // 仅 EvLog/EvError 有意义(EvError 恒 error)
-	TaskID     int
-	Pct        float64
-	Msg        string
-	Ts         time.Time
-	StageID    string
-	OverallPct *float64
+	Type         EventType
+	Level        string // 仅 EvLog/EvError 有意义(EvError 恒 error)
+	TaskID       int
+	Pct          float64
+	Msg          string
+	Ts           time.Time
+	StageID      string
+	OverallPct   *float64
+	StagePct     float64
+	FramesDone   int
+	FramesTotal  int
+	EventsDone   int
+	EventsTotal  int
+	CuesDone     int
+	CuesTotal    int
+	SegmentIndex int
+	SegmentCount int
+	CacheHit     bool
 	// Workers 实际生效的版本 worker 数,仅出片阶段的 EvStage 携带(0=未携带);
 	// 可能小于配置版本并发:续跑剩余版本更少时按剩余数收缩。
 	Workers int
@@ -71,6 +81,27 @@ type Event struct {
 
 // VersionStat 一个版本的出片耗时与当时的运行形态,供并发策略按实测吞吐调参。
 // 与 store.VersionStat 对应,由订阅方转换落库。
+var errNoSuccessfulVersion = errors.New("no successful version")
+
+func ordinaryCompletion(ctxErr error, succeeded, failed, total int) (Event, error) {
+	message := fmt.Sprintf("成功 %d/%d，失败 %d", succeeded, total, failed)
+	if ctxErr != nil {
+		return Event{Type: EvError, Msg: "已暂停(断点保留,可随时续跑)"}, ctxErr
+	}
+	if succeeded == total && failed == 0 && total > 0 {
+		return Event{Type: EvAllDone, Msg: message}, nil
+	}
+	if succeeded > 0 {
+		return Event{Type: EvPartialDone, Level: LevelWarn, Msg: message}, nil
+	}
+	if failed > 0 {
+		err := fmt.Errorf("%w: %s", errNoSuccessfulVersion, message)
+		return Event{Type: EvError, Msg: err.Error()}, err
+	}
+	err := fmt.Errorf("%w: 没有版本产出", errNoSuccessfulVersion)
+	return Event{Type: EvError, Msg: err.Error()}, err
+}
+
 type VersionStat struct {
 	Seq                  int
 	Codec                string
@@ -149,6 +180,7 @@ type RunOptions struct {
 	RequireCenterModels bool
 	TimbreModels        timbre.Models
 	BeforeCleanup       func() error
+	Subtitles           SubtitleOptions
 }
 
 // requirePersistedCenterDone checks Done, not Pending: skipped versions are not successes.
@@ -262,6 +294,11 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 		msg := "运行配置校验失败: " + errs[0].Field + " " + errs[0].Msg
 		err := fmt.Errorf("%s", msg)
 		emit(events, Event{Type: EvError, Msg: msg})
+		return err
+	}
+	subtitleProcessor, err := opts.Subtitles.resolve(cfg, r, workDir)
+	if err != nil {
+		emit(events, Event{Type: EvError, Msg: "字幕处理初始化失败: " + err.Error()})
 		return err
 	}
 	logConcurrency(events, cfg.Concurrency.AutomaticConcurrency.Enabled, cfg.Concurrency)
@@ -495,8 +532,19 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 				return err
 			}
 		}
-		emit(events, Event{Type: EvAllDone, Msg: "无待处理版本"})
-		return nil
+		if !opts.RequireCenterModels {
+			emit(events, Event{Type: EvAllDone, Msg: "无待处理版本"})
+			return nil
+		}
+		succeeded := 0
+		for version := 1; version <= cfg.VersionsPerProcess; version++ {
+			if st.IsDone(version) {
+				succeeded++
+			}
+		}
+		completion, completionErr := ordinaryCompletion(ctx.Err(), succeeded, cfg.VersionsPerProcess-succeeded, cfg.VersionsPerProcess)
+		emit(events, completion)
+		return completionErr
 	}
 
 	workerCount := cfg.Concurrency.TaskScheduling.VersionsPerTask
@@ -535,7 +583,16 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 		return v, true
 	}
 	var doneMu sync.Mutex
-	doneCnt := 0
+	successCnt, failureCnt := 0, 0
+	recordOutcome := func(success bool) {
+		doneMu.Lock()
+		if success {
+			successCnt++
+		} else {
+			failureCnt++
+		}
+		doneMu.Unlock()
+	}
 	var workers sync.WaitGroup
 	workers.Add(workerCount)
 	for i := 0; i < workerCount; i++ {
@@ -584,6 +641,7 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 						return
 					}
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Msg: "预约冲突"})
+					recordOutcome(false)
 					continue
 				}
 				started := time.Now()
@@ -591,7 +649,14 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 					actx = compose.WithStageDebug(actx, func(msg string) {
 						logDbg(events, "[%d] %s", v, msg)
 					})
-					_, attemptErr := compose.Version(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
+					composeVersion := compose.Version
+					if subtitleProcessor != nil {
+						actx = subtitleProgressContext(actx, events, v)
+						composeVersion = func(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(string), onPhase func(string), onProgress func(float64)) (string, error) {
+							return compose.VersionWithSubtitles(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress, subtitleProcessor, nil)
+						}
+					}
+					_, attemptErr := composeVersion(actx, r, p, v, "xx", batch, cfg, masterPath, workDir,
 						func(msg string) {
 							logEv(events, "[%d] %s", v, msg)
 							// 相位消息:Pct=-1 约定为只更新版本卡状态文本(等 GPU 槽/
@@ -604,7 +669,7 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: -1, Msg: msg})
 						},
 						func(pct float64) {
-							emit(events, Event{Type: EvTaskProgress, TaskID: v, Pct: pct})
+							emitTraditionalComposeProgress(events, v, pct, subtitleProcessor != nil)
 						})
 					if compose.IsFinishingError(attemptErr) && ctx.Err() == nil {
 						if setAbortErr(attemptErr) {
@@ -644,6 +709,7 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 						}
 						emit(events, Event{Type: EvTaskDone, TaskID: v,
 							Msg: "失败: " + err.Error(), Stat: stat(false)})
+						recordOutcome(false)
 					}
 				} else {
 					if markErr := st.MarkDone(v); markErr != nil && opts.RequireCenterModels {
@@ -655,10 +721,8 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 					}
 					emit(events, Event{Type: EvTaskDone, TaskID: v, Pct: 1,
 						Msg: "成功", Stat: stat(true)})
+					recordOutcome(true)
 				}
-				doneMu.Lock()
-				doneCnt++
-				doneMu.Unlock()
 			}
 		}(i)
 	}
@@ -682,6 +746,14 @@ func RunWithOptions(ctx context.Context, cfg *config.Config, r *ffmpeg.Runner, w
 			return err
 		}
 	}
-	emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", doneCnt, len(pending))})
-	return nil
+	doneMu.Lock()
+	succeeded, failed := successCnt, failureCnt
+	doneMu.Unlock()
+	if !opts.RequireCenterModels {
+		emit(events, Event{Type: EvAllDone, Msg: fmt.Sprintf("完成 %d/%d", succeeded+failed, len(pending))})
+		return nil
+	}
+	completion, completionErr := ordinaryCompletion(ctx.Err(), succeeded, failed, len(pending))
+	emit(events, completion)
+	return completionErr
 }

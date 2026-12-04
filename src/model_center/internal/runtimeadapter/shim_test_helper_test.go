@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"sync"
 	"testing"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
@@ -52,10 +53,13 @@ func inProcessShimLauncher(t *testing.T) shimLauncher {
 }
 
 type execChild struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr io.ReadCloser
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdout   io.ReadCloser
+	stderr   io.ReadCloser
+	waitOnce sync.Once
+	waitDone chan struct{}
+	waitErr  error
 }
 
 func execTestChild(ctx context.Context, target string, args []string, lim shim.Limits) (shim.Child, error) {
@@ -76,17 +80,25 @@ func execTestChild(ctx context.Context, target string, args []string, lim shim.L
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &execChild{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}, nil
+	return &execChild{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, waitDone: make(chan struct{})}, nil
 }
 
 func (c *execChild) Stdin() io.WriteCloser { return c.stdin }
 func (c *execChild) Stdout() io.Reader     { return c.stdout }
 func (c *execChild) Stderr() io.Reader     { return c.stderr }
-func (c *execChild) Wait() error           { return c.cmd.Wait() }
+func (c *execChild) Wait() error {
+	c.waitOnce.Do(func() {
+		c.waitErr = c.cmd.Wait()
+		close(c.waitDone)
+	})
+	<-c.waitDone
+	return c.waitErr
+}
 func (c *execChild) Close() error {
 	_ = c.stdin.Close()
 	if c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
 	}
+	_ = c.Wait()
 	return nil
 }

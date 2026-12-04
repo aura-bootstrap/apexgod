@@ -257,7 +257,7 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
         ],
       );
 
-  /// 字幕开关独立落在 highlight.media，缺项按默认 true 回显，显式 false 原样保存。
+  /// 旧 sidecar 开关独立落在 highlight.media，缺项按默认 true 回显，显式 false 原样保存。
   Widget _subtitleToggle() {
     final path = highlightAnalysisPath('subtitle_enabled');
     final enabled = !highlightIsLegacy(store.data);
@@ -265,9 +265,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return FieldShell(
       def: const FieldDef(
         'subtitle_enabled',
-        '启用字幕',
+        '优先读取同名字幕文件',
         FieldKind.bool,
-        caption: '控制高光成片是否生成字幕。',
+        caption: '开启后优先读取与源片同名的 SRT/VTT sidecar；不控制成片是否生成或烧录新字幕。',
       ),
       child: Row(children: [
         Switch(

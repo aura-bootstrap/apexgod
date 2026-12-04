@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
 )
@@ -93,6 +94,26 @@ type ConvertInput struct {
 type FaceInput struct {
 	AssetID string `json:"asset_id"`
 }
+
+// RewriteInput carries only cue text and immediate context. Media paths,
+// provider settings and unrelated task data never cross the scene boundary.
+type RewriteInput struct {
+	Cues []RewriteCue `json:"cues"`
+}
+type RewriteCue struct {
+	ID            string `json:"id"`
+	Text          string `json:"text"`
+	ContextBefore string `json:"context_before"`
+	ContextAfter  string `json:"context_after"`
+}
+type RewriteResult struct {
+	Items []RewriteItem `json:"items"`
+}
+type RewriteItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
 type Body struct {
 	Component  integration.ExecutionComponentRef `json:"component"`
 	Transcribe *TranscribeInput                  `json:"transcribe,omitempty"`
@@ -101,6 +122,7 @@ type Body struct {
 	Separate   *SeparateInput                    `json:"separate,omitempty"`
 	Convert    *ConvertInput                     `json:"convert,omitempty"`
 	Face       *FaceInput                        `json:"face,omitempty"`
+	Rewrite    *RewriteInput                     `json:"rewrite,omitempty"`
 }
 
 // DecodeBody rejects unknown fields, trailing JSON and oversized bodies. It does
@@ -115,6 +137,14 @@ func DecodeBody(data []byte) (Body, error) {
 	}
 	return b, nil
 }
+func DecodeRewriteResult(data []byte) (RewriteResult, error) {
+	var result RewriteResult
+	if len(data) > MaxResultBytes || decodeStrict(data, &result) != nil {
+		return result, failure(422, "subtitle_rewrite_invalid")
+	}
+	return result, nil
+}
+
 func opaque(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
 		return false
@@ -131,7 +161,7 @@ func (b Body) validate(scene string) bool {
 		return false
 	}
 	n := 0
-	for _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil} {
+	for _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil} {
 		if ok {
 			n++
 		}
@@ -152,6 +182,8 @@ func (b Body) validate(scene string) bool {
 		return b.Convert != nil && opaque(b.Convert.AssetID) && opaque(b.Convert.ReferenceAssetID) && b.Convert.Pitch >= -24 && b.Convert.Pitch <= 24
 	case "image.face":
 		return b.Face != nil && opaque(b.Face.AssetID)
+	case "subtitle.rewrite":
+		return b.Rewrite != nil && b.Rewrite.valid() && b.Component.Protocol == "subtitle_rewrite/v1"
 	}
 	return false
 }
@@ -181,6 +213,46 @@ type Result struct {
 	Events    []*RawEvent                       `json:"events"`
 	Media     []MediaResult                     `json:"media,omitempty"`
 	Face      FaceResult                        `json:"face,omitempty"`
+	Rewrite   *RewriteResult                    `json:"rewrite,omitempty"`
+}
+
+func rewriteTextValid(s string) bool {
+	return textValid(s) && len(s) <= 4096 && !strings.ContainsAny(s, "\r\n\x00")
+}
+func rewriteContextValid(s string) bool {
+	return utf8.ValidString(s) && len(s) <= 8192 && !strings.ContainsRune(s, '\x00')
+}
+func (r *RewriteInput) valid() bool {
+	if r == nil || len(r.Cues) == 0 || len(r.Cues) > 256 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(r.Cues))
+	for _, cue := range r.Cues {
+		if !safeID(cue.ID) || !rewriteTextValid(cue.Text) || !rewriteContextValid(cue.ContextBefore) || !rewriteContextValid(cue.ContextAfter) {
+			return false
+		}
+		if _, exists := seen[cue.ID]; exists {
+			return false
+		}
+		seen[cue.ID] = struct{}{}
+	}
+	return true
+}
+
+func RewriteInputValid(input *RewriteInput) bool { return input.valid() }
+
+// RewriteResultValid enforces the one-input-cue to one-output-item mapping.
+// Timing is intentionally absent from the model protocol and cannot be changed.
+func RewriteResultValid(input *RewriteInput, result *RewriteResult) bool {
+	if !input.valid() || result == nil || len(result.Items) != len(input.Cues) {
+		return false
+	}
+	for i, item := range result.Items {
+		if item.ID != input.Cues[i].ID || !rewriteTextValid(item.Text) || !rewriteFactsPreserved(input.Cues[i].Text, item.Text) {
+			return false
+		}
+	}
+	return true
 }
 
 func unit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1 }
@@ -200,7 +272,7 @@ func (r Result) validate(req Request) bool {
 		return false
 	}
 	n := 0
-	for _, ok := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != ""} {
+	for _, ok := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil} {
 		if ok {
 			n++
 		}
@@ -249,6 +321,8 @@ func (r Result) validate(req Request) bool {
 		return true
 	case "image.face":
 		return r.Face == Frontal || r.Face == Profile || r.Face == NoFace
+	case "subtitle.rewrite":
+		return RewriteResultValid(req.Body.Rewrite, r.Rewrite)
 	}
 	return false
 }

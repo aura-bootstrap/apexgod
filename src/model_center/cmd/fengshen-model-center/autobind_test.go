@@ -26,6 +26,9 @@ func autoBindComponentFixtureBody(t *testing.T, m *Manager, id, version string, 
 	t.Helper()
 	dir := components.ComponentDirectory(m.componentRoot, id, version)
 	protocols := []string{autoBindProtocol(id)}
+	if id == "llama-runtime" {
+		protocols = append(protocols, autoBindSceneProtocol("subtitle.rewrite", id))
+	}
 	if id == "whisper-stream" {
 		protocols = append(protocols, "--fengshen-stream-v1")
 	}
@@ -114,7 +117,7 @@ func TestAutoBindFreshInstallBindsDeliveredScenes(t *testing.T) {
 	autoBindDeliveredComponents(t, m)
 	m.autoBindStartup(context.Background())
 	view := m.BindingSnapshot()
-	if view.Error != "" || view.Revision != 4 || len(view.Bindings) != 4 {
+	if view.Error != "" || view.Revision != 5 || len(view.Bindings) != 5 {
 		t.Fatalf("fresh install snapshot: %+v", view)
 	}
 	transcribe := view.Bindings["highlight.transcribe"]
@@ -133,6 +136,10 @@ func TestAutoBindFreshInstallBindsDeliveredScenes(t *testing.T) {
 	}
 	if paths := autoBindBoundPaths(t, m, "highlight.score", "local-text"); len(paths) != 1 || paths[0] != "qwen2.5-1.5b-instruct-q4_k_m.gguf" {
 		t.Fatalf("text preference not honored: %v", paths)
+	}
+	rewrite := view.Bindings["subtitle.rewrite"]
+	if rewrite.Component.ID != "llama-runtime" || rewrite.Component.Protocol != "subtitle_rewrite/v1" || len(rewrite.Files) != 1 {
+		t.Fatalf("rewrite binding: %+v", rewrite)
 	}
 	vision := view.Bindings["highlight.vision"]
 	if len(vision.Files) != 2 {
@@ -184,11 +191,13 @@ func TestAutoBindRebindsStaleSceneOnly(t *testing.T) {
 	put(t, filepath.Join(m.root, "models", "qwen2.5-1.5b-instruct-q4_k_m.gguf"), "changed text weight identity")
 	m.autoBindStartup(context.Background())
 	after := m.BindingSnapshot()
-	if after.Error != "" || after.Revision != before.Revision+1 {
+	if after.Error != "" || after.Revision != before.Revision+2 {
 		t.Fatalf("stale rebind revision: %+v -> %+v", before, after)
 	}
-	if after.Bindings["highlight.score"].Ref == before.Bindings["highlight.score"].Ref {
-		t.Fatal("stale score binding not refreshed")
+	for _, scene := range []string{"highlight.score", "subtitle.rewrite"} {
+		if after.Bindings[scene].Ref == before.Bindings[scene].Ref {
+			t.Fatalf("stale %s binding not refreshed", scene)
+		}
 	}
 	for _, scene := range []string{"highlight.transcribe", "highlight.vision", "image.face"} {
 		if after.Bindings[scene].Ref != before.Bindings[scene].Ref {
@@ -212,7 +221,7 @@ func TestAutoBindRebindsUpdatedComponentOnly(t *testing.T) {
 	if after.Bindings["highlight.transcribe"].Ref == before.Bindings["highlight.transcribe"].Ref || after.Bindings["highlight.transcribe"].Component.ManifestSHA256 == before.Bindings["highlight.transcribe"].Component.ManifestSHA256 {
 		t.Fatal("updated stream component not rebound")
 	}
-	for _, scene := range []string{"highlight.score", "highlight.vision", "image.face"} {
+	for _, scene := range []string{"highlight.score", "highlight.vision", "subtitle.rewrite", "image.face"} {
 		if after.Bindings[scene].Ref != before.Bindings[scene].Ref {
 			t.Fatalf("fresh scene %s rewritten", scene)
 		}

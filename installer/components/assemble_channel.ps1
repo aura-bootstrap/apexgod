@@ -187,6 +187,7 @@ try {
   # --- Phase 1: manifest-level validation, nothing is copied yet --------------
   $ui = Read-VerifiedPart -Part $UiPart -ExpectedComponent 'ui' -ExpectedChannels @($Channel) -HeadCommit $headCommit
   $engine = Read-VerifiedPart -Part $EnginePart -ExpectedComponent 'engine' -ExpectedChannels @($Channel) -HeadCommit $headCommit
+  Assert-SubtitleDeliveryContract -Contract (Get-ComponentManifestExtra -Manifest $engine.Manifest -Name 'subtitle_delivery')
 
   if (-not [string]::IsNullOrEmpty($Version) -and [string]$ui.Manifest.version -cne $Version) {
     throw "UI part version '$($ui.Manifest.version)' does not match the requested '$Version'."
@@ -280,6 +281,7 @@ try {
   $engineResult = [pscustomobject]@{
     component = 'engine'; part = $EnginePart; source_commit = $headCommit
     sha256 = $engineSha; internal_flavor = [bool]$engine.Manifest.extra.internal_flavor
+    subtitle_delivery = $engine.Manifest.extra.subtitle_delivery
   }
   Write-Output "  [engine] placed, sha256=$engineSha internal=$($engineResult.internal_flavor)"
 

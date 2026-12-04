@@ -9,6 +9,7 @@ import (
 	"fengshen-slicer/engine/internal/user/compose"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/ffmpeg"
+
 	"fengshen-slicer/engine/internal/shared/sysinfo"
 )
 
@@ -135,17 +136,22 @@ func executeSourceVersion(ctx context.Context, cfg *config.Config, r *ffmpeg.Run
 			})
 		}
 		var attemptErr error
-		outPath, attemptErr = ops.composeVersion(attemptCtx, r, params, source.Seq, "xx", batch, prepared.cfg, source.Path, workDir,
-			func(msg string) {
-				logEv(events, "[%d] %s", source.Seq, msg)
-				emit(events, Event{Type: EvTaskProgress, TaskID: source.Seq, Pct: -1, Msg: msg})
-			},
-			func(msg string) {
-				emit(events, Event{Type: EvTaskProgress, TaskID: source.Seq, Pct: -1, Msg: msg})
-			},
-			func(pct float64) {
-				emit(events, Event{Type: EvTaskProgress, TaskID: source.Seq, Pct: pct})
-			})
+		onLog := func(msg string) {
+			logEv(events, "[%d] %s", source.Seq, msg)
+			emit(events, Event{Type: EvTaskProgress, TaskID: source.Seq, Pct: -1, Msg: msg})
+		}
+		onPhase := func(msg string) {
+			emit(events, Event{Type: EvTaskProgress, TaskID: source.Seq, Pct: -1, Msg: msg})
+		}
+		onProgress := func(pct float64) {
+			emitTraditionalComposeProgress(events, source.Seq, pct, opts.subtitleProcessor != nil && ops.composeSubtitles != nil)
+		}
+		if opts.subtitleProcessor != nil && ops.composeSubtitles != nil {
+			attemptCtx = subtitleProgressContext(attemptCtx, events, source.Seq)
+			outPath, attemptErr = ops.composeSubtitles(attemptCtx, r, params, source.Seq, "xx", batch, prepared.cfg, source.Path, workDir, onLog, onPhase, onProgress, opts.subtitleProcessor, source.SourceCues)
+		} else {
+			outPath, attemptErr = ops.composeVersion(attemptCtx, r, params, source.Seq, "xx", batch, prepared.cfg, source.Path, workDir, onLog, onPhase, onProgress)
+		}
 		return attemptErr
 	}, func(n int, firstErr error) {
 		logWarn(events, "版本 %d 第 %d 次生成失败,以最低并发重试: %v", source.Seq, n, firstErr)

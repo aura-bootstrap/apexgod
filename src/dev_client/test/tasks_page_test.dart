@@ -9,6 +9,12 @@ import 'package:fengshen_dev_client/modes/traditional/models.dart';
 import 'package:fengshen_dev_client/modes/traditional/pages/tasks_page.dart';
 import 'package:fengshen_dev_client/theme.dart';
 
+class _SubtitleRunErrorClient extends EngineClient {
+  @override
+  Future<String> runTask(int id) async => throw const ApiException(
+      503, 'center_binding_missing sk-secret /private/center', 'center_binding_missing');
+}
+
 TaskInfo demoTask({
   int id = 1,
   String name = '捕蟹王',
@@ -89,7 +95,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('任务页:空态 + 创建任务弹出四步向导', (t) async {
+  testWidgets('任务页:空态 + 创建任务弹出字幕五步向导', (t) async {
     final state = makeState();
     // 内部版:无授权闸门,创建任务恒可用
     await pump(t, state);
@@ -99,11 +105,40 @@ void main() {
     await t.tap(find.text('创建任务'));
     await t.pumpAndSettle();
     // 向导第一步:选取目录
-    expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 5 步 · 选取目录'), findsOneWidget);
     expect(find.text('素材目录'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
     expect(find.text('还没有任务'), findsOneWidget);
+  });
+
+  testWidgets('任务页:普通/高光字幕续跑中心失败均显示固定脱敏诊断', (t) async {
+    for (final mode in const ['standard', 'highlight']) {
+      final state = AppState(_SubtitleRunErrorClient());
+      state.taskList = [TaskInfo.fromJson({
+        'id': 70,
+        'name': '字幕续跑',
+        'status': 'failed',
+        'target': 1,
+        'done': 1,
+        'task_mode': mode,
+        'params_json': '''{"subtitle":{
+          "mode":"remaster",
+          "text":{"conversion":"none","rewrite":false},
+          "style":{"override_font":false,"font_file":"TaskFont.otf"}
+        }}''',
+      })];
+      await pump(t, state);
+      await t.tap(find.text('续跑'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('中心模型绑定缺失或已变化'), findsOneWidget,
+          reason: mode);
+      expect(find.textContaining('sk-secret'), findsNothing, reason: mode);
+      expect(find.textContaining('/private/center'), findsNothing, reason: mode);
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      state.dispose();
+    }
   });
 
   testWidgets('任务页头部:不再显示并发/目标统计胶囊', (t) async {

@@ -16,6 +16,37 @@ class HighlightDiagnostic {
 const highlightLegacySnapshotMessage =
     '该任务冻结的是已下线的直连或云端模型执行档，无法继续运行；请用当前版本重新创建高光任务';
 
+/// 字幕链的稳定错误码优先于高光兜底分类。原始错误只参与匹配，不回显，
+/// 避免把文本模型响应、台词或本地路径带到日志和通知里。
+String? subtitleDiagnostic(Object? error) {
+  final raw = error?.toString().toLowerCase() ?? '';
+  if (raw.contains('center_unavailable')) {
+    return '字幕文本模型暂不可用：请检查模型中心服务与网络后重试。';
+  }
+  if (raw.contains('center_binding_missing')) {
+    return '字幕文本模型尚未绑定：请先在模型中心完成绑定，再重试任务。';
+  }
+  if (raw.contains('subtitle_rewrite_invalid')) {
+    return '字幕微改结果未通过校验：请重试或关闭台词微改。';
+  }
+  if (raw.contains('subtitle_rewrite_failed')) {
+    return '字幕微改失败：请检查文本模型配置与网络；敏感内容已隐藏。';
+  }
+  if (raw.contains('subtitle_no_speech')) {
+    return '未检测到可重做的语音字幕：请确认源片含清晰对白，或改用仅去字幕。';
+  }
+  if (raw.contains('subtitle_source_invalid')) {
+    return '字幕源内容无效：请检查源片与字幕识别结果后重试。';
+  }
+  if (raw.contains('subtitle_source_not_found')) {
+    return '找不到字幕源文件：请确认源片仍存在且未被移动，再重试任务。';
+  }
+  if (raw.contains('subtitle') || raw.contains('字幕')) {
+    return '字幕处理失败：请查看运行日志并重试；敏感内容已隐藏。';
+  }
+  return null;
+}
+
 /// 原始错误只参与分类，绝不拼进返回值，避免泄漏 Key、台词、媒体或模型原文。
 HighlightDiagnostic diagnoseHighlightError(
   Object? error, {

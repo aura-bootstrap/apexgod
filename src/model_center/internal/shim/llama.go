@@ -40,6 +40,18 @@ func newLlamaLogWriter(dir string) *llamaLogWriter {
 	return &llamaLogWriter{path: filepath.Join(dir, "llama-server.log")}
 }
 
+func (w *llamaLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dead = true
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
+}
+
 func (w *llamaLogWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -149,13 +161,21 @@ func (s *Server) launchLlama(req componentprotocol.LlamaStartRequest, gpuLayers 
 		return nil, nil, "", err
 	}
 	go func() { _, _ = io.Copy(io.Discard, child.Stdout()) }()
-	go func() { _, _ = io.Copy(newLlamaLogWriter(s.cfg.WorkRoot), child.Stderr()) }()
+	logWriter := newLlamaLogWriter(s.cfg.WorkRoot)
+	logDone := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(logWriter, child.Stderr())
+		_ = logWriter.Close()
+		close(logDone)
+	}()
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	if err := waitLlamaHealth(ctx, base); err != nil {
 		_ = child.Close()
 		cancel()
+		<-logDone
 		return nil, nil, "", err
 	}
+	s.llamaLogDone = logDone
 	return child, cancel, base, nil
 }
 
@@ -185,6 +205,10 @@ func (s *Server) closeLlama() {
 	if s.llamaChild != nil {
 		_ = s.llamaChild.Close()
 		s.llamaChild = nil
+	}
+	if s.llamaLogDone != nil {
+		<-s.llamaLogDone
+		s.llamaLogDone = nil
 	}
 	s.llamaBase, s.llamaStarted = "", false
 }

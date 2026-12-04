@@ -117,6 +117,39 @@ void main() {
     expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
   });
 
+  test('普通任务创建 wire 只含字幕五叶并保留 false/none', () async {
+    final f = _Fixture();
+    await f.state.createTask(
+      srcDir: r'W:\subtitle',
+      subtitle: const SubtitleTaskOptions(
+        mode: 'remove',
+        conversion: 'none',
+        rewrite: false,
+        overrideFont: false,
+      ),
+    );
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body['subtitle'], {
+      'mode': 'remove',
+      'text': {'conversion': 'none', 'rewrite': false},
+      'style': {
+        'override_font': false,
+        'font_file': 'SourceHanSansCN-Regular.otf',
+      },
+    });
+    expect((body['subtitle'] as Map).keys, {'mode', 'text', 'style'});
+    expect((body['subtitle']['text'] as Map).keys, {'conversion', 'rewrite'});
+    expect((body['subtitle']['style'] as Map).keys,
+        {'override_font', 'font_file'});
+  });
+
+  test('旧调用不传字幕时不改变既有请求', () async {
+    final f = _Fixture();
+    await f.client.createTask(srcDir: r'W:\legacy');
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body.containsKey('subtitle'), isFalse);
+  });
+
   test('策略预检失败绝不发出创建请求', () async {
     final f = _Fixture()..policyFailure = 503;
     await expectLater(f.createHighlight(), throwsA(isA<ApiException>()));
@@ -144,6 +177,26 @@ void main() {
       expect(task.highlightExecution, before);
     });
   }
+
+  test('字幕任务快照续跑只发 run，不重建或改写五叶', () async {
+    final f = _Fixture()..policyFailure = 503;
+    const subtitle = SubtitleTaskOptions(
+      mode: 'remaster', conversion: 't2s', rewrite: true,
+      overrideFont: true, fontFile: 'NotoSansCJK.ttc',
+    );
+    final task = TaskInfo.fromJson({
+      'id': 17,
+      'status': 'stopped',
+      'params_json': jsonEncode({'subtitle': subtitle.toJson()}),
+    });
+    f.state.taskList = [task];
+    expect(task.subtitle.toJson(), subtitle.toJson());
+    expect(await f.state.runTask(17), 'queued');
+    expect(f.creates, isEmpty);
+    expect(f.requests.where((r) => r.url.path == '/api/tasks/17/run'),
+        hasLength(1));
+    expect(task.subtitle.toJson(), subtitle.toJson());
+  });
 
   test('历史执行档一律判为不可续跑的 legacy，而不是无法判定', () {
     for (final identity in [

@@ -60,12 +60,17 @@ func (f PCMFormat) Validate() error {
 // Zero Format selects AnalysisFormat; any other non-zero format is rejected.
 // Zero CPUThreads selects the physical CPU count; negative values are rejected.
 type AudioPrepareRequest struct {
-	SourceVideoPath  string    `json:"-"`
-	EpisodeNumber    int       `json:"-"`
-	TaskTempDir      string    `json:"-"`
-	MediaDurationSec float64   `json:"-"`
-	Format           PCMFormat `json:"-"`
-	CPUThreads       int       `json:"-"`
+	SourceVideoPath  string  `json:"-"`
+	EpisodeNumber    int     `json:"-"`
+	TaskTempDir      string  `json:"-"`
+	MediaDurationSec float64 `json:"-"`
+	// SourceStart/SourceEnd optionally select one exact source interval. Both
+	// zero preserves the established whole-episode behavior; a partial interval
+	// is invalid. The prepared WAV and its media duration describe only the clip.
+	SourceStart float64   `json:"-"`
+	SourceEnd   float64   `json:"-"`
+	Format      PCMFormat `json:"-"`
+	CPUThreads  int       `json:"-"`
 }
 
 // MarshalJSON prevents local source/temp paths from becoming protocol data.
@@ -97,6 +102,10 @@ func (r AudioPrepareRequest) normalized() (AudioPrepareRequest, error) {
 	}
 	if r.CPUThreads == 0 {
 		r.CPUThreads = cpucount.Physical()
+	}
+	if math.IsNaN(r.SourceStart) || math.IsInf(r.SourceStart, 0) || math.IsNaN(r.SourceEnd) || math.IsInf(r.SourceEnd, 0) ||
+		r.SourceStart < 0 || r.SourceEnd < 0 || (r.SourceStart != 0 || r.SourceEnd != 0) && r.SourceEnd <= r.SourceStart {
+		return AudioPrepareRequest{}, fmt.Errorf("%w: invalid source interval", ErrInvalidRequest)
 	}
 	format, err := r.Format.normalized()
 	if err != nil {

@@ -264,9 +264,9 @@ class _HighlightConfigSectionState extends State<HighlightConfigSection> {
     return FieldShell(
       def: const FieldDef(
         'subtitle_enabled',
-        '启用字幕',
+        '优先使用同名字幕',
         FieldKind.bool,
-        caption: '控制高光成片是否生成字幕。',
+        caption: '开启后优先读取与源片同名的 SRT/VTT sidecar；不控制成片是否生成或烧录新字幕。',
       ),
       child: Row(children: [
         Switch(

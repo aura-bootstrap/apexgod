@@ -1,0 +1,21 @@
+import { captureSubtitleWindowScene as capture } from '../../../installer/subtitle_window_capture.mjs';
+
+export const subtitleWindowScenes = Object.freeze([
+  { id: '01-config-remove-detection', requirements: ['16.2'], instruction: 'Open Subtitle configuration in Remove mode; show detection/repair fields and text controls disabled.' },
+  { id: '02-config-text-style', requirements: ['16.3', '16.4'], instruction: 'In Remaster mode show conversion, rewrite, long left-aligned font, style, output, and verification fields.' },
+  { id: '03-config-form-json', requirements: ['16.5'], instruction: 'Show explicit false/none/zero in the declarative form and the same subtitle tree in JSON.' },
+  { id: '04-config-invalid-json', requirements: ['16.2', '16.5'], instruction: 'Show an invalid Remaster output combination rejected without replacing the last valid JSON tree.' },
+  { id: '05-config-history', requirements: ['16.6', '16.7'], instruction: 'Show autosave, full-subtitle history diff/copy/rollback/lock, and legacy history remaining read-only.' },
+  { id: '06-wizard-font-missing', requirements: ['16.1'], instruction: 'Show the real font list, long font name, missing-font reason, and disabled task creation without silent fallback.' },
+  { id: '07-wizard-summary', requirements: ['16.1'], instruction: 'Show final task summary with all five frozen subtitle leaves for ordinary and highlight creation as applicable.' },
+  { id: '08-run-version-stages', requirements: ['16.1', '16.8'], instruction: 'Run at least two versions in different subtitle stages; show independent stages, progress, and sanitized failures.' },
+  { id: '09-run-partial-artifacts', requirements: ['16.1'], instruction: 'Show partial completion with enabled MP4/SRT/ASS/report entries and disabled missing files.' },
+  { id: '10-run-zero-output', requirements: ['16.1', '16.8'], instruction: 'Show zero-output partial as failure with sanitized diagnostics and resume; do not label it partial success.' },
+  { id: '11-ai-generation-isolation', requirements: ['16.9'], instruction: 'Open AI face generation and its navigation; show that no traditional subtitle page or fields entered this workspace.' },
+]);
+
+export async function captureSubtitleWindowScene(computer, window, sceneId, outputDirectory, vmServiceUri = '') {
+  const scene = subtitleWindowScenes.find((candidate) => candidate.id === sceneId);
+  if (!scene) throw new Error(`Unknown dev acceptance scene: ${sceneId}`);
+  return capture({ computer, window, scene, outputDirectory, vmServiceUri });
+}

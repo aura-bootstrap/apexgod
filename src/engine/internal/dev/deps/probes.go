@@ -56,9 +56,11 @@ func NewProductionRegistry(env Env) *Registry {
 	registerModelCenter(r, env)
 	registerAssets(r, env)
 	r.Register(IDFFmpeg, ffmpegProbe(env.Runner))
+	r.Register(IDLibASS, libassProbe(env.Runner))
 	r.Register(IDOpenCL, openclProbe(env.Runner))
 	r.Register(IDMask, maskProbe(env.ExeDir))
 	r.Register(IDFonts, fontsProbe(fontsDirOrDefault(env), env.FontPath))
+	r.Register(IDSubtitleFonts, subtitleFontsProbe(env.Assets, env.AssetsErr))
 	if env.Edition == EditionDev {
 		r.Register(IDLocalAuth, localProbe("本地授权就绪", env.Local.Auth))
 		r.Register(IDGeneration, localProbe("生成栈本地就绪", env.Local.Generation))

@@ -154,6 +154,14 @@ class ConfigStore extends ChangeNotifier {
         return;
       }
       final next = v.cast<String, dynamic>();
+      final combinationError = validateSubtitleOutputCombination(next);
+      if (combinationError != null) {
+        lastOrigin = EditOrigin.json;
+        jsonError = '$combinationError，未写回';
+        onErrorToast?.call(jsonError);
+        notifyListeners();
+        return;
+      }
       data = next;
       lastOrigin = EditOrigin.json;
       jsonError = '';
@@ -168,6 +176,16 @@ class ConfigStore extends ChangeNotifier {
 
   /// 粘贴新建版本:完整替换动态配置对象并立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
+    final combinationError = validateSubtitleOutputCombination(m);
+    if (combinationError != null) {
+      lastOrigin = EditOrigin.json;
+      jsonError = '$combinationError，未保存';
+      savePhase = SavePhase.failed;
+      saveError = jsonError;
+      onErrorToast?.call(jsonError);
+      notifyListeners();
+      return;
+    }
     data = Map<String, dynamic>.from(m);
     lastOrigin = EditOrigin.json;
     jsonError = '';
@@ -209,6 +227,12 @@ class ConfigStore extends ChangeNotifier {
     }
     if (_inFlight) {
       _pending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
+      return;
+    }
+    final combinationError = validateSubtitleOutputCombination(data);
+    if (combinationError != null) {
+      _failSave(combinationError);
+      notifyListeners();
       return;
     }
     final api = _st.api;

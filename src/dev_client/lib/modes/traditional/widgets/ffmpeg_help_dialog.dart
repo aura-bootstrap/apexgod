@@ -27,6 +27,13 @@ Future<void> openExternalUrl(String url) async {
   } catch (_) {}
 }
 
+/// 用系统现有协议处理器打开已交付文件或输出目录，不引入 url_launcher。
+Future<void> openLocalPath(String path) async {
+  if (path.trim().isEmpty) return;
+  final uri = Uri.file(path, windows: Platform.isWindows);
+  await openExternalUrl(uri.toString());
+}
+
 class _FFmpegHelpDialog extends StatefulWidget {
   final AppState state;
   const _FFmpegHelpDialog({required this.state});

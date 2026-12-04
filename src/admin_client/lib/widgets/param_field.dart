@@ -687,6 +687,7 @@ class _StyledDropdownState extends State<StyledDropdown> {
                 : null,
             child: Row(children: [
               Text(_label(o),
+                  textAlign: TextAlign.left,
                   style: TextStyle(
                     fontSize: 13,
                     color: sel ? t.primaryInk : t.ink,
@@ -747,6 +748,7 @@ class _StyledDropdownState extends State<StyledDropdown> {
                       ? const SizedBox.shrink()
                       : Text(
                           current == null ? '' : _label(current),
+                          textAlign: TextAlign.left,
                           overflow: TextOverflow.ellipsis,
                           // 显式钉字体族:textStyle 缺 fontFamily 会在合并链上丢掉雅黑
                           style: TextStyle(
@@ -842,6 +844,9 @@ Widget buildFieldControl({
   required void Function(String key, Object? value) onChanged,
   VoidCallback? onBrowse,
 }) {
+  if (value == null && def.key.startsWith('subtitle.')) {
+    value = getPath(const {'subtitle': subtitleDefaults}, def.key);
+  }
   switch (def.kind) {
     case FieldKind.bool:
       return FieldShell(

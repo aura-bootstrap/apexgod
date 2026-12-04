@@ -563,7 +563,7 @@ func TestDefaultLocalMatchesConfigUISchema(t *testing.T) {
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"project", "src_dir", "out_dir", "episode_regex", "episode_files", "master_file", "versions_per_process", "master", "overlay", "highlight"}
+	wantKeys := []string{"project", "src_dir", "out_dir", "episode_regex", "episode_files", "master_file", "versions_per_process", "master", "overlay", "subtitle", "highlight"}
 	if len(top) != len(wantKeys) {
 		t.Fatalf("出厂顶层字段数量=%d，期望 %d: %s", len(top), len(wantKeys), raw)
 	}

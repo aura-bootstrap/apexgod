@@ -138,7 +138,28 @@ func (s *server) runCenterHighlightTask(
 	if err != nil {
 		return err
 	}
-	journal, err := openCenterJobJournal(tk.WorkDir, fmt.Sprint(tk.ID), identity.Center.SnapshotSHA256)
+	var subtitlePlan *subtitleCenterPlan
+	if cfg.Subtitle.ProcessorConfig().Mode == "remaster" {
+		if err := s.ensureCenter(ctx); err != nil {
+			return err
+		}
+		var caps integration.RuntimeCapabilities
+		if cfg.Subtitle.Text.Rewrite {
+			caps, err = s.readCenterCapabilities(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		subtitlePlan, err = highlightSubtitleCenterPlan(cfg, caps, snapshot.Bindings)
+		if err != nil {
+			return err
+		}
+	}
+	journalHash, err := subtitleCenterJournalHash(identity.Center.SnapshotSHA256, subtitlePlan, false)
+	if err != nil {
+		return err
+	}
+	journal, err := openCenterJobJournal(tk.WorkDir, fmt.Sprint(tk.ID), journalHash)
 	if err != nil {
 		return err
 	}
@@ -167,6 +188,9 @@ func (s *server) runCenterHighlightTask(
 			bindings = append(bindings, highlightclient.Binding{Binding: binding.Binding, Component: binding.Component})
 		}
 	}
+	if subtitlePlan != nil && subtitlePlan.Rewrite != nil {
+		refs = append(refs, subtitlePlan.Rewrite.Binding)
+	}
 	return withCenterTaskSession(ctx, client, fmt.Sprint(tk.ID), refs, func(runCtx context.Context, session *integration.RuntimeSessionHandle) error {
 		if err := journal.begin(); err != nil {
 			return err
@@ -190,6 +214,27 @@ func (s *server) runCenterHighlightTask(
 			recoverableModels = mediaclient.NewRecoverableModels(mediaAdapter)
 			models = recoverableModels
 		}
+		audioPreparer, audioAnalyzer := s.highlightAudio(ffmpegPath, ffprobePath, identity.AnalysisChain)
+		var subtitleCenter *replaceableSubtitleCenter
+		subtitleOptions := engine.SubtitleOptions{}
+		if subtitlePlan != nil {
+			state, err := newSubtitleCenterState(runtime, session, adapter, subtitlePlan, snapshot.VADEnabled, journal)
+			if err != nil {
+				return err
+			}
+			subtitleCenter, err = newReplaceableSubtitleCenter(state, audioPreparer, tk.WorkDir)
+			if err != nil {
+				return err
+			}
+			subtitleCenter.transcripts, err = openSubtitleTranscriptStore(tk.WorkDir)
+			if err != nil {
+				return err
+			}
+			subtitleCenter.diagnostic = func(message string) {
+				events <- engine.Event{Type: engine.EvLog, Msg: message}
+			}
+			subtitleOptions = subtitleCenter.options()
+		}
 		var recoveryMu sync.Mutex
 		recoverStreaming := func(recoverCtx context.Context) error {
 			recoveryMu.Lock()
@@ -203,8 +248,20 @@ func (s *server) runCenterHighlightTask(
 				if err != nil {
 					return err
 				}
+				var nextSubtitle *subtitleCenterState
+				if subtitleCenter != nil {
+					nextSubtitle, err = newSubtitleCenterState(runtime, nextSession, next, subtitlePlan, snapshot.VADEnabled, journal)
+					if err != nil {
+						return err
+					}
+				}
 				if err := recoverable.Replace(next); err != nil {
 					return err
+				}
+				if subtitleCenter != nil {
+					if err := subtitleCenter.Replace(nextSubtitle); err != nil {
+						return err
+					}
 				}
 				if recoverableModels != nil {
 					nextMedia, err := mediaclient.New(runtime, nextSession, mediaBindings, journal.recordMedia, func(path string) error {
@@ -218,20 +275,29 @@ func (s *server) runCenterHighlightTask(
 				return nil
 			})
 		}
-		audioPreparer, audioAnalyzer := s.highlightAudio(ffmpegPath, ffprobePath, identity.AnalysisChain)
 		dependencies := pipeline.Dependencies{
 			Scorer: recoverable.Scorer("highlight.score"), Media: mediaClient,
 			AudioPreparer: audioPreparer, AudioAnalyzer: audioAnalyzer,
 			RecoverStreaming: recoverStreaming,
 			TranscriberFactory: func(string) transcript.Transcriber {
-				backend := recoverable.Transcriber(snapshot.VADEnabled)
+				var backend transcript.Transcriber = recoverable.Transcriber(snapshot.VADEnabled)
 				if snapshot.Media.SubtitleEnabled {
-					return &transcript.SidecarTranscriber{Backend: backend}
+					backend = &transcript.SidecarTranscriber{Backend: backend}
+				}
+				if subtitleCenter != nil {
+					return subtitleTranscriptCapture{backend: backend, store: subtitleCenter.transcripts}
 				}
 				return backend
 			},
 			StreamingTranscriberFactory: func(string) transcript.StreamingTranscriber {
-				return recoverable.StreamingTranscriber(snapshot.VADEnabled)
+				var backend transcript.StreamingTranscriber = recoverable.StreamingTranscriber(snapshot.VADEnabled)
+				if snapshot.Media.SubtitleEnabled {
+					backend = &transcript.SidecarStreamingTranscriber{Backend: backend}
+				}
+				if subtitleCenter != nil {
+					return subtitleStreamTranscriptCapture{backend: backend, store: subtitleCenter.transcripts}
+				}
+				return backend
 			},
 			StageProgress: func(stage pipeline.Stage, message string, percent int) {
 				progress.Analysis(string(stage), message, percent)
@@ -247,7 +313,7 @@ func (s *server) runCenterHighlightTask(
 			Analysis: snapshot.Analysis, AnalysisChain: snapshot.AnalysisChain,
 			Local: config.HighlightLocalCfg{SubtitleEnabled: snapshot.Media.SubtitleEnabled, SceneThreshold: snapshot.Media.SceneThreshold},
 		}
-		if err := s.runPreparedHighlight(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, snapshot, models, journal.beforeSourceCleanup); err != nil {
+		if err := s.runPreparedHighlightWithSubtitles(runCtx, tk, cfg, vf, taskInfo, events, progress, mediaClient, identity, episodes, dependencies, projection, snapshot, models, journal.beforeSourceCleanup, subtitleOptions); err != nil {
 			return errors.Join(err, journal.finish())
 		}
 		return journal.finish()

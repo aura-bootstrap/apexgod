@@ -878,8 +878,12 @@ func TestStreamRejectsLostDuplicateReorderedAndMismatchedFinal(t *testing.T) {
 			if tc.kind == "410" && !errors.Is(e, integration.ErrRuntimeEventCursorExpired) || tc.kind != "410" && !errors.Is(e, errResult) {
 				t.Fatalf("wrong error: %v", e)
 			}
-			if completed || slices.Contains(f.calls, "ack") || slices.Contains(f.calls, "cancel") {
-				t.Fatalf("persisted, acknowledged or cancelled corrupt stream: %v", f.calls)
+			wantCancel := !tc.result
+			if completed || slices.Contains(f.calls, "ack") || slices.Contains(f.calls, "cancel") != wantCancel {
+				t.Fatalf("completion/ack/cancellation mismatch: calls=%v wantCancel=%v", f.calls, wantCancel)
+			}
+			if wantCancel && !f.cancelContextOK {
+				t.Fatal("unsettled corrupt stream did not use bounded live cancellation")
 			}
 		})
 	}

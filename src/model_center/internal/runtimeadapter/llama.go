@@ -26,6 +26,7 @@ import (
 	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
 	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
@@ -332,12 +333,19 @@ func (e *Executor) idleLlama() {
 }
 
 func llamaCacheIdentity(r Resolved) (string, error) {
+	// Scene, revision and protocol authorize a job but do not change the loaded
+	// executable/weights. Keeping them out lets score and rewrite share the same
+	// pinned text-model session while Execute still rechecks every frozen ref.
+	binding := r.Binding
+	binding.Scene = ""
+	binding.Ref = integration.ExecutionBindingRef{}
+	binding.Component = integration.ExecutionComponentRef{}
 	raw, err := json.Marshal(struct {
 		Binding  bindings.Binding
 		Manifest components.Manifest
 		Root     string
 		Models   []ModelFile
-	}{r.Binding, r.Manifest, r.ComponentRoot, r.Models})
+	}{binding, r.Manifest, r.ComponentRoot, r.Models})
 	if err != nil {
 		return "", err
 	}
@@ -378,12 +386,27 @@ func llamaModel(paths []string) (string, error) {
 }
 
 func llamaBindingPlan(r Resolved, vision bool, avx2 func() bool) (runtimeprocess.VerifiedBinary, string, string, error) {
+	scene := "highlight.score"
+	if vision {
+		scene = "highlight.vision"
+	}
+	return llamaBindingPlanForScene(r, scene, avx2)
+}
+
+func llamaBindingPlanForScene(r Resolved, scene string, avx2 func() bool) (runtimeprocess.VerifiedBinary, string, string, error) {
+	vision := scene == "highlight.vision"
+	protocol := domain.CenterLlamaProtocol
+	if scene == "subtitle.rewrite" {
+		protocol = domain.CenterSubtitleRewriteProtocol
+	} else if scene != "highlight.score" && scene != "highlight.vision" {
+		return runtimeprocess.VerifiedBinary{}, "", "", errors.New("center_protocol_unsupported")
+	}
 	m := r.Manifest
 	declared := false
-	for _, protocol := range m.Protocols {
-		declared = declared || protocol == domain.CenterLlamaProtocol
+	for _, candidate := range m.Protocols {
+		declared = declared || candidate == protocol
 	}
-	if r.Binding.Component.Protocol != domain.CenterLlamaProtocol || !declared {
+	if r.Binding.Component.Protocol != protocol || !declared {
 		return runtimeprocess.VerifiedBinary{}, "", "", errors.New("center_protocol_unsupported")
 	}
 	if components.Validate(m) != nil || m.ComponentID != "llama-runtime" || !llamaVersionCompatible(m.Version, (m.Version == "b12182-fengshen2-cpu-avx2" || m.Version == "b12182-fengshen3-vulkan") && avx2()) || m.OS != "windows" || m.Arch != "amd64" || m.Packaging != "native" || r.Binding.Device != llamaVersionDevice(m.Version) || r.Binding.Component.ID != m.ComponentID || r.Binding.Component.Version != m.Version {
@@ -455,7 +478,16 @@ func llamaBindingPlan(r Resolved, vision bool, avx2 func() bool) (runtimeprocess
 // llamaShimPlan keeps all binding validation in the center and returns only the
 // typed start request; the shim owns the fixed llama-server arguments.
 func llamaShimPlan(r Resolved, vision bool) (string, componentprotocol.LlamaStartRequest, error) {
-	b, model, projector, err := llamaBindingPlan(r, vision, llamaHostAVX2)
+	scene := "highlight.score"
+	if vision {
+		scene = "highlight.vision"
+	}
+	return llamaShimPlanForScene(r, scene)
+}
+
+func llamaShimPlanForScene(r Resolved, scene string) (string, componentprotocol.LlamaStartRequest, error) {
+	vision := scene == "highlight.vision"
+	b, model, projector, err := llamaBindingPlanForScene(r, scene, llamaHostAVX2)
 	if err != nil {
 		return "", componentprotocol.LlamaStartRequest{}, err
 	}
@@ -539,46 +571,60 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 		return runtimejobs.Result{}, err
 	}
 	vision := req.Binding.Scene == "highlight.vision"
+	rewrite := req.Binding.Scene == "subtitle.rewrite"
 	var input runtimejobs.ScoreInput
-	if vision {
-		if req.Body.Vision == nil || req.Body.Score != nil {
-			return fail(errLlamaBinding)
-		}
-		input = req.Body.Vision.Candidate
-	} else {
-		if req.Binding.Scene != "highlight.score" || req.Body.Score == nil || req.Body.Vision != nil {
-			return fail(errLlamaBinding)
-		}
-		input = *req.Body.Score
-	}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return fail(err)
-	}
-	input, err = runtimejobs.ScoreInputFromJSON(raw)
-	if err != nil {
-		return fail(err)
-	}
 	var candidate scoring.CandidateInput
-	if err = json.Unmarshal(raw, &candidate); err != nil {
-		return fail(err)
-	}
-	if candidate.RequestID != "" && candidate.RequestID != req.RequestID || candidate.TaskID != "" && candidate.TaskID != req.TaskID {
-		return fail(errors.New("center_request_invalid"))
-	}
-	candidate.RequestID = req.RequestID
-	candidate.TaskID = req.TaskID
-	if vision {
-		candidate.Image, err = e.llamaImage(ctx, req)
+	var rewriteRequest scoring.TextRequest
+	var raw []byte
+	var err error
+	if rewrite {
+		if req.Body.Rewrite == nil || req.Body.Score != nil || req.Body.Vision != nil {
+			return fail(errLlamaBinding)
+		}
+		rewriteRequest, err = buildSubtitleRewriteRequest(req.Body.Rewrite)
 		if err != nil {
 			return fail(err)
 		}
 	} else {
-		if _, err = scoring.BuildTextRequest(candidate, scoring.ModelConfig{Model: "bound-model"}); err != nil {
+		if vision {
+			if req.Body.Vision == nil || req.Body.Score != nil {
+				return fail(errLlamaBinding)
+			}
+			input = req.Body.Vision.Candidate
+		} else {
+			if req.Binding.Scene != "highlight.score" || req.Body.Score == nil || req.Body.Vision != nil {
+				return fail(errLlamaBinding)
+			}
+			input = *req.Body.Score
+		}
+		raw, err = json.Marshal(input)
+		if err != nil {
+			return fail(err)
+		}
+		input, err = runtimejobs.ScoreInputFromJSON(raw)
+		if err != nil {
+			return fail(err)
+		}
+		if err = json.Unmarshal(raw, &candidate); err != nil {
+			return fail(err)
+		}
+		if candidate.RequestID != "" && candidate.RequestID != req.RequestID || candidate.TaskID != "" && candidate.TaskID != req.TaskID {
 			return fail(errors.New("center_request_invalid"))
 		}
+		candidate.RequestID = req.RequestID
+		candidate.TaskID = req.TaskID
+		if vision {
+			candidate.Image, err = e.llamaImage(ctx, req)
+			if err != nil {
+				return fail(err)
+			}
+		} else {
+			if _, err = scoring.BuildTextRequest(candidate, scoring.ModelConfig{Model: "bound-model"}); err != nil {
+				return fail(errors.New("center_request_invalid"))
+			}
+		}
 	}
-	target, startReq, err := llamaShimPlan(resolved, vision)
+	target, startReq, err := llamaShimPlanForScene(resolved, req.Binding.Scene)
 	if err != nil {
 		return fail(err)
 	}
@@ -655,7 +701,25 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 	}
 	base := client.BaseURL()
 	var scoreOnce func() ([]*scoring.RawEvent, error)
-	if vision {
+	var rewriteOnce func() (*runtimejobs.RewriteResult, error)
+	if rewrite {
+		c, ce := scoring.NewClient(scoring.Config{Provider: scoring.ProviderLocal, BaseURL: base + "/v1", Model: "bound-model", TimeoutSec: scoring.MaxTimeoutSec, DisableRetries: true})
+		if ce != nil {
+			return fail(errors.New("center_request_invalid"))
+		}
+		rewriteOnce = func() (*runtimejobs.RewriteResult, error) {
+			content, completeErr := c.CompleteLocalText(runCtx, rewriteRequest)
+			if completeErr != nil {
+				return nil, completeErr
+			}
+			result, parseErr := parseSubtitleRewriteResult(req.Body.Rewrite, content)
+			if parseErr != nil {
+				decoded, decodeErr := runtimejobs.DecodeRewriteResult([]byte(content))
+				log.Printf("字幕微改结果无效 task=%s content_bytes=%d json_valid=%t input_cues=%d output_cues=%d", req.TaskID, len(content), decodeErr == nil, len(req.Body.Rewrite.Cues), len(decoded.Items))
+			}
+			return result, parseErr
+		}
+	} else if vision {
 		c, ce := scoring.NewConstrainedLocalVisionClient(scoring.LocalVisionConfig{BaseURL: base + "/v1", Model: "bound-model", TimeoutSec: scoring.MaxTimeoutSec, DisableRetries: true})
 		if ce != nil {
 			return fail(errors.New("center_request_invalid"))
@@ -672,9 +736,14 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 	// seed per request, so a truncated or malformed generation often succeeds on
 	// a second attempt. HTTP/auth/timeout failures stay single-attempt.
 	var events []*scoring.RawEvent
+	var rewritten *runtimejobs.RewriteResult
 	const scoreAttempts = 2
 	for attempt := 1; ; attempt++ {
-		events, err = scoreOnce()
+		if rewrite {
+			rewritten, err = rewriteOnce()
+		} else {
+			events, err = scoreOnce()
+		}
 		if err == nil {
 			break
 		}
@@ -683,12 +752,26 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 		}
 		diag := llamaInferenceFailure(err)
 		log.Printf("llama 推理失败(第%d/%d次) task=%s: %s", attempt, scoreAttempts, req.TaskID, diag.detail())
-		if attempt >= scoreAttempts || !llamaSessionAlive(diag) {
+		invalidRewrite := rewrite && (err.Error() == "subtitle_rewrite_invalid" || diag.kind == scoring.ErrorKindProtocol || diag.kind == scoring.ErrorKindJSON)
+		if attempt >= scoreAttempts || !invalidRewrite && !llamaSessionAlive(diag) {
+			if invalidRewrite {
+				return fail(errors.New("subtitle_rewrite_invalid"))
+			}
 			return fail(diag)
 		}
 	}
 	if ctx.Err() != nil {
 		return fail(ctx.Err())
+	}
+	if rewrite {
+		if !runtimejobs.RewriteResultValid(req.Body.Rewrite, rewritten) {
+			return fail(errors.New("subtitle_rewrite_invalid"))
+		}
+		if err = runCtx.Err(); err != nil {
+			return fail(err)
+		}
+		success = true
+		return runtimejobs.Result{Component: req.Body.Component, Rewrite: rewritten}, nil
 	}
 	raw, err = json.Marshal(events)
 	if err != nil {

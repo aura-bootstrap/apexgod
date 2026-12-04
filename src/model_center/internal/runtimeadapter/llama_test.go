@@ -145,16 +145,21 @@ func init() {
 			return
 		}
 		vision := bytes.Contains(body.Messages, []byte(`"image_url"`))
+		rewrite := strings.Contains(body.Grammar, `\"items\"`)
 		if vision && (body.ResponseFormat != nil || body.JSONSchema != nil) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if !vision && body.MaxTokens != scoring.MaxScoringOutputTokens {
+		if rewrite && body.ResponseFormat != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if !strings.Contains(body.Grammar, `root ::= "{" space "\"events\""`) ||
-			!strings.Contains(body.Grammar, `score ::= ("0" ("." [0-9]+)? | "1" ("." "0"+)?) space`) {
+		if !vision && !rewrite && body.MaxTokens != scoring.MaxScoringOutputTokens {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if !rewrite && (!strings.Contains(body.Grammar, `root ::= "{" space "\"events\""`) ||
+			!strings.Contains(body.Grammar, `score ::= ("0" ("." [0-9]+)? | "1" ("." "0"+)?) space`)) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -163,8 +168,14 @@ func init() {
 		if vision {
 			content, _ = scoring.ContractContent()
 		}
+		if rewrite {
+			content = `{"items":[{"id":"cue-1","text":"你好，世界！"}]}`
+		}
 		if !vision && helperBadGenOnce.CompareAndSwap(true, false) {
 			content = `{"events":[{}]}`
+			if rewrite {
+				content = `{"items":[{"id":"other","text":"错误映射"}]}`
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": "helper", "object": "chat.completion", "created": 1, "model": "bound-model", "choices": []any{map[string]any{"index": 0, "message": map[string]any{"role": "assistant", "content": content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
 	})
@@ -2014,7 +2025,7 @@ func llamaRealComponent(t *testing.T) (string, components.Manifest, integration.
 func llamaRealResolved(t *testing.T, ctx context.Context, root string, m components.Manifest, component integration.ExecutionComponentRef, scene string, paths []string) Resolved {
 	t.Helper()
 	ref := integration.ExecutionBindingRef{Scene: scene, Revision: 1, SHA256: strings.Repeat("a", 64)}
-	resolved := Resolved{ComponentRoot: root, Manifest: m, Binding: bindings.Binding{Scene: scene, Ref: ref, Component: component, Device: "cpu"}}
+	resolved := Resolved{ComponentRoot: root, Manifest: m, Binding: bindings.Binding{Scene: scene, Ref: ref, Component: component, Device: llamaVersionDevice(m.Version)}}
 	modelID := "local-text"
 	if scene == "highlight.vision" {
 		modelID = "local-vision"
@@ -2058,7 +2069,7 @@ func llamaRealResolved(t *testing.T, ctx context.Context, root string, m compone
 			t.Fatal("category=component_integrity_failed")
 		}
 	}
-	if _, _, err := llamaPlan(resolved, scene == "highlight.vision"); err != nil {
+	if _, _, _, err := llamaBindingPlanForScene(resolved, scene, llamaHostAVX2); err != nil {
 		t.Fatal("category=plan_invalid")
 	}
 	return resolved

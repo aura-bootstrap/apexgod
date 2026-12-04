@@ -52,6 +52,7 @@ type taskCreateRequest struct {
 	ModelExecution    string                  `json:"model_execution"`
 	ExportDurationSec json.RawMessage         `json:"export_duration_sec"`
 	ExportPolicyRef   *domain.ExportPolicyRef `json:"export_policy_ref"`
+	Subtitle          *config.SubtitleOverlay `json:"subtitle"`
 }
 
 func decodeTaskCreate(w http.ResponseWriter, r *http.Request, req *taskCreateRequest) bool {
@@ -68,18 +69,19 @@ func decodeTaskCreate(w http.ResponseWriter, r *http.Request, req *taskCreateReq
 	d := json.NewDecoder(bytes.NewReader(raw))
 	token, _ := d.Token()
 	center := req.ModelExecution == "center"
-	hasExecution, hasExport := false, false
+	hasExecution, hasExport, hasSubtitle := false, false, false
 	if token == json.Delim('{') {
 		for d.More() {
 			key, e := d.Token()
 			if e != nil {
 				break
 			}
+			keyName, _ := key.(string)
 			var value json.RawMessage
 			if d.Decode(&value) != nil {
 				break
 			}
-			switch key {
+			switch keyName {
 			case "model_execution":
 				hasExecution = true
 				var v string
@@ -87,6 +89,8 @@ func decodeTaskCreate(w http.ResponseWriter, r *http.Request, req *taskCreateReq
 				center = center || v == "center"
 			case "export_duration_sec", "export_policy_ref":
 				hasExport = true
+			case "subtitle":
+				hasSubtitle = true
 			}
 		}
 	}
@@ -98,8 +102,11 @@ func decodeTaskCreate(w http.ResponseWriter, r *http.Request, req *taskCreateReq
 				return false
 			}
 		}
+	}
+	hasSubtitle = hasSubtitle || req.Subtitle != nil
+	if center || hasSubtitle {
 		if domain.DecodeCenterJSON(raw, req) != nil {
-			modelCenterError(w, 400, "request_invalid", "中心请求包含重复、空值、未知字段或多余 JSON")
+			modelCenterError(w, 400, "request_invalid", "字幕或中心请求包含重复、空值、未知字段或多余 JSON")
 			return false
 		}
 	}

@@ -64,7 +64,7 @@ AppState _state({required bool ready, String phase = 'ready'}) {
   return s;
 }
 
-Future<void> _pumpWizardToStep4(WidgetTester t, AppState st) async {
+Future<void> _pumpWizardToStep5(WidgetTester t, AppState st) async {
   t.view.physicalSize = const Size(2560, 1920);
   t.view.devicePixelRatio = 2.0;
   addTearDown(t.view.resetPhysicalSize);
@@ -94,19 +94,23 @@ Future<void> _pumpWizardToStep4(WidgetTester t, AppState st) async {
   await t.pumpAndSettle();
   await t.tap(find.text('下一步'));
   await t.pumpAndSettle();
+  expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
+  await t.tap(find.text('下一步'));
+  await t.pumpAndSettle();
+  expect(find.textContaining('第 5 步 / 共 5 步 · 确认运行'), findsOneWidget);
 }
 
 void main() {
   setUpAll(_loadCjkFont);
 
-  testWidgets('golden: 向导第四步 ffmpeg 已就绪(隐藏状态行,可创建)', (t) async {
-    await _pumpWizardToStep4(t, _state(ready: true));
+  testWidgets('golden: 向导第五步 ffmpeg 已就绪(隐藏状态行,可创建)', (t) async {
+    await _pumpWizardToStep5(t, _state(ready: true));
     await expectLater(find.byType(AlertDialog),
         matchesGoldenFile('goldens/wizard_step4_ffmpeg_ready.png'));
   });
 
-  testWidgets('golden: 向导第四步 ffmpeg 未就绪(红,阻塞创建)', (t) async {
-    await _pumpWizardToStep4(t, _state(ready: false, phase: 'failed'));
+  testWidgets('golden: 向导第五步 ffmpeg 未就绪(红,阻塞创建)', (t) async {
+    await _pumpWizardToStep5(t, _state(ready: false, phase: 'failed'));
     await expectLater(find.byType(AlertDialog),
         matchesGoldenFile('goldens/wizard_step4_ffmpeg_blocked.png'));
   });

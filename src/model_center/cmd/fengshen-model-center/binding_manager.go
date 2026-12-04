@@ -304,6 +304,8 @@ func componentAdapterSupported(binding bindings.Binding) bool {
 		return c.ID == "whisper-batch" && c.Protocol == domain.CenterWhisperBatchProtocol || c.ID == "whisper-stream" && c.Protocol == domain.CenterWhisperStreamProtocol
 	case "highlight.score", "highlight.vision":
 		return c.ID == "llama-runtime" && c.Protocol == domain.CenterLlamaProtocol
+	case "subtitle.rewrite":
+		return c.ID == "llama-runtime" && c.Protocol == domain.CenterSubtitleRewriteProtocol
 	case "timbre.separate":
 		return c.ID == "demucs-runner" && c.Protocol == integration.DemucsCLIProtocol
 	case "timbre.convert":

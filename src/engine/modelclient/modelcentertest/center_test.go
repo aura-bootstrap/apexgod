@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/highlight/audio"
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
+	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/modelclient/highlightclient"
 )
 
@@ -134,7 +134,7 @@ func TestFakeCenterBatchTranscribeAndScore(t *testing.T) {
 		AnalysisChain: domain.AnalysisChainAudioTextV1,
 		AudioFeatures: &domain.CandidateAudioFeatures{
 			Schema: domain.AudioFeatureSchemaV1, Window: domain.AudioInterval{StartSec: 0, EndSec: 1},
-			VAD: domain.VADStatus{Backend: "energy_v1", Reliable: true},
+			VAD:    domain.VADStatus{Backend: "energy_v1", Reliable: true},
 			Speech: []domain.AudioInterval{{StartSec: 0, EndSec: 1}}, Silence: []domain.AudioInterval{},
 			Pauses: []domain.AudioInterval{}, Overlaps: []domain.OverlapInterval{},
 			Loudness: domain.LoudnessMetrics{Reason: "metrics_unavailable"}, SpeechRate: domain.SpeechRateMetrics{Reason: "metrics_unavailable"},
@@ -160,14 +160,41 @@ func TestFakeCenterBatchTranscribeAndScore(t *testing.T) {
 	}
 }
 
-func TestFakeCenterStreamCommitsAndCumulativeResult(t *testing.T) {
+func TestFakeCenterBatchSubtitleCuesLifecycle(t *testing.T) {
+	center := New(Options{Handler: func(request Request) Response {
+		if request.Scene != "highlight.transcribe" || request.Body.Transcribe == nil || request.Body.Transcribe.Stream {
+			t.Errorf("unexpected batch request: %+v", request)
+		}
+		return Response{Items: []integration.RuntimeTranscriptItem{{StartSec: .1, EndSec: .8, Text: "最终字幕"}}}
+	}})
+	defer center.Close()
+	client := smokeClient(t, center, smokeBinding("highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol))
+	episode, prepared := smokeWAV(t)
+	cues, err := client.Transcriber(false).TranscribeSubtitleCues(context.Background(), episode, prepared, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cues) != 1 || cues[0].StartSec != .1 || cues[0].EndSec != .8 || cues[0].Text != "最终字幕" || cues[0].SourceText != "最终字幕" || cues[0].Origin != integration.SubtitleOriginCenterASR {
+		t.Fatalf("final cues = %+v", cues)
+	}
+	requests := center.Requests()
+	if len(requests) != 1 {
+		t.Fatalf("requests = %+v", requests)
+	}
+	snapshot, _, ok := center.Snapshot(requests[0].RequestID)
+	if !ok || snapshot.State != "succeeded" || !snapshot.Acknowledged {
+		t.Fatalf("batch lifecycle snapshot = %+v, ok=%v", snapshot, ok)
+	}
+}
+
+func TestFakeCenterStreamReconnectsWithoutDuplicateCommits(t *testing.T) {
 	commits := []integration.RuntimeStreamCommit{
 		{EpisodeNumber: 1, Revision: 1, CommittedThroughSec: .5, Items: []integration.RuntimeTranscriptItem{{StartSec: 0, EndSec: .5, Text: "前半"}}},
 		{EpisodeNumber: 1, Revision: 2, CommittedThroughSec: 1, Items: []integration.RuntimeTranscriptItem{{StartSec: .5, EndSec: 1, Text: "后半"}}, Final: true},
 	}
 	cumulative := commits[1]
 	cumulative.Items = append(append([]integration.RuntimeTranscriptItem(nil), commits[0].Items...), commits[1].Items...)
-	center := New(Options{Handler: func(Request) Response {
+	center := New(Options{DropFirstEventStream: true, Handler: func(Request) Response {
 		return Response{Commits: commits, Stream: &cumulative}
 	}})
 	defer center.Close()
@@ -184,8 +211,11 @@ func TestFakeCenterStreamCommitsAndCumulativeResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stream: %v", err)
 	}
-	if len(seen) != 2 || !seen[1].Final || len(seen[1].Items) != 1 || seen[1].Items[0].Text != "后半" {
+	if len(seen) != 2 || seen[0].Revision != 1 || seen[1].Revision != 2 || !seen[1].Final || len(seen[1].Items) != 1 || seen[1].Items[0].Text != "后半" {
 		t.Fatalf("commits = %+v", seen)
+	}
+	if len(center.Requests()) != 1 || center.EventRequests() != 2 {
+		t.Fatalf("stream reconnect submissions=%d event connections=%d", len(center.Requests()), center.EventRequests())
 	}
 }
 
@@ -226,5 +256,8 @@ func TestFakeCenterFailureCodeAndCancellation(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("held job did not unwind after cancellation")
+	}
+	if got := center.EventRequests(); got != 2 {
+		t.Fatalf("terminal/context paths blindly reconnected: event requests=%d", got)
 	}
 }

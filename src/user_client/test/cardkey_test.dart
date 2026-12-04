@@ -82,6 +82,7 @@ class _FakeClient extends EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
+    SubtitleTaskOptions? subtitle,
   }) async {
     lastTaskPayload = {
       if (taskMode == 'highlight') 'task_mode': taskMode,
@@ -454,7 +455,11 @@ void main() {
 
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
     expect(find.textContaining('色带'), findsNothing);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('第 5 步 / 共 5 步 · 确认运行'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box.single, isNotNull);

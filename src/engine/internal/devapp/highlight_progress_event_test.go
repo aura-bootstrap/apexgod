@@ -33,3 +33,26 @@ func TestHighlightProgressEventSchemaCompatibility(t *testing.T) {
 		t.Fatalf("旧事件不应新增空 overallPct: %s", legacy)
 	}
 }
+
+func TestSubtitleProgressEventPreservesCountersAndExplicitZero(t *testing.T) {
+	data, err := json.Marshal(sseEvent{
+		Type: "stage_progress", TaskID: 7, StageID: "subtitle_transcribe", Pct: 0, StagePct: 0,
+		Msg: "center_asr", FramesDone: 0, FramesTotal: 12, EventsDone: 3, EventsTotal: 9,
+		CuesDone: 0, CuesTotal: 4, SegmentIndex: 0, SegmentCount: 2, CacheHit: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event map[string]any
+	if err := json.Unmarshal(data, &event); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"taskId", "stageId", "pct", "stagePct", "framesDone", "framesTotal", "eventsDone", "eventsTotal", "cuesDone", "cuesTotal", "segmentIndex", "segmentCount", "cacheHit"} {
+		if _, exists := event[field]; !exists {
+			t.Errorf("显式零值字段 %s 被丢弃: %s", field, data)
+		}
+	}
+	if event["taskId"] != float64(7) || event["eventsDone"] != float64(3) || event["framesTotal"] != float64(12) || event["cacheHit"] != false {
+		t.Fatalf("字幕进度字段错配: %s", data)
+	}
+}

@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'component_matrix.ps1')
 . (Join-Path $PSScriptRoot 'component_manifest.ps1')
+. (Join-Path $PSScriptRoot 'installer_packaging.ps1')
 
 $outputRoot = $null
 try {
@@ -26,6 +27,9 @@ try {
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('resource_center')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
   $assetsRoot = Join-Path $repo 'assets'
+  $fontSource = Join-Path $assetsRoot 'fonts'
+  $fontManifest = Read-InstallerFontManifest -Path (Join-Path $fontSource 'manifest.json')
+  Assert-InstallerFontSet -Directory $fontSource -FontManifest $fontManifest
 
   $groups = @(
     [pscustomobject]@{
@@ -34,7 +38,7 @@ try {
     },
     [pscustomobject]@{
       id = 'fonts'; source = 'fonts'; dest = 'assets/fonts'; verification = 'sha256'
-      include = @('manifest.json', '*.ttf', '*.otf', '*.ttc')
+      files = @($fontManifest.Files)
     },
     [pscustomobject]@{
       id = 'template_fusion_metadata'; source = 'templates/template_fusion_metadata'; dest = 'assets/templates/template_fusion_metadata'
@@ -71,8 +75,18 @@ try {
     if ($verification -ceq 'sha256') {
       New-Item -ItemType Directory -Path $destAbs -Force | Out-Null
       $files = @()
-      foreach ($pattern in @($group.include)) {
-        $files += @(Get-ChildItem -LiteralPath $sourceRoot -Filter ([string]$pattern) -File -Force -ErrorAction SilentlyContinue)
+      if ($group.PSObject.Properties['files']) {
+        foreach ($name in @($group.files)) {
+          $path = Join-Path $sourceRoot ([string]$name)
+          if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Resource group '$groupId' declared file is missing: $path"
+          }
+          $files += Get-Item -LiteralPath $path -Force
+        }
+      } else {
+        foreach ($pattern in @($group.include)) {
+          $files += @(Get-ChildItem -LiteralPath $sourceRoot -Filter ([string]$pattern) -File -Force -ErrorAction SilentlyContinue)
+        }
       }
       $files = @($files | Sort-Object -Property FullName -Unique)
       if ($files.Count -eq 0) {

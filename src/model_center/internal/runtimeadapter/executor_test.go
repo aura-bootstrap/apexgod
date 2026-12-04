@@ -253,7 +253,6 @@ func TestExecutorLlamaCacheIdentityAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Resolved){
-		"binding":   func(v *Resolved) { v.Binding.Ref.Revision++ },
 		"device":    func(v *Resolved) { v.Binding.Device = "cuda" },
 		"component": func(v *Resolved) { v.Manifest.Version = "changed" },
 		"model identity": func(v *Resolved) {
@@ -271,6 +270,14 @@ func TestExecutorLlamaCacheIdentityAndReplacement(t *testing.T) {
 	}
 	req.Binding.Revision++
 	r.Binding.Ref = req.Binding
+	if _, err := e.Execute(context.Background(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e.llama.session != old {
+		t.Fatal("authorization revision unnecessarily reloaded identical weights")
+	}
+	r.Binding.Files = append([]bindings.FrozenFile(nil), r.Binding.Files...)
+	r.Binding.Files[0].Identity = "replacement"
 	if _, err := e.Execute(context.Background(), req, func(p runtimejobs.Progress) error {
 		if p.Stage == runtimejobs.StageLoading && old != nil && e.llama.session == old {
 			t.Fatal("old process still alive at replacement load")
@@ -279,15 +286,15 @@ func TestExecutorLlamaCacheIdentityAndReplacement(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if e.llama.session == old || releases.Load() != 1 {
-		t.Fatal("binding replacement did not unload first")
+	if e.llama.session == old || releases.Load() != 2 {
+		t.Fatal("model replacement did not unload first", releases.Load())
 	}
 	// A dead owned process must never be replaced merely because its port answers.
 	_ = e.llama.session.Close()
 	if _, err := e.Execute(context.Background(), req, nil); err == nil {
 		t.Fatal("dead process reused")
 	}
-	if releases.Load() != 3 {
+	if releases.Load() != 4 {
 		t.Fatal("identity failure leaked lease", releases.Load())
 	}
 }

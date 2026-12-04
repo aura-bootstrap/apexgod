@@ -28,7 +28,7 @@ $script:InstallerResidueFiles = @(
   'remember.json', 'remember-sandbox.json', 'assets_manifest.json',
   'highlight-config.json'
 )
-$script:InstallerResidueDirectories = @('logs', 'workspace', 'output', 'v3-data', 'v3', 'highlight-secrets')
+$script:InstallerResidueDirectories = @('logs', 'workspace', 'output', 'work', 'cache', '.cache', 'v3-data', 'v3', 'highlight-secrets')
 $script:InstallerFontExtensions = @('.ttf', '.otf', '.ttc')
 
 function Get-InstallerResidueFiles { return @($script:InstallerResidueFiles) }
@@ -150,11 +150,119 @@ function Assert-InstallerArtifactNames {
   }
 }
 
+function Read-InstallerFontManifest {
+  param([Parameter(Mandatory = $true)][string]$Path)
+
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    throw "Font manifest is missing: $Path"
+  }
+  try {
+    $document = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json
+  } catch {
+    throw "Font manifest is not valid JSON: $Path ($($_.Exception.Message))"
+  }
+  $fonts = @($document.fonts)
+  if ($fonts.Count -eq 0) { throw "Font manifest has no fonts: $Path" }
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  $files = @('manifest.json')
+  foreach ($font in $fonts) {
+    $file = [string]$font.file
+    if ([string]::IsNullOrEmpty($file) -or [IO.Path]::GetFileName($file) -cne $file) {
+      throw "Font manifest entry must be a plain filename, found '$file'."
+    }
+    if (@(Get-InstallerFontExtensions) -cnotcontains [IO.Path]::GetExtension($file)) {
+      throw "Font manifest entry has an unsupported extension: $file"
+    }
+    if (-not $seen.Add($file)) { throw "Font manifest contains duplicate file '$file'." }
+    if ([long]$font.size -le 0) { throw "Font manifest entry '$file' has invalid size '$($font.size)'." }
+    Assert-Sha256Hex -Value ([string]$font.sha256) -Label "font manifest entry '$file' sha256"
+    $files += $file
+  }
+  return [pscustomobject]@{ Document = $document; Files = @($files) }
+}
+
+function Assert-InstallerFontNames {
+  param(
+    [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$Expected,
+    [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]]$Actual,
+    [Parameter(Mandatory = $true)][string]$Label
+  )
+
+  $expectedSorted = @($Expected | Sort-Object -CaseSensitive)
+  $actualSorted = @($Actual | Sort-Object -CaseSensitive)
+  if (($expectedSorted -join "`n") -cne ($actualSorted -join "`n")) {
+    throw "$Label differs from the font manifest. Expected: $($expectedSorted -join ', '); actual: $($actualSorted -join ', ')."
+  }
+}
+
+function Get-InstallerFontPayloadNames {
+  param([Parameter(Mandatory = $true)][string]$Directory)
+
+  if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return @() }
+  $extensions = @(Get-InstallerFontExtensions)
+  return @(@(Get-ChildItem -LiteralPath $Directory -File -Force) | Where-Object {
+    $_.Name -ceq 'manifest.json' -or $extensions -ccontains $_.Extension
+  } | ForEach-Object { $_.Name })
+}
+
+function Assert-InstallerFontSet {
+  param(
+    [Parameter(Mandatory = $true)][string]$Directory,
+    [Parameter(Mandatory = $true)]$FontManifest
+  )
+
+  Assert-InstallerFontNames -Expected @($FontManifest.Files) -Actual @(Get-InstallerFontPayloadNames -Directory $Directory) -Label "Font payload $Directory"
+  foreach ($font in @($FontManifest.Document.fonts)) {
+    $path = Join-Path $Directory ([string]$font.file)
+    $bytes = (Get-Item -LiteralPath $path).Length
+    if ($bytes -ne [long]$font.size) {
+      throw "Font size mismatch for '$($font.file)': expected $($font.size), found $bytes."
+    }
+    $actual = Get-ComponentSha256 -Path $path
+    if ($actual -cne [string]$font.sha256) {
+      throw "Font digest mismatch for '$($font.file)': expected $($font.sha256), found $actual."
+    }
+  }
+}
+
+function Sync-InstallerFontSet {
+  param(
+    [Parameter(Mandatory = $true)][string]$SourceDir,
+    [Parameter(Mandatory = $true)][string]$TargetDir,
+    [Parameter(Mandatory = $true)]$FontManifest
+  )
+
+  Assert-InstallerFontSet -Directory $SourceDir -FontManifest $FontManifest
+  if (Test-Path -LiteralPath $TargetDir -PathType Container) {
+    $unexpected = @(Get-InstallerFontPayloadNames -Directory $TargetDir | Where-Object { @($FontManifest.Files) -cnotcontains $_ })
+    if ($unexpected.Count -gt 0) {
+      throw "Release contains undeclared font payload(s): $($unexpected -join ', '). Refusing to delete or package them."
+    }
+  }
+  New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+  $placed = 0
+  foreach ($relative in @($FontManifest.Files)) {
+    $source = Join-Path $SourceDir $relative
+    $destination = Join-Path $TargetDir $relative
+    $expected = Get-ComponentSha256 -Path $source
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+      $existing = Get-ComponentSha256 -Path $destination
+      if ($existing -cne $expected) {
+        throw "Font already in the release disagrees with the manifest: $destination expected $expected, found $existing."
+      }
+      continue
+    }
+    Copy-Item -LiteralPath $source -Destination $destination
+    $placed++
+  }
+  Assert-InstallerFontSet -Directory $TargetDir -FontManifest $FontManifest
+  return $placed
+}
+
 # Fonts the engine resolves from the assets manifest (assets/fonts under the
-# installed app root). Assembly normally places them from the resource-center
-# part already; when a part is handed in directly the digests recorded in its
-# manifest decide, so a stale or hand-edited font cannot slip in.
-# Logs its progress and returns nothing, like Clear-InstallerReleaseResidue.
+# installed app root). Both resource-center and fallback paths use exactly the
+# files and digests declared by that directory's manifest. Extra fonts fail the
+# contract and are left untouched; incomplete font sets can no longer ship.
 function Sync-InstallerFonts {
   param(
     [Parameter(Mandatory = $true)][string]$ReleaseDir,
@@ -163,8 +271,6 @@ function Sync-InstallerFonts {
   )
 
   $target = Join-Path $ReleaseDir 'assets\fonts'
-  $extensions = @(Get-InstallerFontExtensions)
-
   if (-not [string]::IsNullOrEmpty($ResourceCenterPart)) {
     $manifest = Read-ComponentManifest -Path (Get-ComponentManifestPath -Output $ResourceCenterPart)
     if ([string]$manifest.component -cne 'resource_center') {
@@ -178,62 +284,26 @@ function Sync-InstallerFonts {
     if ([string]$group[0].status -cne 'staged') {
       throw "Resource-center part has no staged fonts (status '$($group[0].status)'); cannot pre-seed $target."
     }
-    if (-not (Test-Path -LiteralPath $partRoot -PathType Container)) {
-      throw "Resource-center payload directory is missing: $partRoot"
-    }
-    $placed = 0
+    $sourceDir = Join-Path $partRoot ([string]$group[0].dest)
+    $fontManifest = Read-InstallerFontManifest -Path (Join-Path $sourceDir 'manifest.json')
+    Assert-InstallerFontNames -Expected @($fontManifest.Files) -Actual @($group[0].files | ForEach-Object { [string]$_.path }) -Label 'Resource-center font records'
     foreach ($record in @($group[0].files)) {
-      $relative = [string]$record.path
-      $source = Join-Path (Join-Path $partRoot ([string]$group[0].dest)) $relative
-      $destination = Join-Path $target $relative
-      $expected = [string]$record.sha256
-      Assert-Sha256Hex -Value $expected -Label "resource-center font '$relative' sha256"
-      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        throw "Resource-center part is missing the declared font: $source"
-      }
-      if (Test-Path -LiteralPath $destination -PathType Leaf) {
-        $existing = Get-ComponentSha256 -Path $destination
-        if ($existing -cne $expected.ToLowerInvariant()) {
-          throw "Font already in the release disagrees with the resource-center part: $destination expected $expected, found $existing."
-        }
-        continue
-      }
+      $source = Join-Path $sourceDir ([string]$record.path)
+      Assert-Sha256Hex -Value ([string]$record.sha256) -Label "resource-center font '$($record.path)' sha256"
+      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Resource-center part is missing the declared font: $source" }
       $actual = Get-ComponentSha256 -Path $source
-      if ($actual -cne $expected.ToLowerInvariant()) {
-        throw "Resource-center font digest mismatch: $source expected $expected, found $actual."
-      }
-      $destinationDir = Split-Path -Parent $destination
-      if (-not (Test-Path -LiteralPath $destinationDir -PathType Container)) {
-        New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
-      }
-      Copy-Item -LiteralPath $source -Destination $destination
-      $placed++
+      if ($actual -cne [string]$record.sha256) { throw "Resource-center font digest mismatch: $source" }
+      if ((Get-Item -LiteralPath $source).Length -ne [long]$record.bytes) { throw "Resource-center font size mismatch: $source" }
     }
-    $total = @(Get-ChildItem -LiteralPath $target -File -Force -ErrorAction SilentlyContinue |
-      Where-Object { $extensions -ccontains $_.Extension }).Count
-    Write-Output "  [fonts] $($group[0].files.Count) verified against the resource-center part, $placed placed, $total in $target"
+    $placed = Sync-InstallerFontSet -SourceDir $sourceDir -TargetDir $target -FontManifest $fontManifest
+    Write-Output "  [fonts] $($fontManifest.Files.Count) manifest entries verified, $placed placed in $target"
     return
   }
 
-  $existing = @(Get-ChildItem -LiteralPath $target -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $extensions -ccontains $_.Extension })
-  if ($existing.Count -gt 0) {
-    Write-Output "  [fonts] $($existing.Count) already present in $target"
-    return
-  }
   if ([string]::IsNullOrEmpty($FallbackSourceDir)) {
-    Write-Warning "No fonts in $target and no resource-center part; the installer ships without pre-seeded fonts."
-    return
+    throw "No resource-center part or fallback font source was supplied; refusing to ship incomplete fonts."
   }
-  $sources = @(Get-ChildItem -LiteralPath $FallbackSourceDir -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $extensions -ccontains $_.Extension })
-  if ($sources.Count -eq 0) {
-    Write-Warning "No fonts under $FallbackSourceDir; the installer ships without pre-seeded fonts (run installer\fetch_fonts.ps1)."
-    return
-  }
-  New-Item -ItemType Directory -Path $target -Force | Out-Null
-  foreach ($font in $sources) {
-    Copy-Item -LiteralPath $font.FullName -Destination $target -Force
-  }
-  Write-Output "  [fonts] $($sources.Count) pre-seeded from $FallbackSourceDir"
+  $fontManifest = Read-InstallerFontManifest -Path (Join-Path $FallbackSourceDir 'manifest.json')
+  $placed = Sync-InstallerFontSet -SourceDir $FallbackSourceDir -TargetDir $target -FontManifest $fontManifest
+  Write-Output "  [fonts] $($fontManifest.Files.Count) manifest entries verified, $placed placed from $FallbackSourceDir"
 }

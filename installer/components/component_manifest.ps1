@@ -21,6 +21,30 @@ $script:ComponentManifestChannels = @('user', 'dev', 'admin', 'shared')
 function Get-ComponentManifestFileName { return $script:ComponentManifestFile }
 function Get-ComponentFailureFileName { return $script:ComponentFailureFile }
 
+# Subtitle files are runtime task products, not installer payloads. Engine parts
+# carry this contract so assembly receipts describe the report and atomic output
+# group while setup.iss excludes the corresponding caches and generated videos.
+function Get-SubtitleDeliveryContract {
+  return [pscustomobject][ordered]@{
+    final_video_suffix = '.mp4'
+    subtitle_suffixes = @('.srt', '.ass')
+    report_suffix = '.subtitle-report.json'
+    cache_root = 'work/subtitle'
+    task_outputs_packaged = $false
+  }
+}
+
+function Assert-SubtitleDeliveryContract {
+  param([Parameter(Mandatory = $true)]$Contract)
+
+  if ($null -eq $Contract) { throw 'Subtitle delivery contract is missing.' }
+  if ([string]$Contract.final_video_suffix -cne '.mp4') { throw 'Subtitle final video suffix must be .mp4.' }
+  if ((@($Contract.subtitle_suffixes) -join ',') -cne '.srt,.ass') { throw 'Subtitle sidecar suffixes must be .srt,.ass.' }
+  if ([string]$Contract.report_suffix -cne '.subtitle-report.json') { throw 'Subtitle report suffix is missing or incorrect.' }
+  if ([string]$Contract.cache_root -cne 'work/subtitle') { throw 'Subtitle cache root must be work/subtitle.' }
+  if ([bool]$Contract.task_outputs_packaged) { throw 'Generated subtitle task outputs must never be packaged.' }
+}
+
 function Write-Utf8NoBomText {
   param(
     [Parameter(Mandatory = $true)][string]$Path,

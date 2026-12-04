@@ -23,6 +23,8 @@ Map<String, dynamic> _domains({int target = 900}) => <String, dynamic>{
       'overlay': <String, dynamic>{},
       'encoding': <String, dynamic>{},
       'spec': <String, dynamic>{},
+      'subtitle':
+          jsonDecode(jsonEncode(subtitleDefaults)) as Map<String, dynamic>,
       'concurrency': <String, dynamic>{},
     };
 
@@ -367,7 +369,7 @@ void main() {
   });
 
   group('整包保存语义', () {
-    test('表单编辑整包 PUT:六域全在,无增量 diff', () async {
+    test('表单编辑整包 PUT:七域全在,无增量 diff', () async {
       final c = _ConfigClient();
       final st = _loaded(c);
       st.editConfig('master.assembly.target_duration_sec', 1200);
@@ -378,6 +380,7 @@ void main() {
             reason: '整包保存必须带上 $domain,与管理版 editFromForm 一致');
       }
       expect(getPath(c.puts.single, 'master.assembly.target_duration_sec'), 1200);
+      expect(c.puts.single['subtitle'], subtitleDefaults);
       expect(c.puts.single.containsKey('clip'), isFalse);
     });
 

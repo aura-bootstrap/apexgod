@@ -156,6 +156,13 @@ func (m *Manager) autoBindScene(ctx context.Context, scene string) error {
 }
 
 func autoBindProtocol(id string) string {
+	return autoBindSceneProtocol("", id)
+}
+
+func autoBindSceneProtocol(scene, id string) string {
+	if scene == "subtitle.rewrite" && id == "llama-runtime" {
+		return domain.CenterSubtitleRewriteProtocol
+	}
 	switch id {
 	case "whisper-batch":
 		return domain.CenterWhisperBatchProtocol
@@ -188,7 +195,7 @@ func autoBindComponent(scene string, observed []components.Evidence) (integratio
 			evidence.FilesState != "complete" || evidence.Platform != "matched" || evidence.StartupTest != "passed" {
 			continue
 		}
-		protocol := autoBindProtocol(evidence.ComponentID)
+		protocol := autoBindSceneProtocol(scene, evidence.ComponentID)
 		if protocol == "" || !contains(evidence.Manifest.Protocols, protocol) {
 			continue
 		}
@@ -209,7 +216,7 @@ func autoBindComponent(scene string, observed []components.Evidence) (integratio
 		return integration.ExecutionComponentRef{}, false
 	}
 	best := candidates[0]
-	return integration.ExecutionComponentRef{ID: best.ComponentID, Version: best.Version, Protocol: autoBindProtocol(best.ComponentID)}, true
+	return integration.ExecutionComponentRef{ID: best.ComponentID, Version: best.Version, Protocol: autoBindSceneProtocol(scene, best.ComponentID)}, true
 }
 
 var autoBindPreferred = map[string]string{
