@@ -47,6 +47,61 @@ func TestParseEpisode(t *testing.T) {
 	}
 }
 
+func TestSmartScanSkipsOutputWorkDirs(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"重生_第001集.mp4", "重生_第002集.mp4", "重生_第003集.mp4"} {
+		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644)
+	}
+	// 默认输出目录:历史成片集数再多也不得成为候选。
+	out := filepath.Join(dir, "切片")
+	os.MkdirAll(out, 0o755)
+	for _, f := range []string{"重生-8-001.mp4", "重生-8-002.mp4", "重生-8-003.mp4", "重生-8-004.mp4"} {
+		os.WriteFile(filepath.Join(out, f), []byte("x"), 0o644)
+	}
+	// 自定义输出目录名:靠高光工作产物标记识别。
+	custom := filepath.Join(dir, "我的输出")
+	os.MkdirAll(custom, 0o755)
+	os.WriteFile(filepath.Join(custom, "highlights.json"), []byte("{}"), 0o644)
+	for _, f := range []string{"重生-9-001.mp4", "重生-9-002.mp4"} {
+		os.WriteFile(filepath.Join(custom, f), []byte("x"), 0o644)
+	}
+	// 普通子目录里的素材仍应识别。
+	sub := filepath.Join(dir, "素材补充")
+	os.MkdirAll(sub, 0o755)
+	for _, f := range []string{"番外-01.mp4", "番外-02.mp4"} {
+		os.WriteFile(filepath.Join(sub, f), []byte("x"), 0o644)
+	}
+
+	cands, err := SmartScan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cands) != 2 {
+		t.Fatalf("want 2 candidates(源素材 + 番外), got %d: %+v", len(cands), cands)
+	}
+	top := cands[0]
+	if top.Count != 3 || top.Regex != `^重生_第(\d+)集\.mp4$` {
+		t.Fatalf("top candidate = %+v", top)
+	}
+	for _, c := range cands {
+		for _, s := range c.Samples {
+			if filepath.Ext(s) == ".mp4" && (len(s) >= 5 && (s[:5] == "重生-8-" || s[:5] == "重生-9-")) {
+				t.Fatalf("历史成片混入候选: %+v", c)
+			}
+		}
+	}
+	// 源素材根目录本身叫「切片」时不得跳过根。
+	rootOut := filepath.Join(t.TempDir(), "切片")
+	os.MkdirAll(rootOut, 0o755)
+	for _, f := range []string{"剧-01.mp4", "剧-02.mp4"} {
+		os.WriteFile(filepath.Join(rootOut, f), []byte("x"), 0o644)
+	}
+	rootCands, err := SmartScan(rootOut)
+	if err != nil || len(rootCands) != 1 {
+		t.Fatalf("根目录名为切片时仍应扫描: %+v %v", rootCands, err)
+	}
+}
+
 func TestSmartScan(t *testing.T) {
 	dir := t.TempDir()
 	files := []string{

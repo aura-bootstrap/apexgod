@@ -65,6 +65,21 @@ func parseEpisode(name string) (num int, prefix, suffix string, ok bool) {
 	return 0, "", "", false
 }
 
+// isOutputWorkDir 识别切片输出/高光工作目录:默认输出目录名「切片」,
+// 或目录内存放 analysis_summary.json/highlights.json 工作产物(自定义输出目录名同样覆盖)。
+// 历史成片不是素材,递归进输出目录会把旧产出误识别为候选剧(且往往集数最多排第一)。
+func isOutputWorkDir(path, name string) bool {
+	if name == "切片" {
+		return true
+	}
+	for _, marker := range []string{"analysis_summary.json", "highlights.json"} {
+		if _, err := os.Stat(filepath.Join(path, marker)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // SmartScan 递归扫描目录下所有视频文件,按「掩码=去掉集数后的文件名」分组,
 // 每组(≥2 个文件)出一个连续剧候选。按集数从多到少排序。
 func SmartScan(dir string) ([]SeriesCandidate, error) {
@@ -79,7 +94,13 @@ func SmartScan(dir string) ([]SeriesCandidate, error) {
 	var order []string
 
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != dir && isOutputWorkDir(path, d.Name()) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		num, prefix, suffix, ok := parseEpisode(d.Name())
