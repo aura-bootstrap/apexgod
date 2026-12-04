@@ -963,6 +963,17 @@ Invoke-Test 'no installer packages a sidecar tree, legacy upgrade cleanup stays'
   }
 }
 
+Invoke-Test 'shared assets exclusion is root-anchored so Flutter in-app assets survive' {
+  # 裸名 assets 与 assets\* 都匹配任意深度,会误杀 data\flutter_assets\assets(应用内 LOGO)。
+  # Inno 实测:仅前导反斜杠锚定发布根的 \assets,\assets\* 能排掉根级共享资源且保留深层
+  # Flutter 资产,此处守住该写法不回退。
+  foreach ($name in @('user_client', 'dev_client')) {
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$name/setup.iss"))
+    Assert-True ($text.Contains('sidecar,sidecar\*,\assets,\assets\*')) "$name setup.iss assets exclusion must be root-anchored."
+    Assert-True (-not $text.Contains('sidecar,sidecar\*,assets,assets\*')) "$name setup.iss still uses depth-agnostic bare assets exclusion."
+  }
+}
+
 Invoke-Test 'release gate rejects Provider canaries in installers and release metadata' {
   $canaries = @('test-deepseek-key-not-for-production', 'test-minimax-key-not-for-production')
   $installerFixture = New-GroupFixture
@@ -1838,10 +1849,11 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
 Invoke-Test 'user and dev installers bundle weights and run safe layout migration at install time' {
   foreach ($channel in @('user', 'dev')) {
     $text = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
-    # The main program payload excludes all assets. Resources install into the
-    # user-selected {app}\assets directory and survive uninstall for reinstall.
+    # The main program payload excludes the release-root assets tree (root-anchored,
+    # so data\flutter_assets\assets in-app assets stay packaged). Resources install
+    # into the user-selected {app}\assets directory and survive uninstall for reinstall.
     Assert-True ($text.Contains('#define MyAssetsRoot "{app}\assets"')) "$channel setup.iss lost the install-directory assets root."
-    Assert-True ($text.Contains('assets,assets\*')) "$channel setup.iss must exclude assets from the main program payload."
+    Assert-True ($text.Contains('\assets,\assets\*')) "$channel setup.iss must exclude assets from the main program payload."
     Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"')) "$channel setup.iss must install ordinary resources into the selected assets directory."
     Assert-True ($text.Contains('Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"')) "$channel setup.iss must source the assets/models weights tree separately."
     Assert-True ($text.Contains('uninsneveruninstall')) "$channel assets must survive client uninstall."
