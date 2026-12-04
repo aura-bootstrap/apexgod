@@ -568,17 +568,21 @@ func TestAnalyzeStreamingConsecutiveFailuresUseEpisodeOrderUnderConcurrency(t *t
 		3: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
 		4: {streamTestFailure("center_result_invalid"), streamTestFailure("center_result_invalid")},
 	}
-	secondStarted := make(chan struct{})
-	var secondOnce sync.Once
+	var firstCalls sync.WaitGroup
+	firstCalls.Add(2)
+	bothStarted := make(chan struct{})
+	go func() {
+		firstCalls.Wait()
+		close(bothStarted)
+	}()
 	h.transcriber.beforeReturn = func(episodeNumber, call int) {
-		if episodeNumber == 2 && call >= 1 {
-			secondOnce.Do(func() { close(secondStarted) })
+		if (episodeNumber != 1 && episodeNumber != 2) || call != 1 {
+			return
 		}
-		if episodeNumber == 1 && call == 1 {
-			select {
-			case <-secondStarted:
-			case <-time.After(5 * time.Second):
-			}
+		firstCalls.Done()
+		select {
+		case <-bothStarted:
+		case <-time.After(5 * time.Second):
 		}
 	}
 	h.deps.RecoverStreaming = func(context.Context) error { return nil }
