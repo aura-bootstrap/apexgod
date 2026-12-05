@@ -127,6 +127,12 @@ HighlightDiagnostic diagnoseHighlightError(
       '高光任务配置快照无法判定，请重新读取任务详情；不会改用当前全局配置。',
     );
   }
+  if (hasAny(const ['无匹配', '没找到匹配', '未找到匹配'])) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      '素材目录里没有符合剧集命名规则的文件：建任务时可能选中了切片输出目录里的历史成片；请重新创建任务，扫描后选择源素材所在的候选剧。',
+    );
+  }
   if (hasAny(const [
     'whisper',
     'transcrib',

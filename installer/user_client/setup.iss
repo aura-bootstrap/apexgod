@@ -3,8 +3,8 @@
 ; 产物: installer\user_client\output\挂载生成器-用户版-v3.0.0-installer.exe(+ -1.bin…-N.bin 分卷)
 
 #define MyAppName "挂载生成器(用户版)"
-#define MyAppVersion "3.13.15"
-#define MyAppBuild "29"
+#define MyAppVersion "3.13.16"
+#define MyAppBuild "30"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen-slicer-ui.exe"
 #define MyAssetsRoot "{app}\assets"
@@ -52,10 +52,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 排除运行时产物(锁/配置/批次库/缓存/日志/已生成视频)与本地授权文件
 ; (cardkey.json/device_identity.json及其迁移备份/license.json 是本机身份与激活态,DPAPI 绑定机器;打进安装包会污染全体用户)
 ; Inno 的 Excludes 裸文件名与 dir\* 模式匹配任意深度,故通配项只放运行期产物。
+; 共享资源目录必须用前导反斜杠锚定发布根(\assets,\assets\*):裸名 assets 会把
+; data\flutter_assets\assets(应用内 LOGO 等 Flutter 资产)一并排除,已实测验证。
 ; 音色 sidecar 已不再随客户端分发(权重与运行时归外部模型中心)。Excludes 与 InstallDelete 只服务历史包:
 ; 发布目录若残留 sidecar 不进包,2026-11-10 之前装过的用户升级时清掉遗留负载(约 8.4GB)。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,work\*,cache\*,.cache\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,*.subtitle-report.json,*.subtitle-tmp.mp4,.subtitle-input.ass,.git,*\.git\*,sidecar,sidecar\*,assets,assets\*"
+  Excludes: "app.lock,config.json,ui_settings.json,batches.db*,tasks.db*,cardkey.json,device_identity.json,device_identity.json.v2-migration-backup,*.v2-migration.tmp,license.json,generation-config.json,repository.json,development.key,remember.json,remember-sandbox.json,assets_manifest.json,highlight-config.json,workspace\*,output\*,work\*,cache\*,.cache\*,logs\*,v3-data\*,v3\*,highlight-secrets\*,*.log,*.subtitle-report.json,*.subtitle-tmp.mp4,.subtitle-input.ass,.git,*\.git\*,sidecar,sidecar\*,\assets,\assets\*"
 
 ; 所有资源直接装入用户选择的程序目录 assets 子目录;卸载时保留,供重装继续使用。
 Source: "{#MyReleaseDir}\assets\*"; DestDir: "{#MyAssetsRoot}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; \

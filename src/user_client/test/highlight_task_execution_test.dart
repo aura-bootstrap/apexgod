@@ -482,6 +482,20 @@ void main() {
     }
   });
 
+  test('剧集正则无匹配给出可操作诊断,不落通用脱敏兜底', () {
+    for (final raw in [
+      r'剧集正则在目录 "D:\挂载\某剧" 中无匹配: "^某剧-8-(\d+)\.mp4$"',
+      r'在 D:\挂载\某剧 里没找到匹配 "^某剧-8-(\d+)\.mp4$" 的剧集文件',
+    ]) {
+      final diagnostic = diagnoseHighlightError(raw);
+      expect(diagnostic.category, HighlightDiagnosticCategory.configuration);
+      expect(diagnostic.message, contains('历史成片'));
+      expect(diagnostic.message, contains('重新创建任务'));
+      expect(diagnostic.message, isNot(contains('敏感详情已隐藏')));
+      expect(diagnostic.message, isNot(contains('D:\\挂载')));
+    }
+  });
+
   test('高光 SSE 错误脱敏，普通任务原错误通路不变', () {
     final highlight = _highlightTask(status: 'running');
     final client = _FakeTaskClient(highlight);
