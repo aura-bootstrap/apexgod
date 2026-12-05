@@ -29,7 +29,7 @@ $sourceCommit = '4979e04f5dcaccb36057e059bbaed8a2f5288315'
 $vulkan = $VulkanSdk -ne ''
 if ($vulkan -and $VulkanLoader -eq '') { throw 'Vulkan builds require a source-built VulkanLoader runtime' }
 if (-not $vulkan -and $VulkanLoader -ne '') { throw 'VulkanLoader requires VulkanSdk headers and glslc' }
-$version = $(if ($vulkan) { '4979e04-stream-v3-vulkan' } else { '4979e04-stream-v1' })
+$version = $(if ($vulkan) { '4979e04-stream-v4-vulkan' } else { '4979e04-stream-v2' })
 $driverRequirements = @('Windows x64 CPU')
 if ($vulkan) { $driverRequirements = @('Windows x64; Vulkan 1.2 driver optional, CPU fallback at max threads') }
 $loader = $null
@@ -65,6 +65,8 @@ New-Item -ItemType Directory -Path $dependencyDir | Out-Null
 $tar = "$env:SystemRoot\System32\tar.exe"
 $null = Native $tar @('-xzf', $archive, '-C', $dependencyDir) (Join-Path $build 'extract.log')
 $source = Join-Path $dependencyDir 'ggml-org-whisper.cpp-4979e04'
+$windowsPathPatch = Join-Path $repo 'external\whisper\patch_windows_paths.ps1'
+& $windowsPathPatch -SourceRoot $source
 $vs = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools'
 Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
@@ -73,7 +75,7 @@ $ninja = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja
 $entry = [IO.Path]::GetFullPath($PSScriptRoot)
 $obj = Join-Path $build 'obj'
 $inputs = @()
-$inputList = @($archive, $json, $jsonLicense, (Join-Path $source 'LICENSE'), (Join-Path $entry 'main.cpp'), (Join-Path $entry 'CMakeLists.txt'), (Join-Path $entry 'vad_test.cpp'), (Join-Path $entry 'utf8_test.cpp'), $PSCommandPath, $cmake, $ninja, $tar, (Get-Command cl.exe).Source, (Get-Command link.exe).Source, (Get-Command dumpbin.exe).Source)
+$inputList = @($archive, $json, $jsonLicense, (Join-Path $source 'LICENSE'), (Join-Path $entry 'main.cpp'), (Join-Path $entry 'CMakeLists.txt'), (Join-Path $entry 'vad_test.cpp'), (Join-Path $entry 'utf8_test.cpp'), (Join-Path $entry 'unicode_argv_test.cmake'), $windowsPathPatch, $PSCommandPath, $cmake, $ninja, $tar, (Get-Command cl.exe).Source, (Get-Command link.exe).Source, (Get-Command dumpbin.exe).Source)
 if ($vulkan) { $inputList += @($loaderDll, $loaderLib, $loaderLicense, $loader.Evidence, $loaderInput, (Join-Path $VulkanSdk 'Include\vulkan\vulkan.h'), (Join-Path $VulkanSdk 'Bin\glslc.exe')) }
 foreach ($p in $inputList) {
     $inputVersion = $(if ($vulkan -and $p.StartsWith($loader.Root, [StringComparison]::OrdinalIgnoreCase)) { $loader.Commit } elseif ($vulkan -and $p.StartsWith($VulkanSdk, [StringComparison]::OrdinalIgnoreCase)) { $loader.SdkVersion } else { $sourceCommit })
@@ -88,7 +90,7 @@ $null = Native $cmake $configureArgs (Join-Path $build 'configure.log')
 $null = Native $cmake @('--build', $obj, '--target', 'whisper-stream', 'whisper-stream-vad-test', 'whisper-stream-utf8-test', '-j', '4') (Join-Path $build 'compile.log')
 $ctest = Join-Path (Split-Path $cmake) 'ctest.exe'
 $null = Native $ctest @('--test-dir', $obj, '--output-on-failure', '-V') (Join-Path $build 'regression.log')
-JsonFile @{command=@($ctest, '--test-dir', $obj, '--output-on-failure', '-V'); exit_code=0; model_load=$false; tests=@('whisper-stream-vad','whisper-stream-utf8')} (Join-Path $build 'regression-evidence.json')
+JsonFile @{command=@($ctest, '--test-dir', $obj, '--output-on-failure', '-V'); exit_code=0; model_load=$false; tests=@('whisper-stream-vad','whisper-stream-utf8','whisper-stream-unicode-argv'); unicode_native_argv=$true} (Join-Path $build 'regression-evidence.json')
 foreach ($input in $inputs) { if ((Hash $input.name) -cne $input.sha256) { throw "Build input changed: $($input.name)" } }
 $delivery = Join-Path $build 'components\whisper-stream'
 New-Item -ItemType Directory -Path $delivery -Force | Out-Null

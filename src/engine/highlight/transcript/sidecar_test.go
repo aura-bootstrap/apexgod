@@ -11,6 +11,22 @@ import (
 	"fengshen-slicer/engine/highlight/domain"
 )
 
+func TestStreamFailureNativeExceptionAllowlist(t *testing.T) {
+	cause := errors.New("private path and native what() must not escape")
+	err := NewStreamFailure("center_result_invalid/native_exception", cause)
+	if got := StreamFailureCode(err); got != "center_result_invalid/native_exception" {
+		t.Fatalf("native exception code = %q", got)
+	}
+	if err.Error() != "center_result_invalid/native_exception" {
+		t.Fatalf("unsafe diagnostic: %q", err.Error())
+	}
+	for _, code := range []string{"native_exception", "center_result_invalid/native_exception private", "center_result_invalid/std::range_error"} {
+		if got := StreamFailureCode(NewStreamFailure(code, cause)); got != "center_stream_protocol_error" {
+			t.Fatalf("unsafe code %q became %q", code, got)
+		}
+	}
+}
+
 // sidecarBackend 记录中心后端是否被调用:字幕命中时必须一次都不调用。
 type sidecarBackend struct {
 	preparedCalls int

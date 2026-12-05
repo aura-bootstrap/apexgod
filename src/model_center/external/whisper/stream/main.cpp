@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <deque>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <regex>
@@ -25,6 +26,7 @@
 #include <io.h>
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
 #endif
 using J = nlohmann::json;
 static constexpr const char * protocol = "fengshen.whispercpp.stream/v1";
@@ -33,6 +35,57 @@ static constexpr int rate = 16000;
 static std::atomic<bool> cancelled{false};
 struct Failure : std::runtime_error { using std::runtime_error::runtime_error; };
 static void require(bool ok, const char * code) { if (!ok) throw Failure(code); }
+#ifdef _WIN32
+static std::string wide_to_utf8(const std::wstring & value) {
+    require(value.find(L'\0') == std::wstring::npos, "arguments");
+    require(value.size() <= static_cast<size_t>(std::numeric_limits<int>::max()), "arguments");
+    if (value.empty()) return {};
+    const auto length = static_cast<int>(value.size());
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), length, nullptr, 0, nullptr, nullptr);
+    require(size > 0, "arguments");
+    std::string converted(static_cast<size_t>(size), '\0');
+    require(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), length, converted.data(), size, nullptr, nullptr) == size, "arguments");
+    return converted;
+}
+#endif
+static std::vector<std::string> native_argument_strings(int argc, char ** argv) {
+#ifdef _WIN32
+    (void)argc; (void)argv;
+    int count = 0;
+    auto * wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    require(wide != nullptr, "arguments");
+    try {
+        std::vector<std::string> converted;
+        converted.reserve(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) converted.push_back(wide_to_utf8(std::wstring(wide[i])));
+        LocalFree(wide);
+        return converted;
+    } catch (...) {
+        LocalFree(wide);
+        throw;
+    }
+#else
+    require(argc >= 0 && (argc == 0 || argv != nullptr), "arguments");
+    std::vector<std::string> converted;
+    converted.reserve(static_cast<size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+        require(argv[i] != nullptr, "arguments");
+        converted.emplace_back(argv[i]);
+    }
+    return converted;
+#endif
+}
+struct NativeArguments {
+    std::vector<std::string> storage;
+    std::vector<char *> pointers;
+    NativeArguments(int argc, char ** argv) : storage(native_argument_strings(argc, argv)) {
+        pointers.reserve(storage.size()+1);
+        for (auto & value : storage) pointers.push_back(value.data());
+        pointers.push_back(nullptr);
+    }
+    int argc() const { return static_cast<int>(storage.size()); }
+    char ** argv() { return pointers.data(); }
+};
 static void keys(const J & j, std::initializer_list<const char *> allowed) {
     require(j.is_object(), "message_decode");
     for (auto it = j.begin(); it != j.end(); ++it) {
@@ -441,6 +494,9 @@ int main(int argc, char ** argv) {
     std::string id = "native-error"; int episode=0; uint64_t revision=0;
     int result = 1;
     try {
+        NativeArguments native_arguments(argc, argv);
+        argc = native_arguments.argc();
+        argv = native_arguments.argv();
         if (argc==2 && std::string(argv[1])=="--metadata") {
             send({{"protocol",protocol},{"native",true},{"component","whisper-stream"},{"source_commit","4979e04f5dcaccb36057e059bbaed8a2f5288315"},{"vad_supported",true},
 #ifdef WHISPER_STREAM_VULKAN
@@ -508,8 +564,12 @@ int main(int argc, char ** argv) {
         }
     } catch (const Failure & e) {
         try { auto r=envelope("error",id,episode,revision); r["error_code"]=e.what(); send(r); } catch (...) {}
-    } catch (...) {
+    } catch (const nlohmann::json::exception &) {
         try { auto r=envelope("error",id,episode,revision); r["error_code"]="message_decode"; send(r); } catch (...) {}
+    } catch (const std::exception &) {
+        try { auto r=envelope("error",id,episode,revision); r["error_code"]="native_exception"; send(r); } catch (...) {}
+    } catch (...) {
+        try { auto r=envelope("error",id,episode,revision); r["error_code"]="native_exception"; send(r); } catch (...) {}
     }
     std::_Exit(result);
 }

@@ -93,5 +93,19 @@ int main() {
         require(J::parse(next.dump()) == next && J::parse(safe.dump()) == safe, "roundtrip");
         std::cout << "PASS stable candidate reuse cannot reintroduce overlap\n";
     } catch (const std::exception & e) { ++failures; std::cerr << "FAIL stable candidate reuse: " << e.what() << '\n'; }
+#ifdef _WIN32
+    try {
+        require(wide_to_utf8(L"ASCII model") == "ASCII model", "ascii_argv");
+        require(wide_to_utf8(L"模型 目录") == u8"模型 目录", "chinese_argv");
+        require(wide_to_utf8(L"模型 😀") == u8"模型 😀", "non_bmp_argv");
+        auto rejects_wide = [](const std::wstring & value) {
+            try { (void)wide_to_utf8(value); } catch (const Failure &) { return; }
+            throw Failure("invalid_wide_accepted");
+        };
+        rejects_wide(std::wstring(1, static_cast<wchar_t>(0xd800)));
+        rejects_wide(std::wstring(L"a\0b", 3));
+        std::cout << "PASS Windows UTF-16 argv to UTF-8\n";
+    } catch (const std::exception & e) { ++failures; std::cerr << "FAIL Windows argv: " << e.what() << '\n'; }
+#endif
     return failures ? 1 : 0;
 }

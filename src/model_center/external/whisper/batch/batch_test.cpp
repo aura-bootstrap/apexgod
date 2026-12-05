@@ -108,9 +108,9 @@ int main() {
     size_t exhausted=batch_limit; rejects([&]{batch_finish(empty_doc,first_tokens,exhausted);});
     assert(batch_info()["vad_supported"]==true && batch_info()["component_id"]=="whisper-batch");
 #ifdef WHISPER_BATCH_VULKAN
-    assert(batch_info()["version"]=="4979e04-batch-v3-vulkan" && batch_info()["gpu_backend"]=="vulkan");
+    assert(batch_info()["version"]=="4979e04-batch-v4-vulkan" && batch_info()["gpu_backend"]=="vulkan");
 #else
-    assert(batch_info()["version"]=="4979e04-batch-v2");
+    assert(batch_info()["version"]=="4979e04-batch-v3");
 #endif
     assert(batch_info()["inference"]=="not_tested");
     return 0;

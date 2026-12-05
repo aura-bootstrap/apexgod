@@ -46,7 +46,7 @@ if ($gates.Count -ne 3) { throw 'Expected explicit engine input and engine build
 # Parse/source contracts only: never dot-source the build or execute third-party tools.
 if (-not @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'BuildWhisperBatch' -and $_.StaticType -eq [switch] }).Count) { throw 'Missing explicit Whisper switch.' }
 if (-not $source.Contains('[string]$BuildWhisperBatchDependencyRoot')) { throw 'Missing fresh native batch dependency parameter.' }
-foreach ($required in @('external\whisper\batch\build.ps1', '$BuildWhisperBatchDependencyRoot', '4979e04-batch-v2', 'Removed the private stock whisper-cli build')) {
+foreach ($required in @('external\whisper\batch\build.ps1', '$BuildWhisperBatchDependencyRoot', '4979e04-batch-v3', 'Removed the private stock whisper-cli build')) {
     if (-not $source.Contains($required)) { throw "Missing batch integration: $required" }
 }
 if ($source.Contains("--target','whisper-cli")) { throw 'Stock CLI must not deliver a runtime component.' }

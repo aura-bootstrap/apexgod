@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
@@ -18,7 +19,10 @@ import (
 // stdio, so adapter tests still exercise HTTP/WS end to end.
 func newShimTestExecutor(t *testing.T, store *runtimeassets.Store) *Executor {
 	t.Helper()
-	e := &Executor{assets: store, scratch: t.TempDir()}
+	e := &Executor{assets: store, scratch: filepath.Join(t.TempDir(), "adapter 暂存 😀")}
+	if err := os.MkdirAll(e.scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
 	e.launchShim = inProcessShimLauncher(t)
 	t.Cleanup(func() { _ = e.Close() })
 	return e
@@ -27,7 +31,10 @@ func newShimTestExecutor(t *testing.T, store *runtimeassets.Store) *Executor {
 func inProcessShimLauncher(t *testing.T) shimLauncher {
 	t.Helper()
 	return func(ctx context.Context, mode, target, frontal, profile string) (*shimSession, error) {
-		work := t.TempDir()
+		work := filepath.Join(t.TempDir(), "shim 工作 😀")
+		if err := os.MkdirAll(work, 0700); err != nil {
+			return nil, err
+		}
 		srv, err := shim.New(shim.Config{
 			Mode:             mode,
 			Target:           target,

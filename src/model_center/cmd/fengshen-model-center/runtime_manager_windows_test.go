@@ -143,7 +143,13 @@ type runtimeBindingFixture struct {
 
 func newRuntimeBindingFixture(t *testing.T) runtimeBindingFixture {
 	t.Helper()
-	project, install := t.TempDir(), t.TempDir()
+	project := filepath.Join(t.TempDir(), "独立 模型 项目 😀")
+	install := filepath.Join(t.TempDir(), "自选 组件 安装 😀")
+	for _, root := range []string{project, install} {
+		if err := os.MkdirAll(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, rel := range []string{"sidecar", "models/group"} {
 		if err := os.MkdirAll(filepath.Join(project, rel), 0700); err != nil {
 			t.Fatal(err)

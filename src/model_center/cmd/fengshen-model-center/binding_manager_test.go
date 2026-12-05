@@ -320,7 +320,7 @@ func TestBindingCapabilitiesVADProjection(t *testing.T) {
 }
 
 func TestComponentCapabilityVADVersion(t *testing.T) {
-	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3-vulkan", "unknown", "4979e04-batch-v2-extra"} {
+	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3", "4979e04-batch-v3-vulkan", "4979e04-batch-v4-vulkan", "unknown", "4979e04-batch-v2-extra"} {
 		for _, selected := range []bool{false, true} {
 			b := bindings.Binding{Scene: "highlight.transcribe", Component: integration.ExecutionComponentRef{ID: "whisper-batch", Version: version, ManifestSHA256: strings.Repeat("a", 64), Protocol: "fengshen.whispercpp.batch/v1"}}
 			if selected {
@@ -328,7 +328,7 @@ func TestComponentCapabilityVADVersion(t *testing.T) {
 			}
 			evidence := components.Evidence{ComponentID: b.Component.ID, Version: version, ManifestSHA256: b.Component.ManifestSHA256, Manifest: &components.Manifest{Protocols: []string{b.Component.Protocol}}, FilesState: "complete", Platform: "matched", Integrity: "matched", StartupTest: "passed"}
 			want, reason := integration.CapabilityAvailable, ""
-			if selected && version != "4979e04-batch-v2" && version != "4979e04-batch-v3-vulkan" {
+			if selected && !integration.WhisperVADSupported(b.Component) {
 				want, reason = integration.CapabilityIncompatible, "center_whisper_vad_unsupported"
 			}
 			if state, got := componentCapability(b, []components.Evidence{evidence}); state != want || got != reason {

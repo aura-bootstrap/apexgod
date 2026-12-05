@@ -45,7 +45,7 @@ func TestDefaultPath(t *testing.T) {
 }
 
 func TestLoadWriteRoundTripDualIDAndAtomicReplace(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "共享 资源 😀")
 	original := testManifest(root)
 	path := filepath.Join(t.TempDir(), "nested", "assets_manifest.json")
 	if err := Write(path, original); err != nil {

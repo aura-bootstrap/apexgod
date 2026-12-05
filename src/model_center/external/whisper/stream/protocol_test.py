@@ -2,6 +2,8 @@
 import argparse
 import base64
 import json
+from pathlib import Path
+import shutil
 import subprocess
 import threading
 import time
@@ -27,8 +29,20 @@ def main():
     ap.add_argument('--model')
     ap.add_argument('--wav')
     ap.add_argument('--vad-model', help='Explicit local VAD model; never downloaded')
+    ap.add_argument('--unicode-dir', help='Explicit empty directory for Unicode model/WAV copies')
     ap.add_argument('--window', type=float, default=30)
     a = ap.parse_args()
+    if a.unicode_dir:
+        assert a.model and a.wav and a.vad_model, '--unicode-dir requires model/WAV/VAD'
+        root = Path(a.unicode_dir)
+        root.mkdir(parents=True, exist_ok=False)
+        model_dir = root / '模型 目录 😀'
+        audio_dir = root / '音频 目录 😀'
+        model_dir.mkdir()
+        audio_dir.mkdir()
+        a.model = str(shutil.copy2(a.model, model_dir / Path(a.model).name))
+        a.vad_model = str(shutil.copy2(a.vad_model, model_dir / Path(a.vad_model).name))
+        a.wav = str(shutil.copy2(a.wav, audio_dir / Path(a.wav).name))
     OPTIONS['window_sec'] = a.window
     p, lines = run(a.exe, ['--metadata'], b'')
     assert p.returncode == 0 and lines[0]['protocol'] == P

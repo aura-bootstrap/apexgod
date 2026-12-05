@@ -69,9 +69,9 @@ func TestExecutionBindingRefValidation(t *testing.T) {
 }
 
 func TestWhisperVADSupported(t *testing.T) {
-	for _, version := range []string{"", "unknown", "4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3-vulkan", "4979e04-batch-v20", "4979e04-batch-v2-extra", "4979E04-batch-v2"} {
+	for _, version := range []string{"", "unknown", "4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3", "4979e04-batch-v3-vulkan", "4979e04-batch-v4-vulkan", "4979e04-batch-v20", "4979e04-batch-v2-extra", "4979E04-batch-v2"} {
 		for _, id := range []string{"whisper-batch", "whisper-stream", "unknown"} {
-			want := id == "whisper-stream" || id == "whisper-batch" && (version == "4979e04-batch-v2" || version == "4979e04-batch-v3-vulkan")
+			want := id == "whisper-stream" || id == "whisper-batch" && (version == "4979e04-batch-v2" || version == "4979e04-batch-v3" || version == "4979e04-batch-v3-vulkan" || version == "4979e04-batch-v4-vulkan")
 			if got := WhisperVADSupported(ExecutionComponentRef{ID: id, Version: version}); got != want {
 				t.Errorf("%s %q: %v want %v", id, version, got, want)
 			}

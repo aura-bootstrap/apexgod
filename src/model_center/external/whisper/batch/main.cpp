@@ -11,9 +11,9 @@
 static constexpr size_t batch_limit = 4u << 20;
 static constexpr uint64_t wav_limit = 1ull << 30;
 #ifdef WHISPER_BATCH_VULKAN
-static constexpr const char * batch_version = "4979e04-batch-v3-vulkan";
+static constexpr const char * batch_version = "4979e04-batch-v4-vulkan";
 #else
-static constexpr const char * batch_version = "4979e04-batch-v2";
+static constexpr const char * batch_version = "4979e04-batch-v3";
 #endif
 struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; };
 static BatchArgs batch_args(int argc, char ** argv) {
@@ -137,6 +137,9 @@ int main(int argc,char ** argv) {
 #endif
     whisper_log_set(quiet,nullptr);
     try {
+        NativeArguments native_arguments(argc,argv);
+        argc = native_arguments.argc();
+        argv = native_arguments.argv();
         if(argc==2 && std::string(argv[1])=="--component-info") { std::cout<<batch_info().dump()<<'\n'; return 0; }
         auto args=batch_args(argc,argv);
         std::ifstream in(std::filesystem::u8path(args.wav),std::ios::binary|std::ios::ate); require(static_cast<bool>(in),"wav_open");

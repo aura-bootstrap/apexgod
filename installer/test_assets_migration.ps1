@@ -58,7 +58,7 @@ function Assert-True([bool]$Condition, [string]$Message) {
   if (-not $Condition) { throw $Message }
 }
 
-$successRoot = Join-Path $Output 'success'
+$successRoot = Join-Path $Output '成功 共享 😀'
 $fixture = New-Fixture $successRoot $false
 $savedUserProfile = $env:USERPROFILE
 try {
@@ -78,8 +78,8 @@ Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'templates\templa
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'runtime_bins\ffmpeg\ffmpeg.exe') -PathType Leaf) 'Nested ffmpeg is missing'
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\engine.pid') -PathType Leaf) 'Suffix-free engine PID is missing'
 Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Config 'pids\component-whisper-stream-999999.pid') -PathType Leaf) 'Component PID was not preserved'
-$manifest = Get-Content -LiteralPath (Join-Path $fixture.Config 'assets_manifest.json') -Raw | ConvertFrom-Json
-Assert-True ([IO.Path]::GetFullPath([string]$manifest.root) -ceq [IO.Path]::GetFullPath($fixture.Assets)) 'Explicit legacy shared-root migration did not use the supplied assets directory'
+$manifest = [IO.File]::ReadAllText((Join-Path $fixture.Config 'assets_manifest.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Assert-True ([string]::Equals([IO.Path]::GetFullPath([string]$manifest.root), [IO.Path]::GetFullPath($fixture.Assets), [StringComparison]::Ordinal)) 'Explicit legacy shared-root migration did not use the supplied assets directory'
 Assert-True (@($manifest.entries | Where-Object { $_.role -ceq 'weight' }).Count -gt 0) 'Unified manifest has no weight entries'
 Assert-True (@($manifest.entries | Where-Object { $_.asset_id -ceq 'runtime_bins' -and $_.path -like '*\runtime_bins\ffmpeg\ffmpeg.exe' }).Count -eq 1) 'Unified manifest has the wrong ffmpeg path'
 
@@ -89,18 +89,18 @@ Assert-True (Test-Path -LiteralPath (Join-Path $fixture.Assets 'models\whisper-a
 Write-Output 'MIGRATION_SUCCESS_AND_IDEMPOTENT_OK'
 
 # With no AssetsRoot override, a new install follows the selected program directory.
-$installDirRoot = Join-Path $Output 'install-dir'
+$installDirRoot = Join-Path $Output '自选 安装 😀'
 $install = New-Fixture $installDirRoot $false
 $selectedAssets = Join-Path $install.App 'assets'
 New-Item -ItemType Directory -Force -Path $selectedAssets | Out-Null
 Copy-Item -Path (Join-Path $install.Assets '*') -Destination $selectedAssets -Recurse -Force
 & $migration -AppRoot $install.App -Channel user -ConfigRoot $install.Config
-$installManifest = Get-Content -LiteralPath (Join-Path $install.Config 'assets_manifest.json') -Raw | ConvertFrom-Json
-Assert-True ([IO.Path]::GetFullPath([string]$installManifest.root) -ceq [IO.Path]::GetFullPath($selectedAssets)) 'Default migration did not follow the selected install directory'
+$installManifest = [IO.File]::ReadAllText((Join-Path $install.Config 'assets_manifest.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Assert-True ([string]::Equals([IO.Path]::GetFullPath([string]$installManifest.root), [IO.Path]::GetFullPath($selectedAssets), [StringComparison]::Ordinal)) 'Default migration did not follow the selected install directory'
 Assert-True (Test-Path -LiteralPath (Join-Path $selectedAssets 'models\whisper-asr\ggml-small.bin') -PathType Leaf) 'Install-directory migration lost its weight'
 Write-Output 'INSTALL_DIRECTORY_ASSETS_DEFAULT_OK'
 
-$conflictRoot = Join-Path $Output 'conflict'
+$conflictRoot = Join-Path $Output '冲突 保留 😀'
 $conflict = New-Fixture $conflictRoot $true
 $failed = $false
 try {
