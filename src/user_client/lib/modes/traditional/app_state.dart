@@ -426,7 +426,6 @@ class AppState extends ChangeNotifier {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskOptions? subtitle,
   }) async {
     validateHighlightCreateRoute(taskMode, modelExecution, exportDurationSec, exportPolicyRef);
     // 新建与复制新建共用当前策略门禁；续跑不读取或改写冻结快照。
@@ -454,7 +453,6 @@ class AppState extends ChangeNotifier {
       modelExecution: modelExecution,
       exportDurationSec: exportDurationSec,
       exportPolicyRef: exportPolicyRef,
-      subtitle: subtitle,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);

@@ -117,30 +117,24 @@ void main() {
     expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
   });
 
-  test('普通任务创建 wire 只含字幕五叶并保留 false/none', () async {
+  test('普通任务创建 wire 不含 subtitle，全局 false/none 不进入任务参数', () async {
     final f = _Fixture();
-    await f.state.createTask(
-      srcDir: r'W:\subtitle',
-      subtitle: const SubtitleTaskOptions(
-        mode: 'remove',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-      ),
-    );
-    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
-    expect(body['subtitle'], {
-      'mode': 'remove',
-      'text': {'conversion': 'none', 'rewrite': false},
-      'style': {
-        'override_font': false,
-        'font_file': 'SourceHanSansCN-Regular.otf',
+    f.state.config = {
+      'subtitle': {
+        'mode': 'remove',
+        'text': {'conversion': 'none', 'rewrite': false},
+        'style': {
+          'override_font': false,
+          'font_file': 'SourceHanSansCN-Regular.otf',
+        },
       },
-    });
-    expect((body['subtitle'] as Map).keys, {'mode', 'text', 'style'});
-    expect((body['subtitle']['text'] as Map).keys, {'conversion', 'rewrite'});
-    expect((body['subtitle']['style'] as Map).keys,
-        {'override_font', 'font_file'});
+    };
+    await f.state.createTask(srcDir: r'W:\subtitle');
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body.containsKey('subtitle'), isFalse);
+    expect(getPath(f.state.config, 'subtitle.text.conversion'), 'none');
+    expect(getPath(f.state.config, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(f.state.config, 'subtitle.style.override_font'), isFalse);
   });
 
   test('旧调用不传字幕时不改变既有请求', () async {

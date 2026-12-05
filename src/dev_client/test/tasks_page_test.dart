@@ -95,7 +95,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('任务页:空态 + 创建任务弹出字幕五步向导', (t) async {
+  testWidgets('任务页:空态 + 创建任务弹出四步向导', (t) async {
     final state = makeState();
     // 内部版:无授权闸门,创建任务恒可用
     await pump(t, state);
@@ -105,7 +105,7 @@ void main() {
     await t.tap(find.text('创建任务'));
     await t.pumpAndSettle();
     // 向导第一步:选取目录
-    expect(find.textContaining('第 1 步 / 共 5 步 · 选取目录'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
     expect(find.text('素材目录'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();

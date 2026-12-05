@@ -43,6 +43,7 @@ const navConfig = [
   NavItem('highlight', '高光', Icons.auto_awesome),
   NavItem('dedup', '去重', Icons.tune),
   NavItem('overlay', '蒙版', Icons.palette_outlined),
+  NavItem('subtitle', '字幕', Icons.subtitles_outlined),
   NavItem('encoding', '编码', Icons.memory),
 ];
 

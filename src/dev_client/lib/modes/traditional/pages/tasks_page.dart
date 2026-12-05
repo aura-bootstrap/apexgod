@@ -12,7 +12,7 @@ import '../../../widgets/primary_action_button.dart';
 import '../widgets/task_wizard_dialog.dart';
 import '../../../widgets/top_toast.dart';
 
-/// 任务管理页:任务列表(参照原批次页卡片)+ 字幕五步向导创建。
+/// 任务管理页:任务列表(参照原批次页卡片)+ 向导创建。
 /// 点击任务卡片自动跳转运行页查看详情。
 /// 队列:同时只运行一个任务;引擎忙时点运行=入队,一轮结束自动逐个运行;
 /// 停止/暂停(运行中或排队中)的任务不随队列自动运行。
@@ -85,7 +85,6 @@ class _TasksPageState extends State<TasksPage> {
             modelExecution: r.modelExecution,
             exportDurationSec: r.exportDurationSec,
             exportPolicyRef: r.exportPolicyRef,
-            subtitle: r.subtitle,
           );
         } on ApiException {
           // 立即运行失败时后端可能已建行；只对账，不自动重提。

@@ -213,10 +213,16 @@ void main() {
       final c = _FakeClient();
       final st = _state(c);
       addTearDown(st.dispose);
-      // 合法:直接读取 master/overlay,保留 project/src_dir
-      st.setConfigJson('{"master":{"cropping":{"mode":"full"}},"overlay":{}}');
+      // 合法:直接读取 master/overlay/subtitle,保留 project/src_dir
+      st.setConfigJson('{"master":{"cropping":{"mode":"full"}},"overlay":{},'
+          '"subtitle":{"mode":"remove","text":{"conversion":"none","rewrite":false},'
+          '"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf"},'
+          '"detection":{"enabled":true}}}');
       expect(st.jsonError, '');
       expect(getPath(st.config, 'master.cropping.mode'), 'full');
+      expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
+      expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
+      expect(getPath(st.config, 'subtitle.detection'), isNull);
       expect(getPath(st.config, 'master.cropping.window_duration_sec'), isNull,
           reason: 'JSON 缺键时不得补值,继续继承服务器窗口');
       expect(st.config['project'], '传奇');
@@ -247,6 +253,17 @@ void main() {
         'overlay': {
           'top_band': {'enabled': false}
         },
+        'subtitle': {
+          'mode': 'remove',
+          'text': {'conversion': 'none', 'rewrite': false},
+          'style': {
+            'override_font': false,
+            'font_file': 'SourceHanSansCN-Regular.otf',
+            'font_size': 48,
+          },
+          'detection': {'enabled': true},
+          'output': {'format': 'ass'},
+        },
       });
       expect(c.putCalls, 1); // 不等防抖,立即保存
       expect(getPath(c.lastPut!, 'master.cropping.mode'), 'shuffle');
@@ -255,6 +272,14 @@ void main() {
       expect(getPath(c.lastPut!, 'master.assembly'), isNull);
       expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);
       expect(getPath(c.lastPut!, 'overlay.top_band.enabled'), false);
+      expect(c.lastPut!['subtitle'], {
+        'mode': 'remove',
+        'text': {'conversion': 'none', 'rewrite': false},
+        'style': {
+          'override_font': false,
+          'font_file': 'SourceHanSansCN-Regular.otf',
+        },
+      });
       expect(c.lastPut!['project'], '传奇');
       expect(c.lastPut!['src_dir'], r'W:\素材');
       expect(st.savePhase, SavePhase.saved);
@@ -535,7 +560,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('非可见键'), findsOneWidget);
       expect(
-        find.text('本地版本只管理界面配置项(master/overlay/highlight),含非可见键:clip'),
+        find.text('本地版本只管理界面配置项(master/overlay/highlight/subtitle),含非可见键:clip'),
         findsOneWidget,
       );
       expect(c.putCalls, 0);
@@ -611,7 +636,8 @@ void main() {
       await t.pumpWidget(_app(st, theme));
       await t.pump();
       expect(find.text('版本管理'), findsNothing);
-      expect(navConfigVisible.map((i) => i.id), ['master', 'highlight', 'overlay']);
+      expect(navConfigVisible.map((i) => i.id),
+          ['master', 'highlight', 'overlay', 'subtitle']);
       // 环境变量开启时入口落在配置组末项;旧 clip 与其它秘方域页永不在侧栏。
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.id, 'versions');
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),

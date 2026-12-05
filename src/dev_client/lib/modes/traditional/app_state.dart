@@ -457,7 +457,6 @@ class AppState extends ChangeNotifier {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskSnapshot subtitle = const SubtitleTaskSnapshot(),
   }) async {
     validateHighlightCreateRoute(
         taskMode, modelExecution, exportDurationSec, exportPolicyRef);
@@ -486,7 +485,6 @@ class AppState extends ChangeNotifier {
       modelExecution: modelExecution,
       exportDurationSec: exportDurationSec,
       exportPolicyRef: exportPolicyRef,
-      subtitle: subtitle,
     );
     if (runNow && tk.status == 'running') {
       _resetRunView(taskId: tk.id, target: tk.target);

@@ -267,9 +267,7 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, '项目名字'), '保留名字');
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(submitted, hasLength(1));
@@ -277,9 +275,7 @@ void main() {
     expect(find.widgetWithText(TextField, '保留名字'), findsOneWidget);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(submitted, hasLength(1));
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
@@ -310,9 +306,7 @@ void main() {
     await t.pump();
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     f.conflict = true;
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
@@ -325,9 +319,7 @@ void main() {
     f.conflict = false;
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(f.creates, hasLength(2));
@@ -376,10 +368,8 @@ void main() {
     expect(t.takeException(), isNull);
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(t.takeException(), isNull);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
     await t.ensureVisible(find.text('目标上限'));
     expect(find.text('目标上限'), findsOneWidget);
     expect(t.takeException(), isNull);

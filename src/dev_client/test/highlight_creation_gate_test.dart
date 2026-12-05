@@ -112,6 +112,7 @@ void main() {
     expect(body['export_policy_ref'],
         HighlightExportPolicyResponse.fromJson(f.policy).policyRef.toJson());
     expect(body, isNot(contains('highlight_execution')));
+    expect(body, isNot(contains('subtitle')));
     expect(f.state.selectedTaskId, 42);
   });
 
@@ -119,7 +120,9 @@ void main() {
     final f = _Fixture()..policyFailure = 503;
     await f.state.createTask(srcDir: r'W:\ordinary');
     expect(f.creates, hasLength(1));
-    expect(jsonDecode(f.creates.single.body), isNot(contains('task_mode')));
+    final body = jsonDecode(f.creates.single.body) as Map<String, dynamic>;
+    expect(body, isNot(contains('task_mode')));
+    expect(body, isNot(contains('subtitle')));
     expect(f.requests.any((r) => r.url.path.contains('highlight')), isFalse);
   });
 

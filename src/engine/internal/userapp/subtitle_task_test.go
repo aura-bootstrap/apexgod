@@ -11,6 +11,54 @@ import (
 	"fengshen-slicer/engine/internal/user/config"
 )
 
+func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "素材")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{exeDir: root, cfgPath: filepath.Join(root, "config.json"), hub: newEventHub()}
+	s.initTaskDB()
+	t.Cleanup(func() { s.taskDB.Close() })
+
+	put := httptest.NewRecorder()
+	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config", strings.NewReader(
+		`{"subtitle":{"mode":"remove","text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"GlobalFont.otf"}}}`)))
+	if put.Code != 200 {
+		t.Fatalf("保存全局字幕配置失败: %d %s", put.Code, put.Body)
+	}
+	loaded, err := s.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Subtitle.Mode != "remove" || loaded.Subtitle.Text.Conversion != "t2s" || loaded.Subtitle.Text.Rewrite || loaded.Subtitle.Style.OverrideFont || loaded.Subtitle.Style.FontFile != "GlobalFont.otf" {
+		t.Fatalf("全局字幕配置回读错误: %+v", loaded.Subtitle)
+	}
+
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(
+		`{"name":"全局字幕任务","src_dir":`+jsonq(src)+`,"episode_regex":"^第(\\d+)集\\.mp4$"}`)))
+	if rec.Code != 201 {
+		t.Fatalf("无任务字幕字段创建失败: %d %s", rec.Code, rec.Body)
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	taskInfo := created["task"].(map[string]any)
+	task, err := s.taskDB.GetTask(int64(taskInfo["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := cfgFromTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frozen.Subtitle.Mode != "remove" || frozen.Subtitle.Text.Conversion != "t2s" || frozen.Subtitle.Text.Rewrite || frozen.Subtitle.Style.OverrideFont || frozen.Subtitle.Style.FontFile != "GlobalFont.otf" {
+		t.Fatalf("任务未冻结全局字幕配置: %+v", frozen.Subtitle)
+	}
+}
+
 func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "素材")

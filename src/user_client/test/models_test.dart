@@ -88,7 +88,7 @@ void main() {
     expect(SubtitleTaskOptions.validFontID(r'fonts\a.otf'), isFalse);
   });
 
-  test('fake 后端:普通/高光创建保留字幕五叶，续跑只调用 run 且快照不变', () async {
+  test('fake 后端:普通/高光创建不含 subtitle，续跑只调用 run 且快照不变', () async {
     var nextId = 0;
     final tasks = <int, Map<String, dynamic>>{};
     final createBodies = <Map<String, dynamic>>[];
@@ -104,7 +104,13 @@ void main() {
           'status': 'created',
           'target': body['target'],
           'task_mode': body['task_mode'] == 'highlight' ? 'highlight' : 'standard',
-          'params_json': jsonEncode({'subtitle': body['subtitle']}),
+          'params_json': jsonEncode({
+            'subtitle': {
+              'mode': body['name'] == 'ordinary' ? 'remaster' : 'remove',
+              'text': {'conversion': 'none', 'rewrite': false},
+              'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
+            },
+          }),
         };
         tasks[id] = task;
         return http.Response(jsonEncode({'task': task}), 200);
@@ -126,39 +132,16 @@ void main() {
       name: 'ordinary',
       srcDir: r'W:\src',
       target: 2,
-      subtitle: const SubtitleTaskOptions(
-        mode: 'remaster',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
     );
     final highlight = await client.createTask(
       name: 'highlight',
       srcDir: r'W:\src',
       target: 2,
       taskMode: 'highlight',
-      subtitle: const SubtitleTaskOptions(
-        mode: 'remove',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
     );
     expect(createBodies[0].containsKey('task_mode'), isFalse);
     expect(createBodies[1]['task_mode'], 'highlight');
-    expect(createBodies[0]['subtitle'], {
-      'mode': 'remaster',
-      'text': {'conversion': 'none', 'rewrite': false},
-      'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
-    });
-    expect(createBodies[1]['subtitle'], {
-      'mode': 'remove',
-      'text': {'conversion': 'none', 'rewrite': false},
-      'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
-    });
+    expect(createBodies, everyElement(isNot(contains('subtitle'))));
 
     expect(await client.runTask(ordinary.id), 'started');
     expect(await client.runTask(highlight.id), 'started');
@@ -240,13 +223,13 @@ void main() {
     expect(ck.paramVersion, 4);
   });
 
-  test('字段定义覆盖:前段仅声明六个本地叶', () {
+  test('字段定义覆盖:前段与字幕仅声明本地叶', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 47);
+    expect(total, 52);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['master', 'highlight', 'overlay', 'encoding', 'spec']);
+        ['master', 'highlight', 'overlay', 'subtitle', 'encoding', 'spec']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
         ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
@@ -263,7 +246,8 @@ void main() {
       for (final group in page.groups.where((group) => group.fields.isNotEmpty)) {
         for (final field in group.fields) {
           final parts = field.key.split('.');
-          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          expect(parts, hasLength(field.key == 'subtitle.mode' ? 2 : 3),
+              reason: '${field.key} 必须为三级路径，subtitle.mode 根叶除外');
           expect(parts.first, page.navId, reason: '${field.key} 页面归属');
         }
         expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
@@ -294,7 +278,11 @@ void main() {
           'overlay.scrolling_text.top_enabled',
           'overlay.scrolling_text.bottom_enabled',
         ]));
-    expect(kEnabledConfigNavIds, {'master', 'overlay', 'highlight'});
+    final subtitle = configPages.singleWhere((p) => p.navId == 'subtitle');
+    expect(subtitle.groups.map((g) => g.title), ['处理模式', '台词文本', '字幕样式']);
+    expect(subtitle.groups.expand((g) => g.fields).map((f) => f.key),
+        localSubtitleFieldPaths);
+    expect(kEnabledConfigNavIds, {'master', 'overlay', 'highlight', 'subtitle'});
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {
@@ -340,16 +328,17 @@ void main() {
 
   test('版本管理入口与可见配置域白名单', () {
     // 前段替换剪辑进入侧栏;独立 clip 导航与页面均删除。
-    expect(navConfigVisible.map((i) => i.id), ['master', 'highlight', 'overlay']);
+    expect(navConfigVisible.map((i) => i.id),
+        ['master', 'highlight', 'overlay', 'subtitle']);
     expect(navConfig.map((i) => i.id), isNot(contains('clip')));
     expect(versionsNavVisible(const {}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-        ['master', 'highlight', 'overlay', 'versions']);
+        ['master', 'highlight', 'overlay', 'subtitle', 'versions']);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
-    expect(visibleConfigTopKeys, {'master', 'overlay', 'highlight'});
+    expect(visibleConfigTopKeys, {'master', 'overlay', 'highlight', 'subtitle'});
   });
 
   test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)', () {
@@ -377,8 +366,13 @@ void main() {
           'overlay': {
             'top_band': {'enabled': false}
           },
+          'subtitle': {
+            'mode': 'remaster',
+            'text': {'conversion': 'none', 'rewrite': false},
+          },
         }),
         isNull);
+    expect(validateVisibleConfig({'subtitle': {}}), isNull);
     expect(validateVisibleConfig({'overlay': {}}), isNull);
     expect(validateVisibleConfig({'master': {}}), isNull);
     expect(validateVisibleConfig({'master': {}, 'dedup': {}}), isNotNull);
@@ -440,6 +434,31 @@ void main() {
     expect(normalizeVisibleConfig(normalized), normalized);
   });
 
+  test('subtitle 五叶保留 false/none/空字符串并排除检测输出与高级样式', () {
+    final source = <String, dynamic>{
+      'subtitle': {
+        'mode': 'remaster',
+        'text': {'conversion': 'none', 'rewrite': false, 'extra': 'drop'},
+        'style': {
+          'override_font': false,
+          'font_file': '',
+          'font_size': 48,
+        },
+        'detection': {'enabled': true},
+        'output': {'format': 'ass'},
+      },
+    };
+    final normalized = normalizeVisibleConfig(source);
+    expect(normalized, {
+      'subtitle': {
+        'mode': 'remaster',
+        'text': {'conversion': 'none', 'rewrite': false},
+        'style': {'override_font': false, 'font_file': ''},
+      },
+    });
+    expect(normalizeVisibleConfig(normalized), normalized);
+  });
+
   test('其它顶层配置按原始 JSON 深拷贝保留且不修改输入', () {
     final source = <String, dynamic>{
       'clip': {
@@ -466,12 +485,17 @@ void main() {
     expect(getPath(source, 'master.bookends.intro_path'), '原始片头');
   });
 
-  test('master 非 object 时拒绝,clip 类型不由投影兼容校验', () {
+  test('master/subtitle 非 object 时拒绝,clip 类型不由投影兼容校验', () {
     for (final invalid in [0, 'legacy', null, <dynamic>[]]) {
       expect(
         () => normalizeVisibleConfig(<String, dynamic>{'master': invalid}),
         throwsA(isA<VisibleConfigException>().having(
             (e) => e.message, 'message', 'master 必须是 object')),
+      );
+      expect(
+        () => normalizeVisibleConfig(<String, dynamic>{'subtitle': invalid}),
+        throwsA(isA<VisibleConfigException>().having(
+            (e) => e.message, 'message', 'subtitle 必须是 object')),
       );
     }
     expect(normalizeVisibleConfig({'clip': 'legacy'}), {'clip': 'legacy'});

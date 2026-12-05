@@ -108,8 +108,8 @@ func validateSubtitleParams(cfg subtitleParams) error {
 			return fmt.Errorf("%s 不能为负数", item.path)
 		}
 	}
-	if cfg.Style.MaxLines != 2 {
-		return fmt.Errorf("subtitle.style.max_lines 首版固定为 2")
+	if cfg.Style.MaxLines < 1 || cfg.Style.MaxLines > 2 {
+		return fmt.Errorf("subtitle.style.max_lines 须为 1 或 2")
 	}
 	if cfg.Output.CRF < 0 || cfg.Output.CRF > 51 {
 		return fmt.Errorf("subtitle.output.crf 须在 0..51 之间")

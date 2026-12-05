@@ -127,6 +127,13 @@ class ConfigPage {
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
+  if (key.startsWith('subtitle.')) {
+    if (key == 'subtitle.mode') return false;
+    if (getPath(cfg, 'subtitle.mode') != 'remaster') return true;
+    if (key == 'subtitle.style.font_file') {
+      return getPath(cfg, 'subtitle.style.override_font') != true;
+    }
+  }
   if (key == 'master.cropping.window_duration_sec') {
     return getPath(cfg, 'master.cropping.mode') == 'full';
   }
@@ -214,7 +221,7 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
 /// 本地投影(highlight.quality/export),执行时本地值恒胜服务器下发(见后端
 /// config.MergeCore / ApplyHighlightLocalOverride)。本机 Whisper 路径与模型中心
 /// 不属管理版配置 UI,不在本页呈现。
-const kEnabledConfigNavIds = <String>{'master', 'overlay', 'highlight'};
+const kEnabledConfigNavIds = <String>{'master', 'overlay', 'highlight', 'subtitle'};
 
 final configPages = <ConfigPage>[
   ConfigPage('master', '前段', '裁剪与片头片尾本地可编辑', [
@@ -329,6 +336,52 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
     ]),
   ]),
+  ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
+    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
+      FieldDef(
+        'subtitle.mode',
+        '字幕处理模式',
+        FieldKind.dropdown,
+        options: ['off', 'remove', 'remaster'],
+        optionLabels: {
+          'off': '保留原字幕 (off)',
+          'remove': '仅去字幕 (remove)',
+          'remaster': '去字幕后重做字幕 (remaster)',
+        },
+        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+      ),
+    ]),
+    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
+      FieldDef(
+        'subtitle.text.conversion',
+        '简繁转换',
+        FieldKind.dropdown,
+        options: ['none', 's2t', 't2s'],
+        optionLabels: {
+          'none': '不转换 (none)',
+          's2t': '简体转繁体 (s2t)',
+          't2s': '繁体转简体 (t2s)',
+        },
+      ),
+      FieldDef(
+        'subtitle.text.rewrite',
+        '保守台词微改',
+        FieldKind.bool,
+        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
+      ),
+    ]),
+    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
+      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
+      FieldDef(
+        'subtitle.style.font_file',
+        '字幕字体',
+        FieldKind.dropdown,
+        options: bundledFontFiles,
+        optionLabels: bundledFontLabels,
+        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
+      ),
+    ]),
+  ]),
   ConfigPage('encoding', '编码', '编码器参数(ffmpeg 已内置)', [
     FieldGroup('编码', 'NVIDIA 硬编或 x264 软编;硬编不可用或失败时自动回退 x264', [
       FieldDef('encoding.encoder.codec', '视频编码器', FieldKind.dropdown,
@@ -350,8 +403,8 @@ final configPages = <ConfigPage>[
   ]),
 ];
 
-/// 用户任务可冻结的字幕五叶。只映射公开 Overlay，不包含 detection/output
-/// 或高级样式；显式 false/none 必须在创建请求与快照往返中保留。
+/// 历史任务的字幕五叶只读快照，不包含 detection/output 或高级样式；
+/// 显式 false/none 在快照读取往返中保留，新建任务不再发送此对象。
 class SubtitleTaskOptions {
   static const defaultFontFile = 'SourceHanSansCN-Regular.otf';
   static const off = SubtitleTaskOptions();
@@ -671,9 +724,9 @@ class ConfigHistEntry {
 }
 
 /// 用户版「本地版本管理」只覆盖界面上可见(本地管理)的配置域。
-/// master 虽为可见域,也只允许 [localMasterFieldPaths] 六叶进入本地配置;
-/// 其余 master 与 dedup/encoding/spec/concurrency 仍由服务器托管。
-const visibleConfigTopKeys = <String>{'master', 'overlay', 'highlight'};
+/// master/subtitle 分别只允许 [localMasterFieldPaths]/[localSubtitleFieldPaths]
+/// 进入本地配置;其余 master、字幕高级项与服务器托管域不进入本地覆盖。
+const visibleConfigTopKeys = <String>{'master', 'overlay', 'highlight', 'subtitle'};
 
 const localMasterFieldPaths = <String>[
   'master.cropping.mode',
@@ -682,6 +735,14 @@ const localMasterFieldPaths = <String>[
   'master.bookends.intro_path',
   'master.bookends.outro_enabled',
   'master.bookends.outro_path',
+];
+
+const localSubtitleFieldPaths = <String>[
+  'subtitle.mode',
+  'subtitle.text.conversion',
+  'subtitle.text.rewrite',
+  'subtitle.style.override_font',
+  'subtitle.style.font_file',
 ];
 
 class VisibleConfigException implements Exception {
@@ -693,10 +754,13 @@ class VisibleConfigException implements Exception {
 
 Object? _jsonCopy(Object? value) => jsonDecode(jsonEncode(value));
 
-/// 只投影 master 的六个本地下放叶;其它配置按原始 JSON 深拷贝保留。
+/// 只投影 master 六叶与 subtitle 五叶;其它配置按原始 JSON 深拷贝保留。
 Map<String, dynamic> normalizeVisibleConfig(Map<String, dynamic> source) {
   if (source.containsKey('master') && source['master'] is! Map) {
     throw const VisibleConfigException('master 必须是 object');
+  }
+  if (source.containsKey('subtitle') && source['subtitle'] is! Map) {
+    throw const VisibleConfigException('subtitle 必须是 object');
   }
   final current = source['master'] is Map
       ? (source['master'] as Map).cast<String, dynamic>()
@@ -707,10 +771,21 @@ Map<String, dynamic> normalizeVisibleConfig(Map<String, dynamic> source) {
     final value = getPath(current, relativePath);
     if (value != null) setPath(master, relativePath, _jsonCopy(value));
   }
+  final currentSubtitle = source['subtitle'] is Map
+      ? (source['subtitle'] as Map).cast<String, dynamic>()
+      : <String, dynamic>{};
+  final subtitle = <String, dynamic>{};
+  for (final path in localSubtitleFieldPaths) {
+    final relativePath = path.substring('subtitle.'.length);
+    final value = getPath(currentSubtitle, relativePath);
+    if (value != null) setPath(subtitle, relativePath, _jsonCopy(value));
+  }
   return <String, dynamic>{
     if (master.isNotEmpty) 'master': master,
+    if (subtitle.isNotEmpty) 'subtitle': subtitle,
     for (final entry in source.entries)
-      if (entry.key != 'master') entry.key: _jsonCopy(entry.value),
+      if (entry.key != 'master' && entry.key != 'subtitle')
+        entry.key: _jsonCopy(entry.value),
   };
 }
 

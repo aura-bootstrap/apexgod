@@ -90,7 +90,7 @@ void main() {
     // 建任务前对账过一次(绑定仍有效 → 放行)
     expect((state.client as _FakeClient).reconcileCalls, 1);
     // 向导第一步:选取目录
-    expect(find.textContaining('第 1 步 / 共 5 步 · 选取目录'), findsOneWidget);
+    expect(find.textContaining('第 1 步 / 共 4 步 · 选取目录'), findsOneWidget);
     expect(find.text('素材目录'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
@@ -111,7 +111,7 @@ void main() {
     expect(c.reconcileCalls, 1);
     expect(state.cardkey.isInactive, isTrue);
     expect(find.text('授权已失效,请在左侧授权卡片重新激活'), findsOneWidget);
-    expect(find.textContaining('第 1 步 / 共 5 步'), findsNothing);
+    expect(find.textContaining('第 1 步 / 共 4 步'), findsNothing);
     await t.pump(const Duration(seconds: 4));
     await t.pumpAndSettle();
   });

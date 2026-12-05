@@ -11,6 +11,7 @@ import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
 import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
 import 'package:fengshen_user_client/theme.dart';
 import 'package:fengshen_user_client/modes/traditional/widgets/activate_dialog.dart';
+import 'package:fengshen_user_client/modes/traditional/widgets/param_field.dart';
 import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
 
 class _NativeHttpOverrides extends HttpOverrides {
@@ -32,6 +33,15 @@ class _FakeClient extends EngineClient {
   String? lastKey;
   int highlightServerReads = 0;
   Map<String, dynamic>? lastTaskPayload;
+  Map<String, dynamic> savedConfig = {};
+
+  @override
+  Future<Map<String, dynamic>> getConfig() async => savedConfig;
+
+  @override
+  Future<void> putConfig(Map<String, dynamic> cfg) async {
+    savedConfig = cfg;
+  }
 
   @override
   Future<HighlightConfig> highlightServerConfig() async {
@@ -82,7 +92,6 @@ class _FakeClient extends EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskOptions? subtitle,
   }) async {
     lastTaskPayload = {
       if (taskMode == 'highlight') 'task_mode': taskMode,
@@ -455,11 +464,9 @@ void main() {
 
     await t.tap(find.text('下一步'));
     await t.pumpAndSettle();
-    expect(find.textContaining('第 4 步 / 共 5 步 · 字幕处理'), findsOneWidget);
+    expect(find.textContaining('第 4 步 / 共 4 步 · 确认运行'), findsOneWidget);
     expect(find.textContaining('色带'), findsNothing);
-    await t.tap(find.text('下一步'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('第 5 步 / 共 5 步 · 确认运行'), findsOneWidget);
+    expect(find.textContaining('字幕处理'), findsNothing);
     await t.tap(find.text('暂不运行,仅创建'));
     await t.pumpAndSettle();
     expect(box.single, isNotNull);
@@ -511,6 +518,78 @@ void main() {
     }
     expect(configPages.where((p) => p.serverManaged).map((p) => p.navId),
         isEmpty);
+  });
+
+  testWidgets('配置页:字幕五叶保留 false/none 并按模式与字体开关联动', (t) async {
+    t.view.physicalSize = const Size(1440, 1200);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final st = AppState(_FakeClient());
+    addTearDown(st.dispose);
+    st.config = {
+      'subtitle': {
+        'mode': 'off',
+        'text': {'conversion': 'none', 'rewrite': false},
+        'style': {
+          'override_font': false,
+          'font_file': bundledFontFiles.first,
+        },
+        'detection': {'enabled': true},
+        'output': {'format': 'ass'},
+      },
+    };
+    final page = configPages.singleWhere((p) => p.navId == 'subtitle');
+    expect(page.groups.map((g) => g.title), ['处理模式', '台词文本', '字幕样式']);
+    expect(page.groups.expand((g) => g.fields).map((f) => f.key),
+        localSubtitleFieldPaths);
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: AnimatedBuilder(
+          animation: st,
+          builder: (context, _) => ConfigPageView(state: st, page: page),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    for (final label in ['字幕处理模式', '简繁转换', '保守台词微改', '更换预植字体', '字幕字体']) {
+      expect(find.text(label, findRichText: true), findsOneWidget);
+    }
+    expect(t.widgetList<Switch>(find.byType(Switch)).map((s) => s.value),
+        everyElement(isFalse));
+    expect(find.text('不转换 (none)'), findsOneWidget);
+    expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
+    expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.override_font'), isFalse);
+    expect(fieldDisabled(st.config, 'subtitle.mode'), isFalse);
+    for (final key in localSubtitleFieldPaths.skip(1)) {
+      expect(fieldDisabled(st.config, key), isTrue, reason: key);
+    }
+
+    await t.tap(find.byWidgetPredicate(
+        (w) => w is StyledDropdown && w.value == 'off'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('去字幕后重做字幕 (remaster)'));
+    await t.pumpAndSettle();
+    expect(getPath(st.config, 'subtitle.mode'), 'remaster');
+    for (final key in localSubtitleFieldPaths.skip(1)) {
+      expect(fieldDisabled(st.config, key), key == 'subtitle.style.font_file',
+          reason: key);
+    }
+
+    await t.tap(find.byType(Switch).at(0));
+    await t.pumpAndSettle();
+    expect(getPath(st.config, 'subtitle.text.rewrite'), isTrue);
+    await t.tap(find.byType(Switch).at(1));
+    await t.pumpAndSettle();
+    expect(getPath(st.config, 'subtitle.style.override_font'), isTrue);
+    expect(fieldDisabled(st.config, 'subtitle.style.font_file'), isFalse);
+    expect(find.byWidgetPredicate(
+        (w) => w is StyledDropdown && w.options == bundledFontFiles),
+        findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
   });
 
   testWidgets('任务页:未激活时「创建任务」禁用', (t) async {

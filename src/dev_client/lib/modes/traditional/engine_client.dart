@@ -264,7 +264,6 @@ class EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskSnapshot subtitle = const SubtitleTaskSnapshot(),
   }) async {
     validateHighlightCreateRoute(
         taskMode, modelExecution, exportDurationSec, exportPolicyRef);
@@ -282,13 +281,6 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
-      'subtitle': subtitleCreateOverlay(
-        mode: subtitle.mode,
-        conversion: subtitle.conversion,
-        rewrite: subtitle.rewrite,
-        overrideFont: subtitle.overrideFont,
-        fontFile: subtitle.fontFile,
-      ),
       ...taskCreateModeField(taskMode),
     };
     final j = await _postJson('/api/tasks', body);

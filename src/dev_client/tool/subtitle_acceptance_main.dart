@@ -282,7 +282,7 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
     await _tapKey('acceptance-$id');
   }
 
-  Future<void> _reachSubtitleStep() async {
+  Future<void> _reachConfirmStep() async {
     _setEditable(0, _virtualDirectory);
     await _settle();
     await _tapText('下一步');
@@ -297,27 +297,17 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
     await _tapText('下一步');
   }
 
-  Future<void> _driveWizard({required bool missingDefaultFont}) async {
+  Future<void> _driveWizard({
+    required bool missingDefaultFont,
+    bool stopAtSummary = false,
+  }) async {
     final id = missingDefaultFont ? '06-wizard-font-missing' : '07-wizard-summary';
     await _openScene(id);
-    await _reachSubtitleStep();
-    await _tapKey('subtitle-mode-remaster');
-    await _waitForText(
-      '已从 GET /api/fonts 加载 ${missingDefaultFont ? 2 : 3} 个字体文件',
-    );
-    await _tapKey('subtitle-override-font');
-    if (missingDefaultFont) {
-      await _tapKey('subtitle-font-file');
-      return;
-    }
-    await _tapKey('subtitle-conversion');
-    await _tapText('简体转繁体');
-    await _tapKey('subtitle-rewrite');
-    await _tapKey('subtitle-font-file');
-    await _tapText(_longFontFile);
-    await _tapText('下一步');
+    await _reachConfirmStep();
     await _waitForText('确认任务信息,选择创建方式:');
-    await _showText(_longFontFile);
+    if (stopAtSummary) return;
+    await _tapText('暂不运行,仅创建');
+    await _waitForText('创建请求不含 subtitle；字幕五叶已先写入全局配置');
   }
 
   Future<void> _driveHistory(String subscene) async {
@@ -427,8 +417,13 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
           if (subscene.isNotEmpty) throw StateError('未知向导子场景 $subscene');
           await _driveWizard(missingDefaultFont: true);
         case '07-wizard-summary':
-          if (subscene.isNotEmpty) throw StateError('未知向导子场景 $subscene');
-          await _driveWizard(missingDefaultFont: false);
+          if (subscene.isNotEmpty && subscene != 'summary') {
+            throw StateError('未知向导子场景 $subscene');
+          }
+          await _driveWizard(
+            missingDefaultFont: false,
+            stopAtSummary: subscene == 'summary',
+          );
         case '11-ai-generation-isolation':
           await _openScene(scene);
           await _waitForText('创建任务');
@@ -461,24 +456,42 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
               _longFontFile,
             ],
     );
+    final nextConfig = client.configSnapshot;
+    final subtitle = nextConfig['subtitle'] as Map<String, dynamic>;
+    subtitle['mode'] = 'remaster';
+    (subtitle['text'] as Map<String, dynamic>)['conversion'] = 's2t';
+    (subtitle['text'] as Map<String, dynamic>)['rewrite'] = true;
+    final style = subtitle['style'] as Map<String, dynamic>;
+    style['override_font'] = true;
+    style['font_file'] = missingDefaultFont
+        ? traditional_models.defaultSubtitleFontFile
+        : _longFontFile;
+    await client.putConfig(nextConfig, baseVersion: client.currentVersion);
+    if (!context.mounted) return;
     final appState = _traditionalState(client);
-    final submissions = <traditional_wizard.TaskWizardResult>[];
     try {
       final result = await traditional_wizard.showTaskWizard(
         context,
         appState,
-        onSubmit: (submission) async {
-          // 只保留本窗口内的提交结果；不调用 createTask/runTask。
-          submissions.add(submission);
-        },
+        onSubmit: (submission) => appState.createTask(
+          name: submission.name,
+          srcDir: submission.srcDir,
+          episodeRegex: submission.episodeRegex,
+          episodeFiles: submission.episodeFiles,
+          masterFile: submission.masterFile,
+          outDir: submission.outDir,
+          target: submission.target,
+          runNow: submission.runNow,
+          taskMode: submission.taskMode,
+          modelExecution: submission.modelExecution,
+          exportDurationSec: submission.exportDurationSec,
+          exportPolicyRef: submission.exportPolicyRef,
+        ),
       );
       if (result != null && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '已隔离记录 ${submissions.last.name}；字幕五叶 '
-              '${jsonEncode(result.subtitle.toCreateOverlay())}，未创建或运行任务',
-            ),
+          const SnackBar(
+            content: Text('创建请求不含 subtitle；字幕五叶已先写入全局配置'),
           ),
         );
       }
@@ -541,8 +554,8 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
       ('03-config-form-json', '真实表单与 JSON 同屏联动', Icons.sync_alt),
       ('04-config-invalid-json', '非法 Remaster 输出组合不写回', Icons.error_outline),
       ('05-config-history', '真实历史 diff/copy/rollback/lock', Icons.history),
-      ('06-wizard-font-missing', '真实向导：默认字体缺失，禁止静默回退', Icons.font_download_off_outlined),
-      ('07-wizard-summary', '真实向导：五叶摘要与隔离提交', Icons.fact_check_outlined),
+      ('06-wizard-font-missing', '全局缺失字体配置先行；向导不承载任务级字幕', Icons.font_download_off_outlined),
+      ('07-wizard-summary', '全局五叶配置先行；创建请求不含 subtitle', Icons.fact_check_outlined),
       ('08-run-version-stages', '两个版本的独立字幕阶段与实测计数', Icons.dashboard_customize_outlined),
       ('09-run-partial-artifacts', 'partial 1/2：MP4/SRT/report 存在，ASS 缺失', Icons.inventory_2_outlined),
       ('10-run-zero-output', 'remove 零产出失败、脱敏诊断与续跑', Icons.report_gmailerrorred_outlined),
@@ -1397,8 +1410,6 @@ class _MemoryTraditionalClient implements traditional_api.EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     traditional_models.HighlightExportPolicyRef? exportPolicyRef,
-    traditional_models.SubtitleTaskSnapshot subtitle =
-        const traditional_models.SubtitleTaskSnapshot(),
   }) async {
     createCount++;
     final task = traditional_models.TaskInfo.fromJson({
@@ -1413,7 +1424,7 @@ class _MemoryTraditionalClient implements traditional_api.EngineClient {
       'status': runNow ? 'queued' : 'created',
       'target': target,
       'task_mode': taskMode,
-      'params_json': jsonEncode({'subtitle': subtitle.toCreateOverlay()}),
+      'params_json': jsonEncode({'subtitle': config['subtitle']}),
     });
     taskFixtures.insert(0, task);
     return task;

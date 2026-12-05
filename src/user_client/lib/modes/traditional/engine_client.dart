@@ -233,7 +233,6 @@ class EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskOptions? subtitle,
   }) async {
     validateHighlightCreateRoute(taskMode, modelExecution, exportDurationSec, exportPolicyRef);
     final body = <String, dynamic>{
@@ -250,7 +249,6 @@ class EngineClient {
       'out_dir': outDir,
       'target': target,
       'run_now': runNow,
-      if (subtitle != null) 'subtitle': subtitle.toJson(),
       ...taskCreateModeField(taskMode),
     };
     final j = await _postJson('/api/tasks', body);

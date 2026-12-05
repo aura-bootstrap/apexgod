@@ -431,7 +431,7 @@ void main() {
     expect(partial.progress, 0.5);
   });
 
-  test('传统创建请求:普通/高光均只冻结字幕五叶且保留 false/none', () async {
+  test('传统创建请求:普通/高光均完全不含 subtitle', () async {
     final bodies = <Map<String, dynamic>>[];
     final client = EngineClient(httpClient: MockClient((request) async {
       expect(request.method, 'POST');
@@ -441,40 +441,18 @@ void main() {
     }));
     client.attach('http://127.0.0.1:34567', 'token');
     addTearDown(client.dispose);
-    await client.createTask(
-      srcDir: r'W:\src',
-      target: 3,
-      subtitle: const SubtitleTaskSnapshot(
-        mode: 'remaster',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
-    );
+    await client.createTask(srcDir: r'W:\src', target: 3);
     await client.createTask(
       srcDir: r'W:\src',
       target: 3,
       taskMode: 'highlight',
-      subtitle: const SubtitleTaskSnapshot(
-        mode: 'remove',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
     );
     expect(bodies[0].containsKey('task_mode'), isFalse);
     expect(bodies[1]['task_mode'], 'highlight');
-    for (final (index, mode) in const ['remaster', 'remove'].indexed) {
-      expect(bodies[index]['subtitle'], {
-        'mode': mode,
-        'text': {'conversion': 'none', 'rewrite': false},
-        'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
-      });
-      expect(jsonEncode(bodies[index]['subtitle']), isNot(contains('detection')));
-      expect(jsonEncode(bodies[index]['subtitle']), isNot(contains('output')));
-      expect(jsonEncode(bodies[index]['subtitle']), isNot(contains('font_size')));
+    for (final body in bodies) {
+      expect(body.containsKey('subtitle'), isFalse);
+      expect(jsonEncode(body), isNot(contains('detection')));
+      expect(jsonEncode(body), isNot(contains('font_file')));
     }
   });
 
@@ -561,7 +539,7 @@ void main() {
     }).highlightExecution?.isAmbiguous ?? false, isTrue);
   });
 
-  test('fake 后端:普通/高光创建续跑冻结字幕快照，续跑 body 为空对象', () async {
+  test('fake 后端:普通/高光创建不含字幕，续跑 body 为空对象', () async {
     var nextId = 0;
     final tasks = <int, Map<String, dynamic>>{};
     final createBodies = <Map<String, dynamic>>[];
@@ -592,7 +570,6 @@ void main() {
           'task_mode': highlight ? 'highlight' : 'standard',
           'params_json': jsonEncode({
             if (highlight) 'highlight_center_execution': centerSnapshot(),
-            'subtitle': body['subtitle'],
           }),
         };
         tasks[id] = task;
@@ -616,13 +593,6 @@ void main() {
       srcDir: r'W:\src',
       target: 2,
       taskMode: 'highlight',
-      subtitle: const SubtitleTaskSnapshot(
-        mode: 'remaster',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
     );
     expect(first.highlightExecution!.isCenter, isTrue);
     expect(await client.runTask(first.id), 'started');
@@ -633,7 +603,7 @@ void main() {
     expect(resumedFirst.highlightExecution!.analysisChain,
         first.highlightExecution!.analysisChain);
     expect(resumedFirst.subtitle.toCreateOverlay(), first.subtitle.toCreateOverlay());
-    expect(resumedFirst.subtitle.mode, 'remaster');
+    expect(resumedFirst.subtitle.mode, 'off');
     expect(resumedFirst.subtitle.conversion, 'none');
     expect(resumedFirst.subtitle.rewrite, isFalse);
 
@@ -642,13 +612,6 @@ void main() {
       srcDir: r'W:\src',
       target: 2,
       taskMode: 'highlight',
-      subtitle: const SubtitleTaskSnapshot(
-        mode: 'remove',
-        conversion: 'none',
-        rewrite: false,
-        overrideFont: false,
-        fontFile: 'TaskFont.otf',
-      ),
     );
     expect(second.highlightExecution!.isCenter, isTrue);
     expect(await client.runTask(second.id), 'started');
@@ -659,17 +622,10 @@ void main() {
     final ordinary = await client.createTask(
       srcDir: r'W:\src',
       target: 3,
-      subtitle: const SubtitleTaskSnapshot(
-        mode: 'remaster',
-        conversion: 's2t',
-        rewrite: true,
-        overrideFont: true,
-        fontFile: 'OtherFont.otf',
-      ),
     );
     expect(ordinary.highlight, isFalse);
     expect(ordinary.highlightExecution, isNull);
-    expect(ordinary.subtitle.fontFile, 'OtherFont.otf');
+    expect(ordinary.subtitle.fontFile, defaultSubtitleFontFile);
     expect(await client.runTask(ordinary.id), 'started');
     expect((await client.taskDetail(ordinary.id)).subtitle.toCreateOverlay(),
         ordinary.subtitle.toCreateOverlay());
@@ -677,6 +633,7 @@ void main() {
     expect(createBodies[1]['task_mode'], 'highlight');
     expect(createBodies[2].containsKey('task_mode'), isFalse);
     expect(createBodies[2].containsKey('highlight'), isFalse);
+    expect(createBodies, everyElement(isNot(contains('subtitle'))));
     expect(runBodies, everyElement('{}'));
   });
 }

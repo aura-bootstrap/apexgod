@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,16 @@ func TestSubtitleDefaultsAndCurrentCompletion(t *testing.T) {
 	}
 }
 
+func TestSubtitleMaxLinesAllowsOneOrTwo(t *testing.T) {
+	for _, lines := range []int{1, 2} {
+		raw, err := completeParamsPayload(json.RawMessage(`{"subtitle":{"style":{"max_lines":`+strconv.Itoa(lines)+`}}}`), nil)
+		if err != nil {
+			t.Fatalf("max_lines=%d 应合法: %v", lines, err)
+		}
+		defsNum(t, mustDefsAt(t, defsDecode(t, raw), "subtitle", "style", "max_lines"), strconv.Itoa(lines))
+	}
+}
+
 func TestSubtitleCurrentSchemaRejectsInvalidValues(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -74,7 +85,7 @@ func TestSubtitleCurrentSchemaRejectsInvalidValues(t *testing.T) {
 		{"band high", `{"subtitle":{"detection":{"band_start":1}}}`, "band_start"},
 		{"negative gap", `{"subtitle":{"detection":{"close_gap":-1}}}`, "close_gap"},
 		{"font path", `{"subtitle":{"style":{"font_file":"C:/Fonts/a.otf"}}}`, "font_file"},
-		{"lines", `{"subtitle":{"style":{"max_lines":1}}}`, "max_lines"},
+		{"lines", `{"subtitle":{"style":{"max_lines":3}}}`, "max_lines"},
 		{"crf", `{"subtitle":{"output":{"crf":52}}}`, "crf"},
 		{"remaster output", `{"subtitle":{"mode":"remaster","output":{"write_srt":false}}}`, "write_srt"},
 	} {

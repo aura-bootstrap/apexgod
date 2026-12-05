@@ -267,7 +267,10 @@ void main() {
     expect(dev.params.difference(user.params), isEmpty,
         reason: 'dev/user createTask 参数必须同构');
     expect(dev.params, containsAll(dartParams));
-    expect(dev.bodyMap, contains("'subtitle': subtitleCreateOverlay("));
+    expect(dev.params, isNot(contains('subtitle')));
+    expect(user.params, isNot(contains('subtitle')));
+    expect(dev.bodyMap, isNot(contains("'subtitle'")));
+    expect(user.bodyMap, isNot(contains("'subtitle'")));
     expect(dev.bodyMap, isNot(contains('detection')));
     expect(dev.bodyMap, isNot(contains('output')));
     expect(dev.modeField, user.modeField, reason: 'taskCreateModeField 漂移');
@@ -288,8 +291,10 @@ void main() {
         reason: 'user TaskWizardResult 字段必须保留在 dev');
     expect(devFields.difference(userFields), isEmpty,
         reason: 'dev/user TaskWizardResult 字段必须同构');
-    expect(devFields, hasLength(13));
-    expect(userFields, hasLength(13));
+    expect(devFields, hasLength(12));
+    expect(userFields, hasLength(12));
+    expect(devFields, isNot(contains('subtitle')));
+    expect(userFields, isNot(contains('subtitle')));
     expect(devFields, containsAll(dartParams));
     for (final needle in const [
       'st.client.highlightExportPolicy()',
@@ -298,6 +303,28 @@ void main() {
     ]) {
       expect(devWizard.contains(needle), isTrue, reason: 'dev 向导缺 $needle');
       expect(userWizard.contains(needle), isTrue, reason: 'user 向导缺 $needle');
+    }
+  });
+
+  test('dev/user 配置区共同管理字幕五叶', () {
+    final dev = _parseAllFields(devSrc);
+    final user = _parseAllFields(
+        _readRepoFile('../user_client/lib/modes/traditional/models.dart'));
+    const keys = [
+      'subtitle.mode',
+      'subtitle.text.conversion',
+      'subtitle.text.rewrite',
+      'subtitle.style.override_font',
+      'subtitle.style.font_file',
+    ];
+    for (final key in keys) {
+      final devField = dev[key];
+      final userField = user[key];
+      expect(devField, isNotNull, reason: 'dev 配置区缺 $key');
+      expect(userField, isNotNull, reason: 'user 配置区缺 $key');
+      expect(userField?.kind, devField?.kind, reason: '$key kind 漂移');
+      expect(userField?.options, devField?.options, reason: '$key options 漂移');
+      expect(userField?.label, devField?.label, reason: '$key label 漂移');
     }
   });
 

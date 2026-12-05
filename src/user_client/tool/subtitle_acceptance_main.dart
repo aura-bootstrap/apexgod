@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -10,14 +11,15 @@ import 'package:fengshen_user_client/cardkey.dart';
 import 'package:fengshen_user_client/modes/traditional/app_state.dart';
 import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
 import 'package:fengshen_user_client/modes/traditional/pages/run_page.dart';
 import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
 import 'package:fengshen_user_client/theme.dart';
 
 /// 字幕重制真实窗口验收入口。
 ///
-/// 不初始化正式 Root、不启动引擎，也不调用 AppState.init。任务向导和运行页
-/// 均复用生产组件；所有引擎接口、产物存在性与打开路径能力在此进程内隔离。
+/// 不初始化正式 Root、不启动引擎，也不调用 AppState.init。字幕全局配置页和运行页
+/// 均复用生产组件；所有引擎接口、任务创建、产物存在性与打开路径能力在此进程内隔离。
 typedef _SceneDriver = Future<Map<String, Object?>> Function(String scene);
 
 _SceneDriver? _sceneDriver;
@@ -66,10 +68,22 @@ List<Element> _elements() {
   return result;
 }
 
-Element _keyed(String key) {
-  final matches = _elements().where((element) => element.widget.key == Key(key));
-  if (matches.isEmpty) throw StateError('找不到验收控件 $key');
-  return matches.last;
+RenderBox _boxFor(Element element) {
+  RenderBox? found;
+  void visit(Element candidate) {
+    if (found != null) return;
+    final render = candidate.renderObject;
+    if (render is RenderBox && render.attached && render.hasSize) {
+      found = render;
+      return;
+    }
+    candidate.visitChildren(visit);
+  }
+
+  visit(element);
+  final box = found;
+  if (box == null) throw StateError('验收控件尚未布局');
+  return box;
 }
 
 Element _text(String value) {
@@ -80,73 +94,45 @@ Element _text(String value) {
   return matches.last;
 }
 
-bool _invoke(Element element) {
-  final widget = element.widget;
-  if (widget is SwitchListTile) {
-    widget.onChanged?.call(!widget.value);
-    return widget.onChanged != null;
-  }
-  if (widget is ButtonStyleButton) {
-    widget.onPressed?.call();
-    return widget.onPressed != null;
-  }
-  if (widget is InkResponse) {
-    widget.onTap?.call();
-    return widget.onTap != null;
-  }
-  if (widget is GestureDetector) {
-    widget.onTap?.call();
-    return widget.onTap != null;
-  }
-  return false;
-}
+bool _hasText(String value) => _elements().any(
+      (element) => element.widget is Text && (element.widget as Text).data == value,
+    );
 
-Future<void> _tapElement(Element element) async {
-  if (_invoke(element)) {
-    await _settle();
-    return;
-  }
-  Element? activated;
-  bool ancestor(Element candidate) {
-    if (activated != null) return false;
-    if (_invoke(candidate)) {
-      activated = candidate;
-      return false;
+Future<void> _waitForText(String value) async {
+  for (var attempt = 0; attempt < 120; attempt++) {
+    if (_hasText(value)) {
+      await _settle();
+      return;
     }
-    return true;
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await _nextFrame();
   }
-
-  element.visitAncestorElements(ancestor);
-  if (activated == null) {
-    void descendant(Element candidate) {
-      if (activated != null) return;
-      if (_invoke(candidate)) {
-        activated = candidate;
-        return;
-      }
-      candidate.visitChildren(descendant);
-    }
-
-    element.visitChildren(descendant);
-  }
-  if (activated == null) throw StateError('验收控件不可激活');
-  await _settle();
+  throw StateError('等待验收文字超时 $value');
 }
 
 Future<void> _tapText(String value) async {
-  try {
-    await _tapElement(_text(value));
-  } catch (error) {
-    throw StateError('点击「$value」失败：$error');
-  }
-}
-
-Future<void> _tapKey(String key) async {
-  try {
-    await _tapElement(_keyed(key));
-  } catch (error) {
-    throw StateError('点击控件「$key」失败：$error');
-  }
+  final element = _text(value);
+  await Scrollable.ensureVisible(
+    element,
+    duration: const Duration(milliseconds: 160),
+    alignment: 0.5,
+  );
+  await _settle();
+  final box = _boxFor(element);
+  final position = box.localToGlobal(box.size.center(Offset.zero));
+  const pointer = 71;
+  GestureBinding.instance.handlePointerEvent(PointerDownEvent(
+    pointer: pointer,
+    kind: PointerDeviceKind.touch,
+    position: position,
+    buttons: kPrimaryButton,
+  ));
+  await Future<void>.delayed(const Duration(milliseconds: 30));
+  GestureBinding.instance.handlePointerEvent(const PointerUpEvent(
+    pointer: pointer,
+    kind: PointerDeviceKind.touch,
+  ).copyWith(position: position));
+  await _settle();
 }
 
 void _setEditable(int index, String value) {
@@ -154,7 +140,7 @@ void _setEditable(int index, String value) {
       .where((element) => element.widget is EditableText)
       .map((element) => element.widget as EditableText)
       .toList();
-  if (index >= fields.length) throw StateError('输入框 $index 不存在');
+  if (index < 0 || index >= fields.length) throw StateError('输入框 $index 不存在');
   final field = fields[index];
   field.controller.value = TextEditingValue(
     text: value,
@@ -197,8 +183,7 @@ const _activeCardkey = CardkeyStatus(
   'active',
 );
 
-const _longFont =
-    'NotoSansCJK-Very-Long-Font-Name-For-Subtitle-Remaster-Acceptance.ttc';
+const _longFont = 'SourceHanSerifCN-Regular.ttf';
 const _testSourceDir = r'W:\subtitle-acceptance\materials';
 const _testOutputDir = r'W:\subtitle-acceptance\outputs';
 
@@ -221,21 +206,27 @@ Map<String, dynamic> _policyJson() {
   };
 }
 
-/// 仅提供向导和运行页会触达的内存响应，任何方法都不访问正式服务。
+/// 仅提供配置页、隔离创建和运行页会触达的内存响应，任何方法都不访问正式服务。
 class _AcceptanceEngineClient extends EngineClient {
   @override
   Future<void> start(String engineExe, {String appVersion = ''}) async {
     throw StateError('字幕验收隔离：禁止启动引擎');
   }
 
-  bool omitDefaultFont = false;
+  final putBodies = <Map<String, dynamic>>[];
+  final createBodies = <Map<String, dynamic>>[];
+  Map<String, dynamic> _config = <String, dynamic>{'versions_per_process': 2};
 
   @override
-  Future<List<String>> fonts() async => [
-        if (!omitDefaultFont) SubtitleTaskOptions.defaultFontFile,
-        'TaskFont.otf',
-        _longFont,
-      ];
+  Future<Map<String, dynamic>> getConfig() async =>
+      jsonDecode(jsonEncode(_config)) as Map<String, dynamic>;
+
+  @override
+  Future<void> putConfig(Map<String, dynamic> cfg) async {
+    final body = jsonDecode(jsonEncode(cfg)) as Map<String, dynamic>;
+    putBodies.add(body);
+    _config = body;
+  }
 
   @override
   Future<CardkeyStatus> cardkeyStatus() async => _activeCardkey;
@@ -317,9 +308,31 @@ class _AcceptanceEngineClient extends EngineClient {
     String modelExecution = '',
     int? exportDurationSec,
     HighlightExportPolicyRef? exportPolicyRef,
-    SubtitleTaskOptions? subtitle,
   }) async {
-    throw StateError('字幕验收隔离：禁止创建任务');
+    final body = <String, dynamic>{
+      'task_mode': taskMode,
+      'name': name,
+      'src_dir': srcDir,
+      'episode_regex': episodeRegex,
+      'episode_files': episodeFiles,
+      'master_file': masterFile,
+      'out_dir': outDir,
+      'target': target,
+      'run_now': runNow,
+      'model_execution': modelExecution,
+      if (exportDurationSec != null) 'export_duration_sec': exportDurationSec,
+      if (exportPolicyRef != null) 'export_policy_ref': exportPolicyRef.toJson(),
+    };
+    createBodies.add(body);
+    return TaskInfo.fromJson(<String, dynamic>{
+      'id': 200 + createBodies.length,
+      'name': name,
+      'src_dir': srcDir,
+      'out_dir': outDir,
+      'status': runNow ? 'running' : 'created',
+      'target': target,
+      'params_json': '{}',
+    });
   }
 
   @override
@@ -387,19 +400,20 @@ class SubtitleAcceptanceApp extends StatefulWidget {
 }
 
 class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   final _openedPaths = <String>[];
-  final _wizardSubmissions = <TaskWizardResult>[];
-  late final _AcceptanceAppState _wizardState;
+  late final _AcceptanceAppState _configState;
   late final Map<_RunScene, _AcceptanceAppState> _runStates;
   _RunScene? _selectedScene;
-  String _wizardStatus = '尚未打开向导；所有提交都会被隔离拦截。';
+  String? _selectedConfigScene;
+  String _configStatus = '尚未保存全局字幕配置；所有创建都在此进程内隔离记录。';
 
   @override
   void initState() {
     super.initState();
     _sceneDriver = _driveScene;
-    _wizardState = _newState(_RunScene.versionStages, includeRunFixture: false);
+    _configState = _newState(_RunScene.versionStages, includeRunFixture: false);
     _runStates = <_RunScene, _AcceptanceAppState>{
       for (final scene in _RunScene.values) scene: _newState(scene),
     };
@@ -408,8 +422,8 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
   @override
   void dispose() {
     if (_sceneDriver == _driveScene) _sceneDriver = null;
-    _wizardState.dispose();
-    unawaited(_wizardState.client.dispose());
+    _configState.dispose();
+    unawaited(_configState.client.dispose());
     for (final state in _runStates.values) {
       state.dispose();
       unawaited(state.client.dispose());
@@ -600,47 +614,136 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
       ));
   }
 
-  Future<void> _recordWizardSubmission(TaskWizardResult result) async {
-    _wizardSubmissions.add(result);
-  }
-
-  Future<void> _openWizard(BuildContext context) async {
-    await _wizardState.refreshCardkey(reconcile: true);
-    if (!context.mounted || !_wizardState.cardkey.isActive) return;
-    final result = await showTaskWizard(
-      context,
-      _wizardState,
-      onSubmit: _recordWizardSubmission,
-    );
-    if (!mounted) return;
-    setState(() {
-      _wizardStatus = result == null
-          ? '向导已取消；未创建任务、未启动引擎。'
-          : '已隔离记录${result.runNow ? '立即运行' : '仅创建'}提交：'
-              '${result.subtitle.modeLabel} / ${result.subtitle.fontLabel}；'
-              '未创建任务、未启动引擎。';
+  Future<Map<String, dynamic>> _saveAndCreate() async {
+    final current = _configState.config['subtitle'];
+    final subtitle = current is Map
+        ? current.cast<String, dynamic>()
+        : <String, dynamic>{};
+    await _configState.mergeConfigAndSave(<String, dynamic>{
+      'subtitle': subtitle,
     });
-  }
-
-  Future<void> _startWizard({bool omitDefaultFont = false}) async {
-    if (_elements().any(
-      (element) => element.widget is Text &&
-          (element.widget as Text).data == '创建任务',
-    )) {
-      await _tapText('取消');
+    if (_configState.savePhase != SavePhase.saved) {
+      throw StateError('全局字幕配置保存失败：${_configState.saveError}');
     }
-    setState(() => _selectedScene = null);
+    final client = _configState.client as _AcceptanceEngineClient;
+    if (client.putBodies.isEmpty) throw StateError('全局字幕配置未先落盘');
+    await _configState.createTask(
+      name: '字幕验收任务',
+      srcDir: _testSourceDir,
+      outDir: _testOutputDir,
+      target: 2,
+    );
+    final body = client.createBodies.last;
+    if (body.containsKey('subtitle')) {
+      throw StateError('新建任务请求不得包含 subtitle');
+    }
+    if (mounted) {
+      setState(() {
+        _configStatus = '全局字幕五叶已保存；随后创建任务 ${client.createBodies.length} 个，'
+            '最新创建请求不含 subtitle；未启动正式引擎。';
+      });
+    }
     await _settle();
-    (_wizardState.client as _AcceptanceEngineClient).omitDefaultFont =
-        omitDefaultFont;
-    await _tapText('01–05｜打开真实 TaskWizardDialog（字幕向导）');
+    return body;
   }
 
-  Future<void> _reachSubtitleStep() async {
+  Future<void> _showConfigScene(String scene) async {
+    if (_configState.config['subtitle'] is! Map) {
+      _configState.editManyConfig(const <String, Object?>{
+        'subtitle.mode': 'off',
+        'subtitle.text.conversion': 'none',
+        'subtitle.text.rewrite': false,
+        'subtitle.style.override_font': false,
+        'subtitle.style.font_file': SubtitleTaskOptions.defaultFontFile,
+      });
+    }
+    setState(() {
+      _selectedScene = null;
+      _selectedConfigScene = scene;
+    });
+    await _settle();
+  }
+
+  Future<Map<String, dynamic>> _driveConfigScene(String scene) async {
+    final values = switch (scene) {
+      '01-config-off' => <String, Object?>{
+          'subtitle.mode': 'off',
+          'subtitle.text.conversion': 'none',
+          'subtitle.text.rewrite': false,
+          'subtitle.style.override_font': false,
+          'subtitle.style.font_file': SubtitleTaskOptions.defaultFontFile,
+        },
+      '02-config-remove-disabled' => <String, Object?>{
+          'subtitle.mode': 'remove',
+          'subtitle.text.conversion': 'none',
+          'subtitle.text.rewrite': false,
+          'subtitle.style.override_font': false,
+          'subtitle.style.font_file': SubtitleTaskOptions.defaultFontFile,
+        },
+      '03-config-remaster-long-font' ||
+      '05-config-create-wire' => <String, Object?>{
+          'subtitle.mode': 'remaster',
+          'subtitle.text.conversion': 's2t',
+          'subtitle.text.rewrite': true,
+          'subtitle.style.override_font': true,
+          'subtitle.style.font_file': _longFont,
+        },
+      '04-config-font-dependency' => <String, Object?>{
+          'subtitle.mode': 'remaster',
+          'subtitle.text.conversion': 't2s',
+          'subtitle.text.rewrite': true,
+          'subtitle.style.override_font': false,
+          'subtitle.style.font_file': SubtitleTaskOptions.defaultFontFile,
+        },
+      _ => throw StateError('未知字幕配置场景 $scene'),
+    };
+    await _showConfigScene(scene);
+    _configState.editManyConfig(values);
+    return _saveAndCreate();
+  }
+
+  Future<Map<String, dynamic>?> _driveWizard({required bool create}) async {
+    await _showConfigScene('10-wizard-summary');
+    _configState.editManyConfig(const <String, Object?>{
+      'subtitle.mode': 'remaster',
+      'subtitle.text.conversion': 's2t',
+      'subtitle.text.rewrite': true,
+      'subtitle.style.override_font': true,
+      'subtitle.style.font_file': _longFont,
+    });
+    final subtitle = (_configState.config['subtitle'] as Map).cast<String, dynamic>();
+    await _configState.mergeConfigAndSave(<String, dynamic>{'subtitle': subtitle});
+    if (_configState.savePhase != SavePhase.saved) {
+      throw StateError('全局字幕配置保存失败：${_configState.saveError}');
+    }
+    if (!mounted) return null;
+    final hostContext = _navigatorKey.currentState?.overlay?.context;
+    if (hostContext == null || !hostContext.mounted) {
+      throw StateError('验收入口尚未就绪');
+    }
+    final client = _configState.client as _AcceptanceEngineClient;
+    final dialog = showTaskWizard(hostContext, _configState, onSubmit: (result) async {
+      await _configState.createTask(
+        taskMode: result.taskMode,
+        name: result.name,
+        srcDir: result.srcDir,
+        episodeRegex: result.episodeRegex,
+        episodeFiles: result.episodeFiles,
+        masterFile: result.masterFile,
+        outDir: result.outDir,
+        target: result.target,
+        runNow: result.runNow,
+        modelExecution: result.modelExecution,
+        exportDurationSec: result.exportDurationSec,
+        exportPolicyRef: result.exportPolicyRef,
+      );
+    });
+    await _waitForText('下一步');
     _setEditable(0, _testSourceDir);
     await _settle();
     await _tapText('下一步');
     await _tapText('自动识别');
+    await _waitForText('使用这部剧');
     await _tapText('使用这部剧');
     await _tapText('下一步');
     _setEditable(0, '字幕验收任务');
@@ -648,54 +751,52 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
     _setEditable(2, '2');
     await _settle();
     await _tapText('下一步');
-  }
-
-  Future<void> _configureLongFont() async {
-    await _tapText('重做字幕');
-    await _tapKey('subtitle-conversion');
-    await _tapText('简体转繁体');
-    await _tapKey('subtitle-rewrite');
-    await _tapKey('subtitle-override-font');
-    await _tapKey('subtitle-font');
-    await _tapText(_longFont);
+    await _waitForText('确认任务信息,选择创建方式:');
+    if (!create) {
+      unawaited(dialog);
+      return null;
+    }
+    await _tapText('暂不运行,仅创建');
+    await dialog;
+    final body = client.createBodies.last;
+    if (body.containsKey('subtitle')) {
+      throw StateError('新建任务请求不得包含 subtitle');
+    }
+    if (mounted) {
+      setState(() {
+        _configStatus = '真实四步向导已创建任务；全局五叶先保存，创建请求不含 subtitle。';
+      });
+    }
+    await _settle();
+    return body;
   }
 
   Future<Map<String, Object?>> _driveScene(String requestedScene) async {
     final scrollToEnd = requestedScene.endsWith(':bottom');
     final scrollToStart = requestedScene.endsWith(':top');
     final scene = requestedScene.replaceFirst(RegExp(r':(bottom|top)$'), '');
+    Map<String, dynamic>? createBody;
     switch (scene) {
-      case '01-wizard-off':
-        await _startWizard();
-        await _reachSubtitleStep();
-      case '02-wizard-remove-disabled':
-        await _startWizard();
-        await _reachSubtitleStep();
-        await _tapText('仅去字幕');
-      case '03-wizard-remaster-long-font':
-      case '05-wizard-summary':
-        await _startWizard();
-        await _reachSubtitleStep();
-        await _configureLongFont();
-        if (scene == '05-wizard-summary') await _tapText('下一步');
-      case '04-wizard-font-missing':
-        await _startWizard(omitDefaultFont: true);
-        await _reachSubtitleStep();
-        await _tapText('重做字幕');
-        await _tapKey('subtitle-override-font');
+      case '01-config-off':
+      case '02-config-remove-disabled':
+      case '03-config-remaster-long-font':
+      case '04-config-font-dependency':
+      case '05-config-create-wire':
+        createBody = await _driveConfigScene(scene);
+      case '10-wizard-summary':
+        await _driveWizard(create: false);
+      case '11-wizard-create':
+        createBody = await _driveWizard(create: true);
       case '06-run-version-stages':
       case '07-run-partial-artifacts':
       case '08-run-zero-output-error':
       case '09-run-remove-artifacts':
-        if (_elements().any(
-          (element) => element.widget is Text &&
-              (element.widget as Text).data == '创建任务',
-        )) {
-          await _tapText('取消');
-        }
         final selected = _RunScene.values.where((item) => item.id == scene);
         if (selected.isEmpty) throw StateError('未知运行场景 $scene');
-        setState(() => _selectedScene = selected.single);
+        setState(() {
+          _selectedConfigScene = null;
+          _selectedScene = selected.single;
+        });
         await _settle();
       default:
         throw StateError('未知用户版验收场景 $scene');
@@ -707,31 +808,40 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
       'scene': scene,
       'scrollToEnd': scrollToEnd,
       'scrollToStart': scrollToStart,
+      if (createBody != null) 'createBody': createBody,
+      if (createBody != null) 'createHasSubtitle': createBody.containsKey('subtitle'),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final scene = _selectedScene;
+    final configScene = _selectedConfigScene;
     return MaterialApp(
       title: '字幕重制真实窗口验收',
       debugShowCheckedModeBanner: false,
+      navigatorKey: _navigatorKey,
       scaffoldMessengerKey: _messengerKey,
       theme: buildAppTheme(),
       home: Scaffold(
         appBar: AppBar(
-          leading: scene == null
+          leading: scene == null && configScene == null
               ? null
               : IconButton(
                   tooltip: '返回验收入口',
-                  onPressed: () => setState(() => _selectedScene = null),
+                  onPressed: () => setState(() {
+                    _selectedScene = null;
+                    _selectedConfigScene = null;
+                  }),
                   icon: const Icon(Icons.arrow_back),
                 ),
-          title: Text(scene?.id ?? '字幕重制真实窗口验收'),
+          title: Text(scene?.id ?? configScene ?? '字幕重制真实窗口验收'),
         ),
-        body: scene == null
-            ? Builder(builder: _buildHome)
-            : _buildRunScene(scene),
+        body: configScene != null
+            ? _buildConfigScene()
+            : scene == null
+                ? Builder(builder: _buildHome)
+                : _buildRunScene(scene),
       ),
     );
   }
@@ -746,28 +856,28 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
         ),
         const SizedBox(height: 10),
         const Text(
-          '仅复用真实主题、任务向导与运行页。不会启动引擎、访问正式服务、创建任务或打开本地产物。',
+          '复用真实字幕全局配置页与运行页；先保存全局五叶，再在隔离内创建不含 subtitle 的任务。',
         ),
         const SizedBox(height: 8),
         const Text(
-          '向导目录请直接输入固定测试值 $_testSourceDir；自动识别和手动选取均返回内存数据。'
-          '系统目录/文件浏览只负责选择，最终创建与运行提交会被 onSubmit 隔离。',
+          '配置保存与任务创建只写入内存响应，不访问正式服务、不启动引擎；历史运行快照仍只读展示。',
         ),
         const SizedBox(height: 20),
-        Builder(
-          builder: (context) => FilledButton.icon(
-            onPressed: () => _openWizard(context),
-            icon: const Icon(Icons.subtitles_outlined),
-            label: const Text('01–05｜打开真实 TaskWizardDialog（字幕向导）'),
-          ),
+        FilledButton.icon(
+          onPressed: () => _showConfigScene('01-config-off'),
+          icon: const Icon(Icons.subtitles_outlined),
+          label: const Text('01–05｜打开真实字幕全局配置页'),
         ),
         const SizedBox(height: 8),
-        Text(_wizardStatus),
-        Text('已记录向导提交 ${_wizardSubmissions.length} 次。'),
+        Text(_configStatus),
+        Text('已记录隔离创建 ${(_configState.client as _AcceptanceEngineClient).createBodies.length} 次。'),
         const Divider(height: 36),
         for (final scene in _RunScene.values) ...[
           OutlinedButton(
-            onPressed: () => setState(() => _selectedScene = scene),
+            onPressed: () => setState(() {
+              _selectedConfigScene = null;
+              _selectedScene = scene;
+            }),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text('${scene.id}｜${scene.description}'),
@@ -779,6 +889,30 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
         Text('已记录打开路径 ${_openedPaths.length} 条；从未调用系统打开器。'),
       ],
     );
+  }
+
+  Widget _buildConfigScene() {
+    final page = configPages.singleWhere((item) => item.navId == 'subtitle');
+    return Column(children: [
+      Expanded(
+        child: AnimatedBuilder(
+          animation: _configState,
+          builder: (context, _) => ConfigPageView(state: _configState, page: page),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(_configStatus),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _saveAndCreate,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('保存全局字幕配置并创建无 subtitle 隔离任务'),
+          ),
+        ]),
+      ),
+    ]);
   }
 
   Widget _buildRunScene(_RunScene scene) {

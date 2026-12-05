@@ -8,7 +8,6 @@ import '../highlight_diagnostics.dart';
 import '../models.dart';
 import '../../../theme.dart';
 import 'episode_picker_dialog.dart';
-import 'param_field.dart';
 import 'scan_dialog.dart';
 
 /// 取目录 basename(正反斜杠/尾斜杠均可);根目录等取不到时返回 null。
@@ -58,13 +57,11 @@ class TaskWizardResult {
   final String modelExecution;
   final int? exportDurationSec;
   final HighlightExportPolicyRef? exportPolicyRef;
-  final SubtitleTaskOptions subtitle;
   const TaskWizardResult({
     this.taskMode = 'standard',
     this.modelExecution = '',
     this.exportDurationSec,
     this.exportPolicyRef,
-    this.subtitle = SubtitleTaskOptions.off,
     required this.name,
     required this.srcDir,
     this.episodeRegex = '',
@@ -77,7 +74,7 @@ class TaskWizardResult {
 }
 
 /// 创建任务向导:① 选取目录 ② 选择剧集方法(自动识别/手动选取)
-/// ③ 填写项目名/切片目录/总切片数 ④ 字幕处理 ⑤ 确认并选择是否立即运行。
+/// ③ 填写项目名/切片目录/总切片数 ④ 确认并选择是否立即运行。
 /// 第一步改选「自定义母版」时跳过剧集相关步骤,其余步骤保持不变。
 /// 取消返回 null。
 Future<TaskWizardResult?> showTaskWizard(BuildContext context, AppState state,
@@ -99,16 +96,15 @@ class _TaskWizardDialog extends StatefulWidget {
 }
 
 class _TaskWizardDialogState extends State<_TaskWizardDialog> {
-  /// 自定义母版跳过「选择剧集」；两种来源都包含字幕处理步骤。
+  /// 自定义母版跳过「选择剧集」。
   List<String> get _stepNames => _customMaster
-      ? const ['选取母版', '填写信息', '字幕处理', '确认运行']
-      : const ['选取目录', '选择剧集', '填写信息', '字幕处理', '确认运行'];
+      ? const ['选取母版', '填写信息', '确认运行']
+      : const ['选取目录', '选择剧集', '填写信息', '确认运行'];
 
-  int get _total => _customMaster ? 4 : 5;
+  int get _total => _customMaster ? 3 : 4;
 
   /// 「填写信息」所在步(预填时机)。
   int get _infoStep => _customMaster ? 1 : 2;
-  int get _subtitleStep => _infoStep + 1;
 
   int _step = 0;
   String _taskMode = 'standard';
@@ -124,29 +120,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   bool _submitting = false;
   String _submitError = '';
   int _policyGeneration = 0;
-
-  String _subtitleMode = 'off';
-  String _subtitleConversion = 'none';
-  bool _subtitleRewrite = false;
-  bool _subtitleOverrideFont = false;
-  String _subtitleFontFile = SubtitleTaskOptions.defaultFontFile;
-  List<String> _subtitleFonts = const [];
-  bool _subtitleFontsLoading = false;
-  String _subtitleFontsStatus = '';
-  int _subtitleFontsGeneration = 0;
-
-  bool get _subtitleRemaster => _subtitleMode == 'remaster';
-  bool get _subtitleOk =>
-      !_subtitleRemaster ||
-      !_subtitleOverrideFont ||
-      (!_subtitleFontsLoading && _subtitleFonts.contains(_subtitleFontFile));
-  SubtitleTaskOptions get _subtitleOptions => SubtitleTaskOptions(
-        mode: _subtitleMode,
-        conversion: _subtitleConversion,
-        rewrite: _subtitleRewrite,
-        overrideFont: _subtitleOverrideFont,
-        fontFile: _subtitleFontFile,
-      );
 
   bool get _exportOk => !_highlight || (!_policyLoading && _policy != null);
 
@@ -171,61 +144,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     }
   }
 
-  Future<void> _loadSubtitleFonts() async {
-    final generation = ++_subtitleFontsGeneration;
-    setState(() {
-      _subtitleFontsLoading = true;
-      _subtitleFontsStatus = '正在加载字体清单…';
-    });
-    try {
-      final loaded = (await st.client.fonts())
-          .where(SubtitleTaskOptions.validFontID)
-          .toSet()
-          .toList();
-      if (!mounted || generation != _subtitleFontsGeneration) return;
-      setState(() {
-        _subtitleFonts = loaded;
-        if (loaded.isEmpty) {
-          _subtitleFontsStatus = '字体清单为空，无法覆盖字体；请关闭字体覆盖或稍后重试';
-        } else if (!loaded.contains(_subtitleFontFile)) {
-          _subtitleFontsStatus =
-              '当前字体 $_subtitleFontFile 已缺失，请改选有效文件，不能静默回退';
-        } else {
-          _subtitleFontsStatus = '';
-        }
-      });
-    } catch (_) {
-      if (!mounted || generation != _subtitleFontsGeneration) return;
-      setState(() {
-        _subtitleFonts = const [];
-        _subtitleFontsStatus = '字体清单加载失败，无法覆盖字体；请重试或关闭字体覆盖';
-      });
-    } finally {
-      if (mounted && generation == _subtitleFontsGeneration) {
-        setState(() => _subtitleFontsLoading = false);
-      }
-    }
-  }
-
-  void _setSubtitleMode(String mode) {
-    if (mode == _subtitleMode) return;
-    setState(() {
-      _subtitleMode = mode;
-      if (mode != 'remaster') {
-        // 禁用不等于丢失显式值：wire 始终写 none/false/false，且 remove/off
-        // 不会因重制页的暂存选择而调用文本模型或覆盖字体。
-        _subtitleConversion = 'none';
-        _subtitleRewrite = false;
-        _subtitleOverrideFont = false;
-        _subtitleFontFile = SubtitleTaskOptions.defaultFontFile;
-        _subtitleFontsGeneration++;
-        _subtitleFontsLoading = false;
-        _subtitleFontsStatus = '';
-      }
-    });
-    if (_subtitleRemaster && _subtitleOverrideFont) _loadSubtitleFonts();
-  }
-
   bool _customMaster = false; // 母版来源:true=用户自备母版,false=引擎拼接剧集
   // 第二步选择结果(二选一)
   ScanCandidate? _picked;
@@ -246,7 +164,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     _outDir.dispose();
     _target.dispose();
     _policyGeneration++;
-    _subtitleFontsGeneration++;
     super.dispose();
   }
 
@@ -263,8 +180,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
         1 => _customMaster
             ? _infoOk
             : _picked != null || (_pickedFiles?.isNotEmpty ?? false),
-        2 => _customMaster ? _subtitleOk : _infoOk,
-        3 => !_customMaster && _subtitleOk,
+        2 => !_customMaster && _infoOk,
         _ => false,
       };
 
@@ -282,9 +198,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     final next = _step + 1;
     if (next == _infoStep) _prefillInfo();
     setState(() => _step = next);
-    if (next == _subtitleStep && _subtitleRemaster && _subtitleOverrideFont) {
-      _loadSubtitleFonts();
-    }
   }
 
   /// 进入信息步时按目录预填默认值(目录未变则保留用户手改);
@@ -385,7 +298,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   }
 
   Future<void> _finish(bool runNow) async {
-    if (_submitting || !_infoOk || !_subtitleOk || !st.ffmpegReady) return;
+    if (_submitting || !_infoOk || !st.ffmpegReady) return;
     final custom = !_highlight && _customMaster;
     final mf = custom ? _masterFile.text.trim() : '';
     final result = TaskWizardResult(
@@ -401,7 +314,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       runNow: runNow,
       modelExecution: 'center',
       exportPolicyRef: _highlight ? _policy!.policyRef : null,
-      subtitle: _subtitleOptions,
     );
     if (widget.onSubmit == null) {
       Navigator.of(context).pop(result);
@@ -433,10 +345,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   }
 
   String _creationError(Object error) {
-    if (_subtitleMode != 'off') {
-      final subtitleMessage = subtitleDiagnostic(error);
-      if (subtitleMessage != null) return '$subtitleMessage 输入已保留。';
-    }
     if (!_highlight) return error is ApiException ? error.message : '创建失败，请检查连接后重试';
     if (error is ApiException) {
       final hint = switch (error.code) {
@@ -481,7 +389,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               style: TextStyle(fontSize: 12, color: t.faint))),
         ]),
         const SizedBox(height: 12),
-        // 分段进度指示(段数随母版来源为 4 或 5)
+        // 分段进度指示(段数随母版来源为 3 或 4)
         Row(children: [
           for (var i = 0; i < _total; i++) ...[
             Expanded(
@@ -528,8 +436,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
               switch (_step) {
                 0 => _stepDir(t),
                 1 => _customMaster ? _stepInfo(t) : _stepEpisodes(t),
-                2 => _customMaster ? _stepSubtitle(t) : _stepInfo(t),
-                3 => _customMaster ? _stepConfirm(t) : _stepSubtitle(t),
+                2 => _customMaster ? _stepConfirm(t) : _stepInfo(t),
                 _ => _stepConfirm(t),
               },
             ]),
@@ -560,13 +467,13 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
           else ...[
             // ffmpeg 未就绪时阻塞创建(状态行见第四步摘要;就绪后自动解禁)
             OutlinedButton(
-              onPressed: st.ffmpegReady && _exportOk && _subtitleOk && !_submitting
+              onPressed: st.ffmpegReady && _exportOk && !_submitting
                   ? () => _finish(false)
                   : null,
               child: const Text('暂不运行,仅创建'),
             ),
             FilledButton.icon(
-              onPressed: st.ffmpegReady && _exportOk && _subtitleOk && !_submitting
+              onPressed: st.ffmpegReady && _exportOk && !_submitting
                   ? () => _finish(true)
                   : null,
               icon: const Icon(Icons.play_arrow, size: 17),
@@ -821,122 +728,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
     );
   }
 
-  // ---- 字幕处理(普通与高光共用同一五叶任务 Overlay) ----
-  Widget _stepSubtitle(AppTokens t) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('选择本任务的字幕处理方式；默认关闭，不改变既有出片行为。',
-          style: TextStyle(fontSize: 12.5, color: t.dim)),
-      const SizedBox(height: 12),
-      Row(children: [
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.subtitles_off_outlined,
-              title: '关闭',
-              desc: '保留原片，不新增字幕处理',
-              on: _subtitleMode == 'off',
-              onTap: () => _setSubtitleMode('off')),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.cleaning_services_outlined,
-              title: '仅去字幕',
-              desc: '移除画面与软字幕，不生成台词',
-              on: _subtitleMode == 'remove',
-              onTap: () => _setSubtitleMode('remove')),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _modeBtn(t,
-              icon: Icons.subtitles_outlined,
-              title: '重做字幕',
-              desc: '去字幕后生成并烧录新字幕',
-              on: _subtitleRemaster,
-              onTap: () => _setSubtitleMode('remaster')),
-        ),
-      ]),
-      const SizedBox(height: 14),
-      StyledDropdown(
-        key: const Key('subtitle-conversion'),
-        value: _subtitleConversion,
-        options: const ['none', 's2t', 't2s'],
-        enabled: _subtitleRemaster,
-        labelOf: (value) => switch (value) {
-          's2t' => '简体转繁体',
-          't2s' => '繁体转简体',
-          _ => '不转换',
-        },
-        decoration: const InputDecoration(labelText: '简繁转换'),
-        onChanged: (value) {
-          if (value != null) setState(() => _subtitleConversion = value);
-        },
-      ),
-      SwitchListTile(
-        key: const Key('subtitle-rewrite'),
-        value: _subtitleRewrite,
-        onChanged: _subtitleRemaster
-            ? (value) => setState(() => _subtitleRewrite = value)
-            : null,
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: const Text('台词微改'),
-        subtitle: Text(_subtitleRemaster ? '经模型中心保守调整措辞；失败时本版本明确失败' : '仅重做字幕模式可用'),
-      ),
-      SwitchListTile(
-        key: const Key('subtitle-override-font'),
-        value: _subtitleOverrideFont,
-        onChanged: _subtitleRemaster
-            ? (value) {
-                setState(() => _subtitleOverrideFont = value);
-                if (value) {
-                  _loadSubtitleFonts();
-                } else {
-                  _subtitleFontsGeneration++;
-                  _subtitleFontsLoading = false;
-                  _subtitleFontsStatus = '';
-                }
-              }
-            : null,
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: const Text('覆盖字幕字体'),
-        subtitle: const Text('仅从引擎已分发的字体清单选择，不能填写本机路径'),
-      ),
-      if (_subtitleOverrideFont) ...[
-        StyledDropdown(
-          key: const Key('subtitle-font'),
-          value: _subtitleFonts.contains(_subtitleFontFile) ? _subtitleFontFile : null,
-          options: _subtitleFonts,
-          enabled: _subtitleRemaster && !_subtitleFontsLoading && _subtitleFonts.isNotEmpty,
-          decoration: const InputDecoration(labelText: '字幕字体'),
-          onChanged: (value) {
-            if (value != null && _subtitleFonts.contains(value)) {
-              setState(() {
-                _subtitleFontFile = value;
-                _subtitleFontsStatus = '';
-              });
-            }
-          },
-        ),
-        if (_subtitleFontsStatus.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(children: [
-              Expanded(
-                child: Text(_subtitleFontsStatus,
-                    style: TextStyle(fontSize: 12, color: t.danger)),
-              ),
-              if (!_subtitleFontsLoading)
-                TextButton(
-                  onPressed: _loadSubtitleFonts,
-                  child: const Text('重试'),
-                ),
-            ]),
-          ),
-      ],
-    ]);
-  }
-
   // ---- 确认与运行 ----
   Widget _stepConfirm(AppTokens t) {
     // 自定义母版:无剧集与素材目录,改列母版文件(其所在目录即提交的素材根)
@@ -959,10 +750,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _summaryRow(t, '切片命名', '${sanitizeFilePart(_name.text.trim())}-批次号-001.mp4'),
       _summaryRow(t, _highlight ? '目标上限' : '总切片数',
           _highlight ? '最多 ${_target.text.trim()} 个高光成片' : '${_target.text.trim()} 版本'),
-      _summaryRow(t, '字幕处理', _subtitleOptions.modeLabel),
-      _summaryRow(t, '简繁转换', _subtitleOptions.conversionLabel),
-      _summaryRow(t, '台词微改', _subtitleRewrite ? '开启' : '关闭'),
-      _summaryRow(t, '字幕字体', _subtitleOptions.fontLabel),
       const SizedBox(height: 10),
       // 就绪状态由依赖检查统一展示;未就绪时仍提示并阻塞创建
       if (!st.ffmpegReady)
