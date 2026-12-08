@@ -802,6 +802,8 @@ func TestWhisperRealInference(t *testing.T) {
 	if model == "" || wavPath == "" {
 		t.Fatal("real model and WAV required")
 	}
+	manifestPath = filepath.Clean(manifestPath)
+	model, wavPath = filepath.Clean(model), filepath.Clean(wavPath)
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
@@ -817,6 +819,9 @@ func TestWhisperRealInference(t *testing.T) {
 	}
 	digest := sha256.Sum256(data)
 	vadModel := os.Getenv("FENGSHEN_WHISPER_REAL_VAD_MODEL")
+	if vadModel != "" {
+		vadModel = filepath.Clean(vadModel)
+	}
 	req := runtimejobs.Request{TaskID: "real-task", SessionID: "real-session", Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 1, SHA256: strings.Repeat("b", 64)}, Body: runtimejobs.Body{Component: integration.ExecutionComponentRef{ID: m.ComponentID, Version: m.Version, Protocol: protocol, ManifestSHA256: hex.EncodeToString(digest[:])}, Transcribe: &runtimejobs.TranscribeInput{EpisodeNumber: 1, Stream: stream, VAD: vadModel != ""}}}
 	models := []ModelFile{{ModelID: "whisper-asr", Path: model}}
 	if vadModel != "" {
@@ -831,7 +836,11 @@ func TestWhisperRealInference(t *testing.T) {
 			}
 		}
 	}
-	store, err := runtimeassets.New(t.TempDir())
+	scratch := filepath.Join(t.TempDir(), "批处理 暂存 😀")
+	if err := os.MkdirAll(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := runtimeassets.New(scratch)
 	if err != nil {
 		t.Fatal(err)
 	}

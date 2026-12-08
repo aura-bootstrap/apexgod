@@ -272,12 +272,12 @@ foreach ($id in @('whisper-batch','whisper-stream','llama-runtime')) {
         $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\whisper\batch\build.ps1'),'-DependencyRoot',$inputPath,'-BuildDirectory',$nativeBuild)
         if ($VulkanSdk) { $nativeArgs += @('-VulkanSdk',$VulkanSdk,'-VulkanLoader',$VulkanLoader) }
         Run $shell $nativeArgs
-        $nativeVersion = $(if ($VulkanSdk) { '4979e04-batch-v3-vulkan' } else { '4979e04-batch-v2' })
+        $nativeVersion = $(if ($VulkanSdk) { '4979e04-batch-v4-vulkan' } else { '4979e04-batch-v3' })
     } elseif ($id -eq 'whisper-stream') {
         $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\whisper\stream\build.ps1'),'-DependencyRoot',$inputPath,'-BuildDirectory',$nativeBuild)
         if ($VulkanSdk) { $nativeArgs += @('-VulkanSdk',$VulkanSdk,'-VulkanLoader',$VulkanLoader) }
         Run $shell $nativeArgs
-        $nativeVersion = $(if ($VulkanSdk) { '4979e04-stream-v3-vulkan' } else { '4979e04-stream-v1' })
+        $nativeVersion = $(if ($VulkanSdk) { '4979e04-stream-v4-vulkan' } else { '4979e04-stream-v2' })
     } else {
         $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\llama\runtime\build.ps1'),'-SourceArchive',$inputPath,'-BuildDirectory',$nativeBuild,'-Profile',$LlamaProfile)
         if ($LlamaProfile -eq 'vulkan') { $nativeArgs += @('-VulkanSdk',$VulkanSdk,'-VulkanLoader',$VulkanLoader,'-SpirvHeaders',$SpirvHeaders) }

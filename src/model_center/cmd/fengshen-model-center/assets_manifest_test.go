@@ -10,7 +10,7 @@ import (
 
 func makeAssetsRoot(t *testing.T, withWeight bool) string {
 	t.Helper()
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "资源 清单 😀")
 	for _, asset := range ordinaryAssets {
 		rel := "resource.txt"
 		if asset.id == "runtime_bins" {

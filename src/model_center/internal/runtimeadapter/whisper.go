@@ -34,10 +34,10 @@ import (
 
 const whisperWindowUnstableCode = "center_whisper_window_unstable"
 
-// The v2 native contract fixes -t 4; v3-vulkan selects host threads from the
+// The CPU native contract fixes -t 4; Vulkan v3+ selects host threads from the
 // active GPU/CPU backend when the flag is omitted. Unknown versions keep the legacy fixed budget.
 func batchThreads(version string) int {
-	if version == "4979e04-batch-v3-vulkan" {
+	if version == "4979e04-batch-v3-vulkan" || version == "4979e04-batch-v4-vulkan" {
 		return 0
 	}
 	return 4
@@ -336,7 +336,7 @@ func whisperReadMessage(reader io.Reader, kind, id string, episode int, revision
 		switch m.ErrorCode {
 		case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
 			"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
-			"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
+			"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range", "native_exception":
 			return whisperWire{}, &whisperInferenceError{code: m.ErrorCode}
 		default:
 			return whisperWire{}, errWhisperResult

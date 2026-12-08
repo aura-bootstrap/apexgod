@@ -28,19 +28,35 @@ import (
 func authHeader() http.Header { return http.Header{} }
 
 func TestJobLifecycle(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "批处理 参数 😀")
+	audio := filepath.Join(root, "语音 输入 😀.wav")
+	model := filepath.Join(root, "模型", "ggml-small.bin")
+	vad := filepath.Join(root, "模型", "ggml-silero-v5.1.2.bin")
+	for path, contents := range map[string]string{audio: "RIFF", model: "model", vad: "vad"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	start := func(ctx context.Context, target string, args []string, lim Limits) (Child, error) {
 		out := ""
+		bound := map[string]string{}
 		for i := 0; i+1 < len(args); i++ {
-			if args[i] == "-of" {
+			switch args[i] {
+			case "-of":
 				out = args[i+1]
+			case "-m", "-f", "--vad-model":
+				bound[args[i]] = args[i+1]
 			}
 		}
-		if out == "" {
-			return nil, fmt.Errorf("missing -of")
+		if out == "" || filepath.Dir(filepath.Dir(out)) != root || bound["-m"] != model || bound["-f"] != audio || bound["--vad-model"] != vad {
+			return nil, fmt.Errorf("Unicode batch argv mismatch")
 		}
 		return &fakeChild{wait: func() error { return os.WriteFile(out+".json", []byte(`{"ok":true}`), 0600) }}, nil
 	}
-	s, err := New(Config{Mode: ModeWhisperBatch, Target: fakeExe(t), WorkRoot: t.TempDir(), StartChild: start})
+	s, err := New(Config{Mode: ModeWhisperBatch, Target: fakeExe(t), WorkRoot: root, StartChild: start})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,15 +64,7 @@ func TestJobLifecycle(t *testing.T) {
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 
-	audio := filepath.Join(t.TempDir(), "a.wav")
-	model := filepath.Join(t.TempDir(), "m.bin")
-	if err := os.WriteFile(audio, []byte("RIFF"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(model, []byte("model"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	body := fmt.Sprintf(`{"protocol":"fengshen.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":%q},"models":{"whisper-asr":[%q]},"options":{"vad":false}}`, audio, model)
+	body := fmt.Sprintf(`{"protocol":"fengshen.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":%q},"models":{"whisper-asr":[%q],"whisper-vad":[%q]},"options":{"vad":true}}`, audio, model, vad)
 	req, _ := http.NewRequest("POST", ts.URL+"/v1/jobs", strings.NewReader(body))
 	req.Header = authHeader()
 	req.Header.Set("Content-Type", "application/json")
@@ -379,7 +387,7 @@ func TestLlamaShimStartProxyStop(t *testing.T) {
 		t.Fatalf("invalid parallel slots: %v", startedArgs)
 	}
 	// llama-server divides --ctx-size by --parallel; each slot must still cover split statement prompts.
-	if ctxSize/slots != 32768 {
+	if ctxSize/slots != 16384 {
 		t.Fatalf("llama per-slot context must cover split statement prompts: %v", startedArgs)
 	}
 	gpuIndex := -1

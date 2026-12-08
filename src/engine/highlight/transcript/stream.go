@@ -64,7 +64,7 @@ func validStreamFailureCode(code string) bool {
 			switch parts[1] {
 			case "window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled",
 				"decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit",
-				"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range":
+				"output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range", "native_exception":
 				return true
 			}
 			return false

@@ -203,7 +203,7 @@ func TestWhisperWindowFallbackKeepsCommittedPrefix(t *testing.T) {
 
 func TestWhisperNativeErrorSafeDiagnostic(t *testing.T) {
 	for _, kind := range []string{"ready", "hypothesis", "final"} {
-		for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range"} {
+		for _, code := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range", "native_exception"} {
 			t.Run(kind+"/"+code, func(t *testing.T) {
 				revision := uint64(7)
 				if kind == "ready" {
@@ -405,12 +405,25 @@ func TestWhisperRejectsInvalidOrBatchOptionsBeforeAssets(t *testing.T) {
 	}
 }
 
+func TestWhisperBatchThreadsVersion(t *testing.T) {
+	for _, version := range []string{"4979e04-batch-v3-vulkan", "4979e04-batch-v4-vulkan"} {
+		if got := batchThreads(version); got != 0 {
+			t.Errorf("%s threads = %d, want automatic", version, got)
+		}
+	}
+	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3", "unknown"} {
+		if got := batchThreads(version); got != 4 {
+			t.Errorf("%s threads = %d, want 4", version, got)
+		}
+	}
+}
+
 func TestWhisperBatchVADAdmissionBeforeLaunch(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3-vulkan", "unknown", "4979e04-batch-v2-extra"} {
+	for _, version := range []string{"4979e04-batch-v1", "4979e04-batch-v2", "4979e04-batch-v3", "4979e04-batch-v3-vulkan", "4979e04-batch-v4-vulkan", "unknown", "4979e04-batch-v2-extra"} {
 		for _, vad := range []bool{false, true} {
 			for _, bound := range []bool{false, true} {
 				resolved, req := whisperTestResolved(t, exe, false)
@@ -424,7 +437,7 @@ func TestWhisperBatchVADAdmissionBeforeLaunch(t *testing.T) {
 					resolved.Models = append(resolved.Models, ModelFile{ModelID: "whisper-vad", Path: filepath.Join(t.TempDir(), "trusted-vad.bin")})
 				}
 				want := "center_asset_forbidden"
-				if vad && version != "4979e04-batch-v2" && version != "4979e04-batch-v3-vulkan" {
+				if vad && !integration.WhisperVADSupported(integration.ExecutionComponentRef{ID: "whisper-batch", Version: version}) {
 					want = "center_whisper_vad_unsupported"
 				} else if vad && !bound {
 					want = "center_binding_missing"

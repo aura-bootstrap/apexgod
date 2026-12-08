@@ -634,7 +634,7 @@ func TestTerminalFailureCodesThroughScorer(t *testing.T) {
 		{"unix-path", "/private/models/secret.gguf", "center_executor_failed"},
 		{"model-text", "center_llama_inference_failed: private model dialogue", "center_executor_failed"},
 	}
-	for _, subcode := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range"} {
+	for _, subcode := range []string{"window_unstable", "window_limit", "model_load", "state_init", "vad_model_load", "cancelled", "decode_failed", "vad_failed", "message_decode", "unexpected_eof", "window_chunk_limit", "history_limit", "output_limit", "output_write", "token_timeline", "vad_timeline", "arguments", "options_range", "native_exception"} {
 		code := "center_result_invalid/" + subcode
 		cases = append(cases, struct{ name, code, want string }{"allowlisted-" + subcode, code, code})
 	}

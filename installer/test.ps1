@@ -1925,7 +1925,7 @@ if ([string]::IsNullOrEmpty($innoCompiler)) {
       Invoke-NativeComponent -FilePath $innoCompiler -WorkingDirectory $channelRoot -Arguments @($probePath)
       $probeExe = Join-Path $outputDir "probe-$channel.exe"
       Assert-True (Test-Path -LiteralPath $probeExe -PathType Leaf) "$channel probe installer was not produced."
-      $installDir = Join-Path $channelRoot 'selected-install'
+      $installDir = Join-Path $channelRoot '自选 安装 目录 😀'
       $installed = Start-Process -FilePath $probeExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$installDir`"") -Wait -PassThru
       Assert-Equal 0 $installed.ExitCode "$channel selected-directory silent install failed."
       Assert-True (Test-Path -LiteralPath (Join-Path $installDir 'assets\payload.txt') -PathType Leaf) "$channel payload did not follow the selected install directory."
