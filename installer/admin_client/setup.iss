@@ -3,8 +3,8 @@
 ; 产物: installer\admin_client\output\挂载生成器-管理版-v3.0.0-installer.exe
 
 #define MyAppName "挂载生成器(管理版)"
-#define MyAppVersion "3.13.17"
-#define MyAppBuild "31"
+#define MyAppVersion "3.13.18"
+#define MyAppBuild "32"
 #define MyAppPublisher "峰神引擎"
 #define MyAppExeName "fengshen_card_admin.exe"
 #ifndef MyReleaseDir
