@@ -294,7 +294,7 @@ Invoke-Test 'real-window acceptance captures WGC evidence without GDI' {
     $text = [IO.File]::ReadAllText($scriptPath)
     Assert-True ($text.Contains('captureSubtitleWindowScene')) "$channel has no WGC capture entrypoint."
     Assert-True (-not $text.Contains('CopyFromScreen')) "$channel still uses GDI capture."
-    $expectedScenes = if ($channel -eq 'user_client') { 9 } else { 11 }
+    $expectedScenes = 11
     $actualScenes = [regex]::Matches($text, "(?m)^\s*\{ id: '").Count
     Assert-Equal $expectedScenes $actualScenes "$channel acceptance scene coverage drifted."
   }
