@@ -387,7 +387,7 @@ func TestLlamaShimStartProxyStop(t *testing.T) {
 		t.Fatalf("invalid parallel slots: %v", startedArgs)
 	}
 	// llama-server divides --ctx-size by --parallel; each slot must still cover split statement prompts.
-	if ctxSize/slots != 32768 {
+	if ctxSize/slots != 16384 {
 		t.Fatalf("llama per-slot context must cover split statement prompts: %v", startedArgs)
 	}
 	gpuIndex := -1

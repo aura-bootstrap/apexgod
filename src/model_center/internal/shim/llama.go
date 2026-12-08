@@ -131,9 +131,12 @@ func (s *Server) launchLlama(req componentprotocol.LlamaStartRequest, gpuLayers 
 	args := []string{
 		"--host", "127.0.0.1", "--offline", "--no-webui", "--no-warmup",
 		// llama-server divides --ctx-size across --parallel slots (n_ctx_slot =
-		// ctx/parallel), so ctx must scale with slots to keep 32768 tokens per
-		// candidate; total KV stays ctx-sized regardless of slot count.
-		"--parallel", "4", "--ctx-size", "131072", "--n-gpu-layers", strconv.Itoa(gpuLayers),
+		// ctx/parallel), so ctx must scale with slots to keep 16384 tokens per
+		// candidate; total KV stays ctx-sized regardless of slot count. 16384 per
+		// slot still covers split statement prompts plus the 4096-token output
+		// cap, while halving KV memory so 8GB GPUs can share VRAM with whisper
+		// and NVENC instead of spilling to CPU.
+		"--parallel", "4", "--ctx-size", "65536", "--n-gpu-layers", strconv.Itoa(gpuLayers),
 		"--threads", strconv.Itoa(llamaThreads(gpuLayers > 0)), "--no-mmproj-offload", "--model", req.Model,
 	}
 	if req.Vision {
