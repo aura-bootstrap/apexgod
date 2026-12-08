@@ -229,7 +229,7 @@ void main() {
     expect(total, 52);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
-        ['master', 'highlight', 'overlay', 'subtitle', 'encoding', 'spec']);
+        ['master', 'highlight', 'subtitle', 'overlay', 'encoding', 'spec']);
     final encode = configPages.singleWhere((p) => p.navId == 'encoding');
     expect(encode.groups.expand((g) => g.fields).map((f) => f.key),
         ['encoding.encoder.codec', 'encoding.encoder.preset', 'encoding.encoder.timeout_sec']);
@@ -329,13 +329,13 @@ void main() {
   test('版本管理入口与可见配置域白名单', () {
     // 前段替换剪辑进入侧栏;独立 clip 导航与页面均删除。
     expect(navConfigVisible.map((i) => i.id),
-        ['master', 'highlight', 'overlay', 'subtitle']);
+        ['master', 'highlight', 'subtitle', 'overlay']);
     expect(navConfig.map((i) => i.id), isNot(contains('clip')));
     expect(versionsNavVisible(const {}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '0'}), isFalse);
     expect(versionsNavVisible(const {kVersionsNavEnv: '1'}), isTrue);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),
-        ['master', 'highlight', 'overlay', 'subtitle', 'versions']);
+        ['master', 'highlight', 'subtitle', 'overlay', 'versions']);
     expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.label, '版本管理');
     expect(visibleConfigTopKeys, kEnabledConfigNavIds);
     expect(visibleConfigTopKeys, {'master', 'overlay', 'highlight', 'subtitle'});

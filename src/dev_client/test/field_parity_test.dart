@@ -4,22 +4,50 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
 
-/// 字段表镜像守护:admin config_def 是语义基准,dev traditional models 是本地超集。
+/// 字段表镜像守护:admin 保留完整字幕参数，dev/user 只展示共同五叶。
 /// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量与分组归属。
-/// dev 仅允许多 versions_per_process；字幕 22 叶与 admin 逐字段同构。
+const _adminOnlySubtitleFields = <String>{
+  'subtitle.detection.band_start',
+  'subtitle.detection.scene_threshold',
+  'subtitle.detection.close_gap',
+  'subtitle.detection.edge_pad',
+  'subtitle.detection.motion',
+  'subtitle.detection.alpha',
+  'subtitle.detection.grain',
+  'subtitle.style.font_size',
+  'subtitle.style.max_lines',
+  'subtitle.style.bottom_margin',
+  'subtitle.style.outline',
+  'subtitle.style.shadow',
+  'subtitle.output.write_srt',
+  'subtitle.output.write_ass',
+  'subtitle.output.burn_in',
+  'subtitle.output.verify',
+  'subtitle.output.crf',
+};
+
+const _sharedSubtitleFields = <String>{
+  'subtitle.mode',
+  'subtitle.text.conversion',
+  'subtitle.text.rewrite',
+  'subtitle.style.override_font',
+  'subtitle.style.font_file',
+};
+
 void main() {
   final adminSrc = _readRepoFile('../admin_client/lib/config_def.dart');
   final devSrc = _readRepoFile('lib/modes/traditional/models.dart');
 
-  test('admin 键集是 dev 子集,dev 仅多 versions_per_process', () {
+  test('admin/dev 非字幕键同构，字幕高级叶仅由 admin 维护', () {
     final admin = _parseAllFields(adminSrc);
     final dev = _parseAllFields(devSrc);
     expect(admin.containsKey('master.assembly.target_duration_sec'), isTrue,
         reason: '解析器须读到 admin 字段表');
     expect(dev.containsKey('versions_per_process'), isTrue,
         reason: '解析器须读到 dev runFields');
-    expect(admin.keys.toSet().difference(dev.keys.toSet()), isEmpty,
-        reason: 'admin 键必须全部落在 dev');
+    expect(admin.keys.toSet().difference(dev.keys.toSet()),
+        _adminOnlySubtitleFields,
+        reason: '仅完整字幕高级叶允许 admin 独管');
     expect(dev.keys.toSet().difference(admin.keys.toSet()), {
       'versions_per_process',
     }, reason: 'dev 额外键仅允许任务全局字段');
@@ -30,6 +58,7 @@ void main() {
     final dev = _parseAllFields(devSrc);
     for (final entry in admin.entries) {
       final key = entry.key;
+      if (_adminOnlySubtitleFields.contains(key)) continue;
       final a = entry.value;
       final d = dev[key]!;
       expect(d.kind, a.kind, reason: '$key kind 漂移');
@@ -68,6 +97,7 @@ void main() {
     final dev = _parseConfigPages(devSrc);
     for (final entry in admin.entries) {
       final key = entry.key;
+      if (key.startsWith('subtitle.')) continue;
       expect(dev[key]?.pageSubtitle, entry.value.pageSubtitle,
           reason: '$key 页面副标题漂移');
       expect(dev[key]?.groupCaption, entry.value.groupCaption,
@@ -84,6 +114,7 @@ void main() {
     final dev = _parseConfigPages(devSrc);
     for (final entry in admin.entries) {
       final key = entry.key;
+      if (_adminOnlySubtitleFields.contains(key)) continue;
       expect(dev[key]?.page, entry.value.page, reason: '$key 页面漂移');
       expect(dev[key]?.group, entry.value.group, reason: '$key 分组漂移');
     }
@@ -306,18 +337,24 @@ void main() {
     }
   });
 
-  test('dev/user 配置区共同管理字幕五叶', () {
+  test('dev/user 字幕配置页逐字段逐分组一致且仅含五叶', () {
     final dev = _parseAllFields(devSrc);
-    final user = _parseAllFields(
-        _readRepoFile('../user_client/lib/modes/traditional/models.dart'));
-    const keys = [
-      'subtitle.mode',
-      'subtitle.text.conversion',
-      'subtitle.text.rewrite',
-      'subtitle.style.override_font',
-      'subtitle.style.font_file',
-    ];
-    for (final key in keys) {
+    final userSrc = _readRepoFile('../user_client/lib/modes/traditional/models.dart');
+    final user = _parseAllFields(userSrc);
+    Set<String> subtitleKeys(Map<String, _ParsedField> fields) => fields.keys
+        .where((key) => key.startsWith('subtitle.'))
+        .toSet();
+    expect(subtitleKeys(dev), _sharedSubtitleFields);
+    expect(subtitleKeys(user), _sharedSubtitleFields);
+    final devPages = _parseConfigPages(devSrc);
+    final userPages = _parseConfigPages(userSrc);
+    expect(devPages['subtitle']?.pageSubtitle,
+        userPages['subtitle']?.pageSubtitle);
+    expect(devPages['subtitle']?.groupCaption,
+        userPages['subtitle']?.groupCaption);
+    expect(_subtitleDisabledRule(devSrc), _subtitleDisabledRule(userSrc),
+        reason: 'dev/user 字幕置灰逻辑漂移');
+    for (final key in _sharedSubtitleFields) {
       final devField = dev[key];
       final userField = user[key];
       expect(devField, isNotNull, reason: 'dev 配置区缺 $key');
@@ -325,6 +362,10 @@ void main() {
       expect(userField?.kind, devField?.kind, reason: '$key kind 漂移');
       expect(userField?.options, devField?.options, reason: '$key options 漂移');
       expect(userField?.label, devField?.label, reason: '$key label 漂移');
+      expect(userField?.namedArgs, devField?.namedArgs,
+          reason: '$key 字段参数漂移');
+      expect(devPages[key]?.group, userPages[key]?.group,
+          reason: '$key 分组漂移');
     }
   });
 
@@ -476,6 +517,14 @@ bool _hasJsonPath(Object? root, String path) {
     current = current[segment];
   }
   return true;
+}
+
+String _subtitleDisabledRule(String src) {
+  const marker = "if (key.startsWith('subtitle.')) {";
+  final start = src.indexOf(marker);
+  if (start < 0) throw StateError('未找到字幕置灰规则');
+  final open = start + marker.length - 1;
+  return src.substring(start, _matchBracket(src, open) + 1);
 }
 
 /// flutter test 工作目录为包根(src/dev_client),相对路径直达仓库内文件。

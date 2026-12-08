@@ -178,7 +178,8 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.text('保留原字幕 (off)'), findsOneWidget);
-    expect(find.text('0.58'), findsOneWidget);
+    expect(find.text('0.58'), findsNothing);
+    expect(find.text('底部检测带起点', findRichText: true), findsNothing);
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -221,9 +222,11 @@ void main() {
     expect(find.text('已自动保存'), findsNothing); // saved 不播报(自动保存是默认行为)
   });
 
-  testWidgets('字幕表单与 JSON 同树:显式 false/none/0 经自动保存原样保留', (t) async {
+  testWidgets('字幕五叶表单与 JSON 同树:显式 false/none/0 经自动保存原样保留', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
+    ((c.cfg['subtitle'] as Map<String, dynamic>)['output']
+        as Map<String, dynamic>)['crf'] = 0;
     final st = _stateWith(c);
     addTearDown(st.dispose);
     st.editConfig('subtitle.mode', 'remaster');
@@ -231,8 +234,6 @@ void main() {
     await t.pumpWidget(_app(st, () => ConfigPageView(state: st, page: page), theme));
     await t.pump();
 
-    TextFieldWidget number(String key) => t.widget(find.byWidgetPredicate(
-        (widget) => widget is TextFieldWidget && widget.def.key == key));
     BoolField flag(String key) => t.widget(find.byWidgetPredicate(
         (widget) => widget is BoolField && widget.def.key == key));
     DropdownField dropdown(String key) => t.widget(find.byWidgetPredicate(
@@ -241,17 +242,18 @@ void main() {
     dropdown('subtitle.text.conversion').onChanged('none');
     flag('subtitle.text.rewrite').onChanged(false);
     flag('subtitle.style.override_font').onChanged(false);
-    number('subtitle.style.font_size').onChanged('0');
-    number('subtitle.output.crf').onChanged('0');
+    dropdown('subtitle.style.font_file').onChanged('TaskFont.otf');
     await t.pump();
     expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
     expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(st.config, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.font_file'), 'TaskFont.otf');
     expect(getPath(st.config, 'subtitle.style.font_size'), 0);
     expect(getPath(st.config, 'subtitle.output.crf'), 0);
     expect(st.configPrettyJson, contains('"conversion": "none"'));
     expect(st.configPrettyJson, contains('"rewrite": false'));
     expect(st.configPrettyJson, contains('"override_font": false'));
+    expect(st.configPrettyJson, contains('"font_file": "TaskFont.otf"'));
     expect(st.configPrettyJson, contains('"font_size": 0'));
     expect(st.configPrettyJson, contains('"crf": 0'));
     expect(st.jsonError, isEmpty);
@@ -263,6 +265,7 @@ void main() {
     expect(getPath(c.lastPut!, 'subtitle.text.conversion'), 'none');
     expect(getPath(c.lastPut!, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(c.lastPut!, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(c.lastPut!, 'subtitle.style.font_file'), 'TaskFont.otf');
     expect(getPath(c.lastPut!, 'subtitle.style.font_size'), 0);
     expect(getPath(c.lastPut!, 'subtitle.output.crf'), 0);
     expect(c.lastPut!.containsKey('subtitle.mode'), isFalse);

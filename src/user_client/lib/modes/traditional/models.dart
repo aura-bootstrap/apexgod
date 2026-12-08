@@ -255,6 +255,52 @@ final configPages = <ConfigPage>[
     FieldGroup('导出时长策略', '成片时长区间同时决定候选窗口上下限', []),
     FieldGroup('质量与选取', '评分门槛与每集选取数量', []),
   ]),
+  ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
+    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
+      FieldDef(
+        'subtitle.mode',
+        '字幕处理模式',
+        FieldKind.dropdown,
+        options: ['off', 'remove', 'remaster'],
+        optionLabels: {
+          'off': '保留原字幕 (off)',
+          'remove': '仅去字幕 (remove)',
+          'remaster': '去字幕后重做字幕 (remaster)',
+        },
+        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+      ),
+    ]),
+    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
+      FieldDef(
+        'subtitle.text.conversion',
+        '简繁转换',
+        FieldKind.dropdown,
+        options: ['none', 's2t', 't2s'],
+        optionLabels: {
+          'none': '不转换 (none)',
+          's2t': '简体转繁体 (s2t)',
+          't2s': '繁体转简体 (t2s)',
+        },
+      ),
+      FieldDef(
+        'subtitle.text.rewrite',
+        '保守台词微改',
+        FieldKind.bool,
+        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
+      ),
+    ]),
+    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
+      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
+      FieldDef(
+        'subtitle.style.font_file',
+        '字幕字体',
+        FieldKind.dropdown,
+        options: bundledFontFiles,
+        optionLabels: bundledFontLabels,
+        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
+      ),
+    ]),
+  ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
     FieldGroup('模板融合', '仅处理正文；每版随机选一个模板，轮换一遍后重新洗牌，多模板时避免相邻重复', [
       FieldDef('overlay.template_fusion.enabled', '启用模板融合', FieldKind.bool),
@@ -334,52 +380,6 @@ final configPages = <ConfigPage>[
       FieldDef('overlay.scrolling_text.speed_px_per_sec', '滚动速度', FieldKind.range,
           sliderMin: 20, sliderMax: 300, unit: 'px/s', hardMin: 0, hardMax: 5000),
       FieldDef('overlay.scrolling_text.texts', '滚动文案库(每行一条)', FieldKind.multiline),
-    ]),
-  ]),
-  ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
-    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
-      FieldDef(
-        'subtitle.mode',
-        '字幕处理模式',
-        FieldKind.dropdown,
-        options: ['off', 'remove', 'remaster'],
-        optionLabels: {
-          'off': '保留原字幕 (off)',
-          'remove': '仅去字幕 (remove)',
-          'remaster': '去字幕后重做字幕 (remaster)',
-        },
-        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
-      ),
-    ]),
-    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
-      FieldDef(
-        'subtitle.text.conversion',
-        '简繁转换',
-        FieldKind.dropdown,
-        options: ['none', 's2t', 't2s'],
-        optionLabels: {
-          'none': '不转换 (none)',
-          's2t': '简体转繁体 (s2t)',
-          't2s': '繁体转简体 (t2s)',
-        },
-      ),
-      FieldDef(
-        'subtitle.text.rewrite',
-        '保守台词微改',
-        FieldKind.bool,
-        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
-      ),
-    ]),
-    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
-      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
-      FieldDef(
-        'subtitle.style.font_file',
-        '字幕字体',
-        FieldKind.dropdown,
-        options: bundledFontFiles,
-        optionLabels: bundledFontLabels,
-        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
-      ),
     ]),
   ]),
   ConfigPage('encoding', '编码', '编码器参数(ffmpeg 已内置)', [

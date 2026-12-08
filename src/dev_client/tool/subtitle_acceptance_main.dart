@@ -358,14 +358,11 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
       }
       switch (scene) {
         case '01-config-remove-detection':
-          await _openScene(scene);
-          if (subscene == 'detection') {
-            await _tapKey('config-section-nav-subtitle-1');
-          } else if (subscene.isEmpty) {
-            await _showText('不转换 (none)');
-          } else {
+          if (subscene.isNotEmpty) {
             throw StateError('未知 Remove 配置子场景 $subscene');
           }
+          await _openScene(scene);
+          await _showText('不转换 (none)');
         case '02-config-text-style':
           await _openScene(scene);
           if (subscene == 'text') {
@@ -374,8 +371,6 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
           } else if (subscene.isEmpty || subscene == 'style') {
             await _tapKey('config-section-nav-subtitle-3');
             await _showText('思源宋体 Regular');
-          } else if (subscene == 'output') {
-            await _tapKey('config-section-nav-subtitle-4');
           } else {
             throw StateError('未知文本样式子场景 $subscene');
           }
@@ -549,8 +544,8 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     const scenes = [
-      ('01-config-remove-detection', 'Remove 检测/修复与禁用文本控件', Icons.healing_outlined),
-      ('02-config-text-style', 'Remaster 文本、长字体、样式与输出', Icons.subtitles_outlined),
+      ('01-config-remove-detection', 'Remove 五叶表单与文本/字体禁用', Icons.healing_outlined),
+      ('02-config-text-style', 'Remaster 与用户版一致的五叶三分组', Icons.subtitles_outlined),
       ('03-config-form-json', '真实表单与 JSON 同屏联动', Icons.sync_alt),
       ('04-config-invalid-json', '非法 Remaster 输出组合不写回', Icons.error_outline),
       ('05-config-history', '真实历史 diff/copy/rollback/lock', Icons.history),

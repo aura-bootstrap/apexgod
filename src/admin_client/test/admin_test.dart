@@ -557,7 +557,7 @@ void main() {
         .toList();
     expect(fields, hasLength(176));
     expect(configPages.map((page) => page.navId),
-        ['master', 'dedup', 'overlay', 'subtitle', 'encoding', 'spec', 'concurrency']);
+        ['master', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final master = configPages.singleWhere((page) => page.navId == 'master');
     expect(master.groups.map((group) => group.title), [
       '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
@@ -1890,9 +1890,14 @@ void main() {
       find.descendant(of: logoutButton, matching: find.byIcon(Icons.logout)),
       findsNothing,
     );
-    for (final label in ['前段', '高光', '去重', '蒙版', '字幕', '编码', '规格', '并发']) {
+    for (final label in ['前段', '高光', '字幕', '去重', '蒙版', '编码', '规格', '并发']) {
       expect(find.text(label), findsOneWidget);
     }
+    final highlightY = t.getTopLeft(find.byKey(const Key('nav-item-v2:highlight'))).dy;
+    final subtitleY = t.getTopLeft(find.byKey(const Key('nav-item-v2:subtitle'))).dy;
+    final dedupY = t.getTopLeft(find.byKey(const Key('nav-item-v2:dedup'))).dy;
+    expect(subtitleY, greaterThan(highlightY));
+    expect(subtitleY, lessThan(dedupY));
     expect(find.text('剪辑'), findsNothing);
     expect(find.text('模板管理'), findsNothing);
     expect(find.text('生成配置'), findsNothing);

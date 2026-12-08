@@ -119,10 +119,10 @@ void main() {
     expect(subtitle.cacheHit, isTrue);
   });
 
-  test('字段定义覆盖:七个配置页 176 个字段,字幕规范树允许 mode 二级叶', () {
+  test('字段定义覆盖:七个配置页 159 个字段,字幕规范树允许 mode 二级叶', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 176);
+    expect(total, 159);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -153,7 +153,7 @@ void main() {
     expect(configTopKeys, isNot(contains('workers')));
     expect(configTopKeys, isNot(contains('clip')));
     expect(configPages.map((p) => p.navId),
-        ['master', 'dedup', 'overlay', 'encoding', 'spec', 'subtitle', 'concurrency']);
+        ['master', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final master = configPages.singleWhere((p) => p.navId == 'master');
     expect(master.title, '前段');
     expect(master.groups.map((g) => g.title), [
@@ -279,29 +279,15 @@ void main() {
     final subtitle = configPages.singleWhere((p) => p.navId == 'subtitle');
     final subtitleKeys =
         subtitle.groups.expand((g) => g.fields).map((f) => f.key);
+    expect(subtitle.groups.map((group) => group.title), [
+      '处理模式', '台词文本', '字幕样式',
+    ]);
     expect(subtitleKeys, [
       'subtitle.mode',
-      'subtitle.detection.band_start',
-      'subtitle.detection.scene_threshold',
-      'subtitle.detection.close_gap',
-      'subtitle.detection.edge_pad',
-      'subtitle.detection.motion',
-      'subtitle.detection.alpha',
-      'subtitle.detection.grain',
       'subtitle.text.conversion',
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
       'subtitle.style.font_file',
-      'subtitle.style.font_size',
-      'subtitle.style.max_lines',
-      'subtitle.style.bottom_margin',
-      'subtitle.style.outline',
-      'subtitle.style.shadow',
-      'subtitle.output.write_srt',
-      'subtitle.output.write_ass',
-      'subtitle.output.burn_in',
-      'subtitle.output.verify',
-      'subtitle.output.crf',
     ]);
     expect(configTopKeys, contains('subtitle'));
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
@@ -333,9 +319,9 @@ void main() {
     expect(getPath(root, 'subtitle.output.crf'), 17);
     expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
     setPath(root, 'subtitle.mode', 'remove');
-    expect(fieldDisabled(root, 'subtitle.detection.motion'), isFalse);
+    expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
     expect(fieldDisabled(root, 'subtitle.text.rewrite'), isTrue);
-    expect(fieldDisabled(root, 'subtitle.output.crf'), isFalse);
+    expect(fieldDisabled(root, 'subtitle.output.crf'), isTrue);
     setPath(root, 'subtitle.mode', 'remaster');
     expect(fieldDisabled(root, 'subtitle.text.rewrite'), isFalse);
     expect(fieldDisabled(root, 'subtitle.style.font_file'), isTrue);

@@ -42,7 +42,7 @@ void main() {
   test('配置导航仅含当前原始 id,不再提供旧剪辑重定向', () {
     final ids = navConfig.map((item) => item.id).toList();
     expect(ids, [
-      'master', 'highlight', 'dedup', 'overlay', 'encoding', 'spec', 'subtitle', 'concurrency', 'versions',
+      'master', 'highlight', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency', 'versions',
     ]);
     expect(ids, isNot(contains('clip')));
     expect(ids, isNot(contains('v2:clip')));
@@ -112,14 +112,21 @@ void main() {
     await t.pump();
   }
 
-  testWidgets('独立字幕页包含完整分组，侧栏提供 subtitle 顶级入口', (t) async {
+  testWidgets('独立字幕页与用户版同为五叶三分组，侧栏提供 subtitle 顶级入口', (t) async {
     final page = configPages.singleWhere((p) => p.navId == 'subtitle');
     await pumpWide(t, page: page);
-    for (final title in const [
-      '处理模式', '检测与修复', '台词文本', '字幕样式', '字幕输出',
-    ]) {
+    for (final title in const ['处理模式', '台词文本', '字幕样式']) {
       expect(find.text(title), findsWidgets);
     }
+    expect(find.text('检测与修复'), findsNothing);
+    expect(find.text('字幕输出'), findsNothing);
+    expect(page.groups.expand((group) => group.fields).map((field) => field.key), [
+      'subtitle.mode',
+      'subtitle.text.conversion',
+      'subtitle.text.rewrite',
+      'subtitle.style.override_font',
+      'subtitle.style.font_file',
+    ]);
     for (final (index, _) in page.groups.indexed) {
       expect(_nav(_id(page, index)), findsOneWidget);
     }

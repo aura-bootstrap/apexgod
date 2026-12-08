@@ -269,6 +269,17 @@ class _AdminShellState extends State<AdminShell> {
         ),
       ),
       _NavItem(
+        'v2:subtitle',
+        Icons.subtitles_outlined,
+        '字幕',
+        () => ConfigFormPage(
+          key: const ValueKey('v2:subtitle'),
+          store: st.paramsV2,
+          page: _cfgV2('subtitle'),
+          disabledRule: fieldDisabled,
+        ),
+      ),
+      _NavItem(
         'v2:dedup',
         Icons.tune,
         '去重',
@@ -287,17 +298,6 @@ class _AdminShellState extends State<AdminShell> {
           key: const ValueKey('v2:overlay'),
           store: st.paramsV2,
           page: _cfgV2('overlay'),
-          disabledRule: fieldDisabled,
-        ),
-      ),
-      _NavItem(
-        'v2:subtitle',
-        Icons.subtitles_outlined,
-        '字幕',
-        () => ConfigFormPage(
-          key: const ValueKey('v2:subtitle'),
-          store: st.paramsV2,
-          page: _cfgV2('subtitle'),
           disabledRule: fieldDisabled,
         ),
       ),

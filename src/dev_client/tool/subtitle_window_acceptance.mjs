@@ -1,8 +1,8 @@
 import { captureSubtitleWindowScene as capture } from '../../../installer/subtitle_window_capture.mjs';
 
 export const subtitleWindowScenes = Object.freeze([
-  { id: '01-config-remove-detection', requirements: ['16.2'], instruction: 'Open Subtitle configuration in Remove mode; show detection/repair fields and text controls disabled.' },
-  { id: '02-config-text-style', requirements: ['16.3', '16.4'], instruction: 'In Remaster mode show conversion, rewrite, long left-aligned font, style, output, and verification fields.' },
+  { id: '01-config-remove-detection', requirements: ['16.2'], instruction: 'Open Subtitle configuration in Remove mode; show the five shared fields and disabled conversion, rewrite, and font controls, with no advanced detection/output groups.' },
+  { id: '02-config-text-style', requirements: ['16.3', '16.4'], instruction: 'In Remaster mode show conversion, rewrite, and a long left-aligned font in the same three groups as User; advanced detection/output groups must remain absent.' },
   { id: '03-config-form-json', requirements: ['16.5'], instruction: 'Show explicit false/none/zero in the declarative form and the same subtitle tree in JSON.' },
   { id: '04-config-invalid-json', requirements: ['16.2', '16.5'], instruction: 'Show an invalid Remaster output combination rejected without replacing the last valid JSON tree.' },
   { id: '05-config-history', requirements: ['16.6', '16.7'], instruction: 'Show autosave, full-subtitle history diff/copy/rollback/lock, and legacy history remaining read-only.' },

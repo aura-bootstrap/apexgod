@@ -637,7 +637,7 @@ void main() {
       await t.pump();
       expect(find.text('版本管理'), findsNothing);
       expect(navConfigVisible.map((i) => i.id),
-          ['master', 'highlight', 'overlay', 'subtitle']);
+          ['master', 'highlight', 'subtitle', 'overlay']);
       // 环境变量开启时入口落在配置组末项;旧 clip 与其它秘方域页永不在侧栏。
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).last.id, 'versions');
       expect(visibleConfigNav(const {kVersionsNavEnv: '1'}).map((i) => i.id),

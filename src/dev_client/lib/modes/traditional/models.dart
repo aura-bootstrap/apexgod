@@ -126,20 +126,10 @@ class ConfigPage {
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
     if (key == 'subtitle.mode') return false;
-    final mode = getPath(cfg, 'subtitle.mode') ?? 'off';
-    if (key.startsWith('subtitle.detection.')) return mode == 'off';
-    if (key.startsWith('subtitle.text.') ||
-        key.startsWith('subtitle.style.')) {
-      if (mode != 'remaster') return true;
-      if (key == 'subtitle.style.font_file') {
-        return getPath(cfg, 'subtitle.style.override_font') != true;
-      }
-      return false;
+    if (getPath(cfg, 'subtitle.mode') != 'remaster') return true;
+    if (key == 'subtitle.style.font_file') {
+      return getPath(cfg, 'subtitle.style.override_font') != true;
     }
-    if (key == 'subtitle.output.verify' || key == 'subtitle.output.crf') {
-      return mode == 'off';
-    }
-    if (key.startsWith('subtitle.output.')) return mode != 'remaster';
   }
   if (key == 'master.bookends.intro_path') {
     return getPath(cfg, 'master.bookends.intro_enabled') != true;
@@ -315,6 +305,52 @@ final configPages = <ConfigPage>[
           sliderMin: 0, sliderMax: 30, unit: '帧', rangeInteger: true, hardMax: 60,
           hint: '{0,0}=不启用;转场吃掉的时间由后段读取窗口前移补偿,产物总时长不变'),
     ], section: '拼接'),
+  ]),
+  ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
+    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
+      FieldDef(
+        'subtitle.mode',
+        '字幕处理模式',
+        FieldKind.dropdown,
+        options: ['off', 'remove', 'remaster'],
+        optionLabels: {
+          'off': '保留原字幕 (off)',
+          'remove': '仅去字幕 (remove)',
+          'remaster': '去字幕后重做字幕 (remaster)',
+        },
+        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+      ),
+    ]),
+    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
+      FieldDef(
+        'subtitle.text.conversion',
+        '简繁转换',
+        FieldKind.dropdown,
+        options: ['none', 's2t', 't2s'],
+        optionLabels: {
+          'none': '不转换 (none)',
+          's2t': '简体转繁体 (s2t)',
+          't2s': '繁体转简体 (t2s)',
+        },
+      ),
+      FieldDef(
+        'subtitle.text.rewrite',
+        '保守台词微改',
+        FieldKind.bool,
+        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
+      ),
+    ]),
+    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
+      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
+      FieldDef(
+        'subtitle.style.font_file',
+        '字幕字体',
+        FieldKind.dropdown,
+        options: bundledFontFiles,
+        optionLabels: bundledFontLabels,
+        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
+      ),
+    ]),
   ]),
   ConfigPage('dedup', '去重', '多维深度去重(本机可调,按本地参数库版本执行)', [
     FieldGroup('几何变换', '像素偏移 / 缩放 / 旋转 / 漂移', [
@@ -677,149 +713,6 @@ final configPages = <ConfigPage>[
       FieldDef('spec.output_spec.audio_bitrate', '音频码率', FieldKind.text),
       FieldDef('spec.output_spec.audio_sample_rate_hz', '音频采样率', FieldKind.integer),
       FieldDef('spec.output_spec.minimum_file_size_mb', '最小产物(MB)', FieldKind.integer),
-    ]),
-  ]),
-  ConfigPage('subtitle', '字幕', '原字幕检测修复、台词处理、预植字体与输出默认值', [
-    FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕必须同时烧录并写出文件', [
-      FieldDef(
-        'subtitle.mode',
-        '字幕处理模式',
-        FieldKind.dropdown,
-        options: ['off', 'remove', 'remaster'],
-        optionLabels: {
-          'off': '保留原字幕 (off)',
-          'remove': '仅去字幕 (remove)',
-          'remaster': '去字幕后重做字幕 (remaster)',
-        },
-        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
-      ),
-    ]),
-    FieldGroup('检测与修复', '底部硬字幕检测、短漏检闭合、运动补偿、半透明底条与颗粒修复', [
-      FieldDef(
-        'subtitle.detection.band_start',
-        '底部检测带起点',
-        FieldKind.slider,
-        sliderMin: 0.5,
-        sliderMax: 0.95,
-        hardMin: 0.5,
-        hardMax: 0.999999,
-        hint: '占帧高比例，0.50（含）到 1（不含）；默认 0.58',
-      ),
-      FieldDef(
-        'subtitle.detection.scene_threshold',
-        '镜头切分阈值',
-        FieldKind.slider,
-        sliderMin: 0,
-        sliderMax: 1,
-        hardMin: 0,
-        hardMax: 1,
-        hint: '镜头切点强制拆分字幕事件，避免无条件跨镜头取样',
-      ),
-      FieldDef(
-        'subtitle.detection.close_gap',
-        '短漏检闭合间隔',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: '帧',
-        hint: '连接同一字幕事件中的短漏检；0 表示不闭合',
-      ),
-      FieldDef(
-        'subtitle.detection.edge_pad',
-        'mask 边缘扩边',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-        hint: '仅在检测与事件修正得到的字幕 mask 附近扩边',
-      ),
-      FieldDef('subtitle.detection.motion', '运动补偿修复', FieldKind.bool),
-      FieldDef('subtitle.detection.alpha', '半透明底条修复', FieldKind.bool),
-      FieldDef('subtitle.detection.grain', '颗粒匹配', FieldKind.bool),
-    ]),
-    FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
-      FieldDef(
-        'subtitle.text.conversion',
-        '简繁转换',
-        FieldKind.dropdown,
-        options: ['none', 's2t', 't2s'],
-        optionLabels: {
-          'none': '不转换 (none)',
-          's2t': '简体转繁体 (s2t)',
-          't2s': '繁体转简体 (t2s)',
-        },
-      ),
-      FieldDef(
-        'subtitle.text.rewrite',
-        '保守台词微改',
-        FieldKind.bool,
-        hint: '经模型中心 subtitle.rewrite；保留原意、专名、数字、否定关系和 cue 时间轴',
-      ),
-    ]),
-    FieldGroup('字幕样式', '使用安装包预植字体；字体 ID 由引擎经资源清单解析，不接受本机路径', [
-      FieldDef('subtitle.style.override_font', '更换预植字体', FieldKind.bool),
-      FieldDef(
-        'subtitle.style.font_file',
-        '字幕字体',
-        FieldKind.dropdown,
-        options: bundledFontFiles,
-        optionLabels: bundledFontLabels,
-        hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
-      ),
-      FieldDef(
-        'subtitle.style.font_size',
-        '字幕字号',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-        hint: '0 表示按画幅自动计算',
-      ),
-      FieldDef(
-        'subtitle.style.max_lines',
-        '最大字幕行数',
-        FieldKind.integer,
-        hardMin: 1,
-        hardMax: 2,
-        hint: '只能为 1 或 2',
-      ),
-      FieldDef(
-        'subtitle.style.bottom_margin',
-        '底部安全边距',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-      ),
-      FieldDef(
-        'subtitle.style.outline',
-        '字幕描边',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-      ),
-      FieldDef(
-        'subtitle.style.shadow',
-        '字幕阴影',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-      ),
-    ]),
-    FieldGroup('字幕输出', 'SRT 与 ASS 共享最终 cue；remaster 不允许仅软字幕组合', [
-      FieldDef('subtitle.output.write_srt', '写出 SRT', FieldKind.bool),
-      FieldDef('subtitle.output.write_ass', '写出 ASS', FieldKind.bool),
-      FieldDef('subtitle.output.burn_in', '烧录新字幕', FieldKind.bool),
-      FieldDef(
-        'subtitle.output.verify',
-        '输出残留与媒体复检',
-        FieldKind.bool,
-        hint: 'remove/remaster 可用；校验失败沿用单版本失败与部分完成语义',
-      ),
-      FieldDef(
-        'subtitle.output.crf',
-        '字幕阶段 CRF',
-        FieldKind.integer,
-        hardMin: 0,
-        hardMax: 51,
-        hint: '0–51；数值越小画质越高',
-      ),
     ]),
   ]),
   ConfigPage('concurrency', '并发', '任务调度与 FFmpeg 线程参数(范围 1–64)', [
