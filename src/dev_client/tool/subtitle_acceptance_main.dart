@@ -453,7 +453,7 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
     );
     final nextConfig = client.configSnapshot;
     final subtitle = nextConfig['subtitle'] as Map<String, dynamic>;
-    subtitle['mode'] = 'remaster';
+    (subtitle['processing'] as Map<String, dynamic>)['mode'] = 'remaster';
     (subtitle['text'] as Map<String, dynamic>)['conversion'] = 's2t';
     (subtitle['text'] as Map<String, dynamic>)['rewrite'] = true;
     final style = subtitle['style'] as Map<String, dynamic>;
@@ -627,7 +627,8 @@ Map<String, dynamic> _acceptanceConfig(String mode) {
     'spec': <String, dynamic>{},
     'concurrency': <String, dynamic>{},
   };
-  (config['subtitle'] as Map<String, dynamic>)['mode'] = mode;
+  ((config['subtitle'] as Map<String, dynamic>)['processing']
+      as Map<String, dynamic>)['mode'] = mode;
   return config;
 }
 

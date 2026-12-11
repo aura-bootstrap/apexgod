@@ -74,8 +74,12 @@ func TestVerifyTaskRoundTrip(t *testing.T) {
 		t.Fatalf("master 段与参数库不一致: %v", got["master"])
 	}
 	subtitle := got["subtitle"].(map[string]any)
-	if subtitle["mode"] != "off" || subtitle["text"].(map[string]any)["conversion"] != "none" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
+	processing := subtitle["processing"].(map[string]any)
+	if processing["mode"] != "off" || subtitle["text"].(map[string]any)["conversion"] != "none" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
 		t.Fatalf("verify-task 应原路径下发完整 subtitle 域: %v", subtitle)
+	}
+	if _, exists := subtitle["mode"]; exists {
+		t.Fatalf("verify-task 当前线下发不得含 subtitle.mode 根字段: %v", subtitle)
 	}
 	if got["highlight"].(map[string]any)["media"].(map[string]any)["subtitle_enabled"] != true {
 		t.Fatal("highlight.media.subtitle_enabled 旧 wire 不得改变")

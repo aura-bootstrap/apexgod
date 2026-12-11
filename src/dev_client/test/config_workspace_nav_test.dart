@@ -121,7 +121,7 @@ void main() {
     expect(find.text('检测与修复'), findsNothing);
     expect(find.text('字幕输出'), findsNothing);
     expect(page.groups.expand((group) => group.fields).map((field) => field.key), [
-      'subtitle.mode',
+      'subtitle.processing.mode',
       'subtitle.text.conversion',
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
@@ -131,7 +131,7 @@ void main() {
       expect(_nav(_id(page, index)), findsOneWidget);
     }
     expect(navConfig.map((item) => item.id), contains('subtitle'));
-    expect(find.text('subtitle.mode'), findsNothing, reason: 'UI 标签不得平铺 JSON 键');
+    expect(find.text('subtitle.processing.mode'), findsNothing, reason: 'UI 标签不得平铺 JSON 键');
     expect(t.takeException(), isNull);
   });
 

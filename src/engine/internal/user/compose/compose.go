@@ -1074,7 +1074,7 @@ func Version(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, pr
 }
 
 func VersionWithSubtitles(ctx context.Context, r *ffmpeg.Runner, p *dedup.Params, seq int, prefix, batch string, cfg *config.Config, masterPath, workDir string, onLog func(msg string), onPhase func(msg string), onProgress func(pct float64), processor *subtitleproc.Processor, sourceCues []subtitlecue.Cue) (string, error) {
-	if cfg.Subtitle.Mode == "" || cfg.Subtitle.Mode == "off" {
+	if cfg.Subtitle.Processing.Mode == "" || cfg.Subtitle.Processing.Mode == "off" {
 		return Version(ctx, r, p, seq, prefix, batch, cfg, masterPath, workDir, onLog, onPhase, onProgress)
 	}
 	if processor == nil {

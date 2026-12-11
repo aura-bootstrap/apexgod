@@ -119,7 +119,7 @@ void main() {
     expect(subtitle.cacheHit, isTrue);
   });
 
-  test('字段定义覆盖:七个配置页 159 个字段,字幕规范树允许 mode 二级叶', () {
+  test('字段定义覆盖:七个配置页 159 个字段,字幕规范树严格三级', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
     expect(total, 159);
@@ -132,15 +132,8 @@ void main() {
         expect(group.fields, isNotEmpty, reason: '${page.navId}/${group.title} 空栏目');
         for (final field in group.fields) {
           final parts = field.key.split('.');
-          if (field.key == 'subtitle.mode') {
-            expect(parts, hasLength(2));
-            expect(page.navId, 'subtitle');
-          } else {
-            expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
-            expect(parts.first,
-                field.key.startsWith('subtitle.') ? 'subtitle' : page.navId,
-                reason: '${field.key} 页面/配置域归属');
-          }
+          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
+          expect(parts.first, page.navId, reason: '${field.key} 页面/配置域归属');
         }
         expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
             hasLength(1), reason: '${page.navId}/${group.title} 必须同一栏目对象');
@@ -283,7 +276,7 @@ void main() {
       '处理模式', '台词文本', '字幕样式',
     ]);
     expect(subtitleKeys, [
-      'subtitle.mode',
+      'subtitle.processing.mode',
       'subtitle.text.conversion',
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
@@ -310,7 +303,7 @@ void main() {
   test('字幕完整默认值、显式值与值域校验不改名不平铺', () {
     final root = <String, dynamic>{'subtitle': subtitleDefaults};
     expect(validateSubtitleTree(root), isNull);
-    expect(getPath(root, 'subtitle.mode'), 'off');
+    expect(getPath(root, 'subtitle.processing.mode'), 'off');
     expect(getPath(root, 'subtitle.detection.band_start'), 0.58);
     expect(getPath(root, 'subtitle.text.conversion'), 'none');
     expect(getPath(root, 'subtitle.text.rewrite'), isFalse);
@@ -318,11 +311,11 @@ void main() {
     expect(getPath(root, 'subtitle.style.font_size'), 0);
     expect(getPath(root, 'subtitle.output.crf'), 17);
     expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
-    setPath(root, 'subtitle.mode', 'remove');
+    setPath(root, 'subtitle.processing.mode', 'remove');
     expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
     expect(fieldDisabled(root, 'subtitle.text.rewrite'), isTrue);
     expect(fieldDisabled(root, 'subtitle.output.crf'), isTrue);
-    setPath(root, 'subtitle.mode', 'remaster');
+    setPath(root, 'subtitle.processing.mode', 'remaster');
     expect(fieldDisabled(root, 'subtitle.text.rewrite'), isFalse);
     expect(fieldDisabled(root, 'subtitle.style.font_file'), isTrue);
     setPath(root, 'subtitle.style.override_font', true);
@@ -369,12 +362,34 @@ void main() {
     expect(task.subtitle.overrideFont, isFalse);
     expect(task.subtitle.fontFile, 'TaskFont.otf');
     expect(task.subtitle.toCreateOverlay(), {
-      'mode': 'remaster',
+      'processing': {'mode': 'remaster'},
       'text': {'conversion': 'none', 'rewrite': false},
       'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
     });
     expect(jsonEncode(task.subtitle.toCreateOverlay()), isNot(contains('detection')));
     expect(jsonEncode(task.subtitle.toCreateOverlay()), isNot(contains('output')));
+  });
+
+  test('当前字幕路径规范化拒绝双路径,历史快照新路径优先旧路径回退', () {
+    final legacy = <String, dynamic>{
+      'subtitle': <String, dynamic>{'mode': 'remove'},
+    };
+    expect(SubtitleTaskSnapshot.fromParams(jsonEncode(legacy)).mode, 'remove');
+    expect(normalizeCurrentSubtitleMode(legacy), isNull);
+    expect(getPath(legacy, 'subtitle.processing.mode'), 'remove');
+    expect(getPath(legacy, 'subtitle.mode'), isNull);
+
+    final conflict = <String, dynamic>{
+      'subtitle': <String, dynamic>{
+        'mode': 'remove',
+        'processing': <String, dynamic>{'mode': 'remaster'},
+      },
+    };
+    final before = jsonEncode(conflict);
+    expect(SubtitleTaskSnapshot.fromParams(conflict).mode, 'remaster');
+    expect(jsonEncode(conflict), before, reason: '历史快照读取不得回写');
+    expect(normalizeCurrentSubtitleMode(conflict), contains('不得同时出现'));
+    expect(validateSubtitleTree(conflict), contains('不得同时出现'));
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

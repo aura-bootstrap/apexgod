@@ -159,6 +159,39 @@ void main() {
       expect(st2.configBaseVersion, 0);
     });
 
+    test('当前配置旧根 mode 仅内存规范化,后续保存不含根 mode', () async {
+      final c = _ConfigClient()..version = 3;
+      final subtitle = c.disk['subtitle'] as Map<String, dynamic>;
+      subtitle['mode'] = 'remaster';
+      subtitle.remove('processing');
+      final before = jsonEncode(c.disk);
+      final st = await _booted(c);
+
+      expect(jsonEncode(c.disk), before);
+      expect(getPath(st.config, 'subtitle.processing.mode'), 'remaster');
+      expect(getPath(st.config, 'subtitle.mode'), isNull);
+      st.editConfig('subtitle.text.rewrite', true);
+      await _settle();
+      expect(getPath(c.puts.single, 'subtitle.processing.mode'), 'remaster');
+      expect(getPath(c.puts.single, 'subtitle.mode'), isNull);
+    });
+
+    test('当前配置双路径冲突加载禁存,JSON 与粘贴均明确拒绝', () async {
+      final c = _ConfigClient();
+      final subtitle = c.disk['subtitle'] as Map<String, dynamic>;
+      subtitle['mode'] = 'remaster';
+      final st = _state(c);
+      await expectLater(st.reloadConfig(), throwsA(isA<FormatException>()));
+      expect(st.loadFailed, isTrue);
+      expect(st.saveError, contains('不得同时出现'));
+
+      st.setConfigJson(jsonEncode(c.disk));
+      expect(st.jsonError, contains('不得同时出现'));
+      await st.mergeConfigAndSave(c.disk);
+      expect(c.puts, isEmpty);
+      expect(st.saveError, contains('不得同时出现'));
+    });
+
     test('保存携带当前基线,成功后按 PUT 返回值推进(不读历史)', () async {
       final c = _ConfigClient();
       final st = _loaded(c);

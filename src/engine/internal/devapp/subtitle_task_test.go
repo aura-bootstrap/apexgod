@@ -23,7 +23,7 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 
 	put := httptest.NewRecorder()
 	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config", strings.NewReader(
-		`{"subtitle":{"mode":"remove","text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"GlobalFont.otf"}}}`)))
+		`{"subtitle":{"processing":{"mode":"remove"},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"GlobalFont.otf"}}}`)))
 	if put.Code != 200 {
 		t.Fatalf("保存全局字幕配置失败: %d %s", put.Code, put.Body)
 	}
@@ -31,7 +31,7 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Subtitle.Mode != "remove" || loaded.Subtitle.Text.Conversion != "t2s" || loaded.Subtitle.Text.Rewrite || loaded.Subtitle.Style.OverrideFont || loaded.Subtitle.Style.FontFile != "GlobalFont.otf" {
+	if loaded.Subtitle.Processing.Mode != "remove" || loaded.Subtitle.Text.Conversion != "t2s" || loaded.Subtitle.Text.Rewrite || loaded.Subtitle.Style.OverrideFont || loaded.Subtitle.Style.FontFile != "GlobalFont.otf" {
 		t.Fatalf("全局字幕配置回读错误: %+v", loaded.Subtitle)
 	}
 
@@ -54,7 +54,7 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frozen.Subtitle.Mode != "remove" || frozen.Subtitle.Text.Conversion != "t2s" || frozen.Subtitle.Text.Rewrite || frozen.Subtitle.Style.OverrideFont || frozen.Subtitle.Style.FontFile != "GlobalFont.otf" {
+	if frozen.Subtitle.Processing.Mode != "remove" || frozen.Subtitle.Text.Conversion != "t2s" || frozen.Subtitle.Text.Rewrite || frozen.Subtitle.Style.OverrideFont || frozen.Subtitle.Style.FontFile != "GlobalFont.otf" {
 		t.Fatalf("任务未冻结全局字幕配置: %+v", frozen.Subtitle)
 	}
 }
@@ -73,7 +73,7 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 		s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/tasks", strings.NewReader(body)))
 		return rec
 	}
-	body := `{"name":"字幕任务","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","subtitle":{"mode":"remove","text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}`
+	body := `{"name":"字幕任务","src_dir":` + jsonq(src) + `,"episode_regex":"^第(\\d+)集\\.mp4$","subtitle":{"processing":{"mode":"remove"},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}`
 	rec := post(body)
 	if rec.Code != 201 {
 		t.Fatalf("创建字幕任务失败: %d %s", rec.Code, rec.Body)
@@ -90,8 +90,8 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	if err := json.Unmarshal(snapshot["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
-	if len(subtitle) != 3 {
-		t.Fatalf("快照只能保存 mode/text/style 五叶: %s", snapshot["subtitle"])
+	if len(subtitle) != 3 || subtitle["processing"] == nil || subtitle["mode"] != nil {
+		t.Fatalf("快照只能保存 processing/text/style 五叶: %s", snapshot["subtitle"])
 	}
 	if _, exists := subtitle["detection"]; exists {
 		t.Fatal("快照不得冻结 detection")
@@ -107,7 +107,7 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resumed.Subtitle.Mode != "remove" || resumed.Subtitle.Text.Conversion != "t2s" || resumed.Subtitle.Text.Rewrite || resumed.Subtitle.Style.OverrideFont || resumed.Subtitle.Style.FontFile != "TaskFont.otf" {
+	if resumed.Subtitle.Processing.Mode != "remove" || resumed.Subtitle.Text.Conversion != "t2s" || resumed.Subtitle.Text.Rewrite || resumed.Subtitle.Style.OverrideFont || resumed.Subtitle.Style.FontFile != "TaskFont.otf" {
 		t.Fatalf("续跑字幕选择恢复错误: %+v", resumed.Subtitle)
 	}
 	for _, expected := range []struct {
@@ -129,7 +129,7 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 			t.Fatal(err)
 		}
 		merged := config.MergeCore(resumed, core)
-		if merged.Subtitle.Mode != "remove" || merged.Subtitle.Text.Conversion != "t2s" || merged.Subtitle.Detection.BandStart != expected.band || merged.Subtitle.Output.CRF != expected.crf {
+		if merged.Subtitle.Processing.Mode != "remove" || merged.Subtitle.Text.Conversion != "t2s" || merged.Subtitle.Detection.BandStart != expected.band || merged.Subtitle.Output.CRF != expected.crf {
 			t.Fatalf("每次续跑应采用当次本地参数库高级值: %+v", merged.Subtitle)
 		}
 	}
@@ -144,14 +144,38 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy.Subtitle.Mode != "off" || legacy.Subtitle.Text.Conversion != "none" || task.ParamsJSON != oldParams {
+	if legacy.Subtitle.Processing.Mode != "off" || legacy.Subtitle.Text.Conversion != "none" || task.ParamsJSON != oldParams {
 		t.Fatal("旧任务应恢复 off 且不得改写存储字节")
 	}
 
-	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"mode":"off","unknown":true}}`); rec.Code != 400 {
+	delete(subtitle, "processing")
+	subtitle["mode"] = json.RawMessage(`"remove"`)
+	snapshot["subtitle"], err = json.Marshal(subtitle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyRootParams, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ParamsJSON = string(legacyRootParams)
+	legacy, err = cfgFromTask(task)
+	if err != nil {
+		t.Fatalf("旧根 mode 任务快照应可续跑: %v", err)
+	}
+	if legacy.Subtitle.Processing.Mode != "remove" || task.ParamsJSON != string(legacyRootParams) {
+		t.Fatal("旧根 mode 应只在内存规范化且不得改写任务存储字节")
+	}
+
+	legacyBody := strings.Replace(body, `"processing":{"mode":"remove"}`, `"mode":"remove"`, 1)
+	if rec := post(legacyBody); rec.Code != 201 {
+		t.Fatalf("旧请求根 mode 应兼容: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"processing":{"mode":"off"},"unknown":true}}`); rec.Code != 400 {
 		t.Fatalf("字幕未知字段应严格拒绝: %d %s", rec.Code, rec.Body)
 	}
-	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"mode":"invalid"}}`); rec.Code != 422 {
+	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"processing":{"mode":"invalid"}}}`); rec.Code != 422 {
 		t.Fatalf("非法字幕模式应拒绝: %d %s", rec.Code, rec.Body)
 	}
 }

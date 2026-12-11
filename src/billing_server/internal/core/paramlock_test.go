@@ -251,8 +251,16 @@ func TestParamLockSurvivesCurrentEdits(t *testing.T) {
 	if duration := targetDuration(locked); duration != 900 {
 		t.Fatalf("锁定线快照被污染: target_duration_sec=%v payload=%s", duration, d.Payload)
 	}
-	if subtitle, ok := locked["subtitle"].(map[string]any); !ok || subtitle["mode"] != "off" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
+	subtitle, ok := locked["subtitle"].(map[string]any)
+	if !ok {
 		t.Fatalf("新锁定线应冻结完整 subtitle 域: %v", locked["subtitle"])
+	}
+	processing, ok := subtitle["processing"].(map[string]any)
+	if !ok || processing["mode"] != "off" || subtitle["output"].(map[string]any)["crf"].(float64) != 17 {
+		t.Fatalf("新锁定线应冻结 processing.mode 字幕结构: %v", subtitle)
+	}
+	if _, exists := subtitle["mode"]; exists {
+		t.Fatalf("新锁定线不得含 subtitle.mode 根字段: %v", subtitle)
 	}
 	row, err := s.GetParamsForClient(ctx(), "0.0.0")
 	if err != nil {

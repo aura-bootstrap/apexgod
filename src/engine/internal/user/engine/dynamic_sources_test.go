@@ -396,7 +396,7 @@ func TestFixedAndDynamicQueuesForwardHighlightSourceCues(t *testing.T) {
 	for _, dynamic := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dynamic=%t", dynamic), func(t *testing.T) {
 			cfg := sourceTestConfig()
-			cfg.Subtitle.Mode = "remaster"
+			cfg.Subtitle.Processing.Mode = "remaster"
 			transcript := domain.Transcript{Source: "analysis", Items: []domain.TranscriptItem{{StartSec: 10, EndSec: 11, Text: "已有转写"}}}
 			opts := SourceOptions{Subtitles: SubtitleOptions{
 				Transcripts: subtitleTranscriptResolverFunc(func(path string) (domain.Transcript, bool) {

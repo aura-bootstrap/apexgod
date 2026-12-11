@@ -16,7 +16,7 @@ const subtitleConversionLabels = <String, String>{
 
 /// 完整本地参数库默认值。任务创建不得把这棵树整体冻结进任务快照。
 const subtitleDefaults = <String, Object>{
-  'mode': 'off',
+  'processing': <String, Object>{'mode': 'off'},
   'detection': <String, Object>{
     'band_start': 0.58,
     'scene_threshold': 0.35,
@@ -54,7 +54,7 @@ Map<String, dynamic> subtitleCreateOverlay({
   required String fontFile,
 }) =>
     <String, dynamic>{
-      'mode': mode,
+      'processing': <String, dynamic>{'mode': mode},
       'text': <String, dynamic>{
         'conversion': conversion,
         'rewrite': rewrite,
@@ -103,7 +103,10 @@ class SubtitleTaskSnapshot {
       if (subtitle is! Map) return const SubtitleTaskSnapshot();
       final text = subtitle['text'];
       final style = subtitle['style'];
-      final mode = subtitle['mode'];
+      final processing = subtitle['processing'];
+      final mode = processing is Map && processing.containsKey('mode')
+          ? processing['mode']
+          : subtitle['mode'];
       final conversion = text is Map ? text['conversion'] : null;
       final rewrite = text is Map ? text['rewrite'] : null;
       final overrideFont = style is Map ? style['override_font'] : null;
@@ -134,14 +137,48 @@ Object? _subtitlePath(Map value, String path) {
   return node;
 }
 
+const subtitleModeConflictMessage =
+    'subtitle.mode 与 subtitle.processing.mode 不得同时出现';
+
+/// 仅当前配置编辑态调用：旧根 mode 在内存中迁入 processing.mode。
+/// 历史版本详情和任务快照只读兼容，不得调用本函数改写旧 Schema。
+String? normalizeCurrentSubtitleMode(Map<String, dynamic> root) {
+  final subtitle = root['subtitle'];
+  if (subtitle is! Map) return null;
+  final processing = subtitle['processing'];
+  if (processing != null && processing is! Map) {
+    return '配置域必须是 object:subtitle.processing';
+  }
+  final hasLegacy = subtitle.containsKey('mode');
+  final hasCurrent = processing is Map && processing.containsKey('mode');
+  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
+  if (!hasLegacy) return null;
+  final nextProcessing = processing is Map
+      ? Map<String, dynamic>.from(processing)
+      : <String, dynamic>{};
+  nextProcessing['mode'] = subtitle['mode'];
+  subtitle['processing'] = nextProcessing;
+  subtitle.remove('mode');
+  return null;
+}
+
 /// 对出现的字幕叶做本地值域校验；未出现的叶由引擎按当前值/默认值补全。
+/// 当前配置使用 processing.mode；旧历史原文可按根 mode 做只读语义校验。
 String? validateSubtitleTree(Map<String, dynamic> root) {
   final value = root['subtitle'];
   if (value == null) return null; // 六域旧历史/旧锁定 payload 保持只读兼容。
   if (value is! Map) return '配置域必须是 object:subtitle';
-  final mode = _subtitlePath(value, 'mode');
+  final processing = value['processing'];
+  if (processing != null && processing is! Map) {
+    return '配置域必须是 object:subtitle.processing';
+  }
+  final hasLegacy = value.containsKey('mode');
+  final hasCurrent = processing is Map && processing.containsKey('mode');
+  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
+  final mode = hasCurrent ? processing['mode'] : value['mode'];
+  final modePath = hasCurrent ? 'subtitle.processing.mode' : 'subtitle.mode';
   if (mode != null && !subtitleModeLabels.containsKey(mode)) {
-    return 'subtitle.mode 只能是 off、remove 或 remaster';
+    return '$modePath 只能是 off、remove 或 remaster';
   }
   final conversion = _subtitlePath(value, 'text.conversion');
   if (conversion != null && !subtitleConversionLabels.containsKey(conversion)) {

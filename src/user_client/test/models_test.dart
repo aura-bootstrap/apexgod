@@ -50,7 +50,7 @@ void main() {
       fontFile: SubtitleTaskOptions.defaultFontFile,
     );
     expect(options.toJson(), {
-      'mode': 'remove',
+      'processing': {'mode': 'remove'},
       'text': {'conversion': 'none', 'rewrite': false},
       'style': {
         'override_font': false,
@@ -86,6 +86,10 @@ void main() {
     expect(unsafe.fontFile, SubtitleTaskOptions.defaultFontFile);
     expect(SubtitleTaskOptions.validFontID('Noto..Sans.otf'), isFalse);
     expect(SubtitleTaskOptions.validFontID(r'fonts\a.otf'), isFalse);
+    expect(SubtitleTaskOptions.fromJson({
+      'mode': 'remove',
+      'processing': {'mode': 'remaster'},
+    }).mode, 'remaster', reason: '历史快照同时存在时优先读新路径且不回写原文');
   });
 
   test('fake 后端:普通/高光创建不含 subtitle，续跑只调用 run 且快照不变', () async {
@@ -246,8 +250,8 @@ void main() {
       for (final group in page.groups.where((group) => group.fields.isNotEmpty)) {
         for (final field in group.fields) {
           final parts = field.key.split('.');
-          expect(parts, hasLength(field.key == 'subtitle.mode' ? 2 : 3),
-              reason: '${field.key} 必须为三级路径，subtitle.mode 根叶除外');
+          expect(parts, hasLength(3),
+              reason: '${field.key} 必须为严格三级路径');
           expect(parts.first, page.navId, reason: '${field.key} 页面归属');
         }
         expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
@@ -367,7 +371,7 @@ void main() {
             'top_band': {'enabled': false}
           },
           'subtitle': {
-            'mode': 'remaster',
+            'processing': {'mode': 'remaster'},
             'text': {'conversion': 'none', 'rewrite': false},
           },
         }),
@@ -434,7 +438,7 @@ void main() {
     expect(normalizeVisibleConfig(normalized), normalized);
   });
 
-  test('subtitle 五叶保留 false/none/空字符串并排除检测输出与高级样式', () {
+  test('subtitle 历史投影保留旧根 mode,当前编辑态规范化且保留 false/none', () {
     final source = <String, dynamic>{
       'subtitle': {
         'mode': 'remaster',
@@ -448,15 +452,50 @@ void main() {
         'output': {'format': 'ass'},
       },
     };
-    final normalized = normalizeVisibleConfig(source);
-    expect(normalized, {
+    final historical = normalizeVisibleConfig(source);
+    expect(historical, {
       'subtitle': {
         'mode': 'remaster',
         'text': {'conversion': 'none', 'rewrite': false},
         'style': {'override_font': false, 'font_file': ''},
       },
     });
-    expect(normalizeVisibleConfig(normalized), normalized);
+    expect(normalizeVisibleConfig(historical), historical);
+
+    final current = normalizeVisibleConfig(source, current: true);
+    expect(current, {
+      'subtitle': {
+        'processing': {'mode': 'remaster'},
+        'text': {'conversion': 'none', 'rewrite': false},
+        'style': {'override_font': false, 'font_file': ''},
+      },
+    });
+    expect(getPath(current, 'subtitle.mode'), isNull);
+    expect(normalizeVisibleConfig(current, current: true), current);
+    expect(getPath(source, 'subtitle.mode'), 'remaster',
+        reason: '当前投影也不得修改历史原始对象');
+  });
+
+  test('subtitle 双路径仅历史只读保留,当前编辑态明确拒绝', () {
+    final source = <String, dynamic>{
+      'subtitle': <String, dynamic>{
+        'mode': 'remove',
+        'processing': <String, dynamic>{'mode': 'remaster'},
+      },
+    };
+    final before = jsonEncode(source);
+    final historical = normalizeVisibleConfig(source);
+    expect(getPath(historical, 'subtitle.mode'), 'remove');
+    expect(getPath(historical, 'subtitle.processing.mode'), 'remaster');
+    expect(jsonEncode(source), before);
+    expect(
+      () => normalizeVisibleConfig(source, current: true),
+      throwsA(isA<VisibleConfigException>().having(
+        (error) => error.message,
+        'message',
+        contains('不得同时出现'),
+      )),
+    );
   });
 
   test('其它顶层配置按原始 JSON 深拷贝保留且不修改输入', () {

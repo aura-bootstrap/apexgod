@@ -143,7 +143,7 @@ class ConfigPage {
 /// 规范 subtitle 默认域。路径和值必须与 billing params_defaults.json 及
 /// user/dev Go DefaultSubtitle 完全一致；静态契约测试负责阻止三端漂移。
 const subtitleDefaults = <String, dynamic>{
-  'mode': 'off',
+  'processing': <String, dynamic>{'mode': 'off'},
   'detection': <String, dynamic>{
     'band_start': 0.58,
     'scene_threshold': 0.35,
@@ -175,17 +175,52 @@ const subtitleDefaults = <String, dynamic>{
   },
 };
 
+const subtitleModeConflictMessage =
+    'subtitle.mode 与 subtitle.processing.mode 不得同时出现';
+
+/// 仅当前配置编辑态调用：旧根 mode 在内存中迁入 processing.mode。
+/// 历史详情、锁定快照与任务快照不得调用本函数，以免改写旧 Schema。
+String? normalizeCurrentSubtitleMode(Map<String, dynamic> cfg) {
+  final subtitle = cfg['subtitle'];
+  if (subtitle is! Map) return null;
+  final processing = subtitle['processing'];
+  if (processing != null && processing is! Map) {
+    return '配置域必须是 object:subtitle.processing';
+  }
+  final hasLegacy = subtitle.containsKey('mode');
+  final hasCurrent = processing is Map && processing.containsKey('mode');
+  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
+  if (!hasLegacy) return null;
+  final nextProcessing = processing is Map
+      ? Map<String, dynamic>.from(processing)
+      : <String, dynamic>{};
+  nextProcessing['mode'] = subtitle['mode'];
+  subtitle['processing'] = nextProcessing;
+  subtitle.remove('mode');
+  return null;
+}
+
 /// 首版 remaster 必须同时交付 SRT、ASS 和烧录成片。
-/// 只拒绝显式非法组合；缺项仍交由服务端按当前值/默认值补全，未知扩展原样保留。
+/// 当前配置使用 processing.mode；旧历史原文可按根 mode 做只读语义校验。
 String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
   final subtitle = cfg['subtitle'];
-  if (subtitle is! Map || subtitle['mode'] != 'remaster') return null;
+  if (subtitle is! Map) return null;
+  final processing = subtitle['processing'];
+  if (processing != null && processing is! Map) {
+    return '配置域必须是 object:subtitle.processing';
+  }
+  final hasLegacy = subtitle.containsKey('mode');
+  final hasCurrent = processing is Map && processing.containsKey('mode');
+  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
+  final mode = hasCurrent ? processing['mode'] : subtitle['mode'];
+  if (mode != 'remaster') return null;
+  final modePath = hasCurrent ? 'subtitle.processing.mode' : 'subtitle.mode';
   final output = subtitle['output'];
   if (output is! Map) return null;
   const requiredOutputs = ['write_srt', 'write_ass', 'burn_in'];
   for (final key in requiredOutputs) {
     if (output[key] == false) {
-      return 'subtitle.mode=remaster 时 subtitle.output.$key 必须开启';
+      return '$modePath=remaster 时 subtitle.output.$key 必须开启';
     }
   }
   return null;
@@ -197,8 +232,8 @@ String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
-    if (key == 'subtitle.mode') return false;
-    final mode = getPath(cfg, 'subtitle.mode') ?? 'off';
+    if (key == 'subtitle.processing.mode') return false;
+    final mode = getPath(cfg, 'subtitle.processing.mode') ?? 'off';
     if (key.startsWith('subtitle.detection.')) return mode == 'off';
     if (key.startsWith('subtitle.text.') ||
         key.startsWith('subtitle.style.')) {
@@ -442,7 +477,7 @@ final configPages = <ConfigPage>[
   ConfigPage('subtitle', '字幕', '原字幕检测修复、台词处理、预植字体与输出默认值', [
     FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕必须同时烧录并写出文件', [
       FieldDef(
-        'subtitle.mode',
+        'subtitle.processing.mode',
         '字幕处理模式',
         FieldKind.dropdown,
         options: ['off', 'remove', 'remaster'],

@@ -65,6 +65,31 @@ void setPath(Map<String, dynamic> cfg, String path, Object? value) {
   node[parts.last] = value;
 }
 
+const subtitleModeConflictMessage =
+    'subtitle.mode 与 subtitle.processing.mode 不得同时出现';
+
+/// 仅当前配置编辑态调用：旧根 mode 在内存中迁入 processing.mode。
+/// 历史版本详情和任务快照只读兼容，不得调用本函数改写旧 Schema。
+String? normalizeCurrentSubtitleMode(Map<String, dynamic> root) {
+  final subtitle = root['subtitle'];
+  if (subtitle is! Map) return null;
+  final processing = subtitle['processing'];
+  if (processing != null && processing is! Map) {
+    return '配置域必须是 object:subtitle.processing';
+  }
+  final hasLegacy = subtitle.containsKey('mode');
+  final hasCurrent = processing is Map && processing.containsKey('mode');
+  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
+  if (!hasLegacy) return null;
+  final nextProcessing = processing is Map
+      ? Map<String, dynamic>.from(processing)
+      : <String, dynamic>{};
+  nextProcessing['mode'] = subtitle['mode'];
+  subtitle['processing'] = nextProcessing;
+  subtitle.remove('mode');
+  return null;
+}
+
 /// 数值解析容错:int/double/string 互通。
 double? asDouble(Object? v) {
   if (v is num) return v.toDouble();
@@ -128,8 +153,8 @@ class ConfigPage {
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
-    if (key == 'subtitle.mode') return false;
-    if (getPath(cfg, 'subtitle.mode') != 'remaster') return true;
+    if (key == 'subtitle.processing.mode') return false;
+    if (getPath(cfg, 'subtitle.processing.mode') != 'remaster') return true;
     if (key == 'subtitle.style.font_file') {
       return getPath(cfg, 'subtitle.style.override_font') != true;
     }
@@ -258,7 +283,7 @@ final configPages = <ConfigPage>[
   ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
     FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
       FieldDef(
-        'subtitle.mode',
+        'subtitle.processing.mode',
         '字幕处理模式',
         FieldKind.dropdown,
         options: ['off', 'remove', 'remaster'],
@@ -438,7 +463,10 @@ class SubtitleTaskOptions {
     final style = json['style'];
     final textMap = text is Map ? text.cast<String, dynamic>() : const <String, dynamic>{};
     final styleMap = style is Map ? style.cast<String, dynamic>() : const <String, dynamic>{};
-    final rawMode = json['mode'];
+    final processing = json['processing'];
+    final rawMode = processing is Map && processing.containsKey('mode')
+        ? processing['mode']
+        : json['mode'];
     final rawConversion = textMap['conversion'];
     final rawFont = styleMap['font_file'];
     return SubtitleTaskOptions(
@@ -471,7 +499,7 @@ class SubtitleTaskOptions {
   }
 
   Map<String, dynamic> toJson() => {
-        'mode': mode,
+        'processing': {'mode': mode},
         'text': {'conversion': conversion, 'rewrite': rewrite},
         'style': {'override_font': overrideFont, 'font_file': fontFile},
       };
@@ -738,7 +766,7 @@ const localMasterFieldPaths = <String>[
 ];
 
 const localSubtitleFieldPaths = <String>[
-  'subtitle.mode',
+  'subtitle.processing.mode',
   'subtitle.text.conversion',
   'subtitle.text.rewrite',
   'subtitle.style.override_font',
@@ -755,30 +783,57 @@ class VisibleConfigException implements Exception {
 Object? _jsonCopy(Object? value) => jsonDecode(jsonEncode(value));
 
 /// 只投影 master 六叶与 subtitle 五叶;其它配置按原始 JSON 深拷贝保留。
-Map<String, dynamic> normalizeVisibleConfig(Map<String, dynamic> source) {
+/// current=true 仅用于当前编辑态，会把旧根 mode 规范化到 processing.mode；
+/// 默认历史投影保留旧根 mode，不改写旧 Schema 展示。
+Map<String, dynamic> normalizeVisibleConfig(
+  Map<String, dynamic> source, {
+  bool current = false,
+}) {
   if (source.containsKey('master') && source['master'] is! Map) {
     throw const VisibleConfigException('master 必须是 object');
   }
   if (source.containsKey('subtitle') && source['subtitle'] is! Map) {
     throw const VisibleConfigException('subtitle 必须是 object');
   }
-  final current = source['master'] is Map
+  final currentMaster = source['master'] is Map
       ? (source['master'] as Map).cast<String, dynamic>()
       : <String, dynamic>{};
   final master = <String, dynamic>{};
   for (final path in localMasterFieldPaths) {
     final relativePath = path.substring('master.'.length);
-    final value = getPath(current, relativePath);
+    final value = getPath(currentMaster, relativePath);
     if (value != null) setPath(master, relativePath, _jsonCopy(value));
   }
   final currentSubtitle = source['subtitle'] is Map
       ? (source['subtitle'] as Map).cast<String, dynamic>()
       : <String, dynamic>{};
+  final processing = currentSubtitle['processing'];
+  final hasLegacyMode = currentSubtitle.containsKey('mode');
+  final hasCurrentMode = processing is Map && processing.containsKey('mode');
+  if (current) {
+    if (processing != null && processing is! Map) {
+      throw const VisibleConfigException('配置域必须是 object:subtitle.processing');
+    }
+    if (hasLegacyMode && hasCurrentMode) {
+      throw const VisibleConfigException(subtitleModeConflictMessage);
+    }
+  }
   final subtitle = <String, dynamic>{};
   for (final path in localSubtitleFieldPaths) {
     final relativePath = path.substring('subtitle.'.length);
     final value = getPath(currentSubtitle, relativePath);
     if (value != null) setPath(subtitle, relativePath, _jsonCopy(value));
+  }
+  if (hasLegacyMode) {
+    if (current) {
+      setPath(
+        subtitle,
+        'processing.mode',
+        _jsonCopy(currentSubtitle['mode']),
+      );
+    } else {
+      subtitle['mode'] = _jsonCopy(currentSubtitle['mode']);
+    }
   }
   return <String, dynamic>{
     if (master.isNotEmpty) 'master': master,

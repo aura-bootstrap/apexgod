@@ -310,6 +310,9 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	if len(leaves) != 275 {
 		t.Errorf("默认值表叶路径应 275 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
+	if _, present := defsAt(def, "subtitle", "mode"); present {
+		t.Error("默认值表不得再含 subtitle.mode 根字段")
+	}
 	// R15.13 档位:四个开关全开 + 关键推荐值(与开发版 config.go 对齐)
 	cases := []struct {
 		path []string
@@ -330,6 +333,7 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 		{[]string{"encoding", "encoder", "preset"}, "p6"},
 		{[]string{"encoding", "encoder", "timeout_sec"}, json.Number("1800")},
 		{[]string{"concurrency", "task_scheduling", "worker_count"}, json.Number("1")},
+		{[]string{"subtitle", "processing", "mode"}, "off"},
 		{[]string{"spec", "output_spec", "audio_sample_rate_hz"}, json.Number("44100")},
 		{[]string{"dedup", "audio_adjustment", "eq_bands"}, []any{json.Number("80"), json.Number("250"), json.Number("800"), json.Number("2500"), json.Number("8000")}},
 	}

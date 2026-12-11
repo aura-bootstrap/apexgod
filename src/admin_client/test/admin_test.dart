@@ -108,8 +108,15 @@ Map<String, dynamic> _configWithSubtitle({
   final config = _sixDomainConfig();
   config['subtitle'] = subtitle ?? _mutableSubtitleDefaults();
   if (subtitle == null && mode != 'off') {
-    (config['subtitle'] as Map<String, dynamic>)['mode'] = mode;
+    (config['subtitle'] as Map<String, dynamic>)['processing']['mode'] = mode;
   }
+  return config;
+}
+
+Map<String, dynamic> _legacyRootModeConfig(Map<String, dynamic> config) {
+  final subtitle = config['subtitle'] as Map<String, dynamic>;
+  final processing = subtitle.remove('processing') as Map<String, dynamic>;
+  subtitle['mode'] = processing['mode'];
   return config;
 }
 
@@ -558,6 +565,11 @@ void main() {
     expect(fields, hasLength(176));
     expect(configPages.map((page) => page.navId),
         ['master', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
+    final subtitleProcessing = configPages
+        .singleWhere((page) => page.navId == 'subtitle')
+        .groups
+        .singleWhere((group) => group.title == '处理模式');
+    expect(subtitleProcessing.fields.single.key, 'subtitle.processing.mode');
     final master = configPages.singleWhere((page) => page.navId == 'master');
     expect(master.groups.map((group) => group.title), [
       '拼接', '重叠检测', '裁剪', '镜头吸附', '帧缺陷避开', '片头片尾拼接', '段间转场',
@@ -572,11 +584,7 @@ void main() {
         expect(group.fields, isNotEmpty, reason: '${page.navId}/${group.title} 空栏目');
         for (final field in group.fields) {
           final parts = field.key.split('.');
-          if (field.key == 'subtitle.mode') {
-            expect(parts, hasLength(2), reason: 'subtitle.mode 是规范顶层叶字段');
-          } else {
-            expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
-          }
+          expect(parts, hasLength(3), reason: '${field.key} 必须严格三级');
           expect(parts.first, page.navId, reason: '${field.key} 页面归属');
         }
         expect(group.fields.map((field) => field.key.split('.')[1]).toSet(),
@@ -631,7 +639,7 @@ void main() {
 
     // path: (Go 结构体, Go 字段, JSON 标签)。同时校验 user/dev 的 wire 路径。
     const goFields = {
-      'subtitle.mode': ('SubtitleCfg', 'Mode', 'mode'),
+      'subtitle.processing.mode': ('SubtitleProcessingCfg', 'Mode', 'mode'),
       'subtitle.detection.band_start': ('SubtitleDetectionCfg', 'BandStart', 'band_start'),
       'subtitle.detection.scene_threshold': ('SubtitleDetectionCfg', 'SceneThreshold', 'scene_threshold'),
       'subtitle.detection.close_gap': ('SubtitleDetectionCfg', 'CloseGap', 'close_gap'),
@@ -770,6 +778,50 @@ void main() {
     store.applyRemote(_sixDomainConfig(), version: 2);
     expect(store.data.containsKey('subtitle'), isFalse);
     expect(store.prettyJson.contains('subtitle'), isFalse);
+  });
+
+  test('当前字幕配置旧根 mode 仅内存规范化,保存只写 processing.mode', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    final store = st.paramsV2;
+    final legacy = _legacyRootModeConfig(_configWithSubtitle(mode: 'remaster'));
+    final before = jsonEncode(legacy);
+
+    store.applyRemote(legacy, version: 2);
+    expect(jsonEncode(legacy), before, reason: '远端原始旧对象不得被迁移');
+    expect(getPath(store.data, 'subtitle.processing.mode'), 'remaster');
+    expect(getPath(store.data, 'subtitle.mode'), isNull);
+
+    await store.mergeConfigAndSave(store.data);
+    expect(getPath(api.lastPutPayload!, 'subtitle.processing.mode'), 'remaster');
+    expect(getPath(api.lastPutPayload!, 'subtitle.mode'), isNull);
+    expect(validateSubtitleOutputCombination(legacy), isNull,
+        reason: '旧历史原文仍按根 mode 只读校验');
+  });
+
+  test('当前字幕配置双路径冲突明确报错并禁存', () async {
+    final api = _FakeApi();
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    final store = st.paramsV2;
+    final conflict = _configWithSubtitle(mode: 'remove');
+    (conflict['subtitle'] as Map<String, dynamic>)['mode'] = 'remaster';
+
+    store.applyRemote(conflict, version: 2);
+    expect(store.loadFailed, isTrue);
+    expect(store.jsonError, contains('不得同时出现'));
+    expect(getPath(store.data, 'subtitle.mode'), 'remaster');
+    expect(getPath(store.data, 'subtitle.processing.mode'), 'remove');
+
+    store.editFromJsonText(jsonEncode(conflict));
+    expect(store.jsonError, contains('不得同时出现'));
+    expect(api.lastPutPayload, isNull);
+    await store.mergeConfigAndSave(conflict);
+    expect(api.lastPutPayload, isNull);
+    expect(store.saveError, contains('不得同时出现'));
   });
 
   test('秒级时间戳显示完整本地时间', () {
@@ -1991,7 +2043,7 @@ void main() {
   testWidgets('字幕页:既有导航/居左下拉/显式 false 自动保存并回读', (t) async {
     _wide(t);
     final subtitle = _mutableSubtitleDefaults();
-    subtitle['mode'] = 'remaster';
+    (subtitle['processing'] as Map<String, dynamic>)['mode'] = 'remaster';
     (subtitle['text'] as Map<String, dynamic>)['rewrite'] = true;
     final config = _sixDomainConfig();
     config['subtitle'] = subtitle;
@@ -2198,7 +2250,7 @@ void main() {
     expect(api.histDetails[1]!.payload.containsKey('subtitle'), isFalse);
     // 查看历史绝不把旧 payload 写入当前配置或补出新域。
     expect(st.paramsV2.data.containsKey('subtitle'), isTrue);
-    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'remove');
+    expect(getPath(st.paramsV2.data, 'subtitle.processing.mode'), 'remove');
 
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.tap(find.byKey(const Key('v2:version-item-2')));
@@ -2246,7 +2298,8 @@ void main() {
             .setMockMethodCallHandler(SystemChannels.platform, null));
 
     final current = _configWithSubtitle();
-    final historical = _configWithSubtitle(mode: 'remaster');
+    final historical =
+        _legacyRootModeConfig(_configWithSubtitle(mode: 'remaster'));
     final subtitle = historical['subtitle'] as Map<String, dynamic>;
     (subtitle['text'] as Map<String, dynamic>)['conversion'] = 'none';
     (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
@@ -2278,7 +2331,10 @@ void main() {
     expect(copied, contains('"rewrite": false'));
     expect(copied, contains('"verify": false'));
     expect(copied, contains('"future_extension"'));
-    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'off');
+    final copiedConfig = jsonDecode(copied!) as Map<String, dynamic>;
+    expect(getPath(copiedConfig, 'subtitle.mode'), 'remaster');
+    expect(getPath(copiedConfig, 'subtitle.processing.mode'), isNull);
+    expect(getPath(st.paramsV2.data, 'subtitle.processing.mode'), 'off');
     expect(jsonEncode(historical), before);
 
     await t.tap(find.byKey(const Key('v2:version-item-1')));
@@ -2289,7 +2345,7 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastRollback, 1);
     expect(st.paramsV2.version, 3);
-    expect(getPath(st.paramsV2.data, 'subtitle.mode'), 'remaster');
+    expect(getPath(st.paramsV2.data, 'subtitle.processing.mode'), 'remaster');
     expect(getPath(st.paramsV2.data, 'subtitle.text.conversion'), 'none');
     expect(getPath(st.paramsV2.data, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(st.paramsV2.data, 'subtitle.style.override_font'), isFalse);
@@ -2699,7 +2755,7 @@ void main() {
     await t.pumpAndSettle();
     expect(api.lastLockCreate, (version: 7, max: '3.13.15'));
     expect(api.lastLockPayload, same(current));
-    expect(getPath(api.lastLockPayload!, 'subtitle.mode'), 'remaster');
+    expect(getPath(api.lastLockPayload!, 'subtitle.processing.mode'), 'remaster');
     expect(getPath(api.lastLockPayload!, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(api.lastLockPayload!, 'subtitle.output.verify'), isFalse);
     expect(getPath(api.lastLockPayload!, 'subtitle.output.burn_in'), isTrue);

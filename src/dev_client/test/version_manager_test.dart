@@ -469,7 +469,7 @@ void main() {
     await t.pumpAndSettle();
   });
 
-  testWidgets('版本管理页:新字幕版本完整展示，旧六域查看/复制不迁移不写回', (t) async {
+  testWidgets('版本管理页:新字幕版本完整展示，旧根 mode 查看/复制不迁移不写回', (t) async {
     final theme = await _uiTheme(t);
     final c = _FakeClient();
     final subtitle = jsonDecode(jsonEncode(subtitleDefaults))
@@ -486,6 +486,10 @@ void main() {
     };
     c.cfg = {...c.cfg, 'subtitle': subtitle};
     c.hist[3] = jsonDecode(jsonEncode(c.cfg)) as Map<String, dynamic>;
+    (c.hist[2] as Map<String, dynamic>)['subtitle'] = <String, dynamic>{
+      'mode': 'remaster',
+      'text': <String, dynamic>{'conversion': 'none', 'rewrite': false},
+    };
     String historySnapshot() =>
         jsonEncode(c.hist.map((key, value) => MapEntry('$key', value)));
     final before = historySnapshot();
@@ -512,10 +516,13 @@ void main() {
 
     await t.tap(find.byKey(const Key('version-item-2')));
     await t.pumpAndSettle();
-    expect(find.textContaining('"subtitle"'), findsNothing);
+    expect(find.textContaining('"subtitle"'), findsWidgets);
+    expect(find.textContaining('"mode": "remaster"'), findsOneWidget);
+    expect(find.textContaining('"processing"'), findsNothing);
     await t.tap(find.byKey(const Key('copy-btn')));
     await t.pumpAndSettle();
-    expect(clip, isNot(contains('subtitle')));
+    expect(clip, contains('"mode": "remaster"'));
+    expect(clip, isNot(contains('"processing"')));
     expect(clip, contains('"target_duration_sec": 900'));
     expect(historySnapshot(), before);
     expect(c.putCalls, 0);

@@ -125,8 +125,8 @@ class ConfigPage {
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰。
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
-    if (key == 'subtitle.mode') return false;
-    if (getPath(cfg, 'subtitle.mode') != 'remaster') return true;
+    if (key == 'subtitle.processing.mode') return false;
+    if (getPath(cfg, 'subtitle.processing.mode') != 'remaster') return true;
     if (key == 'subtitle.style.font_file') {
       return getPath(cfg, 'subtitle.style.override_font') != true;
     }
@@ -309,7 +309,7 @@ final configPages = <ConfigPage>[
   ConfigPage('subtitle', '字幕', '新建任务默认使用的字幕处理、台词文本与预植字体', [
     FieldGroup('处理模式', '默认保留原字幕；仅去字幕不生成新台词，重做字幕生成并烧录新字幕', [
       FieldDef(
-        'subtitle.mode',
+        'subtitle.processing.mode',
         '字幕处理模式',
         FieldKind.dropdown,
         options: ['off', 'remove', 'remaster'],

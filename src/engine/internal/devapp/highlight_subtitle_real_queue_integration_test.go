@@ -589,7 +589,7 @@ func realHighlightSubtitleQueueConfig(root, outDir string) *config.Config {
 	cfg.Concurrency.TaskScheduling.WorkerCount = 1
 	cfg.Concurrency.TaskScheduling.VersionsPerTask = 1
 	cfg.Dedup.TemporalProcessing.FrameRateCandidatesFPS = []string{"24"}
-	cfg.Subtitle.Mode = string(subtitleproc.ModeRemaster)
+	cfg.Subtitle.Processing.Mode = string(subtitleproc.ModeRemaster)
 	cfg.Subtitle.Text.Conversion = "none"
 	cfg.Subtitle.Text.Rewrite = true
 	cfg.Subtitle.Detection.Motion = false

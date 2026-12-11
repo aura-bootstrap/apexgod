@@ -232,7 +232,7 @@ void main() {
     state.runningTaskId = 57;
     state.config = {
       'subtitle': {
-        'mode': 'off',
+        'processing': {'mode': 'off'},
         'text': {'conversion': 's2t', 'rewrite': true},
         'style': {'override_font': true, 'font_file': 'WrongFont.otf'},
       },

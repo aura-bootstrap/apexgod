@@ -224,7 +224,10 @@ class AppState extends ChangeNotifier {
     _cfgDebounce?.cancel();
     _cfgPending = false;
     try {
-      final loadedConfig = await client.getConfig();
+      final loadedConfig = (jsonDecode(jsonEncode(await client.getConfig())) as Map)
+          .cast<String, dynamic>();
+      final normalizationError = normalizeCurrentSubtitleMode(loadedConfig);
+      if (normalizationError != null) throw FormatException(normalizationError);
       final schemaError = validateSixDomainConfig(loadedConfig);
       if (schemaError != null) throw FormatException(schemaError);
       final hist = await client.configHistory();
@@ -703,6 +706,13 @@ class AppState extends ChangeNotifier {
         return;
       }
       final next = v.cast<String, dynamic>();
+      final normalizationError = normalizeCurrentSubtitleMode(next);
+      if (normalizationError != null) {
+        jsonError = '$normalizationError,未写回';
+        onErrorToast?.call(jsonError);
+        notifyListeners();
+        return;
+      }
       final schemaError = validateSixDomainConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
@@ -723,7 +733,15 @@ class AppState extends ChangeNotifier {
 
   /// 粘贴新建版本:顶层合并(先移除配置顶层键再覆盖 m),非配置顶层键保留;写回后立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
-    final schemaError = validateSixDomainConfig(m);
+    final next = (jsonDecode(jsonEncode(m)) as Map).cast<String, dynamic>();
+    final normalizationError = normalizeCurrentSubtitleMode(next);
+    if (normalizationError != null) {
+      jsonError = normalizationError;
+      _failSave(normalizationError);
+      notifyListeners();
+      return;
+    }
+    final schemaError = validateSixDomainConfig(next);
     if (schemaError != null) {
       jsonError = schemaError;
       _failSave(schemaError);
@@ -733,7 +751,7 @@ class AppState extends ChangeNotifier {
     config = {
       for (final e in config.entries)
         if (!configTopKeys.contains(e.key)) e.key: e.value,
-    }..addAll(m);
+    }..addAll(next);
     lastOrigin = EditOrigin.json;
     jsonError = '';
     _cfgDebounce?.cancel();
@@ -756,6 +774,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> _saveConfig() async {
     if (loadFailed) return; // 禁存保护:基线不可信,写回会覆盖参数库版本
+    final normalizationError = normalizeCurrentSubtitleMode(config);
+    if (normalizationError != null) {
+      _failSave(normalizationError);
+      notifyListeners();
+      return;
+    }
     if (_cfgInFlight) {
       _cfgPending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
       return;
@@ -800,12 +824,19 @@ class AppState extends ChangeNotifier {
   Future<void> _takeOverRemoteConfig(ConfigVersionConflictException e) async {
     const notice = '配置已被其他窗口修改，已加载最新版本，请核对后重新编辑';
     final remote = e.config;
-    if (remote != null &&
+    final normalizedRemote = remote == null
+        ? null
+        : (jsonDecode(jsonEncode(remote)) as Map).cast<String, dynamic>();
+    final normalizationError = normalizedRemote == null
+        ? null
+        : normalizeCurrentSubtitleMode(normalizedRemote);
+    if (normalizedRemote != null &&
+        normalizationError == null &&
         e.currentVersion != null &&
-        validateSixDomainConfig(remote) == null) {
+        validateSixDomainConfig(normalizedRemote) == null) {
       _cfgDebounce?.cancel();
       _cfgPending = false;
-      config = remote;
+      config = normalizedRemote;
       configBaseVersion = e.currentVersion;
       lastOrigin = EditOrigin.remote;
       jsonError = '';
@@ -838,11 +869,17 @@ class AppState extends ChangeNotifier {
   /// 让表单/JSON 投影立即呈现完整配置;回读失败静默(下次加载可见)。
   Future<void> _refreshAfterSave(String sent) async {
     try {
-      final fresh = await client.getConfig();
+      final fresh = (jsonDecode(jsonEncode(await client.getConfig())) as Map)
+          .cast<String, dynamic>();
       if (jsonEncode(config) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
+      final normalizationError = normalizeCurrentSubtitleMode(fresh);
       config = fresh;
+      if (normalizationError != null) {
+        loadFailed = true;
+        _failSave('$normalizationError,禁止自动保存');
+      }
       lastOrigin = EditOrigin.remote;
-      jsonError = '';
+      jsonError = normalizationError ?? '';
     } catch (_) {
       // 静默:保存已成功,补全值下次加载/编辑时体现
     }

@@ -473,7 +473,9 @@
     }
   },
   "subtitle": {
-    "mode": "off",
+    "processing": {
+      "mode": "off"
+    },
     "detection": {
       "band_start": 0.58,
       "scene_threshold": 0.35,

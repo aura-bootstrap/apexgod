@@ -13,8 +13,11 @@ func TestSubtitleDefaultsAndCurrentCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := defsDecode(t, raw)
-	if value, _ := defsAt(got, "subtitle", "mode"); value != "off" {
-		t.Fatalf("subtitle.mode 默认应为 off: %#v", value)
+	if value, _ := defsAt(got, "subtitle", "processing", "mode"); value != "off" {
+		t.Fatalf("subtitle.processing.mode 默认应为 off: %#v", value)
+	}
+	if _, present := defsAt(got, "subtitle", "mode"); present {
+		t.Fatal("当前配置不得再含 subtitle.mode 根字段")
 	}
 	if value, _ := defsAt(got, "subtitle", "text", "conversion"); value != "none" {
 		t.Fatalf("字幕转换默认应为 none: %#v", value)
@@ -34,7 +37,7 @@ func TestSubtitleDefaultsAndCurrentCompletion(t *testing.T) {
 	}
 
 	explicit := json.RawMessage(`{
-		"subtitle":{"mode":"off","text":{"conversion":"none","rewrite":false},
+		"subtitle":{"processing":{"mode":"off"},"text":{"conversion":"none","rewrite":false},
 		"style":{"override_font":false,"font_file":"Explicit.otf","font_size":0},
 		"output":{"write_srt":false,"write_ass":false,"burn_in":false,"verify":false,"crf":0}},
 		"future_extension":{"enabled":false}
@@ -60,6 +63,55 @@ func TestSubtitleDefaultsAndCurrentCompletion(t *testing.T) {
 	}
 }
 
+func TestSubtitleLegacyRootModeCurrentSaveNormalized(t *testing.T) {
+	raw, err := completeParamsPayload(json.RawMessage(`{"subtitle":{"mode":"remove"}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defsDecode(t, raw)
+	if value := mustDefsAt(t, got, "subtitle", "processing", "mode"); value != "remove" {
+		t.Fatalf("旧根 mode 应迁入 processing.mode: %#v", value)
+	}
+	if _, present := defsAt(got, "subtitle", "mode"); present {
+		t.Fatal("旧客户端当前保存入库后不得保留 subtitle.mode 根字段")
+	}
+}
+
+func TestSubtitleLegacyRootModePreviousCompletion(t *testing.T) {
+	previous := json.RawMessage(`{"subtitle":{"mode":"remaster"}}`)
+	raw, err := completeParamsPayload(json.RawMessage(`{}`), previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defsDecode(t, raw)
+	if value := mustDefsAt(t, got, "subtitle", "processing", "mode"); value != "remaster" {
+		t.Fatalf("旧 current 的根 mode 应经 processing.mode 补全: %#v", value)
+	}
+	if _, present := defsAt(got, "subtitle", "mode"); present {
+		t.Fatal("旧 current 补全入库后不得保留 subtitle.mode 根字段")
+	}
+}
+
+func TestSubtitleLegacyAndCurrentModeConflictRejected(t *testing.T) {
+	conflict := `{"subtitle":{"mode":"off","processing":{"mode":"remove"}}}`
+	for _, tc := range []struct {
+		name     string
+		payload  string
+		previous string
+	}{
+		{name: "explicit", payload: conflict},
+		{name: "previous", payload: `{}`, previous: conflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := completeParamsPayload(json.RawMessage(tc.payload), json.RawMessage(tc.previous))
+			if err == nil || !strings.Contains(err.Error(), "冲突") ||
+				!strings.Contains(err.Error(), "subtitle.mode") || !strings.Contains(err.Error(), "subtitle.processing.mode") {
+				t.Fatalf("新旧 mode 同时出现应明确拒绝: %v", err)
+			}
+		})
+	}
+}
+
 func TestSubtitleMaxLinesAllowsOneOrTwo(t *testing.T) {
 	for _, lines := range []int{1, 2} {
 		raw, err := completeParamsPayload(json.RawMessage(`{"subtitle":{"style":{"max_lines":`+strconv.Itoa(lines)+`}}}`), nil)
@@ -79,7 +131,7 @@ func TestSubtitleCurrentSchemaRejectsInvalidValues(t *testing.T) {
 		{"unknown root", `{"subtitle":{"unknown":true}}`, "subtitle"},
 		{"unknown nested", `{"subtitle":{"detection":{"unknown":true}}}`, "unknown"},
 		{"wrong type", `{"subtitle":{"detection":{"close_gap":"24"}}}`, "close_gap"},
-		{"mode", `{"subtitle":{"mode":"unknown"}}`, "subtitle.mode"},
+		{"mode", `{"subtitle":{"processing":{"mode":"unknown"}}}`, "subtitle.processing.mode"},
 		{"conversion", `{"subtitle":{"text":{"conversion":"unknown"}}}`, "subtitle.text.conversion"},
 		{"band low", `{"subtitle":{"detection":{"band_start":0.49}}}`, "band_start"},
 		{"band high", `{"subtitle":{"detection":{"band_start":1}}}`, "band_start"},
@@ -87,7 +139,7 @@ func TestSubtitleCurrentSchemaRejectsInvalidValues(t *testing.T) {
 		{"font path", `{"subtitle":{"style":{"font_file":"C:/Fonts/a.otf"}}}`, "font_file"},
 		{"lines", `{"subtitle":{"style":{"max_lines":3}}}`, "max_lines"},
 		{"crf", `{"subtitle":{"output":{"crf":52}}}`, "crf"},
-		{"remaster output", `{"subtitle":{"mode":"remaster","output":{"write_srt":false}}}`, "write_srt"},
+		{"remaster output", `{"subtitle":{"processing":{"mode":"remaster"},"output":{"write_srt":false}}}`, "write_srt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := completeParamsPayload(json.RawMessage(tc.payload), nil)

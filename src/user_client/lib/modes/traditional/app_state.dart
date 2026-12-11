@@ -212,7 +212,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _connectEvents();
-    config = await client.getConfig();
+    config = (jsonDecode(jsonEncode(await client.getConfig())) as Map)
+        .cast<String, dynamic>();
+    final normalizationError = normalizeCurrentSubtitleMode(config);
+    if (normalizationError != null) throw FormatException(normalizationError);
     lastOrigin = EditOrigin.remote;
     await Future.wait([
       refreshCardkey(reconcile: true),
@@ -718,7 +721,7 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      final next = normalizeVisibleConfig(v.cast<String, dynamic>());
+      final next = normalizeVisibleConfig(v.cast<String, dynamic>(), current: true);
       final schemaError = validateVisibleConfig(next);
       if (schemaError != null) {
         jsonError = '$schemaError,未写回';
@@ -748,7 +751,7 @@ class AppState extends ChangeNotifier {
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
     final Map<String, dynamic> next;
     try {
-      next = normalizeVisibleConfig(m);
+      next = normalizeVisibleConfig(m, current: true);
     } on VisibleConfigException catch (e) {
       jsonError = e.message;
       _failSave(e.message);
@@ -776,7 +779,7 @@ class AppState extends ChangeNotifier {
 
   /// 版本管理页投影文本(四空格缩进;仅可见配置域,master 只含六叶)。
   String get configPrettyJson {
-    final normalized = normalizeVisibleConfig(config);
+    final normalized = normalizeVisibleConfig(config, current: true);
     return const JsonEncoder.withIndent('    ').convert({
       for (final e in normalized.entries)
         if (visibleConfigTopKeys.contains(e.key)) e.key: e.value,
@@ -804,7 +807,7 @@ class AppState extends ChangeNotifier {
     try {
       // 发送前在副本上把 master 限定为六个本地下放叶;
       // 回读结果仅在期间无新编辑(仍等于快照)时应用,防覆盖在途编辑。
-      final outgoing = normalizeVisibleConfig(config);
+      final outgoing = normalizeVisibleConfig(config, current: true);
       final sent = jsonEncode(outgoing);
       await client.putConfig(outgoing);
       savePhase = SavePhase.saved;
@@ -842,9 +845,15 @@ class AppState extends ChangeNotifier {
   /// 回读失败静默(下次加载可见)。
   Future<void> _refreshAfterSave(String sent) async {
     try {
-      final fresh = await client.getConfig();
-      if (jsonEncode(normalizeVisibleConfig(config)) != sent) {
+      final fresh = (jsonDecode(jsonEncode(await client.getConfig())) as Map)
+          .cast<String, dynamic>();
+      if (jsonEncode(normalizeVisibleConfig(config, current: true)) != sent) {
         return; // 期间有新编辑:不覆盖
+      }
+      final normalizationError = normalizeCurrentSubtitleMode(fresh);
+      if (normalizationError != null) {
+        _failSave(normalizationError);
+        return;
       }
       config = fresh;
       lastOrigin = EditOrigin.remote;

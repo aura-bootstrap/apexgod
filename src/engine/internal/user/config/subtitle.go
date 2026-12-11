@@ -6,7 +6,7 @@ import (
 )
 
 var subtitleCoreShape = map[string]any{
-	"mode": nil,
+	"processing": map[string]any{"mode": nil},
 	"detection": map[string]any{
 		"band_start": nil, "scene_threshold": nil, "close_gap": nil, "edge_pad": nil,
 		"motion": nil, "alpha": nil, "grain": nil,
@@ -22,18 +22,22 @@ var subtitleCoreShape = map[string]any{
 }
 
 var subtitleLocalShape = map[string]any{
-	"mode":  nil,
-	"text":  optionalShape(map[string]any{"conversion": nil, "rewrite": nil}),
-	"style": optionalShape(map[string]any{"override_font": nil, "font_file": nil}),
+	"processing": optionalShape(map[string]any{"mode": nil}),
+	"text":       optionalShape(map[string]any{"conversion": nil, "rewrite": nil}),
+	"style":      optionalShape(map[string]any{"override_font": nil, "font_file": nil}),
 }
 
 // SubtitleCfg 是 design.md 定义的唯一顶层 subtitle 配置域。
 type SubtitleCfg struct {
-	Mode      string               `json:"mode"`
-	Detection SubtitleDetectionCfg `json:"detection"`
-	Text      SubtitleTextCfg      `json:"text"`
-	Style     SubtitleStyleCfg     `json:"style"`
-	Output    SubtitleOutputCfg    `json:"output"`
+	Processing SubtitleProcessingCfg `json:"processing"`
+	Detection  SubtitleDetectionCfg  `json:"detection"`
+	Text       SubtitleTextCfg       `json:"text"`
+	Style      SubtitleStyleCfg      `json:"style"`
+	Output     SubtitleOutputCfg     `json:"output"`
+}
+
+type SubtitleProcessingCfg struct {
+	Mode string `json:"mode"`
 }
 
 type SubtitleDetectionCfg struct {
@@ -71,7 +75,7 @@ type SubtitleOutputCfg struct {
 
 func DefaultSubtitle() SubtitleCfg {
 	return SubtitleCfg{
-		Mode: "off",
+		Processing: SubtitleProcessingCfg{Mode: "off"},
 		Detection: SubtitleDetectionCfg{
 			BandStart: 0.58, SceneThreshold: 0.35, CloseGap: 24, EdgePad: 2,
 			Motion: true, Alpha: true, Grain: true,
@@ -88,9 +92,15 @@ func DefaultSubtitle() SubtitleCfg {
 // SubtitleOverlay 与完整配置共用 subtitle 路径，仅以指针表达本地稀疏覆盖。
 // detection、output 和高级 style 字段有意不在此类型中，任务快照不能冻结它们。
 type SubtitleOverlay struct {
-	Mode  *string               `json:"mode,omitempty"`
-	Text  *SubtitleTextOverlay  `json:"text,omitempty"`
-	Style *SubtitleStyleOverlay `json:"style,omitempty"`
+	// Mode 仅供旧请求读取；当前投影只写 Processing.Mode。
+	Mode       *string                    `json:"mode,omitempty"`
+	Processing *SubtitleProcessingOverlay `json:"processing,omitempty"`
+	Text       *SubtitleTextOverlay       `json:"text,omitempty"`
+	Style      *SubtitleStyleOverlay      `json:"style,omitempty"`
+}
+
+type SubtitleProcessingOverlay struct {
+	Mode *string `json:"mode,omitempty"`
 }
 
 type SubtitleTextOverlay struct {
@@ -120,8 +130,12 @@ func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
 	if overlay == nil {
 		return
 	}
-	if overlay.Mode != nil {
-		c.Subtitle.Mode = *overlay.Mode
+	mode := overlay.Mode
+	if overlay.Processing != nil && overlay.Processing.Mode != nil {
+		mode = overlay.Processing.Mode
+	}
+	if mode != nil {
+		c.Subtitle.Processing.Mode = *mode
 		c.subtitleOverlayMask |= subtitleModeMask
 	}
 	if overlay.Text != nil {
@@ -152,7 +166,7 @@ func effectiveSubtitleOverlayMask(c *Config) subtitleOverlayMask {
 	}
 	// 兼容代码内直接构造 Config 的调用方；JSON 解码与请求 Overlay 均记录真实键存在性。
 	var mask subtitleOverlayMask
-	if c.Subtitle.Mode != "" {
+	if c.Subtitle.Processing.Mode != "" {
 		mask |= subtitleModeMask
 	}
 	if c.Subtitle.Text.Conversion != "" {
@@ -177,8 +191,8 @@ func subtitleOverlayProjection(c *Config) *SubtitleOverlay {
 	}
 	out := &SubtitleOverlay{}
 	if mask&subtitleModeMask != 0 {
-		value := c.Subtitle.Mode
-		out.Mode = &value
+		value := c.Subtitle.Processing.Mode
+		out.Processing = &SubtitleProcessingOverlay{Mode: &value}
 	}
 	if mask&(subtitleConversionMask|subtitleRewriteMask) != 0 {
 		out.Text = &SubtitleTextOverlay{}
@@ -216,14 +230,14 @@ func mergeSubtitleOverlay(local *Config, core SubtitleCfg) SubtitleCfg {
 
 func subtitleLocalOnly(s SubtitleCfg) SubtitleCfg {
 	return SubtitleCfg{
-		Mode:  s.Mode,
-		Text:  s.Text,
-		Style: SubtitleStyleCfg{OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile},
+		Processing: s.Processing,
+		Text:       s.Text,
+		Style:      SubtitleStyleCfg{OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile},
 	}
 }
 
 func subtitleServerOnly(s SubtitleCfg) SubtitleCfg {
-	s.Mode = ""
+	s.Processing = SubtitleProcessingCfg{}
 	s.Text = SubtitleTextCfg{}
 	s.Style.OverrideFont = false
 	s.Style.FontFile = ""
@@ -233,8 +247,8 @@ func subtitleServerOnly(s SubtitleCfg) SubtitleCfg {
 func validateSubtitleConfig(s SubtitleCfg, complete bool) []FieldError {
 	var es []FieldError
 	add := func(field, msg string) { es = append(es, FieldError{Field: field, Msg: msg}) }
-	if s.Mode != "off" && s.Mode != "remove" && s.Mode != "remaster" {
-		add("subtitle.mode", "只能是 off、remove 或 remaster")
+	if s.Processing.Mode != "off" && s.Processing.Mode != "remove" && s.Processing.Mode != "remaster" {
+		add("subtitle.processing.mode", "只能是 off、remove 或 remaster")
 	}
 	if s.Text.Conversion != "none" && s.Text.Conversion != "s2t" && s.Text.Conversion != "t2s" {
 		add("subtitle.text.conversion", "只能是 none、s2t 或 t2s")
@@ -273,7 +287,7 @@ func validateSubtitleConfig(s SubtitleCfg, complete bool) []FieldError {
 	if s.Output.CRF < 0 || s.Output.CRF > 51 {
 		add("subtitle.output.crf", "须为 0..51 的整数")
 	}
-	if s.Mode == "remaster" && (!s.Output.WriteSRT || !s.Output.WriteASS || !s.Output.BurnIn) {
+	if s.Processing.Mode == "remaster" && (!s.Output.WriteSRT || !s.Output.WriteASS || !s.Output.BurnIn) {
 		add("subtitle.output", "remaster 模式要求 write_srt、write_ass、burn_in 全部开启")
 	}
 	return es

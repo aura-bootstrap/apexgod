@@ -27,7 +27,7 @@ const _adminOnlySubtitleFields = <String>{
 };
 
 const _sharedSubtitleFields = <String>{
-  'subtitle.mode',
+  'subtitle.processing.mode',
   'subtitle.text.conversion',
   'subtitle.text.rewrite',
   'subtitle.style.override_font',

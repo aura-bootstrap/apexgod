@@ -116,7 +116,7 @@ func TestSubtitleComposeRealFFmpegModes(t *testing.T) {
 			}
 			cfg, p := finishTestConfig(dir)
 			cfg.OutName = tc.name + ".mp4"
-			cfg.Subtitle.Mode = "remaster"
+			cfg.Subtitle.Processing.Mode = "remaster"
 			cfg.Subtitle.Text.Conversion = "none"
 			cfg.Subtitle.Style.OverrideFont = true
 			cfg.Subtitle.Style.FontFile = "font.ttc"
@@ -207,7 +207,7 @@ func TestSubtitleComposeRealFFmpegModes(t *testing.T) {
 		}
 		cfg, p := finishTestConfig(dir)
 		cfg.OutName = "shared-{seq}.mp4"
-		cfg.Subtitle.Mode = "remaster"
+		cfg.Subtitle.Processing.Mode = "remaster"
 		cfg.Subtitle.Text.Conversion = "none"
 		cfg.Subtitle.Style.OverrideFont = true
 		cfg.Subtitle.Style.FontFile = "font.ttc"
@@ -267,7 +267,7 @@ func TestSubtitleComposeRealFFmpegModes(t *testing.T) {
 		}
 		cfg, p := finishTestConfig(dir)
 		cfg.OutName = "cancel.mp4"
-		cfg.Subtitle.Mode = "remaster"
+		cfg.Subtitle.Processing.Mode = "remaster"
 		cfg.Subtitle.Text.Conversion = "none"
 		cfg.Subtitle.Style.OverrideFont = true
 		cfg.Subtitle.Style.FontFile = "font.ttc"

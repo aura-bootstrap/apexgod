@@ -36,7 +36,7 @@ func subtitleCenterTestCapability(scene, component, protocol string, revision ui
 func TestSubtitleCenterPlanOffAndRemoveNeedNoCapabilities(t *testing.T) {
 	for _, mode := range []string{"off", "remove", ""} {
 		cfg := config.DefaultLocal()
-		cfg.Subtitle.Mode = mode
+		cfg.Subtitle.Processing.Mode = mode
 		cfg.Subtitle.Text.Rewrite = true
 		plan, err := standardSubtitleCenterPlan(cfg, integration.RuntimeCapabilities{})
 		if err != nil || plan != nil {
@@ -50,7 +50,7 @@ func TestStandardOffAndRemoveRunWithoutCenter(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			work := t.TempDir()
 			cfg := config.DefaultLocal()
-			cfg.Subtitle.Mode = mode
+			cfg.Subtitle.Processing.Mode = mode
 			cfg.SrcDir = filepath.Join(work, "missing-source")
 			cfg.OutDir = filepath.Join(work, "output")
 			cfg.Project = "subtitle-without-center"
@@ -67,7 +67,7 @@ func TestStandardOffAndRemoveRunWithoutCenter(t *testing.T) {
 
 func TestSubtitleCenterPlanRewriteBindingRequired(t *testing.T) {
 	cfg := config.DefaultLocal()
-	cfg.Subtitle.Mode = string(subtitleproc.ModeRemaster)
+	cfg.Subtitle.Processing.Mode = string(subtitleproc.ModeRemaster)
 	cfg.Subtitle.Text.Rewrite = true
 	caps := integration.RuntimeCapabilities{Schema: 1, Capabilities: []integration.RuntimeCapability{
 		subtitleCenterTestCapability("highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol, 1),
@@ -97,7 +97,7 @@ func TestStandardRemasterWithoutTimbreBindingsOpensSubtitleSession(t *testing.T)
 	s.centerCapabilitiesReader = func(context.Context) (integration.RuntimeCapabilities, error) { return caps, nil }
 	work := t.TempDir()
 	cfg := config.DefaultLocal()
-	cfg.Subtitle.Mode = string(subtitleproc.ModeRemaster)
+	cfg.Subtitle.Processing.Mode = string(subtitleproc.ModeRemaster)
 	cfg.SrcDir = filepath.Join(work, "missing-source")
 	cfg.OutDir = filepath.Join(work, "output")
 	cfg.Project = "subtitle-center-session"

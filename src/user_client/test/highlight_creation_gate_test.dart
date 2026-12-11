@@ -121,7 +121,7 @@ void main() {
     final f = _Fixture();
     f.state.config = {
       'subtitle': {
-        'mode': 'remove',
+        'processing': {'mode': 'remove'},
         'text': {'conversion': 'none', 'rewrite': false},
         'style': {
           'override_font': false,

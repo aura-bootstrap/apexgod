@@ -226,7 +226,23 @@ func TestDevLegacyCreateSnapshotGolden(t *testing.T) {
 		t.Fatalf("task_mode stamp: %q present=%v err=%v", mode, present, err)
 	}
 	// 2026-11-19 出厂模板融合关闭;并发属秘方投影外字段,不进入该创建快照。
-	const wantSHA256 = "2a7f6467a30de3679424f6e24f4d6bf6e0339195d620be0abb04feacaedf095d"
+	// 旧创建请求产生的新快照使用 subtitle.processing.mode;既有历史快照字节不回写。
+	var snapshot struct {
+		Subtitle map[string]json.RawMessage `json:"subtitle"`
+	}
+	if err := json.Unmarshal([]byte(first.ParamsJSON), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := snapshot.Subtitle["mode"]; present {
+		t.Fatal("新任务快照不得写 subtitle.mode 根字段")
+	}
+	var processing struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.Unmarshal(snapshot.Subtitle["processing"], &processing); err != nil || processing.Mode != "off" {
+		t.Fatalf("新任务快照 subtitle.processing.mode = %q, err=%v", processing.Mode, err)
+	}
+	const wantSHA256 = "5b1c5d6255db89e7ae3d146e142e405b395e4ff67cae764ce56164e4da97131b"
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(first.ParamsJSON))); hash != wantSHA256 {
 		t.Fatalf("legacy snapshot hash = %s; want %s\nsnapshot=%s", hash, wantSHA256, first.ParamsJSON)
 	}

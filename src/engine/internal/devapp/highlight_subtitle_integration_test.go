@@ -96,7 +96,7 @@ func newHighlightSubtitleRealFixture(t *testing.T, stream bool, ffmpegPath, ffpr
 		defaultScenario: highlightSimScenario{preset: highlightSimPresetSingle}, stream: stream,
 		clipMutator: func(cfg *config.Config) {
 			configureRealHighlightIntegrationConfig(cfg)
-			cfg.Subtitle.Mode = string(subtitleproc.ModeRemaster)
+			cfg.Subtitle.Processing.Mode = string(subtitleproc.ModeRemaster)
 			cfg.Subtitle.Text.Rewrite = true
 			cfg.Subtitle.Detection.Motion = false
 			cfg.Subtitle.Detection.Alpha = false

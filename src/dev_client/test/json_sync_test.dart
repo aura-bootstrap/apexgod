@@ -189,7 +189,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(getPath(st.config, 'subtitle.mode'), isNull);
+    expect(getPath(st.config, 'subtitle.processing.mode'), isNull);
     expect(getPath(st.config, 'subtitle.detection.band_start'), isNull);
     expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
   });
@@ -229,7 +229,7 @@ void main() {
         as Map<String, dynamic>)['crf'] = 0;
     final st = _stateWith(c);
     addTearDown(st.dispose);
-    st.editConfig('subtitle.mode', 'remaster');
+    st.editConfig('subtitle.processing.mode', 'remaster');
     final page = configPages.singleWhere((p) => p.navId == 'subtitle');
     await t.pumpWidget(_app(st, () => ConfigPageView(state: st, page: page), theme));
     await t.pump();
@@ -268,7 +268,8 @@ void main() {
     expect(getPath(c.lastPut!, 'subtitle.style.font_file'), 'TaskFont.otf');
     expect(getPath(c.lastPut!, 'subtitle.style.font_size'), 0);
     expect(getPath(c.lastPut!, 'subtitle.output.crf'), 0);
-    expect(c.lastPut!.containsKey('subtitle.mode'), isFalse);
+    expect(getPath(c.lastPut!, 'subtitle.processing.mode'), 'remaster');
+    expect(getPath(c.lastPut!, 'subtitle.mode'), isNull);
     expect(c.lastPut!['subtitle'], isA<Map<String, dynamic>>());
   });
 

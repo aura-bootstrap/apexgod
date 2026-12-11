@@ -63,6 +63,10 @@ class _FakeClient extends EngineClient {
       'overlay': {
         'top_band': {'enabled': false},
       },
+      'subtitle': {
+        'mode': 'remove',
+        'text': {'conversion': 'none', 'rewrite': false},
+      },
     },
     2: {
       'project': '传奇',
@@ -220,6 +224,8 @@ void main() {
           '"detection":{"enabled":true}}}');
       expect(st.jsonError, '');
       expect(getPath(st.config, 'master.cropping.mode'), 'full');
+      expect(getPath(st.config, 'subtitle.processing.mode'), 'remove');
+      expect(getPath(st.config, 'subtitle.mode'), isNull);
       expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
       expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
       expect(getPath(st.config, 'subtitle.detection'), isNull);
@@ -237,6 +243,25 @@ void main() {
       // 冲掉首次合法 setConfigJson 排下的防抖定时器(避免遗留 pending timer)
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
+    });
+
+    testWidgets('当前字幕双路径冲突拒绝写回与保存', (t) async {
+      final c = _FakeClient();
+      final st = _state(c);
+      addTearDown(st.dispose);
+      final conflict = <String, dynamic>{
+        'subtitle': <String, dynamic>{
+          'mode': 'remove',
+          'processing': <String, dynamic>{'mode': 'remaster'},
+        },
+      };
+      st.setConfigJson(jsonEncode(conflict));
+      expect(st.jsonError, contains('不得同时出现'));
+      expect(st.config.containsKey('subtitle'), isFalse);
+      await st.mergeConfigAndSave(conflict);
+      expect(st.saveError, contains('不得同时出现'));
+      expect(c.putCalls, 0);
+      await t.pump(const Duration(seconds: 2));
     });
 
     testWidgets('mergeConfigAndSave 顶层替换可见域并保留本地键,立即落盘', (t) async {
@@ -273,7 +298,7 @@ void main() {
       expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);
       expect(getPath(c.lastPut!, 'overlay.top_band.enabled'), false);
       expect(c.lastPut!['subtitle'], {
-        'mode': 'remove',
+        'processing': {'mode': 'remove'},
         'text': {'conversion': 'none', 'rewrite': false},
         'style': {
           'override_font': false,
@@ -371,6 +396,8 @@ void main() {
       expect(getPath(c.lastPut!, 'master.bookends.intro_enabled'), isFalse);
       expect(getPath(c.lastPut!, 'master.bookends.intro_path'), '');
       expect(getPath(c.lastPut!, 'overlay.top_band.enabled'), false);
+      expect(getPath(c.lastPut!, 'subtitle.processing.mode'), 'remove');
+      expect(getPath(c.lastPut!, 'subtitle.mode'), isNull);
       expect(c.lastPut!['clip'], isNull);
       expect(getPath(c.lastPut!, 'master.assembly'), isNull);
       expect(getPath(c.lastPut!, 'master.overlap_detection'), isNull);

@@ -650,7 +650,7 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
   Future<void> _showConfigScene(String scene) async {
     if (_configState.config['subtitle'] is! Map) {
       _configState.editManyConfig(const <String, Object?>{
-        'subtitle.mode': 'off',
+        'subtitle.processing.mode': 'off',
         'subtitle.text.conversion': 'none',
         'subtitle.text.rewrite': false,
         'subtitle.style.override_font': false,
@@ -667,14 +667,14 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
   Future<Map<String, dynamic>> _driveConfigScene(String scene) async {
     final values = switch (scene) {
       '01-config-off' => <String, Object?>{
-          'subtitle.mode': 'off',
+          'subtitle.processing.mode': 'off',
           'subtitle.text.conversion': 'none',
           'subtitle.text.rewrite': false,
           'subtitle.style.override_font': false,
           'subtitle.style.font_file': SubtitleTaskOptions.defaultFontFile,
         },
       '02-config-remove-disabled' => <String, Object?>{
-          'subtitle.mode': 'remove',
+          'subtitle.processing.mode': 'remove',
           'subtitle.text.conversion': 'none',
           'subtitle.text.rewrite': false,
           'subtitle.style.override_font': false,
@@ -682,14 +682,14 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
         },
       '03-config-remaster-long-font' ||
       '05-config-create-wire' => <String, Object?>{
-          'subtitle.mode': 'remaster',
+          'subtitle.processing.mode': 'remaster',
           'subtitle.text.conversion': 's2t',
           'subtitle.text.rewrite': true,
           'subtitle.style.override_font': true,
           'subtitle.style.font_file': _longFont,
         },
       '04-config-font-dependency' => <String, Object?>{
-          'subtitle.mode': 'remaster',
+          'subtitle.processing.mode': 'remaster',
           'subtitle.text.conversion': 't2s',
           'subtitle.text.rewrite': true,
           'subtitle.style.override_font': false,
@@ -705,7 +705,7 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
   Future<Map<String, dynamic>?> _driveWizard({required bool create}) async {
     await _showConfigScene('10-wizard-summary');
     _configState.editManyConfig(const <String, Object?>{
-      'subtitle.mode': 'remaster',
+      'subtitle.processing.mode': 'remaster',
       'subtitle.text.conversion': 's2t',
       'subtitle.text.rewrite': true,
       'subtitle.style.override_font': true,

@@ -4,7 +4,7 @@ import "fengshen-slicer/engine/internal/shared/subtitleproc"
 
 func (s SubtitleCfg) ProcessorConfig() subtitleproc.Config {
 	return subtitleproc.Config{
-		Mode: subtitleproc.Mode(s.Mode),
+		Mode: subtitleproc.Mode(s.Processing.Mode),
 		Detection: subtitleproc.DetectionConfig{
 			BandStart: s.Detection.BandStart, SceneThreshold: s.Detection.SceneThreshold,
 			CloseGap: s.Detection.CloseGap, EdgePad: s.Detection.EdgePad,

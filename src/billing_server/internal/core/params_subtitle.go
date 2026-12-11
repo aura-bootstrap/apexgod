@@ -11,11 +11,13 @@ import (
 const subtitleDomainKey = "subtitle"
 
 var subtitleRootFields = map[string]bool{
-	"mode": true, "detection": true, "text": true, "style": true, "output": true,
+	"processing": true, "detection": true, "text": true, "style": true, "output": true,
 }
 
 type subtitleParams struct {
-	Mode      string `json:"mode"`
+	Processing struct {
+		Mode string `json:"mode"`
+	} `json:"processing"`
 	Detection struct {
 		BandStart      float64 `json:"band_start"`
 		SceneThreshold float64 `json:"scene_threshold"`
@@ -45,6 +47,39 @@ type subtitleParams struct {
 		Verify   bool `json:"verify"`
 		CRF      int  `json:"crf"`
 	} `json:"output"`
+}
+
+// normalizeSubtitleMode 仅用于当前保存的内存补全：兼容旧客户端提交的 subtitle.mode，
+// 以及旧 current 中待继承的同名字段。历史详情、锁定线和原始下发不得调用此函数。
+func normalizeSubtitleMode(payload map[string]any) error {
+	raw, present := payload[subtitleDomainKey]
+	if !present {
+		return nil
+	}
+	domain, ok := raw.(map[string]any)
+	if !ok {
+		return nil // 交由当前 Schema 门禁报告类型错误。
+	}
+	legacyMode, legacyPresent := domain["mode"]
+	if !legacyPresent {
+		return nil
+	}
+
+	processing := map[string]any{}
+	if rawProcessing, present := domain["processing"]; present && rawProcessing != nil {
+		var ok bool
+		processing, ok = rawProcessing.(map[string]any)
+		if !ok {
+			return fmt.Errorf("subtitle.processing 须为 JSON 对象，无法迁移 subtitle.mode")
+		}
+	}
+	if _, present := processing["mode"]; present {
+		return fmt.Errorf("subtitle.mode 与 subtitle.processing.mode 同时出现，配置冲突；请只使用 subtitle.processing.mode")
+	}
+	processing["mode"] = legacyMode
+	domain["processing"] = processing
+	delete(domain, "mode")
+	return nil
 }
 
 // completeSubtitleDomain 只服务当前配置写入/补全。历史详情和版本锁定直接读取
@@ -77,8 +112,8 @@ func completeSubtitleDomain(payload map[string]any) error {
 }
 
 func validateSubtitleParams(cfg subtitleParams) error {
-	if cfg.Mode != "off" && cfg.Mode != "remove" && cfg.Mode != "remaster" {
-		return fmt.Errorf("subtitle.mode 只能是 off、remove 或 remaster")
+	if cfg.Processing.Mode != "off" && cfg.Processing.Mode != "remove" && cfg.Processing.Mode != "remaster" {
+		return fmt.Errorf("subtitle.processing.mode 只能是 off、remove 或 remaster")
 	}
 	if cfg.Text.Conversion != "none" && cfg.Text.Conversion != "s2t" && cfg.Text.Conversion != "t2s" {
 		return fmt.Errorf("subtitle.text.conversion 只能是 none、s2t 或 t2s")
@@ -114,8 +149,8 @@ func validateSubtitleParams(cfg subtitleParams) error {
 	if cfg.Output.CRF < 0 || cfg.Output.CRF > 51 {
 		return fmt.Errorf("subtitle.output.crf 须在 0..51 之间")
 	}
-	if cfg.Mode == "remaster" && (!cfg.Output.WriteSRT || !cfg.Output.WriteASS || !cfg.Output.BurnIn) {
-		return fmt.Errorf("subtitle remaster 要求 write_srt、write_ass、burn_in 全部开启")
+	if cfg.Processing.Mode == "remaster" && (!cfg.Output.WriteSRT || !cfg.Output.WriteASS || !cfg.Output.BurnIn) {
+		return fmt.Errorf("subtitle.processing.mode=remaster 要求 write_srt、write_ass、burn_in 全部开启")
 	}
 	return nil
 }

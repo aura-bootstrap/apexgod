@@ -528,7 +528,7 @@ void main() {
     addTearDown(st.dispose);
     st.config = {
       'subtitle': {
-        'mode': 'off',
+        'processing': {'mode': 'off'},
         'text': {'conversion': 'none', 'rewrite': false},
         'style': {
           'override_font': false,
@@ -562,7 +562,7 @@ void main() {
     expect(getPath(st.config, 'subtitle.text.conversion'), 'none');
     expect(getPath(st.config, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(st.config, 'subtitle.style.override_font'), isFalse);
-    expect(fieldDisabled(st.config, 'subtitle.mode'), isFalse);
+    expect(fieldDisabled(st.config, 'subtitle.processing.mode'), isFalse);
     for (final key in localSubtitleFieldPaths.skip(1)) {
       expect(fieldDisabled(st.config, key), isTrue, reason: key);
     }
@@ -572,7 +572,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('去字幕后重做字幕 (remaster)'));
     await t.pumpAndSettle();
-    expect(getPath(st.config, 'subtitle.mode'), 'remaster');
+    expect(getPath(st.config, 'subtitle.processing.mode'), 'remaster');
     for (final key in localSubtitleFieldPaths.skip(1)) {
       expect(fieldDisabled(st.config, key), key == 'subtitle.style.font_file',
           reason: key);

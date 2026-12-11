@@ -93,7 +93,7 @@ func TestModelCenterSoleRouteRequirementsCoverageMatrix(t *testing.T) {
 			{"src/engine/modelclient/inventory_compose_test.go", "func TestDependenciesComposesPersistedInventory(", []string{"local", "generation"}},
 		}},
 		{12, []requirementCoverageEvidence{
-			{"src/dev_client/test/field_parity_test.dart", "test('admin 键集是 dev 子集,dev 仅多 versions_per_process'", []string{"dev", "admin", "user"}},
+			{"src/dev_client/test/field_parity_test.dart", "test('admin/dev 非字幕键同构，字幕高级叶仅由 admin 维护'", []string{"dev", "admin", "user"}},
 			{"src/dev_client/test/field_parity_test.dart", "test('dev/user 共享 widget 与 diff 段逐字节一致'", []string{"dev", "user"}},
 			{"src/engine/internal/devapp/mirror_center_test.go", "func TestCenterChainMirrorsUserapp(", []string{"dev", "user"}},
 			{"src/user_client/test/models_test.dart", "test('高光页=管理版可编辑子集分区(空 FieldDef,控件由分区组件注入)'", []string{"user", "admin"}},

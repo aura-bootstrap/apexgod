@@ -781,7 +781,10 @@ class _PasteCreateDialogState extends State<_PasteCreateDialog> {
         setState(() => _err = 'JSON 顶层不是 object');
         return;
       }
-      final value = normalizeVisibleConfig(v.cast<String, dynamic>());
+      final value = normalizeVisibleConfig(
+        v.cast<String, dynamic>(),
+        current: true,
+      );
       final schemaError = validateVisibleConfig(value);
       if (schemaError != null) {
         setState(() => _err = schemaError);

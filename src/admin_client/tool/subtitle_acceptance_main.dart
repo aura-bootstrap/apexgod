@@ -256,7 +256,7 @@ Map<String, dynamic> _deepCopy(Map<String, dynamic> value) =>
 
 Map<String, dynamic> _config({String mode = 'off'}) {
   final subtitle = _deepCopy(subtitleDefaults);
-  subtitle['mode'] = mode;
+  (subtitle['processing'] as Map<String, dynamic>)['mode'] = mode;
   return <String, dynamic>{
     'versions_per_process': 2,
     // 字幕靠近 JSON 顶部，legacy/new diff 能在真实视口直接看到该域。
@@ -561,7 +561,7 @@ class _SubtitleAcceptance {
       'legacy 只读历史详情',
     );
     if (store.data.containsKey('subtitle') != true ||
-        getPath(store.data, 'subtitle.mode') != 'remove') {
+        getPath(store.data, 'subtitle.processing.mode') != 'remove') {
       throw StateError('查看 legacy 历史改写了当前配置');
     }
     await _controlTap(() => _tapKey('v2:version-item-2'));
