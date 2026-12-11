@@ -973,6 +973,50 @@ func TestLlamaHarnessContextClassification(t *testing.T) {
 	}
 }
 
+func TestAudioTextPromptOmitsWordLevelPayload(t *testing.T) {
+	candidate := llamaRealCandidate()
+	for i := range candidate.EligibleUnits {
+		unit := candidate.EligibleUnits[i]
+		candidate.EligibleUnits[i].Words = []domain.TranscriptWord{{StartSec: unit.StartSec, EndSec: unit.EndSec, Text: "word-level-payload"}}
+	}
+	request, err := scoring.BuildTextRequest(candidate, scoring.ModelConfig{Model: "bound-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := request.Messages[1].Content
+	if strings.Contains(prompt, `"words"`) || strings.Contains(prompt, "word-level-payload") {
+		t.Fatal("word-level payload leaked into the scoring prompt")
+	}
+	if strings.Contains(prompt, candidate.TaskID) || strings.Contains(prompt, candidate.RequestID) {
+		t.Fatal("transport identity leaked into the scoring prompt")
+	}
+	if !strings.Contains(prompt, candidate.EligibleUnits[0].Text) || !strings.Contains(prompt, `"alignment_reliable"`) {
+		t.Fatal("unit-level scoring evidence was removed")
+	}
+}
+
+func TestLocalScoringRetainsUsageAndFinishReason(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": `{"events":[]}`}, "finish_reason": "stop"}},
+			"usage":   map[string]int{"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280},
+		})
+	}))
+	defer server.Close()
+	client, err := scoring.NewClient(scoring.Config{Provider: scoring.ProviderLocal, BaseURL: server.URL + "/v1", Model: "bound-model", DisableRetries: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.Score(context.Background(), llamaRealCandidate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Usage.PromptTokens != 1200 || result.Usage.CompletionTokens != 80 || result.Usage.TotalTokens != 1280 || result.FinishReason != scoring.FinishStop {
+		t.Fatalf("usage metadata lost: %+v finish=%q", result.Usage, result.FinishReason)
+	}
+}
+
 func TestLlamaDiagnosticMetadataOffline(t *testing.T) {
 	shared, err := scoring.BuildTextRequest(llamaRealCandidate(), scoring.ModelConfig{Model: "bound-model"})
 	if err != nil {

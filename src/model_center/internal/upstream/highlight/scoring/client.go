@@ -248,6 +248,7 @@ func (c *Client) Score(ctx context.Context, request CandidateInput) (Result, err
 			return Result{}, classified
 		}
 		result.Events = events
+		result.FinishReason = diagnostic.finishReason
 		result.Usage.PromptTokens = usage.PromptTokens
 		result.Usage.CompletionTokens = usage.CompletionTokens
 		result.Usage.TotalTokens = usage.TotalTokens

@@ -24,6 +24,7 @@ type ReviewRequest struct {
 	Audio       audio.AudioAnalysis
 	DurationSec float64
 	sequence    uint64
+	state       *streamEpisodeState
 }
 
 type ReviewResult struct {
@@ -33,6 +34,7 @@ type ReviewResult struct {
 	Candidate   domain.CandidateSegment
 	Evaluation  domain.CandidateEvaluation
 	Diagnostics []string
+	state       *streamEpisodeState
 }
 
 type ReviewFunc func(context.Context, ReviewRequest) (domain.CandidateEvaluation, []string)
@@ -72,7 +74,7 @@ func (s *ReviewSequencer) runWorker() {
 		evaluation, diagnostics := s.review(s.ctx, request)
 		result := ReviewResult{
 			Sequence: request.sequence, Order: request.Order, SourcePath: request.Episode.VideoPath,
-			Candidate: request.Candidate.Segment, Evaluation: evaluation, Diagnostics: diagnostics,
+			Candidate: request.Candidate.Segment, Evaluation: evaluation, Diagnostics: diagnostics, state: request.state,
 		}
 		select {
 		case s.results <- result:

@@ -134,9 +134,14 @@ decimal-part ::= [0-9]{1,16}
 	return grammar.String()
 }
 
-func (c *LocalVisionClient) ScoreEvents(ctx context.Context, request CandidateInput) ([]*RawEvent, error) {
+func (c *LocalVisionClient) Score(ctx context.Context, request CandidateInput) (Result, error) {
 	if domain.IsAudioTextAnalysis(request.AnalysisChain) || request.AudioFeatures != nil {
-		return nil, newError(ErrorKindLocalVision, 0, c.client.config.APIKey, "local vision requires a separate visual review request", nil)
+		return Result{}, newError(ErrorKindLocalVision, 0, c.client.config.APIKey, "local vision requires a separate visual review request", nil)
 	}
-	return c.client.ScoreEvents(ctx, request)
+	return c.client.Score(ctx, request)
+}
+
+func (c *LocalVisionClient) ScoreEvents(ctx context.Context, request CandidateInput) ([]*RawEvent, error) {
+	result, err := c.Score(ctx, request)
+	return result.Events, err
 }

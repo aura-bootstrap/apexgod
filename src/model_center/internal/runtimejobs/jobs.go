@@ -71,12 +71,34 @@ const maxConcurrentTranscriptions = 4
 
 // canStartLocked reports whether a job may run now: scores share up to
 // ScoreSlots concurrent slots, up to four transcriptions share their own lane,
-// other writes run exclusively, and face has its own bounded lane. Transcribe
-// and other writes wait for every in-flight score to drain.
+// other writes run exclusively, and face has its own bounded lane. Older queued
+// work closes the current transcription/scoring phase before the other kind may
+// start, so a steady stream of either kind cannot starve the other.
 func (m *Manager) canStartLocked(j *job) bool {
-	switch {
-	case faceScene(j.s.Binding.Scene):
+	if faceScene(j.s.Binding.Scene) {
 		return m.haar < 2
+	}
+	for _, queued := range m.queue {
+		if queued == j {
+			break
+		}
+		if queued.s.State != Queued || faceScene(queued.s.Binding.Scene) {
+			continue
+		}
+		switch {
+		case scoreScene(j.s.Binding.Scene):
+			if !scoreScene(queued.s.Binding.Scene) {
+				return false
+			}
+		case transcribeScene(j.s.Binding.Scene):
+			if !transcribeScene(queued.s.Binding.Scene) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	switch {
 	case scoreScene(j.s.Binding.Scene):
 		return m.writes == 0 && m.transcriptions == 0 && m.reads < m.options.ScoreSlots
 	case transcribeScene(j.s.Binding.Scene):
@@ -148,7 +170,6 @@ func (m *Manager) Submit(ctx context.Context, sessionID, taskID, requestID strin
 		m.startLocked(j)
 	} else {
 		m.queue = append(m.queue, j)
-		j.timer = m.options.Clock.AfterFunc(m.options.QueueTimeout, func() { m.timeout(j, true) })
 	}
 	return j.s, nil
 }
@@ -193,24 +214,17 @@ func (m *Manager) startLocked(j *job) {
 	if j.s.Binding.Scene == "image.face" {
 		duration = m.options.HaarTimeout
 	}
-	j.timer = m.options.Clock.AfterFunc(duration, func() { m.timeout(j, false) })
+	j.timer = m.options.Clock.AfterFunc(duration, func() { m.timeout(j) })
 	m.wg.Add(1)
 	go m.execute(j)
 }
-func (m *Manager) timeout(j *job, queued bool) {
+func (m *Manager) timeout(j *job) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if j.s.State.Terminal() {
 		return
 	}
-	if queued && j.s.State != Queued {
-		return
-	}
-	code := "center_job_timeout"
-	if queued {
-		code = "center_queue_timeout"
-	}
-	m.terminalLocked(j, Failed, code)
+	m.terminalLocked(j, Failed, "center_job_timeout")
 	m.dispatchLocked()
 }
 func (m *Manager) terminalLocked(j *job, state State, code string) {
@@ -239,21 +253,14 @@ func (m *Manager) releaseLocked(j *job) {
 	}
 }
 func (m *Manager) dispatchLocked() {
-	live := m.queue[:0]
-	for _, j := range m.queue {
-		if !j.s.State.Terminal() && !m.options.Clock.Now().Before(j.s.CreatedAt.Add(m.options.QueueTimeout)) {
-			m.terminalLocked(j, Failed, "center_queue_timeout")
-		}
-		if !j.s.State.Terminal() {
-			live = append(live, j)
-		}
-	}
-	m.queue = live
 	if m.closed {
 		return
 	}
 	remaining := m.queue[:0]
 	for _, j := range m.queue {
+		if j.s.State.Terminal() {
+			continue
+		}
 		if m.canStartLocked(j) {
 			m.startLocked(j)
 		} else {

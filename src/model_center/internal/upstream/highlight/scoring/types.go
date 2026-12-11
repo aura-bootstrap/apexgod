@@ -81,9 +81,10 @@ type Usage struct {
 }
 
 type Result struct {
-	RequestID string      `json:"request_id,omitempty"`
-	Events    []*RawEvent `json:"events"`
-	Usage     Usage       `json:"usage"`
+	RequestID    string       `json:"request_id,omitempty"`
+	Events       []*RawEvent  `json:"events"`
+	Usage        Usage        `json:"usage"`
+	FinishReason FinishReason `json:"-"`
 }
 
 // Scorer is shared by the local pipeline, remote adapter and development service.

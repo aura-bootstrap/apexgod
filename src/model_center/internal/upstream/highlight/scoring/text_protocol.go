@@ -75,18 +75,32 @@ func ValidateAudioFeatures(features domain.CandidateAudioFeatures, window Valida
 type textCandidateWire struct {
 	PromptVersion        string                         `json:"prompt_version"`
 	AnalysisChain        domain.AnalysisChain           `json:"analysis_chain"`
-	RequestID            string                         `json:"request_id"`
-	TaskID               string                         `json:"task_id,omitempty"`
 	EpisodeNumber        int                            `json:"episode"`
 	CandidateIndex       int                            `json:"candidate_index"`
 	StartSec             float64                        `json:"candidate_start_sec"`
 	EndSec               float64                        `json:"candidate_end_sec"`
 	SourceSignals        []string                       `json:"source_signals,omitempty"`
-	EligibleUnits        []domain.SpeechUnit            `json:"eligible_units"`
-	ContextUnits         []domain.SpeechUnit            `json:"context_units"`
+	EligibleUnits        []textSpeechUnitWire           `json:"eligible_units"`
+	ContextUnits         []textSpeechUnitWire           `json:"context_units"`
 	AudioFeatures        *domain.CandidateAudioFeatures `json:"audio_features"`
 	MinHighlightScore    float64                        `json:"min_highlight_score"`
 	MinCompletenessScore float64                        `json:"min_completeness_score"`
+}
+
+type textSpeechUnitWire struct {
+	ID                string  `json:"id"`
+	StartSec          float64 `json:"start_sec"`
+	EndSec            float64 `json:"end_sec"`
+	Text              string  `json:"text"`
+	AlignmentReliable bool    `json:"alignment_reliable"`
+}
+
+func textSpeechUnitsForPrompt(units []domain.SpeechUnit) []textSpeechUnitWire {
+	projected := make([]textSpeechUnitWire, len(units))
+	for i, unit := range units {
+		projected[i] = textSpeechUnitWire{ID: unit.ID, StartSec: unit.StartSec, EndSec: unit.EndSec, Text: unit.Text, AlignmentReliable: unit.AlignmentReliable}
+	}
+	return projected
 }
 
 // SerializeTextCandidateInput returns the canonical structured candidate JSON
@@ -103,9 +117,9 @@ func SerializeTextCandidateInput(input CandidateInput) ([]byte, error) {
 func marshalTextCandidate(input CandidateInput) ([]byte, error) {
 	return json.Marshal(textCandidateWire{
 		PromptVersion: domain.AudioTextPromptV1, AnalysisChain: input.AnalysisChain,
-		RequestID: input.RequestID, TaskID: input.TaskID, EpisodeNumber: input.EpisodeNumber,
-		CandidateIndex: input.CandidateIndex, StartSec: input.StartSec, EndSec: input.EndSec,
-		SourceSignals: input.SourceSignals, EligibleUnits: input.EligibleUnits, ContextUnits: input.ContextUnits,
+		EpisodeNumber: input.EpisodeNumber, CandidateIndex: input.CandidateIndex,
+		StartSec: input.StartSec, EndSec: input.EndSec, SourceSignals: input.SourceSignals,
+		EligibleUnits: textSpeechUnitsForPrompt(input.EligibleUnits), ContextUnits: textSpeechUnitsForPrompt(input.ContextUnits),
 		AudioFeatures: input.AudioFeatures, MinHighlightScore: input.MinHighlightScore,
 		MinCompletenessScore: input.MinCompletenessScore,
 	})
@@ -357,8 +371,13 @@ func ParseTextResponse(data []byte, input CandidateInput) (Result, error) {
 		}
 		events[index] = event
 	}
+	finishReason := FinishReason("")
+	if choice.FinishReason != nil {
+		rawReason, _ := json.Marshal(*choice.FinishReason)
+		finishReason = allowedFinishReason(rawReason)
+	}
 	return Result{
-		RequestID: normalized.RequestID, Events: events,
+		RequestID: normalized.RequestID, Events: events, FinishReason: finishReason,
 		Usage: Usage{PromptTokens: response.Usage.PromptTokens, CompletionTokens: response.Usage.CompletionTokens, TotalTokens: response.Usage.TotalTokens},
 	}, nil
 }

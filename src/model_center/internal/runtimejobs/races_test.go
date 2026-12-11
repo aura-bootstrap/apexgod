@@ -166,13 +166,14 @@ func TestFrozenRequestCannotBeMutatedByExecutor(t *testing.T) {
 	m.Close()
 }
 
-func TestDelayedTimerCannotAdmitExpiredQueueOrSuccess(t *testing.T) {
+func TestDelayedTimerCannotAdmitExpiredSuccess(t *testing.T) {
 	c := &fakeClock{now: time.Unix(100, 0)}
 	e := newControlled()
 	m, _ := New(e, Options{Clock: c, ScoreSlots: 1}) // cap scores so "q" queues
 	s := submit(t, m, "r")
 	call := <-e.calls
 	q := submit(t, m, "q")
+	m.Cancel("session", "task", q.ID)
 	c.mu.Lock()
 	c.now = c.now.Add(31 * time.Minute)
 	c.mu.Unlock()

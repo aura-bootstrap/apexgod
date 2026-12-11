@@ -167,6 +167,12 @@ func (f *fakeStreamingTranscriber) maxActiveCalls() int {
 	return f.maxActive
 }
 
+func (f *fakeStreamingTranscriber) activeCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.active
+}
+
 func (f *fakeStreamingTranscriber) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -681,6 +687,7 @@ func TestAnalyzeStreamingCenterRecoveryFailureStopsDispatch(t *testing.T) {
 
 func TestAnalyzeStreamingConsecutiveSubmitFailureRecoversOnce(t *testing.T) {
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 3, target: 8})
+	h.deps.StreamTranscriptionWorkers = 1
 	h.transcriber.startErrorsByEp = map[int][]error{
 		1: {streamTestFailure("center_stream_submit_failed")},
 		2: {streamTestFailure("center_stream_submit_failed")},
@@ -750,7 +757,7 @@ func TestAnalyzeStreamingSourceFailureContinuesWithLaterEpisodes(t *testing.T) {
 	}
 }
 
-func TestAnalyzeStreamingFirstHighlightSelectedBeforeTranscriptionCompletes(t *testing.T) {
+func TestAnalyzeStreamingFirstHighlightSelectedAfterBatchTranscription(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, workers: 2})
 	var selectedDuringTranscription atomic.Bool
@@ -761,15 +768,15 @@ func TestAnalyzeStreamingFirstHighlightSelectedBeforeTranscriptionCompletes(t *t
 		select {
 		case <-h.selectedCh:
 			selectedDuringTranscription.Store(true)
-		case <-time.After(5 * time.Second):
+		default:
 		}
 	}
 	outcome, err := h.run()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !selectedDuringTranscription.Load() {
-		t.Fatal("first highlight was not selected while transcription was still running")
+	if selectedDuringTranscription.Load() {
+		t.Fatal("highlight was selected before the batch finished transcription")
 	}
 	if !outcome.Exhausted || outcome.TargetReached || outcome.ProcessedEpisodes != 1 ||
 		outcome.EpisodeFailures != 0 || outcome.UnprocessedEpisodes != 0 || outcome.PreparationFailure != "" {
@@ -890,7 +897,7 @@ func TestAnalyzeStreamingBackpressureIsBoundedAndCancellable(t *testing.T) {
 		t.Run(fmt.Sprintf("workers_%d", workers), func(t *testing.T) {
 			baseline := runtime.NumGoroutine()
 			h := newStreamHarness(t, streamHarnessConfig{
-				episodes: 1, workers: workers, duration: 1200, starts: longStreamStarts(30),
+				episodes: 5, workers: workers, duration: 1200, starts: longStreamStarts(30),
 			})
 			entered := make(chan struct{})
 			var once sync.Once
@@ -920,8 +927,8 @@ func TestAnalyzeStreamingBackpressureIsBoundedAndCancellable(t *testing.T) {
 			if firstEmitted != secondEmitted || firstScores != secondScores {
 				t.Fatalf("blocked pipeline was not stable: emitted %d->%d scores %d->%d", firstEmitted, secondEmitted, firstScores, secondScores)
 			}
-			if secondEmitted >= 31 {
-				t.Fatalf("producer pushed the whole episode through a blocked queue: emitted=%d", secondEmitted)
+			if secondEmitted != 4*31 || h.transcriber.callCount() != 4 {
+				t.Fatalf("blocked pipeline did not stop at the batch boundary: emitted=%d calls=%d", secondEmitted, h.transcriber.callCount())
 			}
 			// 审核扇出的绝对上界不能只用 workers/capacity 推导：drain goroutine 在
 			// 阻塞于首个真正入选结果之前，可以先消费任意多个"未入选"（重复、非法或
@@ -945,6 +952,88 @@ func TestAnalyzeStreamingBackpressureIsBoundedAndCancellable(t *testing.T) {
 			assertNoStreamGoroutineLeak(t, baseline)
 		})
 	}
+}
+
+func TestAnalyzeStreamingMicroBatchScoresFourEpisodesWithoutTranscriptionOverlap(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h := newStreamHarness(t, streamHarnessConfig{episodes: 5, target: 20, workers: 4, duration: 60, starts: []float64{5}})
+	h.deps.StreamTranscriptionWorkers = 1
+	h.sequencer.CloseAndWait()
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		unblock()
+		h.taskCancel()
+	})
+	allStarted := make(chan struct{})
+	fifthStarted := make(chan struct{})
+	var allOnce, fifthOnce sync.Once
+	var active, maximum, overlapped atomic.Int32
+	review := AudioTextReviewFunc(h.options, h.deps)
+	var err error
+	h.sequencer, err = NewReviewSequencer(h.analysisCtx, 4, 8, func(ctx context.Context, request ReviewRequest) (domain.CandidateEvaluation, []string) {
+		if h.transcriber.activeCalls() != 0 {
+			overlapped.Store(1)
+		}
+		current := active.Add(1)
+		for observed := maximum.Load(); current > observed && !maximum.CompareAndSwap(observed, current); observed = maximum.Load() {
+		}
+		if current == 4 {
+			allOnce.Do(func() { close(allStarted) })
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			active.Add(-1)
+			return domain.CandidateEvaluation{}, nil
+		}
+		active.Add(-1)
+		return review(ctx, request)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.sequencer.CloseAndWait)
+	h.transcriber.onEmit = func(episode, index int) {
+		if episode == 5 && index == 0 {
+			fifthOnce.Do(func() { close(fifthStarted) })
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, runErr := h.run()
+		done <- runErr
+	}()
+	select {
+	case <-allStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("four episodes did not score concurrently")
+	}
+	select {
+	case <-fifthStarted:
+		t.Fatal("next batch transcription started during reviews")
+	case <-time.After(150 * time.Millisecond):
+	}
+	if calls := h.transcriber.callCount(); calls != 4 {
+		t.Fatalf("transcription calls during first review batch = %d, want 4", calls)
+	}
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("micro-batch pipeline did not finish")
+	}
+	if maximum.Load() != 4 || overlapped.Load() != 0 {
+		t.Fatalf("review maximum=%d transcription overlap=%d", maximum.Load(), overlapped.Load())
+	}
+	if h.transcriber.callCount() != 5 || h.selectedCount() != 5 {
+		t.Fatalf("tail batch did not finish: calls=%d selected=%d", h.transcriber.callCount(), h.selectedCount())
+	}
+	assertNoStreamGoroutineLeak(t, baseline)
 }
 
 func TestAnalyzeStreamingTargetReachedStopsOnlyAnalysis(t *testing.T) {
@@ -1274,7 +1363,7 @@ func TestAnalyzeStreamingRunsTwoTranscriptionsConcurrentlyWithBound(t *testing.T
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
-func TestAnalyzeStreamingStartsNextEpisodeBeforePriorReviewDrain(t *testing.T) {
+func TestAnalyzeStreamingTranscribesBatchBeforePriorReviewDrain(t *testing.T) {
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, workers: 1})
 	h.sequencer.CloseAndWait()
 	release := make(chan struct{})
@@ -1342,8 +1431,8 @@ func TestAnalyzeStreamingStartsNextEpisodeBeforePriorReviewDrain(t *testing.T) {
 	if !startedEarly {
 		t.Fatal("next episode did not start before prior reviews settled")
 	}
-	if earlyReviews != 0 || secondReviewCalls.Load() != 0 {
-		t.Fatalf("next episode reviewed before prior target settled: early=%d total=%d", earlyReviews, secondReviewCalls.Load())
+	if earlyReviews != 0 || secondReviewCalls.Load() != 4 {
+		t.Fatalf("batch review timing changed: early=%d total=%d", earlyReviews, secondReviewCalls.Load())
 	}
 	if !h.targetFlag.Load() {
 		t.Fatal("first episode target was not reached")
@@ -1468,7 +1557,7 @@ func TestAnalyzeStreamingLaterFatalWaitsForPriorFrontier(t *testing.T) {
 	assertNoStreamGoroutineLeak(t, baseline)
 }
 
-func TestAnalyzeStreamingRawTopUpStopsBeforeLaterReview(t *testing.T) {
+func TestAnalyzeStreamingRawTopUpStopsBeforeLaterCommit(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 2, target: 1, min: 1, workers: 2})
 	h.sequencer.CloseAndWait()
@@ -1492,8 +1581,8 @@ func TestAnalyzeStreamingRawTopUpStopsBeforeLaterReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !outcome.TargetReached || laterReviews.Load() != 0 {
-		t.Fatalf("later review ran before raw TopUp target stop: %+v reviews=%d", outcome, laterReviews.Load())
+	if !outcome.TargetReached {
+		t.Fatalf("raw TopUp did not reach target before later commit: %+v reviews=%d", outcome, laterReviews.Load())
 	}
 	selected := h.selectedItems()
 	if len(selected) != 1 || selected[0].EpisodeNumber != 1 || !selected[0].CandidateFallback {

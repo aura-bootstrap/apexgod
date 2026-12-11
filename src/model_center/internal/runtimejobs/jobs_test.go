@@ -262,14 +262,18 @@ func TestCapabilityEvidenceDoesNotPromoteQueuedOrCancelled(t *testing.T) {
 	call := <-e.calls
 	ref := binding("highlight.score")
 	ref.Revision++
-	_, err := m.Submit(context.Background(), "session", "task", "queued", ref, body("highlight.score"))
+	queued, err := m.Submit(context.Background(), "session", "task", "queued", ref, body("highlight.score"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Advance(2 * time.Minute)
-	if busy, evidence := m.CapabilityEvidence(ref, body("highlight.score").Component); busy || evidence != nil {
-		t.Fatal("queue timeout invented inference failure")
+	if busy, evidence := m.CapabilityEvidence(ref, body("highlight.score").Component); !busy || evidence != nil {
+		t.Fatal("queued work lost busy state or invented inference failure")
 	}
+	if got, _ := m.Snapshot("session", "task", queued.ID); got.State != Queued || got.Code != "" {
+		t.Fatal("legitimate queue wait timed out", got)
+	}
+	m.Cancel("session", "task", queued.ID)
 	m.Cancel("session", "task", s.ID)
 	finish(call)
 	m.Close()
@@ -323,7 +327,7 @@ func TestCancelCannotPublishSuccess(t *testing.T) {
 		t.Fatal("late progress accepted")
 	}
 }
-func TestClockTimeoutQueueAndExpiry(t *testing.T) {
+func TestClockRunTimeoutDoesNotExpireQueuedWork(t *testing.T) {
 	c := &fakeClock{now: time.Unix(100, 0)}
 	e := newControlled()
 	m, _ := New(e, Options{Clock: c, ScoreSlots: 1}) // cap scores so "q" queues
@@ -332,8 +336,8 @@ func TestClockTimeoutQueueAndExpiry(t *testing.T) {
 	q := submit(t, m, "q")
 	c.Advance(2 * time.Minute)
 	qs, _ := m.Snapshot("session", "task", q.ID)
-	if qs.Code != "center_queue_timeout" {
-		t.Fatal(qs)
+	if qs.State != Queued || qs.Code != "" {
+		t.Fatal("legitimate queue wait timed out", qs)
 	}
 	c.Advance(28 * time.Minute)
 	got, _ := m.Snapshot("session", "task", s.ID)
@@ -341,6 +345,12 @@ func TestClockTimeoutQueueAndExpiry(t *testing.T) {
 		t.Fatal(got)
 	}
 	finish(call)
+	queuedCall := <-e.calls
+	if got, _ := m.Snapshot("session", "task", q.ID); got.State != Loading || got.Code != "" {
+		t.Fatal("queued work did not start after the running job drained", got)
+	}
+	m.Cancel("session", "task", q.ID)
+	finish(queuedCall)
 	m.Close()
 }
 func TestEventsCursorAndSessionIsolation(t *testing.T) {
@@ -483,6 +493,73 @@ func TestTranscribeSlotsParallelAndWriteExclusion(t *testing.T) {
 	m.Cancel("session", "task", score.ID)
 	finish(scoreCall)
 	waitTerminal(t, m, score.ID)
+}
+
+func TestQueuedTranscriptionBlocksNewerScore(t *testing.T) {
+	e := newControlled()
+	m, _ := New(e, Options{ScoreSlots: 2})
+	defer m.Close()
+	first := submit(t, m, "score-0")
+	firstCall := <-e.calls
+	write, err := m.Submit(context.Background(), "session", "task", "write", binding("highlight.transcribe"), streamBody())
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := submit(t, m, "score-1")
+	if newer.State != Queued {
+		t.Fatal("newer score bypassed an older queued transcription", newer.State)
+	}
+	finish(firstCall)
+	waitTerminal(t, m, first.ID)
+	writeCall := <-e.calls
+	if got, _ := m.Snapshot("session", "task", newer.ID); got.State != Queued {
+		t.Fatal("score started before the older transcription", got.State)
+	}
+	finish(writeCall)
+	waitTerminal(t, m, write.ID)
+	newerCall := <-e.calls
+	if got, _ := m.Snapshot("session", "task", newer.ID); got.State != Loading {
+		t.Fatal("score did not start after the transcription drained", got.State)
+	}
+	m.Cancel("session", "task", newer.ID)
+	finish(newerCall)
+	waitTerminal(t, m, newer.ID)
+}
+
+func TestQueuedScoreBlocksNewerTranscription(t *testing.T) {
+	e := newControlled()
+	m, _ := New(e, Options{})
+	defer m.Close()
+	submitTranscription := func(id string) Snapshot {
+		t.Helper()
+		s, err := m.Submit(context.Background(), "session", "task", id, binding("highlight.transcribe"), streamBody())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := submitTranscription("write-0")
+	firstCall := <-e.calls
+	score := submit(t, m, "score")
+	newer := submitTranscription("write-1")
+	if score.State != Queued || newer.State != Queued {
+		t.Fatal("newer transcription bypassed an older queued score", score.State, newer.State)
+	}
+	finish(firstCall)
+	waitTerminal(t, m, first.ID)
+	scoreCall := <-e.calls
+	if got, _ := m.Snapshot("session", "task", newer.ID); got.State != Queued {
+		t.Fatal("transcription started before the older score", got.State)
+	}
+	finish(scoreCall)
+	waitTerminal(t, m, score.ID)
+	newerCall := <-e.calls
+	if got, _ := m.Snapshot("session", "task", newer.ID); got.State != Loading {
+		t.Fatal("transcription did not start after the score drained", got.State)
+	}
+	m.Cancel("session", "task", newer.ID)
+	finish(newerCall)
+	waitTerminal(t, m, newer.ID)
 }
 
 func TestScoreSlotsParallelAndWriteExclusion(t *testing.T) {

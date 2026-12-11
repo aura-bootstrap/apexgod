@@ -340,10 +340,10 @@ func (realClock) Now() time.Time                            { return time.Now() 
 func (realClock) AfterFunc(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) }
 
 type Options struct {
-	Clock                                            Clock
-	QueueTimeout, RunTimeout, HaarTimeout, Retention time.Duration
-	MaxJobs                                          int
-	MaxRetainedBytes                                 int64
+	Clock                              Clock
+	RunTimeout, HaarTimeout, Retention time.Duration
+	MaxJobs                            int
+	MaxRetainedBytes                   int64
 	// ScoreSlots bounds concurrent highlight.score/vision jobs sharing one
 	// persistent llama-server (--parallel N). Transcription has its own four-slot
 	// lane; timbre and other writes stay exclusive.
@@ -353,9 +353,6 @@ type Options struct {
 func (o *Options) defaults() error {
 	if o.Clock == nil {
 		o.Clock = realClock{}
-	}
-	if o.QueueTimeout == 0 {
-		o.QueueTimeout = 2 * time.Minute
 	}
 	if o.RunTimeout == 0 {
 		o.RunTimeout = 30 * time.Minute
@@ -375,7 +372,7 @@ func (o *Options) defaults() error {
 	if o.ScoreSlots == 0 {
 		o.ScoreSlots = 4
 	}
-	if o.QueueTimeout < 0 || o.QueueTimeout > 2*time.Minute || o.RunTimeout < 0 || o.RunTimeout > 30*time.Minute || o.HaarTimeout < 0 || o.HaarTimeout > 10*time.Second || o.Retention < 0 || o.Retention > 30*time.Minute || o.MaxJobs < 1 || o.MaxJobs > 128 || o.MaxRetainedBytes < MaxResultBytes || o.ScoreSlots < 1 || o.ScoreSlots > 4 {
+	if o.RunTimeout < 0 || o.RunTimeout > 30*time.Minute || o.HaarTimeout < 0 || o.HaarTimeout > 10*time.Second || o.Retention < 0 || o.Retention > 30*time.Minute || o.MaxJobs < 1 || o.MaxJobs > 128 || o.MaxRetainedBytes < MaxResultBytes || o.ScoreSlots < 1 || o.ScoreSlots > 4 {
 		return errors.New("center_options_invalid")
 	}
 	return nil

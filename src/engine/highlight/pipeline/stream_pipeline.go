@@ -31,6 +31,7 @@ var ErrStreamingRouteInvalid = errors.New("HIGHLIGHT_STREAMING_ROUTE_INVALID")
 const (
 	maxStreamPreparationWorkers        = 4
 	maxStreamTranscriptionWorkers      = 4
+	streamReviewBatchSize              = 4
 	streamTranscriptionVRAMReserveMB   = 2048
 	streamTranscriptionFirstWorkerVRAM = 6144
 	streamTranscriptionExtraWorkerVRAM = 2304
@@ -161,30 +162,73 @@ func AnalyzeStreaming(
 
 	var drainWait sync.WaitGroup
 	var drainErr error
-	var drained atomic.Uint64
 	drainProgress := make(chan struct{}, 1)
+	finalizedEpisodes := make(chan int, len(episodes))
+	nextEpisodes := make(map[int]int, len(episodes))
+	for index := 0; index+1 < len(episodes); index++ {
+		nextEpisodes[episodes[index].EpisodeNumber] = episodes[index+1].EpisodeNumber
+	}
 	drainWait.Add(1)
 	aborted := false
 	go func() {
 		defer drainWait.Done()
-		for result := range sequencer.Results() {
+		allowedEpisode := 0
+		if len(episodes) > 0 {
+			allowedEpisode = episodes[0].EpisodeNumber
+		}
+		pending := make(map[int][]ReviewResult)
+		results := sequencer.Results()
+		commit := func(result ReviewResult) {
 			if aborted {
-				continue
+				return
 			}
 			if dependencies.Log != nil {
 				dependencies.Log(candidateScoreMessage(result.Order.EpisodeNumber, result.Order.CandidateIndex+1, result.Candidate, result.Evaluation))
 			}
 			if _, commitErr := coordinator.Commit(taskCtx, result); commitErr != nil {
-				if !aborted {
-					aborted = true
-					drainErr = commitErr
-				}
+				aborted = true
+				drainErr = commitErr
 				analysisCancel()
+				return
 			}
-			drained.Add(1)
+			if result.state != nil {
+				result.state.reviewSettled.Add(1)
+			}
 			select {
 			case drainProgress <- struct{}{}:
 			default:
+			}
+		}
+		commitAllowed := func() {
+			if allowedEpisode == 0 {
+				return
+			}
+			for _, result := range pending[allowedEpisode] {
+				commit(result)
+			}
+			delete(pending, allowedEpisode)
+		}
+		for {
+			select {
+			case result, ok := <-results:
+				if !ok {
+					return
+				}
+				pending[result.Order.EpisodeNumber] = append(pending[result.Order.EpisodeNumber], result)
+				if result.Order.EpisodeNumber == allowedEpisode {
+					commitAllowed()
+				}
+			case episode := <-finalizedEpisodes:
+				if episode != allowedEpisode {
+					if !aborted {
+						aborted = true
+						drainErr = fmt.Errorf("streaming review finalization order is invalid")
+						analysisCancel()
+					}
+					continue
+				}
+				allowedEpisode = nextEpisodes[episode]
+				commitAllowed()
 			}
 		}
 	}()
@@ -227,8 +271,13 @@ func AnalyzeStreaming(
 	physicalCPUs := cpucount.Physical()
 	preparationWorkers := streamPreparationWorkers(physicalCPUs)
 	runner.preparationCPUThreads = streamPreparationCPUThreads(physicalCPUs, preparationWorkers)
+	batchSize := streamReviewBatchSize
+	if options.ScoringSelectionDisabled {
+		batchSize = 1
+	}
 	preparedEpisodes := make(chan streamPreparedEpisode, 1)
-	states := make(chan *streamEpisodeState, 1)
+	states := make(chan *streamEpisodeState, batchSize)
+	nextBatch := make(chan struct{}, 1)
 	var pipelineWait sync.WaitGroup
 	pipelineWait.Add(2)
 	go func() {
@@ -267,7 +316,20 @@ func AnalyzeStreaming(
 			transcriptionWait.Wait()
 			close(states)
 		}()
+		dispatched := 0
 		for prepared := range preparedEpisodes {
+			if dispatched == batchSize {
+				select {
+				case <-nextBatch:
+					dispatched = 0
+				case <-stopDispatch:
+					return
+				case <-analysisCtx.Done():
+					return
+				case <-taskCtx.Done():
+					return
+				}
+			}
 			select {
 			case slots <- struct{}{}:
 			case <-stopDispatch:
@@ -299,6 +361,7 @@ func AnalyzeStreaming(
 				return
 			}
 			transcriptionWait.Add(1)
+			dispatched++
 			go func() {
 				defer transcriptionWait.Done()
 				defer func() { <-slots }()
@@ -318,167 +381,200 @@ func AnalyzeStreaming(
 	}()
 	defer pipelineWait.Wait()
 
-	var submitted uint64
+	type batchEpisode struct {
+		index int
+		state *streamEpisodeState
+	}
 	consecutiveZeroProgressFailures := 0
-episodeLoop:
-	for index, currentEpisode := range episodes {
-		if err := analysisCtx.Err(); err != nil {
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-			break
-		}
-		if err := taskCtx.Err(); err != nil {
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-			break
-		}
-		outcome.LastEpisode = currentEpisode.EpisodeNumber
-		basePercent := 0
-		if total > 0 {
-			basePercent = index * 90 / total
-		}
-		progress.report(StagePrepare, fmt.Sprintf("正在准备第 %d 集", currentEpisode.EpisodeNumber), basePercent)
-		var state *streamEpisodeState
-		select {
-		case state = <-states:
-		case <-analysisCtx.Done():
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-			break episodeLoop
-		case <-taskCtx.Done():
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-			break episodeLoop
-		}
-		if state == nil {
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-			break
-		}
-		state.frontier.Store(true)
-
-		var submitErr error
-	consumeEvents:
-		for {
+	stopAfterBatch := false
+	for batchStart := 0; batchStart < total && !loopStopped && !stopAfterBatch; {
+		batch := make([]batchEpisode, 0, batchSize)
+	collectBatch:
+		for len(batch) < batchSize && batchStart < total {
+			index := batchStart
+			currentEpisode := episodes[index]
+			if err := analysisCtx.Err(); err != nil {
+				outcome.UnprocessedEpisodes = total - index
+				loopStopped = true
+				break
+			}
+			if err := taskCtx.Err(); err != nil {
+				outcome.UnprocessedEpisodes = total - index
+				loopStopped = true
+				break
+			}
+			outcome.LastEpisode = currentEpisode.EpisodeNumber
+			basePercent := index * 90 / total
+			progress.report(StagePrepare, fmt.Sprintf("正在准备第 %d 集", currentEpisode.EpisodeNumber), basePercent)
+			var state *streamEpisodeState
 			select {
-			case event, ok := <-state.events:
-				if !ok {
-					break consumeEvents
-				}
-				request := event.request
-				candidateIndex := request.Order.CandidateIndex + 1
-				if options.ScoringSelectionDisabled {
+			case state = <-states:
+			case <-analysisCtx.Done():
+				outcome.UnprocessedEpisodes = total - index
+				loopStopped = true
+				break collectBatch
+			case <-taskCtx.Done():
+				outcome.UnprocessedEpisodes = total - index
+				loopStopped = true
+				break collectBatch
+			}
+			if state == nil {
+				outcome.UnprocessedEpisodes = total - index
+				stopAfterBatch = true
+				break
+			}
+			state.frontier.Store(true)
+
+		consumeEvents:
+			for {
+				select {
+				case event, ok := <-state.events:
+					if !ok {
+						break consumeEvents
+					}
+					request := event.request
+					candidateIndex := request.Order.CandidateIndex + 1
 					state.candidates = append(state.candidates, request.Candidate.Segment)
-					progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 直裁待出片", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
+					if options.ScoringSelectionDisabled {
+						progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 直裁待出片", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
+					} else {
+						state.reviews = append(state.reviews, request)
+						progress.report(StageTranscribe, fmt.Sprintf("第 %d 集候选 %d 待批量审核", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
+					}
 					if event.acknowledged != nil {
 						close(event.acknowledged)
 					}
-					continue
-				}
-				if _, err := sequencer.Submit(analysisCtx, request); err != nil {
-					submitErr = err
+				case <-analysisCtx.Done():
+					state.cancel()
+					break consumeEvents
+				case <-taskCtx.Done():
 					state.cancel()
 					break consumeEvents
 				}
-				submitted++
-				state.candidates = append(state.candidates, request.Candidate.Segment)
-				progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", currentEpisode.EpisodeNumber, candidateIndex), basePercent)
-				if event.acknowledged != nil {
-					close(event.acknowledged)
+			}
+			<-state.done
+			batch = append(batch, batchEpisode{index: index, state: state})
+			batchStart++
+			if state.result.status == streamEpisodeStopped {
+				loopStopped = true
+				break
+			}
+		}
+		if len(batch) == 0 {
+			break
+		}
+
+		if !loopStopped && !options.ScoringSelectionDisabled {
+		submitBatch:
+			for _, item := range batch {
+				state := item.state
+				if state.result.status == streamEpisodeFatal || state.result.status == streamEpisodeStopped {
+					break
 				}
-			case <-analysisCtx.Done():
-				state.cancel()
-				break consumeEvents
-			case <-taskCtx.Done():
-				state.cancel()
-				break consumeEvents
+				for _, request := range state.reviews {
+					if _, err := sequencer.Submit(analysisCtx, request); err != nil {
+						state.cancel()
+						if runner.isContextStop(err) {
+							state.result.status = streamEpisodeStopped
+							state.result.err = nil
+						} else {
+							state.result.status = streamEpisodeFailed
+							state.result.err = sanitizeStreamEpisodeError(err)
+						}
+						continue submitBatch
+					}
+					state.reviewSubmitted++
+					progress.report(StageScore, fmt.Sprintf("第 %d 集候选 %d 审核中", state.episode.EpisodeNumber, request.Order.CandidateIndex+1), state.basePercent)
+				}
 			}
 		}
-		<-state.done
-		result := state.result
-		if submitErr != nil {
-			if runner.isContextStop(submitErr) {
-				result.status = streamEpisodeStopped
-				result.err = nil
-			} else {
-				result.status = streamEpisodeFailed
-				result.err = sanitizeStreamEpisodeError(submitErr)
+
+		for _, item := range batch {
+			index, state := item.index, item.state
+			currentEpisode := state.episode
+			result := state.result
+			outcome.Warnings = append(outcome.Warnings, result.warnings...)
+			if result.throughValid {
+				outcome.CommittedThroughSec = result.through
 			}
-		}
-		outcome.Warnings = append(outcome.Warnings, result.warnings...)
-		if result.throughValid {
-			outcome.CommittedThroughSec = result.through
-		}
-		if result.checkpoint != nil {
-			if saveErr := store.SaveCheckpoint(result.checkpoint.checkpoint); saveErr != nil {
-				outcome.Warnings = append(outcome.Warnings, result.checkpoint.warning)
+			if result.checkpoint != nil {
+				if saveErr := store.SaveCheckpoint(result.checkpoint.checkpoint); saveErr != nil {
+					outcome.Warnings = append(outcome.Warnings, result.checkpoint.warning)
+				}
 			}
-		}
-		switch result.status {
-		case streamEpisodeProcessed:
-			consecutiveZeroProgressFailures = 0
-			outcome.ProcessedEpisodes++
-		case streamEpisodeFailed:
-			if result.zeroProgressBackendCode == "" {
+			switch result.status {
+			case streamEpisodeProcessed:
 				consecutiveZeroProgressFailures = 0
-			} else {
-				consecutiveZeroProgressFailures++
-				if consecutiveZeroProgressFailures == 3 {
-					analysisCancel()
-					outcome.UnprocessedEpisodes = total - index
-					return outcome, errors.Join(transcript.ErrStreamingBackendUnavailable, result.err)
-				}
-			}
-			outcome.EpisodeFailures++
-			outcome.EpisodeErrors = append(outcome.EpisodeErrors, fmt.Sprintf("第 %d 集分析失败：%v", currentEpisode.EpisodeNumber, result.err))
-		case streamEpisodeStopped:
-			outcome.UnprocessedEpisodes = total - index
-			loopStopped = true
-		case streamEpisodeFatal:
-			analysisCancel()
-			outcome.UnprocessedEpisodes = total - index
-			return outcome, result.err
-		}
-		// Settle this episode's resolved reviews, then fill its minimum guarantee
-		// from raw candidate windows when scoring left it short. The fallback cuts
-		// candidate windows directly (no scoring, no safe-cut planning). When
-		// scoring selection is disabled nothing was submitted, so admit the
-		// candidate windows directly under the same dedup/cap/target policy.
-		if result.status == streamEpisodeProcessed && !loopStopped {
-			if options.ScoringSelectionDisabled {
-				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
-					if _, admitErr := coordinator.AdmitAllCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); admitErr != nil {
+				outcome.ProcessedEpisodes++
+			case streamEpisodeFailed:
+				if result.zeroProgressBackendCode == "" {
+					consecutiveZeroProgressFailures = 0
+				} else {
+					consecutiveZeroProgressFailures++
+					if consecutiveZeroProgressFailures == 3 {
 						analysisCancel()
 						outcome.UnprocessedEpisodes = total - index
-						return outcome, admitErr
+						return outcome, errors.Join(transcript.ErrStreamingBackendUnavailable, result.err)
 					}
 				}
-			} else {
-				for drained.Load() < submitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				outcome.EpisodeFailures++
+				outcome.EpisodeErrors = append(outcome.EpisodeErrors, fmt.Sprintf("第 %d 集分析失败：%v", currentEpisode.EpisodeNumber, result.err))
+			case streamEpisodeStopped:
+				outcome.UnprocessedEpisodes = total - index
+				loopStopped = true
+			case streamEpisodeFatal:
+				analysisCancel()
+				outcome.UnprocessedEpisodes = total - index
+				return outcome, result.err
+			}
+			if !options.ScoringSelectionDisabled {
+				for state.reviewSettled.Load() < state.reviewSubmitted && analysisCtx.Err() == nil && taskCtx.Err() == nil {
 					select {
 					case <-drainProgress:
 					case <-analysisCtx.Done():
 					case <-taskCtx.Done():
 					}
 				}
-				if analysisCtx.Err() == nil && taskCtx.Err() == nil {
-					if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); topErr != nil {
+			}
+			if result.status == streamEpisodeProcessed && !loopStopped && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				if options.ScoringSelectionDisabled {
+					if _, admitErr := coordinator.AdmitAllCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); admitErr != nil {
 						analysisCancel()
 						outcome.UnprocessedEpisodes = total - index
-						return outcome, topErr
+						return outcome, admitErr
 					}
+				} else if _, topErr := coordinator.TopUpEpisodeFromCandidates(taskCtx, currentEpisode.EpisodeNumber, currentEpisode.VideoPath, state.candidates); topErr != nil {
+					analysisCancel()
+					outcome.UnprocessedEpisodes = total - index
+					return outcome, topErr
 				}
 			}
-		}
-		if result.status == streamEpisodeProcessed {
-			if diagnostic, failed := coordinator.SourceFailure(currentEpisode.EpisodeNumber); failed {
-				outcome.ProcessedEpisodes--
-				outcome.EpisodeFailures++
-				outcome.EpisodeErrors = append(outcome.EpisodeErrors, diagnostic)
+			if analysisCtx.Err() == nil && taskCtx.Err() == nil {
+				finalizedEpisodes <- currentEpisode.EpisodeNumber
+			}
+			if result.status == streamEpisodeProcessed {
+				if diagnostic, failed := coordinator.SourceFailure(currentEpisode.EpisodeNumber); failed {
+					outcome.ProcessedEpisodes--
+					outcome.EpisodeFailures++
+					outcome.EpisodeErrors = append(outcome.EpisodeErrors, diagnostic)
+				}
+			}
+			if analysisCtx.Err() != nil || taskCtx.Err() != nil {
+				loopStopped = true
+			}
+			if loopStopped {
+				break
 			}
 		}
-		if loopStopped {
-			break
+		if stopAfterBatch {
+			loopStopped = true
+		}
+		if loopStopped || batchStart >= total || analysisCtx.Err() != nil || taskCtx.Err() != nil {
+			continue
+		}
+		select {
+		case nextBatch <- struct{}{}:
+		default:
 		}
 	}
 	if total > 0 && outcome.ProcessedEpisodes == 0 && outcome.EpisodeFailures == total {
@@ -643,12 +739,15 @@ type streamReviewEvent struct {
 
 type streamEpisodeState struct {
 	streamPreparedEpisode
-	events     chan streamReviewEvent
-	done       chan struct{}
-	cancel     context.CancelFunc
-	frontier   atomic.Bool
-	result     streamEpisodeResult
-	candidates []domain.CandidateSegment
+	events          chan streamReviewEvent
+	done            chan struct{}
+	cancel          context.CancelFunc
+	frontier        atomic.Bool
+	result          streamEpisodeResult
+	candidates      []domain.CandidateSegment
+	reviews         []ReviewRequest
+	reviewSubmitted uint64
+	reviewSettled   atomic.Uint64
 }
 
 type streamEpisodeRunner struct {
@@ -764,6 +863,7 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 				Candidate:   candidate,
 				Audio:       reviewAudio,
 				DurationSec: duration,
+				state:       state,
 			}
 			candidateIndex++
 			event := streamReviewEvent{request: request}

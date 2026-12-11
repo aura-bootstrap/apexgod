@@ -700,7 +700,7 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 		}
 	}
 	base := client.BaseURL()
-	var scoreOnce func() ([]*scoring.RawEvent, error)
+	var scoreOnce func() (scoring.Result, error)
 	var rewriteOnce func() (*runtimejobs.RewriteResult, error)
 	if rewrite {
 		c, ce := scoring.NewClient(scoring.Config{Provider: scoring.ProviderLocal, BaseURL: base + "/v1", Model: "bound-model", TimeoutSec: scoring.MaxTimeoutSec, DisableRetries: true})
@@ -724,13 +724,13 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 		if ce != nil {
 			return fail(errors.New("center_request_invalid"))
 		}
-		scoreOnce = func() ([]*scoring.RawEvent, error) { return c.ScoreEvents(runCtx, candidate) }
+		scoreOnce = func() (scoring.Result, error) { return c.Score(runCtx, candidate) }
 	} else {
 		c, ce := scoring.NewClient(scoring.Config{Provider: scoring.ProviderLocal, BaseURL: base + "/v1", Model: "bound-model", TimeoutSec: scoring.MaxTimeoutSec, DisableRetries: true})
 		if ce != nil {
 			return fail(errors.New("center_request_invalid"))
 		}
-		scoreOnce = func() ([]*scoring.RawEvent, error) { return c.ScoreEvents(runCtx, candidate) }
+		scoreOnce = func() (scoring.Result, error) { return c.Score(runCtx, candidate) }
 	}
 	// One bounded retry for bad generations only: llama-server samples a fresh
 	// seed per request, so a truncated or malformed generation often succeeds on
@@ -742,7 +742,13 @@ func (e *Executor) scoreLocked(ctx context.Context, req runtimejobs.Request, res
 		if rewrite {
 			rewritten, err = rewriteOnce()
 		} else {
-			events, err = scoreOnce()
+			var scored scoring.Result
+			scored, err = scoreOnce()
+			if err == nil {
+				events = scored.Events
+				log.Printf("llama 评分完成 task=%s episode=%d candidate=%d attempt=%d prompt_tokens=%d completion_tokens=%d total_tokens=%d stop_reason=%s events=%d",
+					req.TaskID, candidate.EpisodeNumber, candidate.CandidateIndex+1, attempt, scored.Usage.PromptTokens, scored.Usage.CompletionTokens, scored.Usage.TotalTokens, scored.FinishReason, len(events))
+			}
 		}
 		if err == nil {
 			break
