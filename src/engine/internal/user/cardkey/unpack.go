@@ -51,11 +51,8 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 	if err != nil {
 		return nil, errors.New("参数包校验失败") // 密钥失配/篡改/AAD 错同此
 	}
-	if err := config.RequireFullSchema(pt); err != nil {
-		return nil, errors.New("参数包内容非法")
-	}
 	var cp config.CoreProfile
-	if err := config.DecodeStrict(pt, &cp); err != nil {
+	if err := config.DecodeServerCore(pt, &cp); err != nil {
 		return nil, errors.New("参数包内容非法")
 	}
 	return &cp, nil

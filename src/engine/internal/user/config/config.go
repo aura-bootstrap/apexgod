@@ -772,8 +772,8 @@ func validateLooseShape(raw json.RawMessage, shape map[string]any, path string) 
 	return nil
 }
 
-// pruneToShape 递归丢弃形状外的键,保留键的原始字节。只用于历史投影里已整域
-// 删除的子域:解码结果与裁剪前逐字段等价,故 Ref 哈希与落盘投影字节不受影响。
+// pruneToShape 递归丢弃形状外的键,保留已知键的原始字节。用于历史投影裁剪与
+// 服务器参数包前向兼容:解码结果中的已知字段与裁剪前逐字段等价。
 func pruneToShape(raw json.RawMessage, shape map[string]any) json.RawMessage {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
@@ -1019,6 +1019,23 @@ func RequireFullSchema(data []byte) error {
 		}
 	}
 	return nil
+}
+
+// DecodeServerCore 解码服务器下发的 CoreProfile。服务器新增的顶层域和已知域内
+// 新增的嵌套字段都属于前向兼容输入:客户端尚未认识就递归忽略,不参与校验。
+// 已知字段仍须完整、类型正确;缺域、缺已知字段、null 和错误类型继续拒绝。
+// 该宽松边界只用于服务器参数包,本地配置与管理端全量配置仍走 RequireFullSchema/
+// DecodeStrict,不得借此夹带未知字段。
+func DecodeServerCore(data []byte, out *CoreProfile) error {
+	data, err := normalizeOptionalFeatures(data)
+	if err != nil {
+		return err
+	}
+	data = pruneToShape(data, coreShape)
+	if err := RequireFullSchema(data); err != nil {
+		return err
+	}
+	return DecodeStrict(data, out)
 }
 
 var localShape = map[string]any{

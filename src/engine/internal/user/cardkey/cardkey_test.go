@@ -576,10 +576,16 @@ func TestUnpackCoreProfileServerHighlightWire(t *testing.T) {
 		t.Fatalf("旧服务器配置缺省 media 应使用默认值: %+v err=%v", decoded.Highlight.Media, err)
 	}
 
+	forward := coreForTest(t, func(core map[string]any) {
+		core["future_domain"] = map[string]any{"unknown": true}
+		core["master"].(map[string]any)["future_master_field"] = "ignored"
+		core["highlight"].(map[string]any)["future_server_field"] = true
+	})
+	if _, err := unpack(forward); err != nil {
+		t.Fatalf("服务器新增顶层域与嵌套字段应递归忽略: %v", err)
+	}
+
 	for name, mutate := range map[string]func(map[string]any){
-		"未知高光字段": func(core map[string]any) {
-			core["highlight"].(map[string]any)["future_server_field"] = true
-		},
 		"显式 null media": func(core map[string]any) {
 			core["highlight"].(map[string]any)["media"] = nil
 		},
@@ -657,8 +663,11 @@ func TestUnpackAndZeroize(t *testing.T) {
 		core["clip"] = clip
 	})
 	unknown := coreForTest(t, func(core map[string]any) { core["future_domain"] = map[string]any{"unknown": true} })
+	if _, err := UnpackCoreProfile(key, packForTest(t, key, unknown, aad), "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err != nil {
+		t.Fatalf("服务器新增配置域应忽略: %v", err)
+	}
 	missing := coreForTest(t, func(core map[string]any) { delete(core, "dedup") })
-	for name, payload := range map[string]any{"旧 clip": legacy, "未知字段": unknown, "缺域": missing} {
+	for name, payload := range map[string]any{"旧 clip": legacy, "缺域": missing} {
 		invalidPack := packForTest(t, key, payload, aad)
 		if _, err := UnpackCoreProfile(key, invalidPack, "AAAA-BBBB-CCCC-DDDD", "nonce-1", 3); err == nil {
 			t.Fatalf("%s参数包应拒绝，不得静默默认: %v", name, payload)
