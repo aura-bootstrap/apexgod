@@ -24,6 +24,7 @@ import (
 	"fengshen-slicer/engine/highlight/scoring"
 	"fengshen-slicer/engine/highlight/transcript"
 	"fengshen-slicer/engine/highlight/workspace"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	"fengshen-slicer/engine/internal/user/cardkey"
 	"fengshen-slicer/engine/internal/user/config"
 	"fengshen-slicer/engine/internal/user/dedup"
@@ -817,9 +818,15 @@ func TestCenterJournalBlocksUnresolvedReplay(t *testing.T) {
 	if err := journal.begin(); err != nil {
 		t.Fatal(err)
 	}
+	if journal.data.OwnerID == "" || journal.data.OwnerID != centerproc.ProcessOwnerID() {
+		t.Fatalf("begin did not persist current process owner: %q", journal.data.OwnerID)
+	}
 	// A lost POST response may leave no receipt, so active alone must block replay.
 	restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
-	if err != nil || restored.allowAnalysisResume(work, identity) == nil {
+	if err != nil || restored.data.OwnerID != journal.data.OwnerID {
+		t.Fatalf("owned journal not restored: %v", err)
+	}
+	if restored.allowAnalysisResume(work, identity) == nil {
 		t.Fatal("uncertain submission replayed")
 	}
 	if _, err := openCenterJobJournal(work, "2", identity.Center.SnapshotSHA256); err == nil {
@@ -937,9 +944,21 @@ func centerActiveJournal(t *testing.T, work string, identity catalog.Execution) 
 	return journal
 }
 
+func centerPreviousOwner() string {
+	owner := strings.Repeat("a", 32)
+	if owner == centerproc.ProcessOwnerID() {
+		return strings.Repeat("b", 32)
+	}
+	return owner
+}
+
 func TestCenterJournalCatalogResume(t *testing.T) {
 	for _, chain := range []domain.AnalysisChain{domain.AnalysisChainAudioTextV1, domain.AnalysisChainAudioTextStreamV1} {
-		for _, scenario := range []string{"matching", "snapshot_mismatch", "export_mismatch", "missing_center", "malformed", "invalid_selection"} {
+		scenarios := []string{"matching", "snapshot_mismatch", "export_mismatch", "missing_center", "missing", "malformed", "invalid_selection"}
+		if chain == domain.AnalysisChainAudioTextStreamV1 {
+			scenarios = append(scenarios, "failed")
+		}
+		for _, scenario := range scenarios {
 			t.Run(string(chain)+"/"+scenario, func(t *testing.T) {
 				work := t.TempDir()
 				identity := centerResumeExecution(t, chain)
@@ -952,7 +971,19 @@ func TestCenterJournalCatalogResume(t *testing.T) {
 				if scenario == "export_mismatch" {
 					saved.Center.Export.DurationSec--
 				}
-				_, _, path := centerResumeCatalog(t, work, saved, catalog.StreamStateTargetReached)
+				state := catalog.StreamStateTargetReached
+				if chain == domain.AnalysisChainAudioTextStreamV1 {
+					state = catalog.StreamStateRunning
+				}
+				if scenario == "failed" {
+					state = catalog.StreamStateFailed
+				}
+				_, _, path := centerResumeCatalog(t, work, saved, state)
+				if scenario == "missing" {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if scenario == "malformed" {
 					if err := os.WriteFile(path, []byte(`{"schema_version":`), 0600); err != nil {
 						t.Fatal(err)
@@ -986,7 +1017,13 @@ func TestCenterJournalCatalogResume(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				centerActiveJournal(t, work, identity)
+				journal := centerActiveJournal(t, work, identity)
+				if chain == domain.AnalysisChainAudioTextStreamV1 {
+					journal.data.OwnerID = centerPreviousOwner()
+					if err := journal.write(journal.data); err != nil {
+						t.Fatal(err)
+					}
+				}
 				restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
 				if err != nil || !restored.data.Active {
 					t.Fatalf("active journal not restored: %v", err)
@@ -994,7 +1031,7 @@ func TestCenterJournalCatalogResume(t *testing.T) {
 				err = restored.allowAnalysisResume(work, identity)
 				if scenario == "matching" {
 					if err != nil {
-						t.Fatalf("validated completed catalog blocked: %v", err)
+						t.Fatalf("validated catalog blocked: %v", err)
 					}
 				} else if err == nil || err.Error() != "center_job_outcome_unresolved" {
 					t.Fatalf("%s did not fail closed: %v", scenario, err)
@@ -1022,6 +1059,175 @@ func TestCenterJournalStreamCatalogStates(t *testing.T) {
 			allow := state == catalog.StreamStateTargetReached || state == catalog.StreamStateExhausted
 			if (err == nil) != allow || !allow && err.Error() != "center_job_outcome_unresolved" {
 				t.Fatalf("state=%s resume=%v", state, err)
+			}
+		})
+	}
+}
+
+func TestCenterJournalUnexpectedExitRunningResume(t *testing.T) {
+	for _, owner := range []string{"legacy", "previous"} {
+		for _, state := range []integration.RuntimeState{"", "queued", "loading", "running", "failed", "cancelled"} {
+			receipt := string(state)
+			if state == "" {
+				receipt = "without_receipt"
+			}
+			t.Run(owner+"/"+receipt, func(t *testing.T) {
+				t.Setenv(integration.BaseURLEnv, "")
+				work := t.TempDir()
+				identity := centerResumeExecution(t, domain.AnalysisChainAudioTextStreamV1)
+				centerResumeCatalog(t, work, identity, catalog.StreamStateRunning)
+				journal := centerActiveJournal(t, work, identity)
+				journal.data.OwnerID = centerPreviousOwner()
+				if owner == "legacy" {
+					journal.data.OwnerID = ""
+				}
+				if err := journal.write(journal.data); err != nil {
+					t.Fatal(err)
+				}
+				if state != "" {
+					snapshot := integration.RuntimeSnapshot{
+						ID: "job", TaskID: "1", SessionID: "old-session", RequestID: "request", Binding: centerSessionBindings()[0],
+						BodySHA256: strings.Repeat("e", 64), State: state, Cursor: 1,
+						CreatedAt: time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC),
+					}
+					if state.Terminal() {
+						snapshot.FinishedAt = snapshot.CreatedAt.Add(time.Second)
+					}
+					if err := journal.record(snapshot); err != nil {
+						t.Fatal(err)
+					}
+				}
+				restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := restored.allowAnalysisResume(work, identity); err != nil {
+					t.Fatalf("unexpected-exit running catalog blocked: %v", err)
+				}
+				if state != "" && (len(restored.data.Jobs) != 1 || restored.data.Jobs[0].State != state) {
+					t.Fatalf("resume fabricated or rewrote receipt: %+v", restored.data.Jobs)
+				}
+			})
+		}
+	}
+}
+
+func TestCenterJournalRunningResumeRequiresPreviousProcessAndOwnedCenter(t *testing.T) {
+	for _, scenario := range []string{"same_owner", "external_center"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv(integration.BaseURLEnv, "")
+			work := t.TempDir()
+			identity := centerResumeExecution(t, domain.AnalysisChainAudioTextStreamV1)
+			centerResumeCatalog(t, work, identity, catalog.StreamStateRunning)
+			journal := centerActiveJournal(t, work, identity)
+			if scenario == "external_center" {
+				journal.data.OwnerID = centerPreviousOwner()
+				if err := journal.write(journal.data); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv(integration.BaseURLEnv, "http://127.0.0.1:18120")
+			}
+			restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.allowAnalysisResume(work, identity); err == nil || err.Error() != "center_job_outcome_unresolved" {
+				t.Fatalf("unproven running resume allowed: %v", err)
+			}
+		})
+	}
+}
+
+func TestCenterJournalTerminalResumeDoesNotRequireOrphanProof(t *testing.T) {
+	for _, state := range []string{catalog.StreamStateTargetReached, catalog.StreamStateExhausted} {
+		t.Run(state, func(t *testing.T) {
+			t.Setenv(integration.BaseURLEnv, "http://127.0.0.1:18120")
+			work := t.TempDir()
+			identity := centerResumeExecution(t, domain.AnalysisChainAudioTextStreamV1)
+			centerResumeCatalog(t, work, identity, state)
+			centerActiveJournal(t, work, identity)
+			restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.allowAnalysisResume(work, identity); err != nil {
+				t.Fatalf("terminal output restore blocked by owner or external center: %v", err)
+			}
+		})
+	}
+}
+
+func TestCenterJournalUnexpectedExitKeepsOutcomeGuards(t *testing.T) {
+	for _, scenario := range []string{"succeeded_unacknowledged", "unrelated_rejection", "unresolved_media", "completion_missing", "completion_corrupt"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv(integration.BaseURLEnv, "")
+			work := t.TempDir()
+			identity := centerResumeExecution(t, domain.AnalysisChainAudioTextStreamV1)
+			centerResumeCatalog(t, work, identity, catalog.StreamStateRunning)
+			journal := centerActiveJournal(t, work, identity)
+			journal.data.OwnerID = centerPreviousOwner()
+			if err := journal.write(journal.data); err != nil {
+				t.Fatal(err)
+			}
+			snapshot := integration.RuntimeSnapshot{
+				ID: "job", TaskID: "1", SessionID: "session", RequestID: "request", Binding: centerSessionBindings()[0],
+				BodySHA256: strings.Repeat("e", 64), State: "succeeded", Cursor: 1,
+				CreatedAt:  time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC),
+				FinishedAt: time.Date(2026, 11, 9, 0, 0, 1, 0, time.UTC),
+			}
+			completionGuard := false
+			switch scenario {
+			case "succeeded_unacknowledged":
+				if err := journal.record(snapshot); err != nil {
+					t.Fatal(err)
+				}
+			case "unrelated_rejection":
+				rejected, leaked := snapshot, snapshot
+				rejected.ID, rejected.RequestID = "rejected-job", "request-rejected"
+				leaked.ID, leaked.RequestID = "leaked-job", "request-leaked"
+				if err := journal.record(rejected); err != nil {
+					t.Fatal(err)
+				}
+				if err := journal.record(leaked); err != nil {
+					t.Fatal(err)
+				}
+				if err := journal.recordRejection(rejected, "center_client_rejected"); err != nil {
+					t.Fatal(err)
+				}
+			case "unresolved_media":
+				if err := journal.recordMedia(mediaJournalSnapshot(mediaJournalFixture("image.face"), "running", 1)); err != nil {
+					t.Fatal(err)
+				}
+			case "completion_missing", "completion_corrupt":
+				completionGuard = true
+				snapshot.Acknowledged = true
+				next := journal.data
+				next.Jobs = append(next.Jobs, snapshot)
+				if err := journal.write(next); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "completion_corrupt" {
+					path, err := journal.completionPath(snapshot.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte("{corrupt"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			restored, err := openCenterJobJournal(work, "1", identity.Center.SnapshotSHA256)
+			if completionGuard {
+				if err == nil {
+					t.Fatal("acknowledged job with missing or corrupt completion reopened")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.allowAnalysisResume(work, identity); err == nil || err.Error() != "center_job_outcome_unresolved" {
+				t.Fatalf("orphan proof masked unresolved outcome: %v", err)
 			}
 		})
 	}
@@ -1239,7 +1445,7 @@ func TestCenterJournalPlanResumeIdentity(t *testing.T) {
 
 func TestCenterJournalRejectsCorruptStoredReceipts(t *testing.T) {
 	base := integration.RuntimeSnapshot{ID: "job", TaskID: "1", SessionID: "session", RequestID: "request", Binding: centerSessionBindings()[0], BodySHA256: strings.Repeat("e", 64), State: "queued", Cursor: 1, CreatedAt: time.Now().UTC()}
-	for _, scenario := range []string{"state", "digest", "task", "cursor", "timestamps", "duplicate_job", "duplicate_request", "duplicate_json"} {
+	for _, scenario := range []string{"state", "digest", "task", "cursor", "timestamps", "owner", "owner_uppercase", "owner_short", "duplicate_job", "duplicate_request", "duplicate_json"} {
 		t.Run(scenario, func(t *testing.T) {
 			work := t.TempDir()
 			data := centerJobJournalData{Schema: 1, TaskID: "1", SnapshotSHA256: strings.Repeat("d", 64), Active: true, Jobs: []integration.RuntimeSnapshot{base}}
@@ -1254,6 +1460,12 @@ func TestCenterJournalRejectsCorruptStoredReceipts(t *testing.T) {
 				data.Jobs[0].Cursor = 0
 			case "timestamps":
 				data.Jobs[0].State = "succeeded"
+			case "owner":
+				data.OwnerID = "not-a-process-owner"
+			case "owner_uppercase":
+				data.OwnerID = strings.Repeat("A", 32)
+			case "owner_short":
+				data.OwnerID = strings.Repeat("a", 31)
 			case "duplicate_job":
 				data.Jobs = append(data.Jobs, base)
 			case "duplicate_request":

@@ -23,6 +23,7 @@ import (
 	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
 	"fengshen-slicer/engine/internal/dev/store"
 	"fengshen-slicer/engine/internal/dev/timbre"
+	"fengshen-slicer/engine/internal/shared/centerproc"
 	integration "fengshen-slicer/engine/modelclient"
 	"fengshen-slicer/engine/modelclient/highlightclient"
 	"fengshen-slicer/engine/modelclient/mediaclient"
@@ -333,6 +334,7 @@ type centerJobJournalData struct {
 	TaskID         string                        `json:"task_id"`
 	SnapshotSHA256 string                        `json:"snapshot_sha256"`
 	Active         bool                          `json:"active"`
+	OwnerID        string                        `json:"owner_id,omitempty"`
 	Jobs           []integration.RuntimeSnapshot `json:"jobs"`
 	MediaRequests  []centerMediaReceipt          `json:"media_requests,omitempty"`
 	Rejected       []centerJobRejection          `json:"rejected,omitempty"`
@@ -373,7 +375,7 @@ func openCenterJobJournalFile(workDir, filename, taskID, snapshotHash string) (*
 		return nil, errors.New("center_job_receipt_invalid")
 	}
 	var saved centerJobJournalData
-	if domain.DecodeCenterJSON(raw, &saved) != nil || saved.Schema != 1 || saved.TaskID != taskID || saved.SnapshotSHA256 != snapshotHash || len(saved.Jobs) > 32768 {
+	if domain.DecodeCenterJSON(raw, &saved) != nil || saved.Schema != 1 || saved.TaskID != taskID || saved.SnapshotSHA256 != snapshotHash || !centerOwnerID.MatchString(saved.OwnerID) || len(saved.Jobs) > 32768 {
 		return nil, errors.New("center_job_receipt_invalid")
 	}
 	jobs, requests := map[string]bool{}, map[string]bool{}
@@ -429,10 +431,18 @@ func (j *centerJobJournal) allowAnalysisResume(workDir string, identity catalog.
 	}
 	if identity.AnalysisChain == domain.AnalysisChainAudioTextStreamV1 {
 		existing, err := catalog.NewStreamStore(workDir).Load()
-		if err != nil || existing.Execution.Center == nil || *existing.Execution.Center != *identity.Center || existing.Analysis.State != catalog.StreamStateTargetReached && existing.Analysis.State != catalog.StreamStateExhausted {
+		if err != nil || existing.Execution.Center == nil || *existing.Execution.Center != *identity.Center {
 			return errors.New("center_job_outcome_unresolved")
 		}
-		return nil
+		switch existing.Analysis.State {
+		case catalog.StreamStateTargetReached, catalog.StreamStateExhausted:
+			return nil
+		case catalog.StreamStateRunning:
+			if j.data.OwnerID != centerproc.ProcessOwnerID() && centerproc.CanResumeOrphanedCenterJobs() {
+				return nil
+			}
+		}
+		return errors.New("center_job_outcome_unresolved")
 	}
 	existing, err := catalog.NewStore(workDir).Load()
 	if err != nil || existing.Execution.Center == nil || *existing.Execution.Center != *identity.Center {
@@ -441,6 +451,7 @@ func (j *centerJobJournal) allowAnalysisResume(workDir string, identity catalog.
 	return nil
 }
 
+var centerOwnerID = regexp.MustCompile(`^$|^[a-f0-9]{32}$`)
 var centerReceiptID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 var centerReceiptDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var centerReceiptCode = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -512,6 +523,7 @@ func (j *centerJobJournal) begin() error {
 	defer j.mu.Unlock()
 	next := j.data
 	next.Active = true
+	next.OwnerID = centerproc.ProcessOwnerID()
 	return j.write(next)
 }
 

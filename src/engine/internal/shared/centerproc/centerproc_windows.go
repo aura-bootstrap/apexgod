@@ -11,6 +11,8 @@ import (
 
 type jobHandle struct{ h windows.Handle }
 
+const centerProcessKillsCenterTree = true
+
 // adoptJob 把中心放入 KILL_ON_CLOSE Job:引擎退出(含崩溃)句柄关闭即整树回收,
 // 中心自建的 shim Job 嵌套其中,一并生效。
 func adoptJob(cmd *exec.Cmd) (jobHandle, error) {
