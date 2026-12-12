@@ -13,11 +13,14 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/aura-bootstrap/fengshen_model_center/internal/mp4validate"
 )
 
 const runtimeBodyLimit = 64 << 10
@@ -216,14 +219,21 @@ type RuntimeConvertInput struct {
 	ReferenceAssetID string `json:"reference_asset_id"`
 	Pitch            int    `json:"pitch"`
 }
+type RuntimeSubtitleRemoveInput struct {
+	AssetID     string  `json:"asset_id"`
+	InpaintMode string  `json:"inpaint_mode"`
+	OCRModel    string  `json:"ocr_model"`
+	BandStart   float64 `json:"band_start"`
+}
 type RuntimeBody struct {
-	Component  ExecutionComponentRef   `json:"component"`
-	Transcribe *RuntimeTranscribeInput `json:"transcribe,omitempty"`
-	Score      *RuntimeScoreInput      `json:"score,omitempty"`
-	Vision     *RuntimeVisionInput     `json:"vision,omitempty"`
-	Separate   *RuntimeAssetInput      `json:"separate,omitempty"`
-	Convert    *RuntimeConvertInput    `json:"convert,omitempty"`
-	Face       *RuntimeAssetInput      `json:"face,omitempty"`
+	Component  ExecutionComponentRef       `json:"component"`
+	Transcribe *RuntimeTranscribeInput     `json:"transcribe,omitempty"`
+	Score      *RuntimeScoreInput          `json:"score,omitempty"`
+	Vision     *RuntimeVisionInput         `json:"vision,omitempty"`
+	Separate   *RuntimeAssetInput          `json:"separate,omitempty"`
+	Convert    *RuntimeConvertInput        `json:"convert,omitempty"`
+	Face       *RuntimeAssetInput          `json:"face,omitempty"`
+	Remove     *RuntimeSubtitleRemoveInput `json:"remove,omitempty"`
 }
 type RuntimeTranscriptWord struct {
 	StartSec    float64  `json:"start_sec"`
@@ -357,6 +367,11 @@ type RuntimeMediaResult struct {
 	Channels   int    `json:"channels"`
 	DurationMS int64  `json:"duration_ms"`
 }
+type RuntimeVideoResult struct {
+	ID     string `json:"id"`
+	Bytes  string `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
 type RuntimeFaceResult string
 
 const (
@@ -372,6 +387,7 @@ type RuntimeResult struct {
 	Events    []*RuntimeRawEvent      `json:"events"`
 	Media     []RuntimeMediaResult    `json:"media,omitempty"`
 	Face      RuntimeFaceResult       `json:"face,omitempty"`
+	Video     *RuntimeVideoResult     `json:"video,omitempty"`
 }
 type RuntimeAssetMetadata struct {
 	Kind            string  `json:"kind"`
@@ -412,7 +428,7 @@ func (b RuntimeBody) validate(scene string) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil} {
+	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Remove != nil} {
 		if v {
 			n++
 		}
@@ -434,6 +450,17 @@ func (b RuntimeBody) validate(scene string) bool {
 		return b.Convert != nil && opaqueRuntimeID(b.Convert.AssetID) && opaqueRuntimeID(b.Convert.ReferenceAssetID) && b.Convert.Pitch >= -24 && b.Convert.Pitch <= 24
 	case "image.face":
 		return b.Face != nil && opaqueRuntimeID(b.Face.AssetID)
+	case "subtitle.remove":
+		v := b.Remove
+		if v == nil || !opaqueRuntimeID(v.AssetID) || b.Component.Protocol != SubtitleRemoveProtocol || !runtimeFinite(v.BandStart) || v.BandStart < 0 || v.BandStart >= 1 {
+			return false
+		}
+		switch v.InpaintMode {
+		case "sttn-auto", "sttn-det", "lama", "propainter", "opencv":
+		default:
+			return false
+		}
+		return v.OCRModel == "PP_OCRv5_MOBILE" || v.OCRModel == "PP_OCRv5_SERVER"
 	}
 	return false
 }
@@ -616,7 +643,7 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != ""} {
+	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Video != nil} {
 		if v {
 			n++
 		}
@@ -653,6 +680,8 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return true
 	case "image.face":
 		return r.Face == RuntimeFrontal || r.Face == RuntimeProfile || r.Face == RuntimeNoFace
+	case "subtitle.remove":
+		return r.Video != nil && r.Video.valid()
 	case "timbre.separate", "timbre.convert":
 		want := 1
 		if req.Binding.Scene == "timbre.separate" {
@@ -708,6 +737,10 @@ func runtimeRawEvent(e *RuntimeRawEvent, s RuntimeScoreInput) bool {
 func (m RuntimeMediaResult) valid() bool {
 	n, e := strconv.ParseInt(m.Bytes, 10, 64)
 	return e == nil && strconv.FormatInt(n, 10) == m.Bytes && n > 0 && n <= 1<<30 && opaqueRuntimeID(m.ID) && digestValid(m.SHA256) && m.SampleRate >= 8000 && m.SampleRate <= 192000 && m.Channels >= 1 && m.Channels <= 2 && m.DurationMS > 0 && m.DurationMS <= 86400000
+}
+func (m RuntimeVideoResult) valid() bool {
+	n, e := strconv.ParseInt(m.Bytes, 10, 64)
+	return e == nil && strconv.FormatInt(n, 10) == m.Bytes && n > 0 && n <= mp4validate.MaxBytes && opaqueRuntimeID(m.ID) && digestValid(m.SHA256)
 }
 
 // runtimeDecode rejects duplicate/folded/unknown keys and bounded-depth malformed
@@ -1127,6 +1160,9 @@ func (c *RuntimeClient) Upload(ctx context.Context, s *RuntimeSessionHandle, con
 	case "audio/wav":
 		limit = 1 << 30
 		kind = "wav"
+	case "video/mp4":
+		limit = mp4validate.MaxBytes
+		kind = "video"
 	case "image/png", "image/jpeg":
 	default:
 		return RuntimeAsset{}, errors.New("center_media_type_invalid")
@@ -1156,8 +1192,14 @@ func (c *RuntimeClient) Upload(ctx context.Context, s *RuntimeSessionHandle, con
 		if m.SampleRate < 8000 || m.SampleRate > 192000 || m.Channels < 1 || m.Channels > 8 || !runtimeFinite(m.DurationSeconds) || m.DurationSeconds <= 0 || m.Width != 0 || m.Height != 0 {
 			return RuntimeAsset{}, errRuntimeInvalid
 		}
-	} else if m.Width < 1 || m.Height < 1 || m.Width > 4096 || m.Height > 4096 || m.SampleRate != 0 || m.Channels != 0 || m.DurationSeconds != 0 {
-		return RuntimeAsset{}, errRuntimeInvalid
+	} else {
+		maxDimension := 4096
+		if kind == "video" {
+			maxDimension = mp4validate.MaxWidth
+		}
+		if m.Width < 1 || m.Height < 1 || m.Width > maxDimension || m.Height > maxDimension || m.SampleRate != 0 || m.Channels != 0 || m.DurationSeconds != 0 {
+			return RuntimeAsset{}, errRuntimeInvalid
+		}
 	}
 	return v, nil
 }
@@ -1319,6 +1361,83 @@ func (c *RuntimeClient) DownloadWAV(ctx context.Context, s *RuntimeSessionHandle
 		return errRuntimeInvalid
 	}
 	return nil
+}
+
+// DownloadVideo validates the complete MP4 and digest before exposing any bytes
+// to dst. The bounded temporary file is removed on every return path.
+func (c *RuntimeClient) DownloadVideo(ctx context.Context, s *RuntimeSessionHandle, j *RuntimeJob, resultID string, dst io.Writer) error {
+	if dst == nil || !opaqueRuntimeID(resultID) {
+		return errRuntimeInvalid
+	}
+	result, err := c.Result(ctx, s, j)
+	if err != nil {
+		return err
+	}
+	if result.Video == nil || result.Video.ID != resultID || !result.Video.valid() {
+		return errRuntimeInvalid
+	}
+	response, err := c.request(ctx, s, "GET", RuntimeJobsPath+"/"+j.snapshot.ID+"/results/"+resultID, nil, 0, "", "")
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		return runtimeResponseError(response)
+	}
+	size, _ := strconv.ParseInt(result.Video.Bytes, 10, 64)
+	if response.Header.Get("Content-Type") != "video/mp4" || response.ContentLength != size || len(response.Header.Values("X-Content-SHA256")) != 1 || response.Header.Get("X-Content-SHA256") != result.Video.SHA256 {
+		return errRuntimeInvalid
+	}
+	tmp, err := os.CreateTemp("", "fengshen-subtitle-video-*")
+	if err != nil {
+		return errors.New("center_transport_failed")
+	}
+	name := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+	}()
+	h := sha256.New()
+	reader := &runtimeContextReader{ctx, io.LimitReader(response.Body, size+1)}
+	written, err := io.Copy(io.MultiWriter(tmp, h), reader)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || written != size || hex.EncodeToString(h.Sum(nil)) != result.Video.SHA256 {
+		return errRuntimeInvalid
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		return errRuntimeInvalid
+	}
+	if _, err = mp4validate.Validate(runtimeContextReaderAt{ctx: ctx, r: tmp}, size); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errRuntimeInvalid
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		return errRuntimeInvalid
+	}
+	written, err = io.Copy(dst, &runtimeContextReader{ctx, io.LimitReader(tmp, size)})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || written != size {
+		return errRuntimeInvalid
+	}
+	return nil
+}
+
+type runtimeContextReaderAt struct {
+	ctx context.Context
+	r   io.ReaderAt
+}
+
+func (r runtimeContextReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.ReadAt(p, off)
 }
 
 type runtimeContextReader struct {

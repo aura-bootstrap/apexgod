@@ -29,7 +29,7 @@ func (g *gateReader) Read(b []byte) (int, error) {
 	return g.r.Read(b)
 }
 func TestConcurrentReservationAndRollback(t *testing.T) {
-	s, e := newWithLimits(t.TempDir(), limits{64, 64, 64, 64, 2})
+	s, e := newWithLimits(t.TempDir(), limits{64, 64, 64, 64, 64, 2})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -207,7 +207,7 @@ func TestRejectLinkedRootAndOutput(t *testing.T) {
 	}
 }
 func TestLimitsCannotExceedProduction(t *testing.T) {
-	for _, l := range []limits{{hard.wav + 1, 1, 1, 1, 1}, {1, hard.image + 1, 1, 1, 1}, {1, 1, hard.json + 1, 1, 1}, {1, 1, 1, hard.total + 1, 1}, {1, 1, 1, 1, 33}} {
+	for _, l := range []limits{{hard.wav + 1, 1, 1, 1, 1, 1}, {1, hard.image + 1, 1, 1, 1, 1}, {1, 1, hard.json + 1, 1, 1, 1}, {1, 1, 1, hard.video + 1, 1, 1}, {1, 1, 1, 1, hard.total + 1, 1}, {1, 1, 1, 1, 1, 33}} {
 		if s, e := newWithLimits(t.TempDir(), l); e == nil {
 			s.Close()
 			t.Fatal("hard limit overridden")

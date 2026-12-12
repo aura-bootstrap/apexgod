@@ -35,6 +35,7 @@ type runtimeTransport interface {
 	Events(context.Context, *job, uint64, func(integration.RuntimeEvent) error) error
 	Query(context.Context, *job) (integration.RuntimeSnapshot, error)
 	Result(context.Context, *job) (integration.RuntimeResult, error)
+	DownloadMP4(context.Context, *job, string, string) error
 	Cancel(context.Context, *job) (integration.RuntimeSnapshot, error)
 	Acknowledge(context.Context, *job) (integration.RuntimeSnapshot, error)
 }
@@ -64,6 +65,9 @@ func (t sessionTransport) Query(ctx context.Context, j *job) (integration.Runtim
 }
 func (t sessionTransport) Result(ctx context.Context, j *job) (integration.RuntimeResult, error) {
 	return t.runtime.Result(ctx, t.session, j.native)
+}
+func (t sessionTransport) DownloadMP4(ctx context.Context, j *job, resultID, target string) error {
+	return t.runtime.DownloadMP4(ctx, t.session, j.native, resultID, target)
 }
 func (t sessionTransport) Cancel(ctx context.Context, j *job) (integration.RuntimeSnapshot, error) {
 	return t.runtime.Cancel(ctx, t.session, j.native)
@@ -126,7 +130,8 @@ func newJobFailure(state integration.RuntimeState, code string) error {
 		"center_job_timeout",
 		"center_queue_timeout",
 		"subtitle_rewrite_invalid",
-		"subtitle_rewrite_failed":
+		"subtitle_rewrite_failed",
+		"subtitle_remove_failed":
 		return &jobFailure{state: state, code: code}
 	default:
 		return &jobFailure{state: state, code: "center_executor_failed"}
@@ -165,7 +170,7 @@ func newClient(transport runtimeTransport, grant func() integration.SessionScope
 	}
 	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, reject: reject, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
 	for _, b := range bindings {
-		sceneAllowed := b.Binding.Scene == "highlight.transcribe" || b.Binding.Scene == "highlight.score" || b.Binding.Scene == "highlight.vision" || b.Binding.Scene == integration.SceneSubtitleRewrite
+		sceneAllowed := b.Binding.Scene == "highlight.transcribe" || b.Binding.Scene == "highlight.score" || b.Binding.Scene == "highlight.vision" || b.Binding.Scene == integration.SceneSubtitleRewrite || b.Binding.Scene == integration.SceneSubtitleRemove
 		if !sceneAllowed || b.Binding.Validate() != nil || b.Component.Validate(b.Binding.Scene) != nil || !g.Allows(g.TaskID, b.Binding) {
 			return nil, errors.New("center_session_denied")
 		}
@@ -207,7 +212,18 @@ func (e *streamSubmitError) Unwrap() error { return e.err }
 
 // run submits once and resumes its event cursor across bounded reconnects.
 // A disconnected event stream is not cancellation and never causes a replay.
-func (c *Client) run(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(integration.RuntimeResult) error) (result integration.RuntimeResult, err error) {
+func (c *Client) run(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(integration.RuntimeResult) error) (integration.RuntimeResult, error) {
+	return c.runJob(ctx, b, id, body, consume, func(_ *job, result integration.RuntimeResult) error {
+		if validate == nil {
+			return errResult
+		}
+		return validate(result)
+	})
+}
+
+// runJob lets media operations publish and validate their result before the
+// durable completion and acknowledgement are written.
+func (c *Client) runJob(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(*job, integration.RuntimeResult) error) (result integration.RuntimeResult, err error) {
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
@@ -308,7 +324,7 @@ func (c *Client) run(ctx context.Context, b Binding, id string, body integration
 		if validate == nil {
 			err = errResult
 		} else {
-			err = validate(result)
+			err = validate(j, result)
 		}
 	}
 	var owned integration.RuntimeCompletion

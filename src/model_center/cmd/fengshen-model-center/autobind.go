@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -163,6 +162,9 @@ func autoBindSceneProtocol(scene, id string) string {
 	if scene == "subtitle.rewrite" && id == "llama-runtime" {
 		return domain.CenterSubtitleRewriteProtocol
 	}
+	if scene == "subtitle.remove" && id == "vsr-runner" {
+		return integration.SubtitleRemoveProtocol
+	}
 	switch id {
 	case "whisper-batch":
 		return domain.CenterWhisperBatchProtocol
@@ -278,6 +280,13 @@ func (m *Manager) autoBindFilesLocked(inventory *Inventory, scene string, compon
 			out = append(out, files...)
 		}
 	}
+	if scene == "subtitle.remove" {
+		for _, id := range definition.OptionalModels {
+			if files := autoBindModelFiles(states[id], ""); len(files) > 0 {
+				out = append(out, files...)
+			}
+		}
+	}
 	return out
 }
 
@@ -312,7 +321,7 @@ func autoBindModelFiles(state *ModelState, preferred string) []BindingFileSelect
 	sort.Strings(names)
 	for _, name := range names {
 		for _, patterns := range alternatives {
-			if files := autoBindMatchAlternative(groups[name], patterns); len(files) > 0 {
+			if files := autoBindMatchAlternative(groups[name], patterns, state.Model, name); len(files) > 0 {
 				out := make([]BindingFileSelection, 0, len(files))
 				for _, file := range files {
 					out = append(out, BindingFileSelection{ModelID: state.ID, FileID: file.ID})
@@ -324,7 +333,7 @@ func autoBindModelFiles(state *ModelState, preferred string) []BindingFileSelect
 	return nil
 }
 
-func autoBindMatchAlternative(files []*ModelFile, patterns []string) []*ModelFile {
+func autoBindMatchAlternative(files []*ModelFile, patterns []string, model Model, group string) []*ModelFile {
 	if len(patterns) == 0 {
 		return nil
 	}
@@ -333,7 +342,7 @@ func autoBindMatchAlternative(files []*ModelFile, patterns []string) []*ModelFil
 	for _, pattern := range patterns {
 		matched := false
 		for i, file := range files {
-			if ok, _ := filepath.Match(pattern, filepath.Base(file.Path)); ok && !used[i] {
+			if modelComponentMatch(model, group, file.Path, pattern) && !used[i] {
 				used[i], matched = true, true
 				out = append(out, file)
 				break

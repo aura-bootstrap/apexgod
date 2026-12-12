@@ -7,6 +7,7 @@ param(
     [string]$InputLock = '',
     [switch]$FreezeDemucs,
     [switch]$FreezeSeedVC,
+    [switch]$FreezeVSR,
     [switch]$BuildWhisperBatch,
     [string]$BuildWhisperBatchDependencyRoot = '',
     [switch]$BuildWhisperStream,
@@ -63,7 +64,7 @@ trap {
         # Do not mutate evidence already bound by delivery.json. Pipeline failure
         # and partial engine results are separate from completed component smoke.
         if (-not (Test-Path (Join-Path $Output 'build-results.json'))) {
-            $failedResults = @('model-center','whisper-batch','whisper-stream','demucs-runner','seedvc-runner','haar-consumer','llama-runtime') | ForEach-Object { @{component_id=$_; build='not_verified'; startup_test='not_tested'; clean_environment='not_verified'; inference='not_tested'; reason='Build pipeline stopped before component delivery.'} }
+            $failedResults = @('model-center','whisper-batch','whisper-stream','demucs-runner','seedvc-runner','vsr-runner','haar-consumer','llama-runtime') | ForEach-Object { @{component_id=$_; build='not_verified'; startup_test='not_tested'; clean_environment='not_verified'; inference='not_tested'; reason='Build pipeline stopped before component delivery.'} }
             JsonFile (Join-Path $Output 'build-results.json') @($failedResults)
         }
     }
@@ -242,6 +243,34 @@ for name, signatures, weights in (
         $results += @{component_id=$id; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
     } catch {
         $results += @{component_id=$id; build='failed'; startup_test='not_verified'; inference='not_tested'; reason=$_.Exception.Message}
+    }
+}
+if (-not $FreezeVSR -or -not $lockData) {
+    $results += @{component_id='vsr-runner'; build='pending_build'; startup_test='not_tested'; clean_environment='not_verified'; inference='not_tested'; reason='No explicitly requested, complete offline tool/dependency/license lock.'}
+} else {
+    $previousVSRSource = $env:FENGSHEN_VSR_SOURCE
+    try {
+        $python = Join-Path $Inputs 'python\python.exe'
+        $vsrSource = Join-Path $Inputs 'vsr-official'
+        if (-not (Test-Path $python) -or -not (Test-Path (Join-Path $vsrSource 'backend\main.py')) -or -not (Test-Path (Join-Path $vsrSource 'backend\ffmpeg\win_x64\ffmpeg.exe'))) { throw 'Missing locked VSR source, build Python or FFmpeg.' }
+        $stage = Join-Path $Output 'vsr-runner-stage'
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        Copy-Item (Join-Path $repo 'external\vsr\model_center_frozen_runner.py') (Join-Path $stage 'model_center_frozen_runner.py')
+        Copy-Item (Join-Path $repo 'external\vsr\fengshen_vsr_runner.spec') (Join-Path $stage 'fengshen_vsr_runner.spec')
+        $env:FENGSHEN_VSR_SOURCE = $vsrSource
+        Assert-Inputs
+        Run $python @('-I','-m','unittest','-v',(Join-Path $repo 'external\vsr\test_model_center_frozen_runner.py'))
+        Run $python @('-I','-m','PyInstaller','--noconfirm','--clean','--distpath',(Join-Path $Output 'freeze-dist'),'--workpath',(Join-Path $stage 'work'),(Join-Path $stage 'fengshen_vsr_runner.spec'))
+        $dir = Join-Path $Output 'model-center\components\vsr-runner'
+        New-Item -ItemType Directory -Path (Split-Path $dir) -Force | Out-Null
+        Move-Item (Join-Path $Output 'freeze-dist\vsr-runner') $dir
+        $pins = @($lockData.inputs | ForEach-Object {@{name=$_.path; version=$_.version; sha256=$_.sha256; license=$_.license}})
+        Metadata-Smoke 'vsr-runner' $dir 'vsr-runner.exe' 'pyinstaller-onedir' -Protocols @('subtitle_remove/v1') -BuildInputs $pins -ModelRefs @('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')
+        $results += @{component_id='vsr-runner'; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
+    } catch {
+        $results += @{component_id='vsr-runner'; build='failed'; startup_test='not_verified'; inference='not_tested'; reason=$_.Exception.Message}
+    } finally {
+        $env:FENGSHEN_VSR_SOURCE = $previousVSRSource
     }
 }
 # Removed the private stock whisper-cli build: it cannot implement the runtime contract.

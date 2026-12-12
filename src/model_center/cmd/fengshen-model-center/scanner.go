@@ -295,7 +295,7 @@ func (m *Manager) scan(ctx context.Context, operation string, snapshot registry.
 				}
 				evidence := "recognized_by_rule"
 				{
-					group := filepath.Dir(source)
+					group := modelGroupRoot(state.Model, source)
 					if modelGroups[id][group] == nil {
 						modelGroups[id][group] = map[string]bool{}
 					}
@@ -307,7 +307,7 @@ func (m *Manager) scan(ctx context.Context, operation string, snapshot registry.
 						components = parts
 					}
 					for _, pattern := range components {
-						if match, _ := filepath.Match(pattern, filepath.Base(source)); match && a.Size > 0 {
+						if modelComponentMatch(state.Model, group, source, pattern) && a.Size > 0 {
 							modelGroups[id][group][pattern] = true
 						}
 					}
@@ -325,7 +325,7 @@ func (m *Manager) scan(ctx context.Context, operation string, snapshot registry.
 				if source != a.Path {
 					aliases = append(aliases, a.Path)
 				}
-				f := &ModelFile{ID: opaqueID(), ScopeID: sr.ID, Path: source, Aliases: aliases, Bytes: strconv.FormatInt(a.Size, 10), Modified: a.Modified, Identity: a.Identity, LinkKind: a.LinkKind, Evidence: evidence, Group: filepath.Dir(source), relative: a.Relative, size: a.Size}
+				f := &ModelFile{ID: opaqueID(), ScopeID: sr.ID, Path: source, Aliases: aliases, Bytes: strconv.FormatInt(a.Size, 10), Modified: a.Modified, Identity: a.Identity, LinkKind: a.LinkKind, Evidence: evidence, Group: modelGroupRoot(state.Model, source), relative: a.Relative, size: a.Size}
 				perModel[id][k] = f
 				state.files = append(state.files, f)
 			}

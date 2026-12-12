@@ -19,6 +19,8 @@ type subtitleParams struct {
 		Mode string `json:"mode"`
 	} `json:"processing"`
 	Detection struct {
+		InpaintMode    string  `json:"inpaint_mode"`
+		OCRModel       string  `json:"ocr_model"`
 		BandStart      float64 `json:"band_start"`
 		SceneThreshold float64 `json:"scene_threshold"`
 		CloseGap       int     `json:"close_gap"`
@@ -81,6 +83,14 @@ func completeSubtitleDomain(payload map[string]any) error {
 func validateSubtitleParams(cfg subtitleParams) error {
 	if cfg.Processing.Mode != "off" && cfg.Processing.Mode != "remove" && cfg.Processing.Mode != "remaster" {
 		return fmt.Errorf("subtitle.processing.mode 只能是 off、remove 或 remaster")
+	}
+	switch cfg.Detection.InpaintMode {
+	case "sttn-auto", "sttn-det", "lama", "propainter", "opencv":
+	default:
+		return fmt.Errorf("subtitle.detection.inpaint_mode 只能是 sttn-auto、sttn-det、lama、propainter 或 opencv")
+	}
+	if cfg.Detection.OCRModel != "PP_OCRv5_MOBILE" && cfg.Detection.OCRModel != "PP_OCRv5_SERVER" {
+		return fmt.Errorf("subtitle.detection.ocr_model 只能是 PP_OCRv5_MOBILE 或 PP_OCRv5_SERVER")
 	}
 	if cfg.Text.Conversion != "none" && cfg.Text.Conversion != "s2t" && cfg.Text.Conversion != "t2s" {
 		return fmt.Errorf("subtitle.text.conversion 只能是 none、s2t 或 t2s")

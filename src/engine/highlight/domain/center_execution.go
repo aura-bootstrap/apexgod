@@ -151,6 +151,10 @@ func (s FrozenCenterExecution[A, B]) Validate(analysis func(A) error, binding fu
 			if !s.Timbre.Convert || component != "seedvc-runner" || protocol != CenterSeedVCCLIProtocol {
 				return ErrCenterExecutionInvalid
 			}
+		case "subtitle.remove":
+			if component != "vsr-runner" || protocol != "subtitle_remove/v1" {
+				return ErrCenterExecutionInvalid
+			}
 		default:
 			return ErrCenterExecutionInvalid
 		}

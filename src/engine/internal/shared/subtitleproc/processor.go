@@ -36,6 +36,8 @@ type Config struct {
 }
 
 type DetectionConfig struct {
+	InpaintMode    string  `json:"inpaint_mode"`
+	OCRModel       string  `json:"ocr_model"`
 	BandStart      float64 `json:"band_start"`
 	SceneThreshold float64 `json:"scene_threshold"`
 	CloseGap       int     `json:"close_gap"`
@@ -79,6 +81,8 @@ type CleanRequest struct {
 }
 
 type CleanOptions struct {
+	InpaintMode    string
+	OCRModel       string
 	BandStart      float64
 	SceneThreshold float64
 	CloseGap       int
@@ -238,19 +242,41 @@ func (p *Processor) cacheResourceRevision(req Request) (string, error) {
 	if base == "" {
 		base = "builtin"
 	}
+	removeIdentity := ""
+	if req.Config.Detection.InpaintMode != "" {
+		removeIdentity = resourceIdentity(p.Cleaner)
+		if removeIdentity == "" {
+			return "", errors.New("subtitle_remove_failed: 字幕中心资源身份缺失")
+		}
+	}
 	if req.Config.Mode != ModeRemaster {
-		return base, nil
+		if removeIdentity == "" {
+			return base, nil
+		}
+		raw, err := json.Marshal(struct {
+			Base   string `json:"base"`
+			Remove string `json:"remove"`
+		}{base, removeIdentity})
+		if err != nil {
+			return "", err
+		}
+		digest := sha256.Sum256(raw)
+		return "subtitle-resources-v2:" + hex.EncodeToString(digest[:]), nil
 	}
 	identity := struct {
 		Base     string      `json:"base"`
 		ASR      string      `json:"asr"`
 		Rewrite  string      `json:"rewrite"`
+		Remove   *string     `json:"remove,omitempty"`
 		Text     TextConfig  `json:"text"`
 		Style    StyleConfig `json:"style"`
 		FontID   string      `json:"font_id"`
 		FontSHA  string      `json:"font_sha256"`
 		FontFile string      `json:"font_family"`
 	}{Base: base, Text: req.Config.Text, Style: req.Config.Style}
+	if removeIdentity != "" {
+		identity.Remove = &removeIdentity
+	}
 	if len(req.SourceCues) == 0 {
 		identity.ASR = resourceIdentity(p.Cues)
 	}
@@ -342,6 +368,7 @@ func (p *Processor) Prepare(ctx context.Context, req Request) (result *Prepared,
 				WorkDir: filepath.Join(req.WorkDir, "subtitle-clean-"+metadata.Key),
 			}
 			cleanOptions := CleanOptions{
+				InpaintMode: req.Config.Detection.InpaintMode, OCRModel: req.Config.Detection.OCRModel,
 				BandStart: req.Config.Detection.BandStart, SceneThreshold: req.Config.Detection.SceneThreshold,
 				CloseGap: req.Config.Detection.CloseGap, EdgePad: req.Config.Detection.EdgePad,
 				Motion: req.Config.Detection.Motion, Alpha: req.Config.Detection.Alpha, Grain: req.Config.Detection.Grain,

@@ -31,20 +31,21 @@ import (
 
 // These are transport contract tests, not model inference tests.
 type fakeRuntime struct {
-	submitErr, uploadErr, eventsErr, queryErr, resultErr, cancelErr error
-	state                                                           integration.RuntimeState
-	code                                                            string
-	events                                                          []integration.RuntimeEvent
-	result                                                          integration.RuntimeResult
-	body                                                            integration.RuntimeBody
-	ids                                                             []string
-	calls                                                           []string
-	uploaded                                                        []byte
-	mime                                                            string
-	corrupt                                                         func(*integration.RuntimeAsset)
-	onEvents                                                        func(context.Context) error
-	onAck                                                           func() error
-	cancelContextOK                                                 bool
+	submitErr, uploadErr, eventsErr, queryErr, resultErr, cancelErr, downloadErr error
+	downloadResult                                                               []byte
+	state                                                                        integration.RuntimeState
+	code                                                                         string
+	events                                                                       []integration.RuntimeEvent
+	result                                                                       integration.RuntimeResult
+	body                                                                         integration.RuntimeBody
+	ids                                                                          []string
+	calls                                                                        []string
+	uploaded                                                                     []byte
+	mime                                                                         string
+	corrupt                                                                      func(*integration.RuntimeAsset)
+	onEvents                                                                     func(context.Context) error
+	onAck                                                                        func() error
+	cancelContextOK                                                              bool
 }
 
 func (f *fakeRuntime) Upload(ctx context.Context, typ string, size int64, r io.Reader) (integration.RuntimeAsset, error) {
@@ -62,6 +63,8 @@ func (f *fakeRuntime) Upload(ctx context.Context, typ string, size int64, r io.R
 	m := integration.RuntimeAssetMetadata{Kind: "image", Bytes: itoa(int64(len(b))), SHA256: hex.EncodeToString(sum[:]), Width: 2, Height: 2}
 	if typ == "audio/wav" {
 		m = integration.RuntimeAssetMetadata{Kind: "wav", Bytes: itoa(int64(len(b))), SHA256: hex.EncodeToString(sum[:]), SampleRate: 16000, Channels: 1, DurationSeconds: 1}
+	} else if typ == "video/mp4" {
+		m = integration.RuntimeAssetMetadata{Kind: "video", Bytes: itoa(int64(len(b))), SHA256: hex.EncodeToString(sum[:])}
 	}
 	a := integration.RuntimeAsset{ID: "asset", Metadata: m}
 	if f.corrupt != nil {
@@ -110,6 +113,13 @@ func (f *fakeRuntime) Query(ctx context.Context, j *job) (integration.RuntimeSna
 func (f *fakeRuntime) Result(ctx context.Context, j *job) (integration.RuntimeResult, error) {
 	f.calls = append(f.calls, "result")
 	return f.result, f.resultErr
+}
+func (f *fakeRuntime) DownloadMP4(ctx context.Context, j *job, resultID, target string) error {
+	f.calls = append(f.calls, "download")
+	if f.downloadErr != nil {
+		return f.downloadErr
+	}
+	return os.WriteFile(target, f.downloadResult, 0600)
 }
 func (f *fakeRuntime) Cancel(ctx context.Context, j *job) (integration.RuntimeSnapshot, error) {
 	f.calls = append(f.calls, "cancel")

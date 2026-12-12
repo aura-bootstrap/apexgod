@@ -137,7 +137,7 @@ func snapshot(ctx context.Context, repo, output string, engines, check bool) err
 			return e
 		}
 	}
-	for _, rel := range []string{"external/model-center/build.ps1", "external/whisper/stream/build.ps1", "external/whisper/batch/build.ps1", "external/llama/runtime/build.ps1", "external/timbre/model_center_frozen_runner.py"} {
+	for _, rel := range []string{"external/model-center/build.ps1", "external/whisper/stream/build.ps1", "external/whisper/batch/build.ps1", "external/llama/runtime/build.ps1", "external/timbre/model_center_frozen_runner.py", "external/vsr/model_center_frozen_runner.py", "external/vsr/fengshen_vsr_runner.spec", "external/vsr/test_model_center_frozen_runner.py"} {
 		if err = add(filepath.Join(repo, rel)); err != nil {
 			return err
 		}

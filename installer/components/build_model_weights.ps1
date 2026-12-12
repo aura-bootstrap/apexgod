@@ -26,7 +26,7 @@ $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 
 # The delivered model set is fixed; a drifted weights root fails the build
 # instead of silently shipping a different model library.
-$expectedModels = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'seed-vc', 'seed-whisper', 'whisper-asr', 'whisper-vad')
+$expectedModels = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'pp-ocrv5-mobile', 'pp-ocrv5-server', 'seed-vc', 'seed-whisper', 'vsr-lama', 'vsr-propainter', 'vsr-sttn-auto', 'vsr-sttn-det', 'whisper-asr', 'whisper-vad')
 $allowedRootFiles = @('manifest.json', 'manifest.json.bak')
 
 $outputRoot = $null

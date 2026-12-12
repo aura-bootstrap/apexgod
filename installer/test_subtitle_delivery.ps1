@@ -259,6 +259,7 @@ Invoke-Test 'upgrade deletion stays narrow and preserves current subtitle resour
     '{app}\assets\runtime_bins\model-center\components\whisper-batch',
     '{app}\assets\runtime_bins\model-center\components\whisper-stream',
     '{app}\assets\runtime_bins\model-center\components\llama-runtime',
+    '{app}\assets\runtime_bins\model-center\components\vsr-runner',
     '{app}\delivery.json', '{app}\resource-layout.json', '{app}\toolchain.json',
     '{app}\build-results.json', '{app}\source-inputs.lock.json', '{app}\compiler-inputs.lock.json',
     '{app}\sidecar', '{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin'
@@ -308,12 +309,28 @@ Invoke-Test 'no Python model sidecar or experimental model becomes a default dep
   }
   $lockPath = Join-Path $script:ComponentsRoot 'model_center_native_lock.json'
   $lockText = [IO.File]::ReadAllText($lockPath)
-  Assert-True ($lockText -notmatch '(?i)diffueraser|wan-vace|\.py[c]?\s*"|sidecar') 'Native lock contains a Python sidecar or experimental model.'
+  Assert-True ($lockText -notmatch '(?i)diffueraser|wan-vace|sidecar') 'Native lock contains a Python sidecar or experimental model.'
+  $lock = $lockText | ConvertFrom-Json
+  $pythonFiles = @($lock.components | ForEach-Object {
+    $componentId = [string]$_.id
+    @($_.files) | ForEach-Object {
+      $relative = ([string]$_.path).Replace('\', '/')
+      if ($relative -match '(?i)\.py[c]?$') { "$componentId`:$relative" }
+    }
+  })
+  $allowedPythonFiles = @(
+    'vsr-runner:_internal/cv2/__init__.py',
+    'vsr-runner:_internal/cv2/config-3.py',
+    'vsr-runner:_internal/cv2/config.py',
+    'vsr-runner:_internal/cv2/load_config_py3.py',
+    'vsr-runner:_internal/cv2/version.py'
+  )
+  Assert-Equal (($allowedPythonFiles | Sort-Object -CaseSensitive) -join "`n") (($pythonFiles | Sort-Object -CaseSensitive) -join "`n") 'Native lock Python files must be limited to the OpenCV bootstrap.'
   $weights = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_weights.ps1'))
   $match = [regex]::Match($weights, "(?m)^\`$expectedModels\s*=\s*@\((?<body>[^\r\n]+)\)")
   Assert-True $match.Success 'Fixed model weight list not found.'
   $models = @([regex]::Matches($match.Groups['body'].Value, "'(?<id>[^']+)'") | ForEach-Object { $_.Groups['id'].Value })
-  Assert-Equal 11 $models.Count 'Default model set drifted.'
+  Assert-Equal 17 $models.Count 'Default model set drifted.'
   foreach ($experimental in @('diffueraser', 'wan-vace')) {
     Assert-True ($models -cnotcontains $experimental) "Experimental model $experimental is a default dependency."
   }

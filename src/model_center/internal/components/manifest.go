@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-const MaxManifestBytes = 256 * 1024
+const MaxManifestBytes = 16 * 1024 * 1024
 
-var IDs = []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer", "llama-runtime"}
+var IDs = []string{"model-center", "whisper-batch", "whisper-stream", "demucs-runner", "seedvc-runner", "haar-consumer", "llama-runtime", "vsr-runner"}
 
 type File struct {
 	Path   string `json:"path"`
@@ -124,7 +124,7 @@ func ParseManifest(r io.Reader) (Manifest, error) {
 		return m, e
 	}
 	if len(b) > MaxManifestBytes {
-		return m, fmt.Errorf("manifest exceeds 256 KiB")
+		return m, fmt.Errorf("manifest exceeds size limit")
 	}
 	if e = StrictJSON(b, &m); e != nil {
 		return m, e
@@ -158,11 +158,11 @@ func Validate(m Manifest) error {
 		k := strings.ToLower(f.Path)
 		n, e := strconv.ParseInt(f.Bytes, 10, 64)
 		h, he := hex.DecodeString(f.SHA256)
-		if !SafeRelative(f.Path) || k == "manifest.json" || k == strings.ToLower(m.StartupReportRef) || seen[k] || e != nil || n <= 0 || strconv.FormatInt(n, 10) != f.Bytes || he != nil || len(h) != 32 {
+		if !SafeRelative(f.Path) || k == "manifest.json" || k == strings.ToLower(m.StartupReportRef) || seen[k] || e != nil || n < 0 || strconv.FormatInt(n, 10) != f.Bytes || he != nil || len(h) != 32 {
 			return fmt.Errorf("invalid/duplicate file: %q", f.Path)
 		}
 		seen[k] = true
-		entry = entry || f.Path == m.Entry
+		entry = entry || f.Path == m.Entry && n > 0
 	}
 	if !entry {
 		return fmt.Errorf("entry not in files")

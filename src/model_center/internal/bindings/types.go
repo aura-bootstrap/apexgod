@@ -101,7 +101,7 @@ func deviceValid(s string) bool {
 
 func validateBinding(b Binding) error {
 	def, ok := integration.RuntimeScene(b.Scene)
-	if !ok || !text(b.InventoryID, 128) || b.Component.Validate(b.Scene) != nil || !deviceValid(b.Device) || len(b.Files) == 0 || len(b.Files) > MaxFiles {
+	if !ok || !text(b.InventoryID, 128) || b.Component.Validate(b.Scene) != nil || !deviceValid(b.Device) || len(b.Files) == 0 && b.Scene != "subtitle.remove" || len(b.Files) > MaxFiles {
 		return ErrInvalid
 	}
 	allowed := map[string]bool{}

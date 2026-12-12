@@ -8,7 +8,7 @@ import (
 )
 
 func TestReleaseInputFreesCapacityAndGuardsOwnership(t *testing.T) {
-	s, e := newWithLimits(t.TempDir(), limits{wav: 4096, image: 4096, json: 4096, total: 4096, items: 2})
+	s, e := newWithLimits(t.TempDir(), limits{wav: 4096, image: 4096, json: 4096, video: 4096, total: 4096, items: 2})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -42,6 +42,7 @@ type fakeExecutor struct {
 	burst   int
 	store   *runtimeassets.Store
 	media   bool
+	video   bool
 	badMeta bool
 }
 
@@ -57,6 +58,20 @@ func (e *fakeExecutor) Execute(ctx context.Context, r runtimejobs.Request, emit 
 	case <-ctx.Done():
 		return runtimejobs.Result{}, ctx.Err()
 	case <-e.release:
+	}
+	if e.video {
+		data := mp4()
+		f, err := e.store.CreateResult(ctx, r.TaskID, r.SessionID, runtimeassets.Video, int64(len(data)))
+		if err != nil {
+			return runtimejobs.Result{}, err
+		}
+		_, _ = f.Write(data)
+		a, err := e.store.PublishResult(ctx, r.TaskID, f)
+		if err != nil {
+			return runtimejobs.Result{}, err
+		}
+		m := a.Metadata()
+		return runtimejobs.Result{Component: r.Body.Component, Video: &runtimejobs.VideoResult{ID: a.ID(), Bytes: m.Bytes, SHA256: m.SHA256}}, nil
 	}
 	if e.media {
 		data := wav()
@@ -164,6 +179,9 @@ func payload(a *testAuth, id string) []byte {
 	body := runtimejobs.Body{Component: component, Face: &runtimejobs.FaceInput{AssetID: id}}
 	if b.Scene == "timbre.convert" {
 		body = runtimejobs.Body{Component: integration.ExecutionComponentRef{ID: "seedvc-runner", Version: "v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "test/v1"}, Convert: &runtimejobs.ConvertInput{AssetID: id, ReferenceAssetID: id}}
+	}
+	if b.Scene == "subtitle.remove" {
+		body = runtimejobs.Body{Component: integration.ExecutionComponentRef{ID: "vsr-runner", Version: "v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: integration.SubtitleRemoveProtocol}, Remove: &runtimejobs.SubtitleRemoveInput{AssetID: id, InpaintMode: "opencv", OCRModel: "PP_OCRv5_MOBILE", BandStart: .58}}
 	}
 	raw, _ := json.Marshal(struct {
 		RequestID string                          `json:"request_id"`

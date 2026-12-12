@@ -477,6 +477,8 @@
       "mode": "off"
     },
     "detection": {
+      "inpaint_mode": "sttn-auto",
+      "ocr_model": "PP_OCRv5_SERVER",
       "band_start": 0.58,
       "scene_threshold": 0.35,
       "close_gap": 24,

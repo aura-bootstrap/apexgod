@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	DemucsCLIProtocol = domain.CenterDemucsCLIProtocol
-	SeedVCCLIProtocol = domain.CenterSeedVCCLIProtocol
-	RuntimeProtocol   = "fengshen.model-center.runtime/v1"
+	DemucsCLIProtocol      = domain.CenterDemucsCLIProtocol
+	SeedVCCLIProtocol      = domain.CenterSeedVCCLIProtocol
+	SubtitleRemoveProtocol = "subtitle_remove/v1"
+	RuntimeProtocol        = "fengshen.model-center.runtime/v1"
 
 	// Session and task headers are non-secret routing identifiers, not credentials.
 	RuntimeSessionHeader    = "X-Model-Center-Session-ID"
@@ -36,6 +37,7 @@ func RuntimeScenes() []SceneDefinition {
 		{ID: "highlight.score", RequiredModels: []string{"local-text"}, Components: []string{"llama-runtime"}},
 		{ID: "highlight.vision", RequiredModels: []string{"local-vision"}, Components: []string{"llama-runtime"}},
 		{ID: "subtitle.rewrite", RequiredModels: []string{"local-text"}, Components: []string{"llama-runtime"}},
+		{ID: "subtitle.remove", Components: []string{"vsr-runner"}, OptionalModels: []string{"vsr-sttn-auto", "vsr-sttn-det", "vsr-lama", "vsr-propainter", "pp-ocrv5-mobile", "pp-ocrv5-server"}},
 		{ID: "timbre.separate", RequiredModels: []string{"demucs"}, OptionalModels: []string{"demucs-ft"}, AlternativeModels: [][]string{{"demucs"}, {"demucs-ft"}}, Components: []string{"demucs-runner"}},
 		{ID: "timbre.convert", RequiredModels: []string{"seed-vc", "seed-whisper", "campplus", "bigvgan"}, Components: []string{"seedvc-runner"}},
 		{ID: "image.face", RequiredModels: []string{"haar-frontal", "haar-profile"}, Components: []string{"haar-consumer"}},

@@ -242,7 +242,7 @@ func TestDevLegacyCreateSnapshotGolden(t *testing.T) {
 	if err := json.Unmarshal(snapshot.Subtitle["processing"], &processing); err != nil || processing.Mode != "off" {
 		t.Fatalf("新任务快照 subtitle.processing.mode = %q, err=%v", processing.Mode, err)
 	}
-	const wantSHA256 = "5b1c5d6255db89e7ae3d146e142e405b395e4ff67cae764ce56164e4da97131b"
+	const wantSHA256 = "ee546c55338be825720e509c7f41f95afa054a981fbe03e16e876eb3ae180d73"
 	if hash := fmt.Sprintf("%x", sha256.Sum256([]byte(first.ParamsJSON))); hash != wantSHA256 {
 		t.Fatalf("legacy snapshot hash = %s; want %s\nsnapshot=%s", hash, wantSHA256, first.ParamsJSON)
 	}

@@ -80,7 +80,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 func TestRejectAndRollback(t *testing.T) {
-	s, e := newWithLimits(t.TempDir(), limits{wav: 64, image: 64, json: 64, total: 64, items: 1})
+	s, e := newWithLimits(t.TempDir(), limits{wav: 64, image: 64, json: 64, video: 64, total: 64, items: 1})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -110,6 +110,83 @@ func TestRejectAndRollback(t *testing.T) {
 		t.Fatal("path injection")
 	}
 }
+func mp4TestBox(typ string, payload ...[]byte) []byte {
+	n := 8
+	for _, p := range payload {
+		n += len(p)
+	}
+	b := make([]byte, n)
+	binary.BigEndian.PutUint32(b, uint32(n))
+	copy(b[4:8], typ)
+	pos := 8
+	for _, p := range payload {
+		copy(b[pos:], p)
+		pos += len(p)
+	}
+	return b
+}
+
+func mp4() []byte {
+	track := make([]byte, 84)
+	binary.BigEndian.PutUint32(track[76:80], 1280<<16)
+	binary.BigEndian.PutUint32(track[80:84], 720<<16)
+	return bytes.Join([][]byte{
+		mp4TestBox("ftyp", []byte("isom"), make([]byte, 4), []byte("isom"), []byte("mp42")),
+		mp4TestBox("moov", mp4TestBox("trak", mp4TestBox("tkhd", track))),
+		mp4TestBox("mdat", []byte{1, 2, 3}),
+	}, nil)
+}
+
+func TestVideoRoundTripAndValidation(t *testing.T) {
+	s, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	data := mp4()
+	asset, err := s.Upload(ctx, "task", "session", Video, int64(len(data)), bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := asset.Metadata()
+	if meta.Kind != Video || meta.Width != 1280 || meta.Height != 720 || meta.SampleRate != 0 || len(meta.SHA256) != 64 {
+		t.Fatalf("bad video metadata: %+v", meta)
+	}
+	for name, bad := range map[string][]byte{
+		"suffix":     []byte("not an MP4"),
+		"truncated":  data[:len(data)-1],
+		"trailing":   append(append([]byte{}, data...), 0),
+		"empty mdat": bytes.Join([][]byte{data[:len(data)-11], mp4TestBox("mdat")}, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := s.Upload(ctx, "other", "other-session", Video, int64(len(bad)), bytes.NewReader(bad)); err == nil {
+				t.Fatal("invalid MP4 accepted")
+			}
+		})
+	}
+	out, err := s.CreateResult(ctx, "task", "session", Video, int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = out.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	published, err := s.PublishResult(ctx, "task", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, downloaded, err := s.Download(ctx, "task", published.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil || !bytes.Equal(got, data) || downloaded.SHA256 != meta.SHA256 {
+		t.Fatal("video download changed bytes", err)
+	}
+}
+
 func TestOwnDirectoryOnly(t *testing.T) {
 	root := t.TempDir()
 	sentinel := filepath.Join(root, "keep")

@@ -1385,7 +1385,7 @@ Invoke-Test 'model weights default to the unified assets root and exclude Inno S
   $fixture = New-FixtureRoot
   $assetsRoot = Join-Path $fixture 'assets-root'
   $weightsRoot = Join-Path $assetsRoot 'models'
-  $modelNames = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'seed-vc', 'seed-whisper', 'whisper-asr', 'whisper-vad')
+  $modelNames = @('bigvgan', 'campplus', 'demucs', 'demucs-ft', 'haar', 'local-text', 'local-vision', 'pp-ocrv5-mobile', 'pp-ocrv5-server', 'seed-vc', 'seed-whisper', 'vsr-lama', 'vsr-propainter', 'vsr-sttn-auto', 'vsr-sttn-det', 'whisper-asr', 'whisper-vad')
   foreach ($modelName in $modelNames) {
     Write-TestFile -Path (Join-Path $weightsRoot "$modelName/model.bin") -Text "synthetic-$modelName"
   }
@@ -1402,9 +1402,9 @@ Invoke-Test 'model weights default to the unified assets root and exclude Inno S
   }
   $manifest = Get-Content -LiteralPath (Join-Path $output 'component-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   Assert-Equal ([IO.Path]::GetFullPath($weightsRoot)) ([string]$manifest.extra.weights_root) 'Default weights root must be assets root/models.'
-  Assert-Equal 11 ([int]$manifest.extra.total_file_count) 'Only real model files are staged.'
-  Assert-Equal 11 @($manifest.artifacts).Count 'Only real model files are manifested.'
-  Assert-Equal 11 @($manifest.artifacts | Where-Object { $_.path -like 'model-weights/assets/models/*' }).Count 'Every weight artifact must use the assets/models payload.'
+  Assert-Equal 17 ([int]$manifest.extra.total_file_count) 'Only real model files are staged.'
+  Assert-Equal 17 @($manifest.artifacts).Count 'Only real model files are manifested.'
+  Assert-Equal 17 @($manifest.artifacts | Where-Object { $_.path -like 'model-weights/assets/models/*' }).Count 'Every weight artifact must use the assets/models payload.'
   Assert-Equal 'whisper-asr/is-AB12.tmp' ([string]$manifest.extra.excluded_installer_temp_files[0]) 'The excluded installer temp file is audited.'
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/assets/models/whisper-asr/is-AB12.tmp'))) 'Installer temp file reached the staged model tree.'
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $output 'model-weights/models'))) 'The legacy model-weights/models payload returned.'
@@ -1775,13 +1775,13 @@ Invoke-Test 'manifest root resolver only honors the unified assets manifest and 
   }
 }
 
-Invoke-Test 'model center native lock pins the three carried components per file' {
+Invoke-Test 'model center native lock pins the four carried components per file' {
   $lockPath = Join-Path $script:ComponentsRoot 'model_center_native_lock.json'
   Assert-True (Test-Path -LiteralPath $lockPath -PathType Leaf) 'Missing model_center_native_lock.json.'
   $lock = [IO.File]::ReadAllText($lockPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
   Assert-Equal '1' ([string]$lock.schema) 'Native lock schema.'
   $components = @($lock.components)
-  Assert-Equal 'llama-runtime,whisper-batch,whisper-stream' ((@($components | ForEach-Object { [string]$_.id }) | Sort-Object) -join ',') 'Locked native component ids.'
+  Assert-Equal 'llama-runtime,vsr-runner,whisper-batch,whisper-stream' ((@($components | ForEach-Object { [string]$_.id }) | Sort-Object) -join ',') 'Locked native component ids.'
   foreach ($component in $components) {
     Assert-True (-not [string]::IsNullOrEmpty([string]$component.version)) "Native lock version for $($component.id)."
     $files = @($component.files)
@@ -1791,7 +1791,11 @@ Invoke-Test 'model center native lock pins the three carried components per file
       Assert-True (-not [string]::IsNullOrEmpty($relative)) "Empty locked path in $($component.id)."
       Assert-True (-not $relative.StartsWith('/') -and -not $relative.Contains(':')) "Locked path must be relative: $relative"
       Assert-True ([string]$record.sha256 -cmatch '^[0-9a-f]{64}$') "Locked sha256 for $($component.id):$relative."
-      Assert-True ([long]$record.bytes -gt 0) "Locked bytes for $($component.id):$relative."
+      $bytes = [long]$record.bytes
+      Assert-True ($bytes -ge 0) "Locked bytes for $($component.id):$relative."
+      if ($bytes -eq 0) {
+        Assert-Equal 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' ([string]$record.sha256) "Empty locked file hash for $($component.id):$relative."
+      }
     }
   }
   # The build script must verify against this lock instead of carrying whatever
@@ -1863,7 +1867,7 @@ Invoke-Test 'user and dev installers bundle weights and run safe layout migratio
     foreach ($legacy in @('{app}\voices', '{app}\fonts', '{app}\data\template_fusion', '{app}\bin')) {
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$legacy`"")) "$channel setup.iss dropped the legacy cleanup of $legacy."
     }
-    foreach ($id in @('model-center', 'haar-consumer', 'whisper-batch', 'whisper-stream', 'llama-runtime')) {
+    foreach ($id in @('model-center', 'haar-consumer', 'whisper-batch', 'whisper-stream', 'llama-runtime', 'vsr-runner')) {
       $component = "{app}\assets\runtime_bins\model-center\components\$id"
       Assert-True ($text.Contains("Type: filesandordirs; Name: `"$component`"")) "$channel setup.iss must remove the old component tree before upgrade: $id."
     }

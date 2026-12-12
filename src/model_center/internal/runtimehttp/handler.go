@@ -240,6 +240,9 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, g integration.S
 	case "image/png", "image/jpeg":
 		k = runtimeassets.Image
 		max = 8 << 20
+	case "video/mp4":
+		k = runtimeassets.Video
+		max = 1 << 30
 	default:
 		fail(w, 415, "center_media_type_invalid")
 		return
@@ -412,6 +415,9 @@ func bodyAssetIDs(body runtimejobs.Body) []string {
 	if body.Convert != nil {
 		ids = append(ids, body.Convert.AssetID, body.Convert.ReferenceAssetID)
 	}
+	if body.Remove != nil {
+		ids = append(ids, body.Remove.AssetID)
+	}
 	return ids
 }
 
@@ -426,7 +432,7 @@ type uploadReader struct {
 func (r *uploadReader) Read(p []byte) (int, error) {
 	if !r.checked {
 		prefix, _ := r.src.Peek(12)
-		if r.typ == "image/png" && !bytes.HasPrefix(prefix, []byte("\x89PNG\r\n\x1a\n")) || r.typ == "image/jpeg" && !bytes.HasPrefix(prefix, []byte{0xff, 0xd8, 0xff}) || r.typ == "audio/wav" && (len(prefix) < 12 || string(prefix[:4]) != "RIFF" || string(prefix[8:12]) != "WAVE") {
+		if r.typ == "image/png" && !bytes.HasPrefix(prefix, []byte("\x89PNG\r\n\x1a\n")) || r.typ == "image/jpeg" && !bytes.HasPrefix(prefix, []byte{0xff, 0xd8, 0xff}) || r.typ == "audio/wav" && (len(prefix) < 12 || string(prefix[:4]) != "RIFF" || string(prefix[8:12]) != "WAVE") || r.typ == "video/mp4" && (len(prefix) < 12 || string(prefix[4:8]) != "ftyp") {
 			return 0, runtimeassets.ErrInvalid
 		}
 		r.checked = true
@@ -625,6 +631,23 @@ func (h *Handler) result(w http.ResponseWriter, r *http.Request, g integration.S
 			return
 		}
 		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("Content-Length", meta.Bytes)
+		w.Header().Set("X-Content-SHA256", meta.SHA256)
+		_, _ = io.Copy(w, reader)
+		return
+	}
+	if v := result.Video; v != nil && v.ID == id {
+		reader, meta, e := h.assets.Download(r.Context(), g.TaskID, id)
+		if e != nil {
+			transportError(w, e)
+			return
+		}
+		defer reader.Close()
+		if meta.Kind != runtimeassets.Video || meta.Bytes != v.Bytes || meta.SHA256 != v.SHA256 || meta.Width <= 0 || meta.Height <= 0 {
+			fail(w, 422, "center_result_invalid")
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
 		w.Header().Set("Content-Length", meta.Bytes)
 		w.Header().Set("X-Content-SHA256", meta.SHA256)
 		_, _ = io.Copy(w, reader)

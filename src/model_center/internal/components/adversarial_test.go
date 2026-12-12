@@ -97,7 +97,7 @@ func TestValidateManifestFileCountBoundaries(t *testing.T) {
 }
 
 func TestParseManifestByteLimitBoundaries(t *testing.T) {
-	const limit = 256 * 1024
+	const limit = MaxManifestBytes
 	_, valid := fixture(t)
 	b, err := json.Marshal(valid)
 	if err != nil {
@@ -114,7 +114,7 @@ func TestParseManifestByteLimitBoundaries(t *testing.T) {
 		size    int
 		wantErr bool
 	}{
-		{name: "exactly_256KiB", data: padded, size: limit},
+		{name: "exactly_limit", data: padded, size: limit},
 		{name: "over_limit_by_one", data: append(padded, ' '), size: limit + 1, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,12 +135,12 @@ func TestParseManifestByteLimitBoundaries(t *testing.T) {
 			}
 			got, err := ParseManifest(bytes.NewReader(tc.data))
 			if tc.wantErr {
-				if err == nil || err.Error() != "manifest exceeds 256 KiB" {
-					t.Fatalf("ParseManifest with %d bytes: got %v, want manifest exceeds 256 KiB", tc.size, err)
+				if err == nil || err.Error() != "manifest exceeds size limit" {
+					t.Fatalf("ParseManifest with %d bytes: got %v, want manifest exceeds size limit", tc.size, err)
 				}
 			} else {
 				if err != nil {
-					t.Fatalf("ParseManifest rejected exactly 256 KiB: %v", err)
+					t.Fatalf("ParseManifest rejected exact limit: %v", err)
 				}
 				if !reflect.DeepEqual(got, valid) {
 					t.Fatal("ParseManifest changed the manifest at the exact limit")

@@ -209,6 +209,8 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 		return e.scoreLocked(ctx, req, resolved, emit)
 	case "timbre.separate", "timbre.convert":
 		return e.timbre(ctx, req, resolved, emit)
+	case "subtitle.remove":
+		return e.subtitleRemove(ctx, req, resolved, emit)
 	case "image.face":
 		return e.face(ctx, req, resolved, emit)
 	default:

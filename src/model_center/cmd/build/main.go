@@ -132,7 +132,7 @@ func writeNew(p string, v any) error {
 		return e
 	}
 	if len(b) > components.MaxManifestBytes {
-		return fmt.Errorf("metadata exceeds 256 KiB")
+		return fmt.Errorf("component metadata exceeds size limit")
 	}
 	f, e := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if e != nil {

@@ -9,6 +9,7 @@ app.lock
 config.json
 
 # 测试/临时
+__pycache__/
 _frames/
 _*.png
 _*.out

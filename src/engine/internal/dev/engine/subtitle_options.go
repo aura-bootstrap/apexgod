@@ -45,6 +45,7 @@ type SubtitleTranscriptResolver interface {
 
 type SubtitleOptions struct {
 	Cues                  subtitleproc.CueProvider
+	Cleaner               subtitleproc.Cleaner
 	Rewriter              subtitletext.Rewriter
 	Transcripts           SubtitleTranscriptResolver
 	PrepareSubtitleSource func(context.Context, SourceVersion) (SourceVersion, error)
@@ -85,6 +86,15 @@ func (o SubtitleOptions) resolve(cfg *config.Config, r *ffmpeg.Runner, workDir s
 		return nil, err
 	}
 	processor.Cues = o.Cues
+	if o.Cleaner != nil {
+		if routed, ok := o.Cleaner.(*subtitleproc.RoutingCleaner); ok && routed.Core == nil {
+			routed.Core = processor.Cleaner
+			if core, ok := processor.Cleaner.(subtitleproc.CoreCleaner); ok {
+				routed.FFmpeg, routed.FFprobe = core.FFmpeg, core.FFprobe
+			}
+		}
+		processor.Cleaner = o.Cleaner
+	}
 	processor.Rewriter = o.Rewriter
 	return processor, nil
 }

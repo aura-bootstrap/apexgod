@@ -550,12 +550,12 @@ void main() {
     expect(api.cardRequests, hasLength(2));
   });
 
-  test('配置 Schema 审计:176 字段/规范层级同构/范围单键/插帧归时域处理', () {
+  test('配置 Schema 审计:178 字段/规范层级同构/范围单键/插帧归时域处理', () {
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(176));
+    expect(fields, hasLength(178));
     expect(configPages.map((page) => page.navId),
         ['master', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final subtitleProcessing = configPages
@@ -633,6 +633,8 @@ void main() {
     // path: (Go 结构体, Go 字段, JSON 标签)。同时校验 user/dev 的 wire 路径。
     const goFields = {
       'subtitle.processing.mode': ('SubtitleProcessingCfg', 'Mode', 'mode'),
+      'subtitle.detection.inpaint_mode': ('SubtitleDetectionCfg', 'InpaintMode', 'inpaint_mode'),
+      'subtitle.detection.ocr_model': ('SubtitleDetectionCfg', 'OCRModel', 'ocr_model'),
       'subtitle.detection.band_start': ('SubtitleDetectionCfg', 'BandStart', 'band_start'),
       'subtitle.detection.scene_threshold': ('SubtitleDetectionCfg', 'SceneThreshold', 'scene_threshold'),
       'subtitle.detection.close_gap': ('SubtitleDetectionCfg', 'CloseGap', 'close_gap'),
@@ -715,7 +717,7 @@ void main() {
     final detection = configPages
         .singleWhere((page) => page.navId == 'subtitle')
         .groups.singleWhere((group) => group.title == '检测与修复')
-        .fields.first;
+        .fields.singleWhere((field) => field.key == 'subtitle.detection.band_start');
     await t.pumpWidget(MaterialApp(
       theme: buildAppTheme(),
       home: Scaffold(body: Column(children: [
@@ -2071,7 +2073,7 @@ void main() {
       of: page,
       matching: find.byType(StyledDropdown),
     );
-    expect(dropdowns, findsNWidgets(3)); // mode / conversion / font_file
+    expect(dropdowns, findsNWidgets(5)); // mode / inpaint_mode / ocr_model / conversion / font_file
     for (final element in dropdowns.evaluate()) {
       final texts = find.descendant(
         of: find.byWidget(element.widget),

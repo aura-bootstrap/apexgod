@@ -141,16 +141,13 @@ func (s *server) runCenterHighlightTask(
 		return err
 	}
 	var subtitlePlan *subtitleCenterPlan
-	if cfg.Subtitle.ProcessorConfig().Mode == "remaster" {
+	if mode := cfg.Subtitle.ProcessorConfig().Mode; mode == "remove" || mode == "remaster" {
 		if err := s.ensureCenter(ctx); err != nil {
 			return err
 		}
-		var caps integration.RuntimeCapabilities
-		if cfg.Subtitle.Text.Rewrite {
-			caps, err = s.readCenterCapabilities(ctx)
-			if err != nil {
-				return err
-			}
+		caps, err := s.readCenterCapabilities(ctx)
+		if err != nil {
+			return err
 		}
 		subtitlePlan, err = highlightSubtitleCenterPlan(cfg, caps, snapshot.Bindings)
 		if err != nil {
@@ -182,16 +179,24 @@ func (s *server) runCenterHighlightTask(
 	refs := make([]integration.ExecutionBindingRef, 0, len(snapshot.Bindings))
 	bindings := make([]highlightclient.Binding, 0, len(snapshot.Bindings))
 	mediaBindings := make([]mediaclient.Binding, 0, 2)
+	removeBound := false
 	for _, binding := range snapshot.Bindings {
 		refs = append(refs, binding.Binding)
+		removeBound = removeBound || binding.Binding.Scene == integration.SceneSubtitleRemove
 		if binding.Binding.Scene == "timbre.separate" || binding.Binding.Scene == "timbre.convert" {
 			mediaBindings = append(mediaBindings, mediaclient.Binding{Binding: binding.Binding, Component: binding.Component})
 		} else {
 			bindings = append(bindings, highlightclient.Binding{Binding: binding.Binding, Component: binding.Component})
 		}
 	}
-	if subtitlePlan != nil && subtitlePlan.Rewrite != nil {
-		refs = append(refs, subtitlePlan.Rewrite.Binding)
+	if subtitlePlan != nil {
+		if !removeBound {
+			refs = append(refs, subtitlePlan.Remove.Binding)
+			bindings = append(bindings, subtitlePlan.Remove)
+		}
+		if subtitlePlan.Rewrite != nil {
+			refs = append(refs, subtitlePlan.Rewrite.Binding)
+		}
 	}
 	return withCenterTaskSession(ctx, client, fmt.Sprint(tk.ID), refs, func(runCtx context.Context, session *integration.RuntimeSessionHandle) error {
 		if err := journal.begin(); err != nil {

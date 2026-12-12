@@ -129,7 +129,9 @@ class ConfigPage {
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
     if (key == 'subtitle.processing.mode') return false;
-    if (getPath(cfg, 'subtitle.processing.mode') != 'remaster') return true;
+    final mode = getPath(cfg, 'subtitle.processing.mode');
+    if (key.startsWith('subtitle.detection.')) return mode == 'off';
+    if (mode != 'remaster') return true;
     if (key == 'subtitle.style.font_file') {
       return getPath(cfg, 'subtitle.style.override_font') != true;
     }
@@ -267,7 +269,34 @@ final configPages = <ConfigPage>[
           'remove': '仅去字幕 (remove)',
           'remaster': '去字幕后重做字幕 (remaster)',
         },
-        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+        hint: 'off 保留原字幕；remove 仅修复原字幕区域；remaster 在修复后转写、改写并渲染新字幕',
+      ),
+    ]),
+    FieldGroup('检测与修复', '本地模型中心提供字幕检测模型与修复引擎', [
+      FieldDef(
+        'subtitle.detection.inpaint_mode',
+        '字幕修复引擎',
+        FieldKind.dropdown,
+        options: ['sttn-auto', 'sttn-det', 'lama', 'propainter', 'opencv'],
+        optionLabels: {
+          'sttn-auto': 'STTN 智能擦除（自动检测）',
+          'sttn-det': 'STTN 字幕检测修复',
+          'lama': 'LaMa 图像修复',
+          'propainter': 'ProPainter 时序传播修复',
+          'opencv': 'OpenCV 传统修复',
+        },
+        hint: '学习型引擎经本地模型中心执行；OpenCV 不需要修复模型权重',
+      ),
+      FieldDef(
+        'subtitle.detection.ocr_model',
+        '字幕检测模型',
+        FieldKind.dropdown,
+        options: ['PP_OCRv5_MOBILE', 'PP_OCRv5_SERVER'],
+        optionLabels: {
+          'PP_OCRv5_MOBILE': 'PP-OCRv5 移动端（轻量）',
+          'PP_OCRv5_SERVER': 'PP-OCRv5 服务器端（高精度）',
+        },
+        hint: '用于 STTN 智能擦除、LaMa、ProPainter 与 OpenCV 的字幕区域检测',
       ),
     ]),
     FieldGroup('台词文本', '同名 SRT/VTT sidecar 优先；微改后执行最终简繁转换', [
@@ -410,6 +439,8 @@ class SubtitleTaskOptions {
   static const off = SubtitleTaskOptions();
 
   final String mode; // off | remove | remaster
+  final String inpaintMode;
+  final String ocrModel;
   final String conversion; // none | s2t | t2s
   final bool rewrite;
   final bool overrideFont;
@@ -417,6 +448,8 @@ class SubtitleTaskOptions {
 
   const SubtitleTaskOptions({
     this.mode = 'off',
+    this.inpaintMode = 'sttn-auto',
+    this.ocrModel = 'PP_OCRv5_SERVER',
     this.conversion = 'none',
     this.rewrite = false,
     this.overrideFont = false,
@@ -436,14 +469,24 @@ class SubtitleTaskOptions {
     if (json == null) return off;
     final text = json['text'];
     final style = json['style'];
+    final detection = json['detection'];
     final textMap = text is Map ? text.cast<String, dynamic>() : const <String, dynamic>{};
     final styleMap = style is Map ? style.cast<String, dynamic>() : const <String, dynamic>{};
+    final detectionMap = detection is Map ? detection.cast<String, dynamic>() : const <String, dynamic>{};
     final processing = json['processing'];
     final rawMode = processing is Map ? processing['mode'] : null;
+    final rawInpaintMode = detectionMap['inpaint_mode'];
+    final rawOCRModel = detectionMap['ocr_model'];
     final rawConversion = textMap['conversion'];
     final rawFont = styleMap['font_file'];
     return SubtitleTaskOptions(
       mode: const {'off', 'remove', 'remaster'}.contains(rawMode) ? rawMode as String : 'off',
+      inpaintMode: const {'sttn-auto', 'sttn-det', 'lama', 'propainter', 'opencv'}.contains(rawInpaintMode)
+          ? rawInpaintMode as String
+          : 'sttn-auto',
+      ocrModel: const {'PP_OCRv5_MOBILE', 'PP_OCRv5_SERVER'}.contains(rawOCRModel)
+          ? rawOCRModel as String
+          : 'PP_OCRv5_SERVER',
       conversion: const {'none', 's2t', 't2s'}.contains(rawConversion)
           ? rawConversion as String
           : 'none',
@@ -473,6 +516,7 @@ class SubtitleTaskOptions {
 
   Map<String, dynamic> toJson() => {
         'processing': {'mode': mode},
+        'detection': {'inpaint_mode': inpaintMode, 'ocr_model': ocrModel},
         'text': {'conversion': conversion, 'rewrite': rewrite},
         'style': {'override_font': overrideFont, 'font_file': fontFile},
       };
@@ -740,6 +784,8 @@ const localMasterFieldPaths = <String>[
 
 const localSubtitleFieldPaths = <String>[
   'subtitle.processing.mode',
+  'subtitle.detection.inpaint_mode',
+  'subtitle.detection.ocr_model',
   'subtitle.text.conversion',
   'subtitle.text.rewrite',
   'subtitle.style.override_font',

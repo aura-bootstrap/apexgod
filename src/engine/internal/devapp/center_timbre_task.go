@@ -172,7 +172,7 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 		return errors.New("center_timbre_configuration_changed")
 	}
 	var subtitlePlan *subtitleCenterPlan
-	if cfg.Subtitle.ProcessorConfig().Mode == "remaster" {
+	if mode := cfg.Subtitle.ProcessorConfig().Mode; mode == "remove" || mode == "remaster" {
 		if err := s.ensureCenter(ctx); err != nil {
 			return err
 		}
@@ -219,7 +219,10 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 		bindings = append(bindings, mediaclient.Binding{Binding: binding.Binding, Component: binding.Component})
 	}
 	if subtitlePlan != nil {
-		refs = append(refs, subtitlePlan.Transcribe.Binding)
+		refs = append(refs, subtitlePlan.Remove.Binding)
+		if subtitlePlan.Transcribe.Binding.Scene != "" {
+			refs = append(refs, subtitlePlan.Transcribe.Binding)
+		}
 		if subtitlePlan.Rewrite != nil {
 			refs = append(refs, subtitlePlan.Rewrite.Binding)
 		}
@@ -237,7 +240,11 @@ func (s *server) runCenterTimbreTask(ctx context.Context, tk *store.Task, cfg *c
 		}
 		subtitles := engine.SubtitleOptions{}
 		if subtitlePlan != nil {
-			highlightAdapter, err := highlightclient.New(runtime, session, []highlightclient.Binding{subtitlePlan.Transcribe}, journal.record, journal.recordCompletion, journal.recordRejection)
+			centerBindings := []highlightclient.Binding{subtitlePlan.Remove}
+			if subtitlePlan.Transcribe.Binding.Scene != "" {
+				centerBindings = append(centerBindings, subtitlePlan.Transcribe)
+			}
+			highlightAdapter, err := highlightclient.New(runtime, session, centerBindings, journal.record, journal.recordCompletion, journal.recordRejection)
 			if err != nil {
 				return err
 			}

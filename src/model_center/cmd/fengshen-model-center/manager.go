@@ -130,11 +130,12 @@ func syntheticSnapshot(manifest assetmanifest.Manifest, revision uint64, manifes
 		if e.Role != "weight" {
 			continue
 		}
-		if _, ok := findModel(e.ModelID); !ok {
+		model, ok := findModel(e.ModelID)
+		if !ok {
 			continue
 		}
 		p := e.FilePath()
-		dir := filepath.Dir(p)
+		dir := modelGroupRoot(model, p)
 		if current, ok := dirs[e.ModelID]; !ok {
 			dirs[e.ModelID] = dir
 		} else if !sameScanPath(current, dir) {
@@ -223,6 +224,18 @@ func cloneJSON[T any](v T) T {
 	_ = json.Unmarshal(b, &out)
 	return out
 }
+func operationSummary(o Operation) Operation {
+	v := cloneJSON(o)
+	if v.Evidence != nil {
+		v.Evidence.Manifest = nil
+	}
+	return v
+}
+func componentSummary(e components.Evidence) components.Evidence {
+	v := cloneJSON(e)
+	v.Manifest = nil
+	return v
+}
 func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -235,11 +248,11 @@ func (m *Manager) stateLocked() State {
 	snapshot := m.registrySnap
 	s := State{StorageError: snapshot.Error, Catalog: catalog(), Registry: snapshot, CurrentInventory: m.current, LastCompleteInventory: m.lastComplete, ProjectRoot: m.root, Capabilities: capabilities()}
 	if o := m.operations[m.active]; o != nil {
-		v := cloneJSON(*o)
+		v := operationSummary(*o)
 		s.ActiveOperation = &v
 	}
 	if o := m.operations[m.lastAttempt]; o != nil {
-		v := cloneJSON(*o)
+		v := operationSummary(*o)
 		s.LastAttempt = &v
 	}
 	return s

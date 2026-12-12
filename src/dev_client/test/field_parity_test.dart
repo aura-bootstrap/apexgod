@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
 
-/// 字段表镜像守护:admin 保留完整字幕参数，dev/user 只展示共同五叶。
+/// 字段表镜像守护:admin 保留完整字幕参数，dev/user 只展示共同七叶。
 /// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量与分组归属。
 const _adminOnlySubtitleFields = <String>{
   'subtitle.detection.band_start',
@@ -28,6 +28,8 @@ const _adminOnlySubtitleFields = <String>{
 
 const _sharedSubtitleFields = <String>{
   'subtitle.processing.mode',
+  'subtitle.detection.inpaint_mode',
+  'subtitle.detection.ocr_model',
   'subtitle.text.conversion',
   'subtitle.text.rewrite',
   'subtitle.style.override_font',
@@ -337,7 +339,7 @@ void main() {
     }
   });
 
-  test('dev/user 字幕配置页逐字段逐分组一致且仅含五叶', () {
+  test('dev/user 字幕配置页逐字段逐分组一致且仅含七叶', () {
     final dev = _parseAllFields(devSrc);
     final userSrc = _readRepoFile('../user_client/lib/modes/traditional/models.dart');
     final user = _parseAllFields(userSrc);

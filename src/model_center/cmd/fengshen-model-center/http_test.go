@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
 )
 
 func httpManager(t *testing.T) *Manager {
@@ -75,6 +77,37 @@ func TestHTTPContractsAndHeaders(t *testing.T) {
 	}
 	if m.State().CurrentInventory != "" {
 		t.Fatal("GET triggered scan")
+	}
+}
+
+func TestHTTPStateOmitsLargeComponentManifest(t *testing.T) {
+	m := httpManager(t)
+	files := make([]components.File, 5000)
+	for i := range files {
+		files[i] = components.File{Path: fmt.Sprintf("_internal/package/file-%04d.dll", i), Bytes: "1", SHA256: strings.Repeat("a", 64)}
+	}
+	evidence := &components.Evidence{ComponentID: "vsr-runner", Manifest: &components.Manifest{Files: files}}
+	m.mu.Lock()
+	m.operations["large"] = &Operation{ID: "large", Kind: "verify-component", Status: "completed", Evidence: evidence}
+	m.lastAttempt = "large"
+	m.mu.Unlock()
+	w := httpRequest(t, newHandler(m, nil), "GET", "/api/state", "", 200)
+	if w.Body.Len() > 256*1024 {
+		t.Fatalf("state summary embeds a large component manifest: %d bytes", w.Body.Len())
+	}
+	var state State
+	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.LastAttempt == nil || state.LastAttempt.Evidence == nil || state.LastAttempt.Evidence.Manifest != nil {
+		t.Fatalf("state did not project operation evidence: %+v", state.LastAttempt)
+	}
+	full, err := m.Operation("large")
+	if err != nil || full.Evidence == nil || full.Evidence.Manifest == nil || len(full.Evidence.Manifest.Files) != len(files) {
+		t.Fatalf("operation details lost component manifest: %+v %v", full.Evidence, err)
+	}
+	if summary := componentSummary(*evidence); summary.Manifest != nil || evidence.Manifest == nil {
+		t.Fatal("component summary mutated or retained the full manifest")
 	}
 }
 

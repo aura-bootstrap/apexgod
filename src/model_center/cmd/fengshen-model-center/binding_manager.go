@@ -306,6 +306,8 @@ func componentAdapterSupported(binding bindings.Binding) bool {
 		return c.ID == "llama-runtime" && c.Protocol == domain.CenterLlamaProtocol
 	case "subtitle.rewrite":
 		return c.ID == "llama-runtime" && c.Protocol == domain.CenterSubtitleRewriteProtocol
+	case "subtitle.remove":
+		return c.ID == "vsr-runner" && c.Protocol == integration.SubtitleRemoveProtocol
 	case "timbre.separate":
 		return c.ID == "demucs-runner" && c.Protocol == integration.DemucsCLIProtocol
 	case "timbre.convert":
@@ -363,6 +365,10 @@ func bindingCompositionComplete(model Model, files []*ModelFile) bool {
 	if repo, parts := demucsHFComponents(model); repo != "" {
 		alternatives = append(alternatives, parts)
 	}
+	group := ""
+	if len(files) > 0 {
+		group = modelGroupRoot(model, files[0].Path)
+	}
 	for _, parts := range alternatives {
 		if len(parts) != len(files) {
 			continue
@@ -372,7 +378,7 @@ func bindingCompositionComplete(model Model, files []*ModelFile) bool {
 		for _, pattern := range parts {
 			matched := false
 			for i, file := range files {
-				if match, _ := filepath.Match(pattern, filepath.Base(file.Path)); match && !used[i] {
+				if modelComponentMatch(model, group, file.Path, pattern) && !used[i] {
 					used[i], matched = true, true
 					break
 				}

@@ -271,6 +271,21 @@ func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, 
 		return nil, false
 	}
 	frozen, code := freezeCenterHighlight(public, policy, seconds, caps, timbre)
+	if code == "" {
+		if local, loadErr := s.loadConfig(); loadErr == nil {
+			if mode := local.Subtitle.ProcessorConfig().Mode; mode == "remove" || mode == "remaster" {
+				remove, removeErr := requiredSubtitleCapability(caps, integration.SceneSubtitleRemove, "vsr-runner", integration.SubtitleRemoveProtocol)
+				if removeErr != nil {
+					code = "center_binding_missing"
+				} else {
+					frozen.Bindings = append(frozen.Bindings, highlight.CenterExecutionBinding{Binding: remove.Binding, Component: remove.Component})
+					if frozen.Validate() != nil {
+						code = "highlight_center_execution_invalid"
+					}
+				}
+			}
+		}
+	}
 	if code != "" {
 		modelCenterError(w, 503, code, "中心执行契约或所需能力不可用，尚未执行推理")
 		return nil, false

@@ -33,8 +33,8 @@ func subtitleCenterTestCapability(scene, component, protocol string, revision ui
 	}
 }
 
-func TestSubtitleCenterPlanOffAndRemoveNeedNoCapabilities(t *testing.T) {
-	for _, mode := range []string{"off", "remove", ""} {
+func TestSubtitleCenterPlanOffNeedsNoCapabilities(t *testing.T) {
+	for _, mode := range []string{"off", ""} {
 		cfg := config.DefaultLocal()
 		cfg.Subtitle.Processing.Mode = mode
 		cfg.Subtitle.Text.Rewrite = true
@@ -45,7 +45,7 @@ func TestSubtitleCenterPlanOffAndRemoveNeedNoCapabilities(t *testing.T) {
 	}
 }
 
-func TestStandardOffAndRemoveRunWithoutCenter(t *testing.T) {
+func TestStandardOffRunsWithoutCenterAndRemoveFailsClosed(t *testing.T) {
 	for _, mode := range []string{"off", "remove"} {
 		t.Run(mode, func(t *testing.T) {
 			work := t.TempDir()
@@ -58,7 +58,11 @@ func TestStandardOffAndRemoveRunWithoutCenter(t *testing.T) {
 			s := &server{runner: &ffmpeg.Runner{}}
 			events := make(chan engine.Event, 256)
 			err := s.runCenterTimbreTask(context.Background(), &store.Task{ID: 1, WorkDir: work}, cfg, &centerTimbreVerifier{core: config.DefaultCoreProfile()}, nil, events, localhighlight.FrozenCenterTimbre{Schema: 1, Bindings: []localhighlight.CenterExecutionBinding{}})
-			if err == nil || !strings.Contains(err.Error(), "missing-source") {
+			if mode == "remove" {
+				if planErr := err; planErr == nil || !errors.Is(planErr, integration.ErrCenterBindingMissing) {
+					t.Fatalf("remove without binding was not fail-closed: %v", planErr)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "missing-source") {
 				t.Fatalf("%s did not reach the production source scan without a center: %v", mode, err)
 			}
 		})
@@ -70,6 +74,7 @@ func TestSubtitleCenterPlanRewriteBindingRequired(t *testing.T) {
 	cfg.Subtitle.Processing.Mode = string(subtitleproc.ModeRemaster)
 	cfg.Subtitle.Text.Rewrite = true
 	caps := integration.RuntimeCapabilities{Schema: 1, Capabilities: []integration.RuntimeCapability{
+		subtitleCenterTestCapability(integration.SceneSubtitleRemove, "vsr-runner", integration.SubtitleRemoveProtocol, 3),
 		subtitleCenterTestCapability("highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol, 1),
 	}}
 	plan, err := standardSubtitleCenterPlan(cfg, caps)
@@ -91,6 +96,7 @@ func TestStandardRemasterWithoutTimbreBindingsOpensSubtitleSession(t *testing.T)
 		t.Fatal(err)
 	}
 	caps := integration.RuntimeCapabilities{Schema: 1, Capabilities: []integration.RuntimeCapability{
+		subtitleCenterTestCapability(integration.SceneSubtitleRemove, "vsr-runner", integration.SubtitleRemoveProtocol, 3),
 		subtitleCenterTestCapability("highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol, 1),
 	}}
 	s := &server{runner: &ffmpeg.Runner{}, modelCenterClient: shared}

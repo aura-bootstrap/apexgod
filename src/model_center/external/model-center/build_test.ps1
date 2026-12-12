@@ -16,6 +16,12 @@ foreach ($required in @(
     "-BuildInputs `$centerBuildInputs -ModelRefs @('haar-frontal','haar-profile')",
     "'fengshen.demucs.cli/v1'",
     "'fengshen.seedvc.cli/v1'",
+    "'subtitle_remove/v1'",
+    "[switch]`$FreezeVSR",
+    "Metadata-Smoke 'vsr-runner'",
+    "@('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')",
+    'external\vsr\model_center_frozen_runner.py',
+    'external\vsr\fengshen_vsr_runner.spec',
     "@('demucs','demucs-ft')",
     "@('seed-vc','seed-whisper','campplus','bigvgan')",
     "Copy-Item -LiteralPath (Join-Path `$centerDir 'fengshen-model-center.exe') -Destination (Join-Path `$haarDir 'fengshen-model-center.exe')",
@@ -132,7 +138,8 @@ try {
     if (@($template.protocols).Count -ne 1 -or $template.protocols[0] -cne 'haar/v1' -or ($template.model_refs -join ',') -cne 'haar-frontal,haar-profile') { throw 'Embedded Haar manifest contract lost protocols/model refs.' }
     foreach ($runner in @(
         @{id='demucs-runner'; protocol='fengshen.demucs.cli/v1'; models=@('demucs','demucs-ft')},
-        @{id='seedvc-runner'; protocol='fengshen.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')}
+        @{id='seedvc-runner'; protocol='fengshen.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')},
+        @{id='vsr-runner'; protocol='subtitle_remove/v1'; models=@('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')}
     )) {
         Manifest $runner.id $Output ($runner.id + '.exe') 'pyinstaller-onedir' @() $runner.models 'startup-report.json' @($runner.protocol)
         $template = Get-Content -LiteralPath (Join-Path $Output ($runner.id + '.template.json')) -Raw | ConvertFrom-Json

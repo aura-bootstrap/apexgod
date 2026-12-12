@@ -94,6 +94,12 @@ type ConvertInput struct {
 type FaceInput struct {
 	AssetID string `json:"asset_id"`
 }
+type SubtitleRemoveInput struct {
+	AssetID     string  `json:"asset_id"`
+	InpaintMode string  `json:"inpaint_mode"`
+	OCRModel    string  `json:"ocr_model"`
+	BandStart   float64 `json:"band_start"`
+}
 
 // RewriteInput carries only cue text and immediate context. Media paths,
 // provider settings and unrelated task data never cross the scene boundary.
@@ -123,6 +129,7 @@ type Body struct {
 	Convert    *ConvertInput                     `json:"convert,omitempty"`
 	Face       *FaceInput                        `json:"face,omitempty"`
 	Rewrite    *RewriteInput                     `json:"rewrite,omitempty"`
+	Remove     *SubtitleRemoveInput              `json:"remove,omitempty"`
 }
 
 // DecodeBody rejects unknown fields, trailing JSON and oversized bodies. It does
@@ -161,7 +168,7 @@ func (b Body) validate(scene string) bool {
 		return false
 	}
 	n := 0
-	for _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil} {
+	for _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {
 		if ok {
 			n++
 		}
@@ -184,6 +191,16 @@ func (b Body) validate(scene string) bool {
 		return b.Face != nil && opaque(b.Face.AssetID)
 	case "subtitle.rewrite":
 		return b.Rewrite != nil && b.Rewrite.valid() && b.Component.Protocol == "subtitle_rewrite/v1"
+	case "subtitle.remove":
+		if b.Remove == nil || !opaque(b.Remove.AssetID) || b.Component.Protocol != integration.SubtitleRemoveProtocol || math.IsNaN(b.Remove.BandStart) || math.IsInf(b.Remove.BandStart, 0) || b.Remove.BandStart < 0 || b.Remove.BandStart >= 1 {
+			return false
+		}
+		switch b.Remove.InpaintMode {
+		case "sttn-auto", "sttn-det", "lama", "propainter", "opencv":
+		default:
+			return false
+		}
+		return b.Remove.OCRModel == "PP_OCRv5_MOBILE" || b.Remove.OCRModel == "PP_OCRv5_SERVER"
 	}
 	return false
 }
@@ -197,6 +214,11 @@ type MediaResult struct {
 	SampleRate int    `json:"sample_rate"`
 	Channels   int    `json:"channels"`
 	DurationMS int64  `json:"duration_ms"`
+}
+type VideoResult struct {
+	ID     string `json:"id"`
+	Bytes  string `json:"bytes"`
+	SHA256 string `json:"sha256"`
 }
 type FaceResult string
 
@@ -214,6 +236,7 @@ type Result struct {
 	Media     []MediaResult                     `json:"media,omitempty"`
 	Face      FaceResult                        `json:"face,omitempty"`
 	Rewrite   *RewriteResult                    `json:"rewrite,omitempty"`
+	Video     *VideoResult                      `json:"video,omitempty"`
 }
 
 func rewriteTextValid(s string) bool {
@@ -272,7 +295,7 @@ func (r Result) validate(req Request) bool {
 		return false
 	}
 	n := 0
-	for _, ok := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil} {
+	for _, ok := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil, r.Video != nil} {
 		if ok {
 			n++
 		}
@@ -323,6 +346,12 @@ func (r Result) validate(req Request) bool {
 		return r.Face == Frontal || r.Face == Profile || r.Face == NoFace
 	case "subtitle.rewrite":
 		return RewriteResultValid(req.Body.Rewrite, r.Rewrite)
+	case "subtitle.remove":
+		if r.Video == nil {
+			return false
+		}
+		size, err := strconv.ParseInt(r.Video.Bytes, 10, 64)
+		return err == nil && strconv.FormatInt(size, 10) == r.Video.Bytes && size > 0 && size <= 1<<30 && opaque(r.Video.ID) && digest(r.Video.SHA256)
 	}
 	return false
 }

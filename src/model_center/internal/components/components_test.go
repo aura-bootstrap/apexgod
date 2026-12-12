@@ -52,7 +52,7 @@ func find(t *testing.T, list []Evidence, id string) Evidence {
 }
 func TestMissingAndOrthogonalEvidence(t *testing.T) {
 	list := New(t.TempDir()).List()
-	if len(list) != 7 {
+	if len(list) != 8 {
 		t.Fatalf("got %d", len(list))
 	}
 	for _, e := range list {
@@ -84,6 +84,28 @@ func TestMissingAndOrthogonalEvidence(t *testing.T) {
 		t.Fatalf("%+v %v", e, err)
 	}
 }
+func TestEmptyPackageMarkerIsComplete(t *testing.T) {
+	root, manifest := fixture(t)
+	dir := ComponentDirectory(root, manifest.ComponentID, manifest.Version)
+	marker := filepath.Join(dir, "certifi", "py.typed")
+	if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	empty := sha256.Sum256(nil)
+	manifest.Files = append(manifest.Files, File{Path: "certifi/py.typed", Bytes: "0", SHA256: hex.EncodeToString(empty[:])})
+	save(t, dir, manifest)
+	mgr := New(root)
+	if e := find(t, mgr.List(), manifest.ComponentID); e.FilesState != "complete" {
+		t.Fatalf("empty package marker made files incomplete: %+v", e)
+	}
+	if e, err := mgr.Verify(context.Background(), manifest.ComponentID, manifest.Version); err != nil || e.Integrity != "matched" {
+		t.Fatalf("empty package marker failed verification: %+v %v", e, err)
+	}
+}
+
 func TestVersionSubdirectoryIsNotDiscovered(t *testing.T) {
 	root, manifest := fixture(t)
 	dir := ComponentDirectory(root, manifest.ComponentID, manifest.Version)
@@ -212,6 +234,17 @@ func TestStrictManifest(t *testing.T) {
 	b, _ = json.Marshal(m)
 	if _, err := ParseManifest(bytes.NewReader(b)); err == nil {
 		t.Fatal("duplicate accepted")
+	}
+	empty := sha256.Sum256(nil)
+	m = valid
+	m.Files = append(m.Files, File{Path: "certifi/py.typed", Bytes: "0", SHA256: hex.EncodeToString(empty[:])})
+	if err := Validate(m); err != nil {
+		t.Fatalf("empty package marker rejected: %v", err)
+	}
+	m.Files[0].Bytes = "0"
+	m.Files[0].SHA256 = hex.EncodeToString(empty[:])
+	if err := Validate(m); err == nil {
+		t.Fatal("empty entry accepted")
 	}
 	m = valid
 	m.RuntimeDependencies = []Dependency{{ComponentID: "whisper-batch", Version: "1"}}

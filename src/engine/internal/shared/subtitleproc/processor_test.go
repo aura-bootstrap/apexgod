@@ -26,6 +26,13 @@ func (f *fakeCleaner) Remove(_ context.Context, req CleanRequest, _ CleanOptions
 	return CleanReport{Frames: 100, TextFrames: 40, ResidueFrames: 1}, os.WriteFile(req.Output, []byte("clean"), 0o600)
 }
 
+type identifiedCleaner struct {
+	fakeCleaner
+	identity string
+}
+
+func (c *identifiedCleaner) SubtitleResourceIdentity() string { return c.identity }
+
 type fakeCues struct{ calls atomic.Int32 }
 
 func (f *fakeCues) Cues(context.Context, string, subtitlecue.CompositionPlan, string) ([]subtitlecue.Cue, error) {
@@ -262,6 +269,12 @@ func TestProcessorResumeRebuildsFromFrozenDiskSnapshot(t *testing.T) {
 		{name: "subtitle_config", mutate: func(_ *testing.T, snapshot *processorResumeSnapshot) {
 			snapshot.Request.Config.Detection.SceneThreshold += 0.05
 		}},
+		{name: "inpaint_model", mutate: func(_ *testing.T, snapshot *processorResumeSnapshot) {
+			snapshot.Request.Config.Detection.InpaintMode = "lama"
+		}},
+		{name: "ocr_model", mutate: func(_ *testing.T, snapshot *processorResumeSnapshot) {
+			snapshot.Request.Config.Detection.OCRModel = "PP_OCRv5_MOBILE"
+		}},
 		{name: "model_identity", mutate: func(_ *testing.T, snapshot *processorResumeSnapshot) {
 			snapshot.ModelIdentity = "binding-b/component-b"
 		}},
@@ -286,7 +299,7 @@ func TestProcessorResumeRebuildsFromFrozenDiskSnapshot(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run := func(path string) (*Prepared, *fakeCleaner, processorResumeSnapshot) {
+			run := func(path string) (*Prepared, *identifiedCleaner, processorResumeSnapshot) {
 				t.Helper()
 				raw, err := os.ReadFile(path)
 				if err != nil {
@@ -300,7 +313,7 @@ func TestProcessorResumeRebuildsFromFrozenDiskSnapshot(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cleaner := &fakeCleaner{}
+				cleaner := &identifiedCleaner{identity: "binding-a/component-a"}
 				processor := &Processor{
 					Cache: cache, Cleaner: cleaner, Cues: &fakeCues{},
 					Rewriter:           &identifiedRewriter{identity: snapshot.ModelIdentity},

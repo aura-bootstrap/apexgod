@@ -520,7 +520,7 @@ void main() {
         isEmpty);
   });
 
-  testWidgets('配置页:字幕五叶保留 false/none 并按模式与字体开关联动', (t) async {
+  testWidgets('配置页:字幕七叶保留 false/none 并按模式与字体开关联动', (t) async {
     t.view.physicalSize = const Size(1440, 1200);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -539,7 +539,7 @@ void main() {
       },
     };
     final page = configPages.singleWhere((p) => p.navId == 'subtitle');
-    expect(page.groups.map((g) => g.title), ['处理模式', '台词文本', '字幕样式']);
+    expect(page.groups.map((g) => g.title), ['处理模式', '检测与修复', '台词文本', '字幕样式']);
     expect(page.groups.expand((g) => g.fields).map((f) => f.key),
         localSubtitleFieldPaths);
     await t.pumpWidget(MaterialApp(

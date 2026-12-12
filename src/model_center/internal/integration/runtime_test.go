@@ -7,7 +7,7 @@ import (
 
 func TestRuntimeScenesAndAssets(t *testing.T) {
 	scenes := RuntimeScenes()
-	if len(scenes) != 7 {
+	if len(scenes) != 8 {
 		t.Fatalf("scenes=%d", len(scenes))
 	}
 	assets := map[string]bool{}
@@ -16,8 +16,12 @@ func TestRuntimeScenesAndAssets(t *testing.T) {
 			assets[id] = true
 		}
 	}
-	if len(assets) != 12 {
+	if len(assets) != 18 {
 		t.Fatalf("assets=%v", assets)
+	}
+	remove, ok := RuntimeScene("subtitle.remove")
+	if !ok || len(remove.RequiredModels) != 0 || len(remove.OptionalModels) != 6 || len(remove.Components) != 1 || remove.Components[0] != "vsr-runner" {
+		t.Fatalf("subtitle.remove definition=%+v", remove)
 	}
 	scenes[0].RequiredModels[0] = "changed"
 	if RuntimeScenes()[0].RequiredModels[0] == "changed" {

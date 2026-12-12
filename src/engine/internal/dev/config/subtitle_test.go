@@ -12,8 +12,9 @@ func TestSubtitleDefaultsStrictSchemaAndExplicitOverlay(t *testing.T) {
 		t.Fatalf("完整字幕默认漂移: %+v", got)
 	}
 	local := DefaultLocal()
-	if !local.CoreEmpty() || local.Subtitle.Processing.Mode != "off" || local.Subtitle.Detection != (SubtitleDetectionCfg{}) || local.Subtitle.Output != (SubtitleOutputCfg{}) {
-		t.Fatalf("本地出厂应只保留五叶选择且 Core 为空: %+v", local.Subtitle)
+	localDetection := SubtitleDetectionCfg{InpaintMode: "sttn-auto", OCRModel: "PP_OCRv5_SERVER"}
+	if !local.CoreEmpty() || local.Subtitle.Processing.Mode != "off" || local.Subtitle.Detection != localDetection || local.Subtitle.Output != (SubtitleOutputCfg{}) {
+		t.Fatalf("本地出厂应只保留七叶选择且 Core 为空: %+v", local.Subtitle)
 	}
 	raw, err := MarshalLocal(local)
 	if err != nil {
@@ -27,13 +28,18 @@ func TestSubtitleDefaultsStrictSchemaAndExplicitOverlay(t *testing.T) {
 	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
-	if len(subtitle) != 3 || subtitle["processing"] == nil || subtitle["mode"] != nil || subtitle["text"] == nil || subtitle["style"] == nil {
+	if len(subtitle) != 4 || subtitle["processing"] == nil || subtitle["detection"] == nil || subtitle["mode"] != nil || subtitle["text"] == nil || subtitle["style"] == nil {
 		t.Fatalf("本地字幕投影键集错误: %s", object["subtitle"])
 	}
-	for _, forbidden := range []string{"detection", "output"} {
-		if _, exists := subtitle[forbidden]; exists {
-			t.Fatalf("高级字段 %s 不得进入本地快照", forbidden)
-		}
+	var detection map[string]json.RawMessage
+	if err := json.Unmarshal(subtitle["detection"], &detection); err != nil {
+		t.Fatal(err)
+	}
+	if len(detection) != 2 || detection["inpaint_mode"] == nil || detection["ocr_model"] == nil {
+		t.Fatalf("本地检测投影应只有模型两叶: %s", subtitle["detection"])
+	}
+	if _, exists := subtitle["output"]; exists {
+		t.Fatal("高级字段 output 不得进入本地快照")
 	}
 
 	core := DefaultCoreProfile()
@@ -43,16 +49,18 @@ func TestSubtitleDefaultsStrictSchemaAndExplicitOverlay(t *testing.T) {
 	core.Subtitle.Style.OverrideFont = true
 	core.Subtitle.Style.FontFile = "Server.otf"
 	core.Subtitle.Detection.BandStart = 0.73
+	core.Subtitle.Detection.InpaintMode = "lama"
+	core.Subtitle.Detection.OCRModel = "PP_OCRv5_MOBILE"
 	core.Subtitle.Output.CRF = 23
 	merged := MergeCore(local, core)
-	if merged.Subtitle.Processing.Mode != "off" || merged.Subtitle.Text.Conversion != "none" || merged.Subtitle.Text.Rewrite || merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != DefaultSubtitle().Style.FontFile {
+	if merged.Subtitle.Processing.Mode != "off" || merged.Subtitle.Detection.InpaintMode != "sttn-auto" || merged.Subtitle.Detection.OCRModel != "PP_OCRv5_SERVER" || merged.Subtitle.Text.Conversion != "none" || merged.Subtitle.Text.Rewrite || merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != DefaultSubtitle().Style.FontFile {
 		t.Fatalf("显式本地值被参数库覆盖: %+v", merged.Subtitle)
 	}
 	if merged.Subtitle.Detection.BandStart != 0.73 || merged.Subtitle.Output.CRF != 23 {
 		t.Fatalf("高级参数应每次从 Core 叠加: %+v", merged.Subtitle)
 	}
 	merged.ZeroizeCore()
-	if !merged.CoreEmpty() || merged.Subtitle.Detection != (SubtitleDetectionCfg{}) || merged.Subtitle.Output != (SubtitleOutputCfg{}) {
+	if !merged.CoreEmpty() || merged.Subtitle.Detection != localDetection || merged.Subtitle.Output != (SubtitleOutputCfg{}) {
 		t.Fatal("ZeroizeCore 必须清除字幕高级参数")
 	}
 
@@ -63,7 +71,7 @@ func TestSubtitleDefaultsStrictSchemaAndExplicitOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged = MergeCore(sparse, core)
-	if merged.Subtitle.Processing.Mode != "remaster" || merged.Subtitle.Text.Conversion != "s2t" || merged.Subtitle.Text.Rewrite || !merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != "Server.otf" {
+	if merged.Subtitle.Processing.Mode != "remaster" || merged.Subtitle.Detection.InpaintMode != "lama" || merged.Subtitle.Detection.OCRModel != "PP_OCRv5_MOBILE" || merged.Subtitle.Text.Conversion != "s2t" || merged.Subtitle.Text.Rewrite || !merged.Subtitle.Style.OverrideFont || merged.Subtitle.Style.FontFile != "Server.otf" {
 		t.Fatalf("稀疏 Overlay 合并错误: %+v", merged.Subtitle)
 	}
 	snapshot, err := MarshalLocal(sparse)
@@ -114,7 +122,7 @@ func TestSubtitleLegacyDefaultsAndStrictValidation(t *testing.T) {
 	if err := RequireFullSchema(mustJSON(object)); err == nil {
 		t.Fatal("完整 Core 的部分 subtitle 域必须拒绝")
 	}
-	object["subtitle"] = json.RawMessage(`{"processing":{"mode":"off"},"detection":{"band_start":0.58,"scene_threshold":0.35,"close_gap":24,"edge_pad":2,"motion":true,"alpha":true,"grain":true,"unknown":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":17}}`)
+	object["subtitle"] = json.RawMessage(`{"processing":{"mode":"off"},"detection":{"inpaint_mode":"sttn-auto","ocr_model":"PP_OCRv5_SERVER","band_start":0.58,"scene_threshold":0.35,"close_gap":24,"edge_pad":2,"motion":true,"alpha":true,"grain":true,"unknown":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":17}}`)
 	if err := RequireFullSchema(mustJSON(object)); err == nil {
 		t.Fatal("subtitle 未知嵌套字段必须拒绝")
 	}
@@ -231,6 +239,8 @@ func TestSubtitleValueValidation(t *testing.T) {
 		field  string
 	}{
 		{"mode", func(s *SubtitleCfg) { s.Processing.Mode = "bad" }, "subtitle.processing.mode"},
+		{"inpaint mode", func(s *SubtitleCfg) { s.Detection.InpaintMode = "temporal" }, "subtitle.detection.inpaint_mode"},
+		{"ocr model", func(s *SubtitleCfg) { s.Detection.OCRModel = "bad" }, "subtitle.detection.ocr_model"},
 		{"conversion", func(s *SubtitleCfg) { s.Text.Conversion = "bad" }, "subtitle.text.conversion"},
 		{"band", func(s *SubtitleCfg) { s.Detection.BandStart = 1 }, "subtitle.detection.band_start"},
 		{"font path", func(s *SubtitleCfg) { s.Style.FontFile = `C:\\Fonts\\a.otf` }, "subtitle.style.font_file"},

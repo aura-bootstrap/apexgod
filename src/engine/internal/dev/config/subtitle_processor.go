@@ -6,6 +6,7 @@ func (s SubtitleCfg) ProcessorConfig() subtitleproc.Config {
 	return subtitleproc.Config{
 		Mode: subtitleproc.Mode(s.Processing.Mode),
 		Detection: subtitleproc.DetectionConfig{
+			InpaintMode: s.Detection.InpaintMode, OCRModel: s.Detection.OCRModel,
 			BandStart: s.Detection.BandStart, SceneThreshold: s.Detection.SceneThreshold,
 			CloseGap: s.Detection.CloseGap, EdgePad: s.Detection.EdgePad,
 			Motion: s.Detection.Motion, Alpha: s.Detection.Alpha, Grain: s.Detection.Grain,

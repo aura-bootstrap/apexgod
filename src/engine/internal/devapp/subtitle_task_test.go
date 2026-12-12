@@ -90,11 +90,15 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	if err := json.Unmarshal(snapshot["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
-	if len(subtitle) != 3 || subtitle["processing"] == nil || subtitle["mode"] != nil {
-		t.Fatalf("快照只能保存 processing/text/style 五叶: %s", snapshot["subtitle"])
+	if len(subtitle) != 4 || subtitle["processing"] == nil || subtitle["detection"] == nil || subtitle["mode"] != nil {
+		t.Fatalf("快照只能保存 processing/detection/text/style 七叶: %s", snapshot["subtitle"])
 	}
-	if _, exists := subtitle["detection"]; exists {
-		t.Fatal("快照不得冻结 detection")
+	var detection struct {
+		InpaintMode string `json:"inpaint_mode"`
+		OCRModel    string `json:"ocr_model"`
+	}
+	if err := json.Unmarshal(subtitle["detection"], &detection); err != nil || detection.InpaintMode != "sttn-auto" || detection.OCRModel != "PP_OCRv5_SERVER" {
+		t.Fatalf("快照未冻结修复与检测模型: %+v, err=%v", detection, err)
 	}
 	if _, exists := subtitle["output"]; exists {
 		t.Fatal("快照不得冻结 output")

@@ -23,7 +23,7 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 
 	put := httptest.NewRecorder()
 	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config", strings.NewReader(
-		`{"subtitle":{"processing":{"mode":"remove"},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"GlobalFont.otf"}}}`)))
+		`{"subtitle":{"processing":{"mode":"remove"},"detection":{"inpaint_mode":"lama","ocr_model":"PP_OCRv5_MOBILE"},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"GlobalFont.otf"}}}`)))
 	if put.Code != 200 {
 		t.Fatalf("保存全局字幕配置失败: %d %s", put.Code, put.Body)
 	}
@@ -31,7 +31,7 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Subtitle.Processing.Mode != "remove" || loaded.Subtitle.Text.Conversion != "t2s" || loaded.Subtitle.Text.Rewrite || loaded.Subtitle.Style.OverrideFont || loaded.Subtitle.Style.FontFile != "GlobalFont.otf" {
+	if loaded.Subtitle.Processing.Mode != "remove" || loaded.Subtitle.Detection.InpaintMode != "lama" || loaded.Subtitle.Detection.OCRModel != "PP_OCRv5_MOBILE" || loaded.Subtitle.Text.Conversion != "t2s" || loaded.Subtitle.Text.Rewrite || loaded.Subtitle.Style.OverrideFont || loaded.Subtitle.Style.FontFile != "GlobalFont.otf" {
 		t.Fatalf("全局字幕配置回读错误: %+v", loaded.Subtitle)
 	}
 
@@ -54,8 +54,22 @@ func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frozen.Subtitle.Processing.Mode != "remove" || frozen.Subtitle.Text.Conversion != "t2s" || frozen.Subtitle.Text.Rewrite || frozen.Subtitle.Style.OverrideFont || frozen.Subtitle.Style.FontFile != "GlobalFont.otf" {
+	if frozen.Subtitle.Processing.Mode != "remove" || frozen.Subtitle.Detection.InpaintMode != "lama" || frozen.Subtitle.Detection.OCRModel != "PP_OCRv5_MOBILE" || frozen.Subtitle.Text.Conversion != "t2s" || frozen.Subtitle.Text.Rewrite || frozen.Subtitle.Style.OverrideFont || frozen.Subtitle.Style.FontFile != "GlobalFont.otf" {
 		t.Fatalf("任务未冻结全局字幕配置: %+v", frozen.Subtitle)
+	}
+
+	put = httptest.NewRecorder()
+	s.routes().ServeHTTP(put, httptest.NewRequest("PUT", "/api/config", strings.NewReader(
+		`{"subtitle":{"detection":{"inpaint_mode":"propainter","ocr_model":"PP_OCRv5_SERVER"}}}`)))
+	if put.Code != 200 {
+		t.Fatalf("修改后续全局字幕配置失败: %d %s", put.Code, put.Body)
+	}
+	resumed, err := cfgFromTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Subtitle.Detection.InpaintMode != "lama" || resumed.Subtitle.Detection.OCRModel != "PP_OCRv5_MOBILE" {
+		t.Fatalf("续跑不应跟随后续全局模型配置: %+v", resumed.Subtitle.Detection)
 	}
 }
 
@@ -90,11 +104,15 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 	if err := json.Unmarshal(snapshot["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
-	if len(subtitle) != 3 || subtitle["processing"] == nil || subtitle["mode"] != nil {
-		t.Fatalf("快照只能保存 processing/text/style 五叶: %s", snapshot["subtitle"])
+	if len(subtitle) != 4 || subtitle["processing"] == nil || subtitle["detection"] == nil || subtitle["mode"] != nil {
+		t.Fatalf("快照只能保存 processing/detection/text/style 七叶: %s", snapshot["subtitle"])
 	}
-	if _, exists := subtitle["detection"]; exists {
-		t.Fatal("快照不得冻结 detection")
+	var detection struct {
+		InpaintMode string `json:"inpaint_mode"`
+		OCRModel    string `json:"ocr_model"`
+	}
+	if err := json.Unmarshal(subtitle["detection"], &detection); err != nil || detection.InpaintMode != "sttn-auto" || detection.OCRModel != "PP_OCRv5_SERVER" {
+		t.Fatalf("快照未冻结修复与检测模型: %+v, err=%v", detection, err)
 	}
 	if _, exists := subtitle["output"]; exists {
 		t.Fatal("快照不得冻结 output")

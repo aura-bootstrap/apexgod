@@ -41,9 +41,11 @@ void main() {
     expect(zero.zeroOutputPartial, isTrue);
   });
 
-  test('字幕五叶保留显式 false/none，旧快照只读回退 off', () {
+  test('字幕七叶保留显式 false/none，旧快照只读回退 off', () {
     const options = SubtitleTaskOptions(
       mode: 'remove',
+      inpaintMode: 'lama',
+      ocrModel: 'PP_OCRv5_MOBILE',
       conversion: 'none',
       rewrite: false,
       overrideFont: false,
@@ -51,6 +53,7 @@ void main() {
     );
     expect(options.toJson(), {
       'processing': {'mode': 'remove'},
+      'detection': {'inpaint_mode': 'lama', 'ocr_model': 'PP_OCRv5_MOBILE'},
       'text': {'conversion': 'none', 'rewrite': false},
       'style': {
         'override_font': false,
@@ -64,16 +67,19 @@ void main() {
     expect(SubtitleTaskOptions.fromParams(null).mode, 'off');
   });
 
-  test('字幕快照仅读 processing.mode 并校验字体 ID', () {
+  test('字幕快照读取七叶并校验模型与字体 ID', () {
     final params = jsonEncode({
       'subtitle': {
         'processing': {'mode': 'remaster'},
+        'detection': {'inpaint_mode': 'propainter', 'ocr_model': 'PP_OCRv5_MOBILE'},
         'text': {'conversion': 's2t', 'rewrite': true},
         'style': {'override_font': true, 'font_file': 'NotoSansCJK.ttc'},
       },
     });
     final task = TaskInfo.fromJson({'params_json': params});
     expect(task.subtitle.remaster, isTrue);
+    expect(task.subtitle.inpaintMode, 'propainter');
+    expect(task.subtitle.ocrModel, 'PP_OCRv5_MOBILE');
     expect(task.subtitle.conversion, 's2t');
     expect(task.subtitle.rewrite, isTrue);
     expect(task.subtitle.fontFile, 'NotoSansCJK.ttc');
@@ -231,7 +237,7 @@ void main() {
   test('字段定义覆盖:前段与字幕仅声明本地叶', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 52);
+    expect(total, 54);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'highlight', 'subtitle', 'overlay', 'encoding', 'spec']);
@@ -284,7 +290,7 @@ void main() {
           'overlay.scrolling_text.bottom_enabled',
         ]));
     final subtitle = configPages.singleWhere((p) => p.navId == 'subtitle');
-    expect(subtitle.groups.map((g) => g.title), ['处理模式', '台词文本', '字幕样式']);
+    expect(subtitle.groups.map((g) => g.title), ['处理模式', '检测与修复', '台词文本', '字幕样式']);
     expect(subtitle.groups.expand((g) => g.fields).map((f) => f.key),
         localSubtitleFieldPaths);
     expect(kEnabledConfigNavIds, {'master', 'overlay', 'highlight', 'subtitle'});

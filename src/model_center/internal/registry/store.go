@@ -7,8 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
 	"fmt"
+	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
 	"io"
 	"os"
 	"path/filepath"
@@ -224,7 +224,7 @@ func decode(b []byte, validate func(string, string) (Registration, error)) (Snap
 // of validators whose errors can also mean a missing or inaccessible path.
 func knownID(id string) bool {
 	switch id {
-	case "whisper-asr", "whisper-vad", "local-text", "local-vision", "demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "haar-frontal", "haar-profile":
+	case "whisper-asr", "whisper-vad", "local-text", "local-vision", "demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "haar-frontal", "haar-profile", "vsr-sttn-auto", "vsr-sttn-det", "vsr-lama", "vsr-propainter", "pp-ocrv5-mobile", "pp-ocrv5-server":
 		return true
 	}
 	return false

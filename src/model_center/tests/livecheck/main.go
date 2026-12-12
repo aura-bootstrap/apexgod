@@ -403,7 +403,7 @@ func run() error {
 	if _, _, err = c.call("GET", "/api/inventories/"+url.PathEscape(inventory.ID)+"/models/"+url.PathEscape(first)+"/files?limit=x", nil, 422); err != nil {
 		return err
 	}
-	pass("inventory complete=12 models=%d files=%d", len(inventory.Models), totalFiles)
+	pass("inventory complete=%d models=%d files=%d", len(catalog), len(inventory.Models), totalFiles)
 
 	step("report after scan")
 	raw, _, err = c.call("GET", "/api/report", nil, 200)

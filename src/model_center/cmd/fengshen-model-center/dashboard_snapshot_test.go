@@ -118,7 +118,7 @@ func TestReportSnapshotExistenceAndFreshness(t *testing.T) {
 		t.Helper()
 		r, err := m.reportSnapshot()
 		var rows []row
-		if err != nil || json.Unmarshal(r.Models, &rows) != nil || len(rows) != 12 || r.Summary.Total != 12 || r.Summary.Present != present || r.Summary.Missing != missing || r.Summary.Unknown != unknown {
+		if err != nil || json.Unmarshal(r.Models, &rows) != nil || len(rows) != 18 || r.Summary.Total != 18 || r.Summary.Present != present || r.Summary.Missing != missing || r.Summary.Unknown != unknown {
 			t.Fatal(r, string(r.Models), err)
 		}
 		for _, row := range rows {
@@ -131,7 +131,7 @@ func TestReportSnapshotExistenceAndFreshness(t *testing.T) {
 		}
 		return rows
 	}
-	check(0, 0, 12)
+	check(0, 0, 18)
 	id := opaqueID()
 	m.current = id
 	inv := &Inventory{ID: id, RulesVersion: rulesVersion, RegistryRevision: m.registrySnap.Revision, Complete: true, FinishedAt: time.Now().UTC()}
@@ -143,23 +143,23 @@ func TestReportSnapshotExistenceAndFreshness(t *testing.T) {
 	inv.Models[0].CompositionStatus = "complete"
 	inv.Models[1].DiscoveryStatus = "registered_identity_unconfirmed"
 	m.inventories[id] = inv
-	rows := check(1, 10, 1)
+	rows := check(1, 16, 1)
 	if rows[0].Exists == nil || !*rows[0].Exists || rows[1].Exists != nil || rows[2].Exists == nil || *rows[2].Exists {
 		t.Fatal(rows)
 	}
 	inv.Complete = false
-	check(1, 0, 11)
+	check(1, 0, 17)
 	inv.Stale = true
-	check(0, 0, 12)
+	check(0, 0, 18)
 	inv.Stale = false
 	inv.RegistryRevision++
-	check(0, 0, 12)
+	check(0, 0, 18)
 	inv.RegistryRevision--
 	inv.FinishedAt = time.Now().Add(-6 * time.Minute)
-	check(0, 0, 12)
+	check(0, 0, 18)
 	inv.FinishedAt = time.Now()
 	inv.RulesVersion = "old"
-	check(0, 0, 12)
+	check(0, 0, 18)
 }
 
 func TestReportHTTPReadsCenterOwnedSnapshot(t *testing.T) {
@@ -170,7 +170,7 @@ func TestReportHTTPReadsCenterOwnedSnapshot(t *testing.T) {
 		Summary struct{ Total, Unknown int }
 		Models  []json.RawMessage
 	}
-	if json.Unmarshal(w.Body.Bytes(), &report) != nil || report.Summary.Total != 12 || report.Summary.Unknown != 12 || len(report.Models) != 12 {
+	if json.Unmarshal(w.Body.Bytes(), &report) != nil || report.Summary.Total != 18 || report.Summary.Unknown != 18 || len(report.Models) != 18 {
 		t.Fatal(w.Body.String())
 	}
 	httpRequest(t, h, "GET", "/api/report?path=W:/", "", 400)

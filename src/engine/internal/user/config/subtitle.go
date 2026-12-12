@@ -8,6 +8,7 @@ import (
 var subtitleCoreShape = map[string]any{
 	"processing": map[string]any{"mode": nil},
 	"detection": map[string]any{
+		"inpaint_mode": nil, "ocr_model": nil,
 		"band_start": nil, "scene_threshold": nil, "close_gap": nil, "edge_pad": nil,
 		"motion": nil, "alpha": nil, "grain": nil,
 	},
@@ -23,6 +24,7 @@ var subtitleCoreShape = map[string]any{
 
 var subtitleLocalShape = map[string]any{
 	"processing": optionalShape(map[string]any{"mode": nil}),
+	"detection":  optionalShape(map[string]any{"inpaint_mode": nil, "ocr_model": nil}),
 	"text":       optionalShape(map[string]any{"conversion": nil, "rewrite": nil}),
 	"style":      optionalShape(map[string]any{"override_font": nil, "font_file": nil}),
 }
@@ -41,6 +43,8 @@ type SubtitleProcessingCfg struct {
 }
 
 type SubtitleDetectionCfg struct {
+	InpaintMode    string  `json:"inpaint_mode"`
+	OCRModel       string  `json:"ocr_model"`
 	BandStart      float64 `json:"band_start"`
 	SceneThreshold float64 `json:"scene_threshold"`
 	CloseGap       int     `json:"close_gap"`
@@ -77,6 +81,7 @@ func DefaultSubtitle() SubtitleCfg {
 	return SubtitleCfg{
 		Processing: SubtitleProcessingCfg{Mode: "off"},
 		Detection: SubtitleDetectionCfg{
+			InpaintMode: "sttn-auto", OCRModel: "PP_OCRv5_SERVER",
 			BandStart: 0.58, SceneThreshold: 0.35, CloseGap: 24, EdgePad: 2,
 			Motion: true, Alpha: true, Grain: true,
 		},
@@ -90,15 +95,21 @@ func DefaultSubtitle() SubtitleCfg {
 }
 
 // SubtitleOverlay 与完整配置共用 subtitle 路径，仅以指针表达本地稀疏覆盖。
-// detection、output 和高级 style 字段有意不在此类型中，任务快照不能冻结它们。
+// 传统检测参数、output 和高级 style 字段仍由参数库管理。
 type SubtitleOverlay struct {
 	Processing *SubtitleProcessingOverlay `json:"processing,omitempty"`
+	Detection  *SubtitleDetectionOverlay  `json:"detection,omitempty"`
 	Text       *SubtitleTextOverlay       `json:"text,omitempty"`
 	Style      *SubtitleStyleOverlay      `json:"style,omitempty"`
 }
 
 type SubtitleProcessingOverlay struct {
 	Mode *string `json:"mode,omitempty"`
+}
+
+type SubtitleDetectionOverlay struct {
+	InpaintMode *string `json:"inpaint_mode,omitempty"`
+	OCRModel    *string `json:"ocr_model,omitempty"`
 }
 
 type SubtitleTextOverlay struct {
@@ -115,13 +126,15 @@ type subtitleOverlayMask uint8
 
 const (
 	subtitleModeMask subtitleOverlayMask = 1 << iota
+	subtitleInpaintModeMask
+	subtitleOCRModelMask
 	subtitleConversionMask
 	subtitleRewriteMask
 	subtitleOverrideFontMask
 	subtitleFontFileMask
 )
 
-const subtitleOverlayAll = subtitleModeMask | subtitleConversionMask | subtitleRewriteMask | subtitleOverrideFontMask | subtitleFontFileMask
+const subtitleOverlayAll = subtitleModeMask | subtitleInpaintModeMask | subtitleOCRModelMask | subtitleConversionMask | subtitleRewriteMask | subtitleOverrideFontMask | subtitleFontFileMask
 
 // ApplySubtitleOverlay 应用显式出现的键；false 和空值不会因零值判断而丢失。
 func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
@@ -131,6 +144,16 @@ func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
 	if overlay.Processing != nil && overlay.Processing.Mode != nil {
 		c.Subtitle.Processing.Mode = *overlay.Processing.Mode
 		c.subtitleOverlayMask |= subtitleModeMask
+	}
+	if overlay.Detection != nil {
+		if overlay.Detection.InpaintMode != nil {
+			c.Subtitle.Detection.InpaintMode = *overlay.Detection.InpaintMode
+			c.subtitleOverlayMask |= subtitleInpaintModeMask
+		}
+		if overlay.Detection.OCRModel != nil {
+			c.Subtitle.Detection.OCRModel = *overlay.Detection.OCRModel
+			c.subtitleOverlayMask |= subtitleOCRModelMask
+		}
 	}
 	if overlay.Text != nil {
 		if overlay.Text.Conversion != nil {
@@ -163,6 +186,12 @@ func effectiveSubtitleOverlayMask(c *Config) subtitleOverlayMask {
 	if c.Subtitle.Processing.Mode != "" {
 		mask |= subtitleModeMask
 	}
+	if c.Subtitle.Detection.InpaintMode != "" {
+		mask |= subtitleInpaintModeMask
+	}
+	if c.Subtitle.Detection.OCRModel != "" {
+		mask |= subtitleOCRModelMask
+	}
 	if c.Subtitle.Text.Conversion != "" {
 		mask |= subtitleConversionMask
 	}
@@ -187,6 +216,17 @@ func subtitleOverlayProjection(c *Config) *SubtitleOverlay {
 	if mask&subtitleModeMask != 0 {
 		value := c.Subtitle.Processing.Mode
 		out.Processing = &SubtitleProcessingOverlay{Mode: &value}
+	}
+	if mask&(subtitleInpaintModeMask|subtitleOCRModelMask) != 0 {
+		out.Detection = &SubtitleDetectionOverlay{}
+		if mask&subtitleInpaintModeMask != 0 {
+			value := c.Subtitle.Detection.InpaintMode
+			out.Detection.InpaintMode = &value
+		}
+		if mask&subtitleOCRModelMask != 0 {
+			value := c.Subtitle.Detection.OCRModel
+			out.Detection.OCRModel = &value
+		}
 	}
 	if mask&(subtitleConversionMask|subtitleRewriteMask) != 0 {
 		out.Text = &SubtitleTextOverlay{}
@@ -225,6 +265,7 @@ func mergeSubtitleOverlay(local *Config, core SubtitleCfg) SubtitleCfg {
 func subtitleLocalOnly(s SubtitleCfg) SubtitleCfg {
 	return SubtitleCfg{
 		Processing: s.Processing,
+		Detection:  SubtitleDetectionCfg{InpaintMode: s.Detection.InpaintMode, OCRModel: s.Detection.OCRModel},
 		Text:       s.Text,
 		Style:      SubtitleStyleCfg{OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile},
 	}
@@ -232,6 +273,8 @@ func subtitleLocalOnly(s SubtitleCfg) SubtitleCfg {
 
 func subtitleServerOnly(s SubtitleCfg) SubtitleCfg {
 	s.Processing = SubtitleProcessingCfg{}
+	s.Detection.InpaintMode = ""
+	s.Detection.OCRModel = ""
 	s.Text = SubtitleTextCfg{}
 	s.Style.OverrideFont = false
 	s.Style.FontFile = ""
@@ -243,6 +286,16 @@ func validateSubtitleConfig(s SubtitleCfg, complete bool) []FieldError {
 	add := func(field, msg string) { es = append(es, FieldError{Field: field, Msg: msg}) }
 	if s.Processing.Mode != "off" && s.Processing.Mode != "remove" && s.Processing.Mode != "remaster" {
 		add("subtitle.processing.mode", "只能是 off、remove 或 remaster")
+	}
+	if complete || s.Detection.InpaintMode != "" {
+		switch s.Detection.InpaintMode {
+		case "sttn-auto", "sttn-det", "lama", "propainter", "opencv":
+		default:
+			add("subtitle.detection.inpaint_mode", "只能是 sttn-auto、sttn-det、lama、propainter 或 opencv")
+		}
+	}
+	if (complete || s.Detection.OCRModel != "") && s.Detection.OCRModel != "PP_OCRv5_MOBILE" && s.Detection.OCRModel != "PP_OCRv5_SERVER" {
+		add("subtitle.detection.ocr_model", "只能是 PP_OCRv5_MOBILE 或 PP_OCRv5_SERVER")
 	}
 	if s.Text.Conversion != "none" && s.Text.Conversion != "s2t" && s.Text.Conversion != "t2s" {
 		add("subtitle.text.conversion", "只能是 none、s2t 或 t2s")

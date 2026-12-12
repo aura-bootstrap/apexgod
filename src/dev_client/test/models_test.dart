@@ -119,10 +119,10 @@ void main() {
     expect(subtitle.cacheHit, isTrue);
   });
 
-  test('字段定义覆盖:七个配置页 159 个字段,字幕规范树严格三级', () {
+  test('字段定义覆盖:七个配置页 161 个字段,字幕规范树严格三级', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 159);
+    expect(total, 161);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -273,10 +273,12 @@ void main() {
     final subtitleKeys =
         subtitle.groups.expand((g) => g.fields).map((f) => f.key);
     expect(subtitle.groups.map((group) => group.title), [
-      '处理模式', '台词文本', '字幕样式',
+      '处理模式', '检测与修复', '台词文本', '字幕样式',
     ]);
     expect(subtitleKeys, [
       'subtitle.processing.mode',
+      'subtitle.detection.inpaint_mode',
+      'subtitle.detection.ocr_model',
       'subtitle.text.conversion',
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
@@ -304,6 +306,8 @@ void main() {
     final root = <String, dynamic>{'subtitle': subtitleDefaults};
     expect(validateSubtitleTree(root), isNull);
     expect(getPath(root, 'subtitle.processing.mode'), 'off');
+    expect(getPath(root, 'subtitle.detection.inpaint_mode'), 'sttn-auto');
+    expect(getPath(root, 'subtitle.detection.ocr_model'), 'PP_OCRv5_SERVER');
     expect(getPath(root, 'subtitle.detection.band_start'), 0.58);
     expect(getPath(root, 'subtitle.text.conversion'), 'none');
     expect(getPath(root, 'subtitle.text.rewrite'), isFalse);
@@ -312,7 +316,9 @@ void main() {
     expect(getPath(root, 'subtitle.output.crf'), 17);
     expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
     setPath(root, 'subtitle.processing.mode', 'remove');
-    expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
+    expect(fieldDisabled(root, 'subtitle.detection.inpaint_mode'), isFalse);
+    expect(fieldDisabled(root, 'subtitle.detection.ocr_model'), isFalse);
+    expect(fieldDisabled(root, 'subtitle.detection.motion'), isFalse);
     expect(fieldDisabled(root, 'subtitle.text.rewrite'), isTrue);
     expect(fieldDisabled(root, 'subtitle.output.crf'), isTrue);
     setPath(root, 'subtitle.processing.mode', 'remaster');
@@ -335,7 +341,7 @@ void main() {
     expect(validateSubtitleTree(root), contains('font_file'));
   });
 
-  test('字幕任务快照仅投影五叶，旧任务缺省 off 且显式 false/none 不丢', () {
+  test('字幕任务快照仅投影七叶，旧任务缺省 off 且显式 false/none 不丢', () {
     final legacy = TaskInfo.fromJson(const {'id': 1, 'params_json': '{}'});
     expect(legacy.subtitle.mode, 'off');
     expect(legacy.subtitle.conversion, 'none');
@@ -345,7 +351,11 @@ void main() {
       'params_json': jsonEncode({
         'subtitle': {
           'processing': {'mode': 'remaster'},
-          'detection': {'motion': false},
+          'detection': {
+            'inpaint_mode': 'sttn-det',
+            'ocr_model': 'PP_OCRv5_MOBILE',
+            'motion': false,
+          },
           'text': {'conversion': 'none', 'rewrite': false},
           'style': {
             'override_font': false,
@@ -357,16 +367,18 @@ void main() {
       }),
     });
     expect(task.subtitle.mode, 'remaster');
+    expect(task.subtitle.inpaintMode, 'sttn-det');
+    expect(task.subtitle.ocrModel, 'PP_OCRv5_MOBILE');
     expect(task.subtitle.conversion, 'none');
     expect(task.subtitle.rewrite, isFalse);
     expect(task.subtitle.overrideFont, isFalse);
     expect(task.subtitle.fontFile, 'TaskFont.otf');
     expect(task.subtitle.toCreateOverlay(), {
       'processing': {'mode': 'remaster'},
+      'detection': {'inpaint_mode': 'sttn-det', 'ocr_model': 'PP_OCRv5_MOBILE'},
       'text': {'conversion': 'none', 'rewrite': false},
       'style': {'override_font': false, 'font_file': 'TaskFont.otf'},
     });
-    expect(jsonEncode(task.subtitle.toCreateOverlay()), isNot(contains('detection')));
     expect(jsonEncode(task.subtitle.toCreateOverlay()), isNot(contains('output')));
   });
 

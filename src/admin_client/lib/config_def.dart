@@ -145,6 +145,8 @@ class ConfigPage {
 const subtitleDefaults = <String, dynamic>{
   'processing': <String, dynamic>{'mode': 'off'},
   'detection': <String, dynamic>{
+    'inpaint_mode': 'sttn-auto',
+    'ocr_model': 'PP_OCRv5_SERVER',
     'band_start': 0.58,
     'scene_threshold': 0.35,
     'close_gap': 24,
@@ -455,10 +457,35 @@ final configPages = <ConfigPage>[
           'remove': '仅去字幕 (remove)',
           'remaster': '去字幕后重做字幕 (remaster)',
         },
-        hint: 'off 不增加检测、修复、转写、改写或字幕渲染调用',
+        hint: 'off 保留原字幕；remove 仅修复原字幕区域；remaster 在修复后转写、改写并渲染新字幕',
       ),
     ]),
-    FieldGroup('检测与修复', '底部硬字幕检测、短漏检闭合、运动补偿、半透明底条与颗粒修复', [
+    FieldGroup('检测与修复', '选择字幕检测模型与修复引擎，并调整传统检测修复参数', [
+      FieldDef(
+        'subtitle.detection.inpaint_mode',
+        '字幕修复引擎',
+        FieldKind.dropdown,
+        options: ['sttn-auto', 'sttn-det', 'lama', 'propainter', 'opencv'],
+        optionLabels: {
+          'sttn-auto': 'STTN 智能擦除（自动检测）',
+          'sttn-det': 'STTN 字幕检测修复',
+          'lama': 'LaMa 图像修复',
+          'propainter': 'ProPainter 时序传播修复',
+          'opencv': 'OpenCV 传统修复',
+        },
+        hint: '学习型引擎经本地模型中心执行；OpenCV 不需要修复模型权重',
+      ),
+      FieldDef(
+        'subtitle.detection.ocr_model',
+        '字幕检测模型',
+        FieldKind.dropdown,
+        options: ['PP_OCRv5_MOBILE', 'PP_OCRv5_SERVER'],
+        optionLabels: {
+          'PP_OCRv5_MOBILE': 'PP-OCRv5 移动端（轻量）',
+          'PP_OCRv5_SERVER': 'PP-OCRv5 服务器端（高精度）',
+        },
+        hint: '用于 STTN 智能擦除、LaMa、ProPainter 与 OpenCV 的字幕区域检测',
+      ),
       FieldDef(
         'subtitle.detection.band_start',
         '底部检测带起点',

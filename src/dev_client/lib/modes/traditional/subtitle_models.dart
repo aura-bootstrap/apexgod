@@ -14,10 +14,17 @@ const subtitleConversionLabels = <String, String>{
   't2s': '繁体转简体',
 };
 
+const subtitleInpaintModes = <String>{
+  'sttn-auto', 'sttn-det', 'lama', 'propainter', 'opencv',
+};
+const subtitleOCRModels = <String>{'PP_OCRv5_MOBILE', 'PP_OCRv5_SERVER'};
+
 /// 完整本地参数库默认值。任务创建不得把这棵树整体冻结进任务快照。
 const subtitleDefaults = <String, Object>{
   'processing': <String, Object>{'mode': 'off'},
   'detection': <String, Object>{
+    'inpaint_mode': 'sttn-auto',
+    'ocr_model': 'PP_OCRv5_SERVER',
     'band_start': 0.58,
     'scene_threshold': 0.35,
     'close_gap': 24,
@@ -45,9 +52,11 @@ const subtitleDefaults = <String, Object>{
   },
 };
 
-/// 用户创建任务时显式冻结的五叶。高级参数始终来自当次本地参数库。
+/// 用户创建任务时显式冻结的七叶。高级参数始终来自当次本地参数库。
 Map<String, dynamic> subtitleCreateOverlay({
   required String mode,
+  required String inpaintMode,
+  required String ocrModel,
   required String conversion,
   required bool rewrite,
   required bool overrideFont,
@@ -55,6 +64,10 @@ Map<String, dynamic> subtitleCreateOverlay({
 }) =>
     <String, dynamic>{
       'processing': <String, dynamic>{'mode': mode},
+      'detection': <String, dynamic>{
+        'inpaint_mode': inpaintMode,
+        'ocr_model': ocrModel,
+      },
       'text': <String, dynamic>{
         'conversion': conversion,
         'rewrite': rewrite,
@@ -67,6 +80,8 @@ Map<String, dynamic> subtitleCreateOverlay({
 
 class SubtitleTaskSnapshot {
   final String mode;
+  final String inpaintMode;
+  final String ocrModel;
   final String conversion;
   final bool rewrite;
   final bool overrideFont;
@@ -74,6 +89,8 @@ class SubtitleTaskSnapshot {
 
   const SubtitleTaskSnapshot({
     this.mode = 'off',
+    this.inpaintMode = 'sttn-auto',
+    this.ocrModel = 'PP_OCRv5_SERVER',
     this.conversion = 'none',
     this.rewrite = false,
     this.overrideFont = false,
@@ -88,6 +105,8 @@ class SubtitleTaskSnapshot {
 
   Map<String, dynamic> toCreateOverlay() => subtitleCreateOverlay(
         mode: mode,
+        inpaintMode: inpaintMode,
+        ocrModel: ocrModel,
         conversion: conversion,
         rewrite: rewrite,
         overrideFont: overrideFont,
@@ -103,14 +122,23 @@ class SubtitleTaskSnapshot {
       if (subtitle is! Map) return const SubtitleTaskSnapshot();
       final text = subtitle['text'];
       final style = subtitle['style'];
+      final detection = subtitle['detection'];
       final processing = subtitle['processing'];
       final mode = processing is Map ? processing['mode'] : null;
+      final inpaintMode = detection is Map ? detection['inpaint_mode'] : null;
+      final ocrModel = detection is Map ? detection['ocr_model'] : null;
       final conversion = text is Map ? text['conversion'] : null;
       final rewrite = text is Map ? text['rewrite'] : null;
       final overrideFont = style is Map ? style['override_font'] : null;
       final fontFile = style is Map ? style['font_file'] : null;
       return SubtitleTaskSnapshot(
         mode: subtitleModeLabels.containsKey(mode) ? mode as String : 'off',
+        inpaintMode: subtitleInpaintModes.contains(inpaintMode)
+            ? inpaintMode as String
+            : 'sttn-auto',
+        ocrModel: subtitleOCRModels.contains(ocrModel)
+            ? ocrModel as String
+            : 'PP_OCRv5_SERVER',
         conversion: subtitleConversionLabels.containsKey(conversion)
             ? conversion as String
             : 'none',
@@ -152,6 +180,14 @@ String? validateSubtitleTree(Map<String, dynamic> root) {
   final conversion = _subtitlePath(value, 'text.conversion');
   if (conversion != null && !subtitleConversionLabels.containsKey(conversion)) {
     return 'subtitle.text.conversion 只能是 none、s2t 或 t2s';
+  }
+  final inpaintMode = _subtitlePath(value, 'detection.inpaint_mode');
+  if (inpaintMode != null && !subtitleInpaintModes.contains(inpaintMode)) {
+    return 'subtitle.detection.inpaint_mode 只能是 sttn-auto、sttn-det、lama、propainter 或 opencv';
+  }
+  final ocrModel = _subtitlePath(value, 'detection.ocr_model');
+  if (ocrModel != null && !subtitleOCRModels.contains(ocrModel)) {
+    return 'subtitle.detection.ocr_model 只能是 PP_OCRv5_MOBILE 或 PP_OCRv5_SERVER';
   }
   final band = _subtitlePath(value, 'detection.band_start');
   if (band != null && (band is! num || band < 0.50 || band >= 1)) {

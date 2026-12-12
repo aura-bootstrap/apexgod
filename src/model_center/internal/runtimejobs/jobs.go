@@ -303,7 +303,8 @@ func executorFailureCode(err error) string {
 		"center_request_invalid",
 		"center_runtime_busy",
 		"subtitle_rewrite_invalid",
-		"subtitle_rewrite_failed":
+		"subtitle_rewrite_failed",
+		"subtitle_remove_failed":
 		return code
 	default:
 		return "center_executor_failed"

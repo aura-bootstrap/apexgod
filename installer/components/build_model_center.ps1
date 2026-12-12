@@ -2,7 +2,7 @@
 #
 # The center's official build.ps1 owns compilation and its own test/vet gates;
 # this script builds the in-repository source, collects the delivered tree and
-# adds the three native components carried by the committed per-file sha256 lock.
+# adds the four native components carried by the committed per-file sha256 lock.
 # Nothing here recompiles a native binary: a lock mismatch fails the build.
 #
 # Stage layout mirrors the installed runtime layout exactly: the payload under
@@ -67,7 +67,7 @@ try {
       throw "Official build result for '$id' is not built/passed."
     }
   }
-  foreach ($id in @('whisper-batch', 'whisper-stream', 'llama-runtime')) {
+  foreach ($id in @('whisper-batch', 'whisper-stream', 'llama-runtime', 'vsr-runner')) {
     $entry = @($officialResults | Where-Object { $_.component_id -ceq $id })
     if ($entry.Count -ne 1 -or [string]$entry[0].build -cne 'pending_build') {
       throw "Native component '$id' must stay pending_build in the official run; it is carried by the committed lock."

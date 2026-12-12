@@ -81,6 +81,7 @@ Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\h
 Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\whisper-batch"
 Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\whisper-stream"
 Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\llama-runtime"
+Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\vsr-runner"
 Type: files; Name: "{app}\delivery.json"
 Type: files; Name: "{app}\resource-layout.json"
 Type: files; Name: "{app}\toolchain.json"

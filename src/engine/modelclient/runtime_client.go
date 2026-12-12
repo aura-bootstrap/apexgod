@@ -113,7 +113,7 @@ func runtimeResponseError(response *http.Response) error {
 		Code string `json:"code"`
 	}
 	code := "center_http_error"
-	if e == nil && runtimeDecode(raw, &out) == nil && (strings.HasPrefix(out.Code, "center_") || strings.HasPrefix(out.Code, "subtitle_rewrite_")) && safeCode(out.Code) {
+	if e == nil && runtimeDecode(raw, &out) == nil && (strings.HasPrefix(out.Code, "center_") || strings.HasPrefix(out.Code, "subtitle_rewrite_") || strings.HasPrefix(out.Code, "subtitle_remove_")) && safeCode(out.Code) {
 		code = out.Code
 	}
 	if response.StatusCode == 410 {
@@ -219,6 +219,12 @@ type RuntimeConvertInput struct {
 type RuntimeRewriteInput struct {
 	Cues []RuntimeRewriteCue `json:"cues"`
 }
+type RuntimeRemoveInput struct {
+	AssetID     string  `json:"asset_id"`
+	InpaintMode string  `json:"inpaint_mode"`
+	OCRModel    string  `json:"ocr_model"`
+	BandStart   float64 `json:"band_start"`
+}
 type RuntimeRewriteCue struct {
 	ID            string `json:"id"`
 	Text          string `json:"text"`
@@ -241,6 +247,7 @@ type RuntimeBody struct {
 	Convert    *RuntimeConvertInput    `json:"convert,omitempty"`
 	Face       *RuntimeAssetInput      `json:"face,omitempty"`
 	Rewrite    *RuntimeRewriteInput    `json:"rewrite,omitempty"`
+	Remove     *RuntimeRemoveInput     `json:"remove,omitempty"`
 }
 type RuntimeTranscriptWord struct {
 	StartSec    float64  `json:"start_sec"`
@@ -374,6 +381,11 @@ type RuntimeMediaResult struct {
 	Channels   int    `json:"channels"`
 	DurationMS int64  `json:"duration_ms"`
 }
+type RuntimeVideoResult struct {
+	ID     string `json:"id"`
+	Bytes  string `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
 type RuntimeFaceResult string
 
 const (
@@ -390,6 +402,7 @@ type RuntimeResult struct {
 	Media     []RuntimeMediaResult    `json:"media,omitempty"`
 	Face      RuntimeFaceResult       `json:"face,omitempty"`
 	Rewrite   *RuntimeRewriteResult   `json:"rewrite,omitempty"`
+	Video     *RuntimeVideoResult     `json:"video,omitempty"`
 }
 type RuntimeAssetMetadata struct {
 	Kind            string  `json:"kind"`
@@ -430,7 +443,7 @@ func (b RuntimeBody) validate(scene string) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil} {
+	for _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {
 		if v {
 			n++
 		}
@@ -454,6 +467,8 @@ func (b RuntimeBody) validate(scene string) bool {
 		return b.Face != nil && opaqueRuntimeID(b.Face.AssetID)
 	case "subtitle.rewrite":
 		return b.Rewrite != nil && b.Rewrite.valid() && b.Component.Protocol == "subtitle_rewrite/v1"
+	case "subtitle.remove":
+		return b.Remove != nil && b.Remove.valid() && b.Component.Protocol == SubtitleRemoveProtocol
 	}
 	return false
 }
@@ -487,6 +502,18 @@ func (r *RuntimeRewriteInput) valid() bool {
 	}
 	return true
 }
+func (r *RuntimeRemoveInput) valid() bool {
+	if r == nil || !opaqueRuntimeID(r.AssetID) || !runtimeFinite(r.BandStart) || r.BandStart < 0 || r.BandStart >= 1 {
+		return false
+	}
+	switch r.InpaintMode {
+	case "sttn-auto", "sttn-det", "lama", "propainter", "opencv":
+	default:
+		return false
+	}
+	return r.OCRModel == "PP_OCRv5_MOBILE" || r.OCRModel == "PP_OCRv5_SERVER"
+}
+
 func RuntimeRewriteResultValid(input *RuntimeRewriteInput, result *RuntimeRewriteResult) bool {
 	if !input.valid() || result == nil || len(result.Items) != len(input.Cues) {
 		return false
@@ -669,7 +696,7 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return false
 	}
 	n := 0
-	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil} {
+	for _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != "", r.Rewrite != nil, r.Video != nil} {
 		if v {
 			n++
 		}
@@ -708,6 +735,8 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 		return r.Face == RuntimeFrontal || r.Face == RuntimeProfile || r.Face == RuntimeNoFace
 	case "subtitle.rewrite":
 		return RuntimeRewriteResultValid(req.Body.Rewrite, r.Rewrite)
+	case "subtitle.remove":
+		return req.Body.Remove != nil && r.Video != nil && r.Video.valid()
 	case "timbre.separate", "timbre.convert":
 		want := 1
 		if req.Binding.Scene == "timbre.separate" {
@@ -763,6 +792,10 @@ func runtimeRawEvent(e *RuntimeRawEvent, s RuntimeScoreInput) bool {
 func (m RuntimeMediaResult) valid() bool {
 	n, e := strconv.ParseInt(m.Bytes, 10, 64)
 	return e == nil && strconv.FormatInt(n, 10) == m.Bytes && n > 0 && n <= 1<<30 && opaqueRuntimeID(m.ID) && digestValid(m.SHA256) && m.SampleRate >= 8000 && m.SampleRate <= 192000 && m.Channels >= 1 && m.Channels <= 2 && m.DurationMS > 0 && m.DurationMS <= 86400000
+}
+func (m RuntimeVideoResult) valid() bool {
+	n, e := strconv.ParseInt(m.Bytes, 10, 64)
+	return e == nil && strconv.FormatInt(n, 10) == m.Bytes && n > 0 && n <= 1<<30 && opaqueRuntimeID(m.ID) && digestValid(m.SHA256)
 }
 
 // runtimeDecode rejects duplicate/folded/unknown keys and bounded-depth malformed
@@ -1183,6 +1216,9 @@ func (c *RuntimeClient) Upload(ctx context.Context, s *RuntimeSessionHandle, con
 		limit = 1 << 30
 		kind = "wav"
 	case "image/png", "image/jpeg":
+	case "video/mp4":
+		limit = 1 << 30
+		kind = "video"
 	default:
 		return RuntimeAsset{}, errors.New("center_media_type_invalid")
 	}
@@ -1211,8 +1247,10 @@ func (c *RuntimeClient) Upload(ctx context.Context, s *RuntimeSessionHandle, con
 		if m.SampleRate < 8000 || m.SampleRate > 192000 || m.Channels < 1 || m.Channels > 8 || !runtimeFinite(m.DurationSeconds) || m.DurationSeconds <= 0 || m.Width != 0 || m.Height != 0 {
 			return RuntimeAsset{}, errRuntimeInvalid
 		}
-	} else if m.Width < 1 || m.Height < 1 || m.Width > 4096 || m.Height > 4096 || m.SampleRate != 0 || m.Channels != 0 || m.DurationSeconds != 0 {
-		return RuntimeAsset{}, errRuntimeInvalid
+	} else if kind == "image" {
+		if m.Width < 1 || m.Height < 1 || m.Width > 4096 || m.Height > 4096 || m.SampleRate != 0 || m.Channels != 0 || m.DurationSeconds != 0 {
+			return RuntimeAsset{}, errRuntimeInvalid
+		}
 	}
 	return v, nil
 }

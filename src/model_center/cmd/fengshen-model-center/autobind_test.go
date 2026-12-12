@@ -26,6 +26,9 @@ func autoBindComponentFixtureBody(t *testing.T, m *Manager, id, version string, 
 	t.Helper()
 	dir := components.ComponentDirectory(m.componentRoot, id, version)
 	protocols := []string{autoBindProtocol(id)}
+	if id == "vsr-runner" {
+		protocols = []string{autoBindSceneProtocol("subtitle.remove", id)}
+	}
 	if id == "llama-runtime" {
 		protocols = append(protocols, autoBindSceneProtocol("subtitle.rewrite", id))
 	}
@@ -36,6 +39,9 @@ func autoBindComponentFixtureBody(t *testing.T, m *Manager, id, version string, 
 		Schema: 1, ComponentID: id, Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		EntryType: "executable", Entry: "bin/runner.exe", Packaging: "native",
 		Protocols: protocols, ModelRefs: modelRefs, StartupReportRef: "startup.json",
+	}
+	if id == "vsr-runner" {
+		manifest.Packaging = "pyinstaller-onedir"
 	}
 	put(t, filepath.Join(dir, "bin", "runner.exe"), body)
 	sum := sha256.Sum256([]byte(body))

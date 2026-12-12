@@ -145,7 +145,7 @@ func (m *Manager) inspect(s *safefs.Scope, id, version string) (Evidence, Manife
 		g.Close()
 		entries = append(entries, a)
 		n, _ := strconv.ParseInt(item.Bytes, 10, 64)
-		if a.Size <= 0 || a.Size != n {
+		if a.Size < 0 || a.Size != n || a.Size == 0 && item.Path == manifest.Entry {
 			e.FilesState = "incomplete"
 			e.Diagnostics = append(e.Diagnostics, "component_file_size: "+item.Path)
 		}

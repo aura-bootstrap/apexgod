@@ -24,6 +24,7 @@ const (
 	WAV   Kind = "wav"
 	Image Kind = "image"
 	JSON  Kind = "json"
+	Video Kind = "video"
 )
 
 var (
@@ -53,11 +54,11 @@ func (a Asset) ID() string         { return a.id }
 func (a Asset) Metadata() Metadata { return a.meta }
 
 type limits struct {
-	wav, image, json, total int64
-	items                   int
+	wav, image, json, video, total int64
+	items                          int
 }
 
-var hard = limits{1 << 30, 8 << 20, 4 << 20, 4 << 30, 32}
+var hard = limits{1 << 30, 8 << 20, 4 << 20, 1 << 30, 4 << 30, 32}
 
 type Store struct {
 	mu          sync.Mutex
@@ -92,7 +93,7 @@ type ResultFile struct {
 // child is owned; existing files and other store instances are never cleaned.
 func New(root string) (*Store, error) { return newWithLimits(root, hard) }
 func newWithLimits(root string, l limits) (*Store, error) {
-	if l.wav <= 0 || l.wav > hard.wav || l.image <= 0 || l.image > hard.image || l.json <= 0 || l.json > hard.json || l.total <= 0 || l.total > hard.total || l.items <= 0 || l.items > hard.items {
+	if l.wav <= 0 || l.wav > hard.wav || l.image <= 0 || l.image > hard.image || l.json <= 0 || l.json > hard.json || l.video <= 0 || l.video > hard.video || l.total <= 0 || l.total > hard.total || l.items <= 0 || l.items > hard.items {
 		return nil, ErrInvalid
 	}
 	if e := safefs.ValidatePath(root); e != nil {
@@ -184,6 +185,8 @@ func (s *Store) max(k Kind) int64 {
 		return s.lim.image
 	case JSON:
 		return s.lim.json
+	case Video:
+		return s.lim.video
 	}
 	return 0
 }
@@ -451,6 +454,7 @@ func (s *Store) Open(ctx context.Context, task, assetID string) (*Reader, Metada
 func (s *Store) Download(ctx context.Context, task, resultID string) (*Reader, Metadata, error) {
 	return s.open(ctx, task, resultID, true)
 }
+
 // ReleaseInput discards one consumed upload. Published results are never
 // released here; they live until ReleaseSession so result downloads survive acks.
 func (s *Store) ReleaseInput(task, session, id string) error {

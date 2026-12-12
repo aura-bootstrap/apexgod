@@ -10,10 +10,24 @@ import (
 	_ "image/png"
 	"io"
 	"os"
+
+	"github.com/aura-bootstrap/fengshen_model_center/internal/mp4validate"
 )
 
 // inspect validates the complete file before it can become visible. WAV accepts
 // classic little-endian integer PCM only (no float, RF64, compressed or extensible).
+type contextReaderAt struct {
+	ctx context.Context
+	r   io.ReaderAt
+}
+
+func (r contextReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.ReadAt(p, off)
+}
+
 func inspect(ctx context.Context, f *os.File, k Kind, n int64) (Metadata, error) {
 	m := Metadata{Kind: k, Bytes: byteString(n)}
 	var e error
@@ -45,6 +59,12 @@ func inspect(ctx context.Context, f *os.File, k Kind, n int64) (Metadata, error)
 		b, e = io.ReadAll(contextReader{ctx, io.NewSectionReader(f, 0, n)})
 		if e == nil && !json.Valid(b) {
 			e = ErrInvalid
+		}
+	case Video:
+		var video mp4validate.Metadata
+		video, e = mp4validate.Validate(contextReaderAt{ctx: ctx, r: f}, n)
+		if e == nil {
+			m.Width, m.Height = video.Width, video.Height
 		}
 	default:
 		e = ErrInvalid

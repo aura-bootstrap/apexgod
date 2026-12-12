@@ -72,7 +72,13 @@ func newHandler(manager *Manager, integrationHost *integration.Host) http.Handle
 		v, err := manager.StartVerify(r.Context(), in.Inventory, in.Model, in.Files)
 		respond(w, 202, v, err)
 	})
-	mux.HandleFunc("GET /api/components", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, manager.Components()) })
+	mux.HandleFunc("GET /api/components", func(w http.ResponseWriter, r *http.Request) {
+		observed := manager.Components()
+		for i := range observed {
+			observed[i] = componentSummary(observed[i])
+		}
+		writeJSON(w, 200, observed)
+	})
 	mux.HandleFunc("POST /api/operations/verify-component", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ID      string `json:"component_id"`

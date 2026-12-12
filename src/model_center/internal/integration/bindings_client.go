@@ -60,7 +60,7 @@ func bindingDeviceValid(s string) bool {
 }
 func (v BindingSelection) Validate(scene string) error {
 	def, ok := RuntimeScene(scene)
-	if !ok || !opaqueRuntimeID(v.InventoryID) || v.Component.Validate(scene) != nil || !bindingDeviceValid(v.Device) || len(v.Files) == 0 || len(v.Files) > 256 {
+	if !ok || !opaqueRuntimeID(v.InventoryID) || v.Component.Validate(scene) != nil || !bindingDeviceValid(v.Device) || len(v.Files) == 0 && scene != "subtitle.remove" || len(v.Files) > 256 {
 		return errBindingInvalid
 	}
 	allowed, selected, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}

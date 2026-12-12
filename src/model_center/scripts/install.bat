@@ -11,10 +11,10 @@ if not defined PART set "PART=all"
 set "BUILD_OUTPUT=%~2"
 
 set "VALID="
-for %%P in (all center whisper-batch whisper-stream llama-runtime timbre) do if /i "%PART%"=="%%P" set "VALID=1"
+for %%P in (all center whisper-batch whisper-stream llama-runtime timbre vsr-runner) do if /i "%PART%"=="%%P" set "VALID=1"
 if not defined VALID (
     echo [error] unknown part: %PART%
-    echo usage: %~nx0 [all^|center^|whisper-batch^|whisper-stream^|llama-runtime^|timbre] [build-output]
+    echo usage: %~nx0 [all^|center^|whisper-batch^|whisper-stream^|llama-runtime^|timbre^|vsr-runner] [build-output]
     exit /b 2
 )
 
@@ -49,7 +49,7 @@ call :process_part "%PART%"
 goto install_summary
 
 :install_all
-for %%P in (center whisper-batch whisper-stream llama-runtime timbre) do call :process_part "%%P"
+for %%P in (center whisper-batch whisper-stream llama-runtime timbre vsr-runner) do call :process_part "%%P"
 
 :install_summary
 if defined MISSING for %%M in (%MISSING%) do echo [skip] %%M : no complete build found under %SOURCE_ROOT%
@@ -91,6 +91,7 @@ set "CANDIDATE=%~1"
 set "PART_NAME=%~2"
 if /i "%PART_NAME%"=="center" goto try_center
 if /i "%PART_NAME%"=="timbre" goto try_timbre
+if /i "%PART_NAME%"=="vsr-runner" goto try_vsr
 call :try_native "%CANDIDATE%" "%PART_NAME%"
 exit /b 0
 
@@ -110,6 +111,18 @@ if not defined COMPONENT_DIR exit /b 0
 call :prepare_bin
 call :copy_one "%COMPONENT_DIR%\%~2.exe" "%~2.exe"
 if /i "%~2"=="llama-runtime" call :copy_llama_server "%COMPONENT_DIR%"
+set "FOUND=1"
+exit /b 0
+
+:try_vsr
+call :resolve_component "%CANDIDATE%" "vsr-runner"
+if not defined COMPONENT_DIR exit /b 0
+if not exist "%COMPONENT_DIR%\manifest.json" exit /b 0
+call :prepare_bin
+set "VSR_TARGET=%BIN%\model-center\components\vsr-runner"
+if not exist "%VSR_TARGET%\" mkdir "%VSR_TARGET%"
+xcopy "%COMPONENT_DIR%\*" "%VSR_TARGET%\" /E /I /Y /Q >nul
+if errorlevel 1 set "INSTALL_ERROR=1"
 set "FOUND=1"
 exit /b 0
 

@@ -26,11 +26,12 @@ import (
 
 type subtitleCenterPlan struct {
 	Rewrite    *highlightclient.Binding
+	Remove     highlightclient.Binding
 	Transcribe highlightclient.Binding
 }
 
 func sameSubtitleCenterPlan(a, b subtitleCenterPlan) bool {
-	if a.Transcribe != b.Transcribe || (a.Rewrite == nil) != (b.Rewrite == nil) {
+	if a.Transcribe != b.Transcribe || a.Remove != b.Remove || (a.Rewrite == nil) != (b.Rewrite == nil) {
 		return false
 	}
 	return a.Rewrite == nil || *a.Rewrite == *b.Rewrite
@@ -67,14 +68,23 @@ func requiredSubtitleCapability(caps integration.RuntimeCapabilities, scene, com
 }
 
 func standardSubtitleCenterPlan(cfg *config.Config, caps integration.RuntimeCapabilities) (*subtitleCenterPlan, error) {
-	if cfg.Subtitle.ProcessorConfig().Mode != subtitleproc.ModeRemaster {
+	mode := cfg.Subtitle.ProcessorConfig().Mode
+	if mode != subtitleproc.ModeRemove && mode != subtitleproc.ModeRemaster {
 		return nil, nil
+	}
+	remove, err := requiredSubtitleCapability(caps, integration.SceneSubtitleRemove, "vsr-runner", integration.SubtitleRemoveProtocol)
+	if err != nil {
+		return nil, err
+	}
+	plan := &subtitleCenterPlan{Remove: remove}
+	if mode == subtitleproc.ModeRemove {
+		return plan, nil
 	}
 	transcribe, err := requiredSubtitleCapability(caps, "highlight.transcribe", "whisper-batch", domain.CenterWhisperBatchProtocol)
 	if err != nil {
 		return nil, err
 	}
-	plan := &subtitleCenterPlan{Transcribe: transcribe}
+	plan.Transcribe = transcribe
 	if cfg.Subtitle.Text.Rewrite {
 		rewrite, err := requiredSubtitleCapability(caps, integration.SceneSubtitleRewrite, "llama-runtime", integration.SubtitleRewriteProtocol)
 		if err != nil {
@@ -86,10 +96,39 @@ func standardSubtitleCenterPlan(cfg *config.Config, caps integration.RuntimeCapa
 }
 
 func highlightSubtitleCenterPlan(cfg *config.Config, caps integration.RuntimeCapabilities, frozen []config.CenterExecutionBinding) (*subtitleCenterPlan, error) {
-	if cfg.Subtitle.ProcessorConfig().Mode != subtitleproc.ModeRemaster {
+	mode := cfg.Subtitle.ProcessorConfig().Mode
+	if mode != subtitleproc.ModeRemove && mode != subtitleproc.ModeRemaster {
 		return nil, nil
 	}
 	plan := &subtitleCenterPlan{}
+	removeFound := false
+	for _, binding := range frozen {
+		if binding.Binding.Scene != integration.SceneSubtitleRemove {
+			continue
+		}
+		if removeFound {
+			return nil, errors.New("center_binding_stale")
+		}
+		removeFound = true
+		plan.Remove = highlightclient.Binding{Binding: binding.Binding, Component: binding.Component}
+	}
+	if removeFound {
+		if plan.Remove.Binding.Validate() != nil || plan.Remove.Component.Validate(integration.SceneSubtitleRemove) != nil || plan.Remove.Component.ID != "vsr-runner" {
+			return nil, fmt.Errorf("%w: subtitle.remove", integration.ErrCenterBindingMissing)
+		}
+		if plan.Remove.Component.Protocol != integration.SubtitleRemoveProtocol {
+			return nil, errors.New("center_protocol_unsupported")
+		}
+	} else {
+		remove, err := requiredSubtitleCapability(caps, integration.SceneSubtitleRemove, "vsr-runner", integration.SubtitleRemoveProtocol)
+		if err != nil {
+			return nil, err
+		}
+		plan.Remove = remove
+	}
+	if mode == subtitleproc.ModeRemove {
+		return plan, nil
+	}
 	found := false
 	for _, binding := range frozen {
 		if binding.Binding.Scene != "highlight.transcribe" {
@@ -129,7 +168,7 @@ func highlightSubtitleCenterPlan(cfg *config.Config, caps integration.RuntimeCap
 // The transcribe identity is already included in a highlight execution hash. A
 // standard task has no such hash, so its journal includes both subtitle bindings.
 func subtitleCenterJournalHash(base string, plan *subtitleCenterPlan, includeTranscribe bool) (string, error) {
-	if plan == nil || plan.Rewrite == nil && !includeTranscribe {
+	if plan == nil || plan.Rewrite == nil && !includeTranscribe && plan.Remove.Binding.Scene == "" {
 		return base, nil
 	}
 	return catalog.PublicConfigSHA256(struct {
@@ -148,6 +187,7 @@ type subtitleCenterState struct {
 	plan      subtitleCenterPlan
 	rewriter  subtitletext.Rewriter
 	backend   subtitleSegmentBackend
+	cleaner   subtitleproc.CenterVideoCleaner
 }
 
 type replaceableSubtitleCenter struct {
@@ -161,7 +201,7 @@ type replaceableSubtitleCenter struct {
 }
 
 func newReplaceableSubtitleCenter(state *subtitleCenterState, preparer audio.AudioPreparer, workDir string) (*replaceableSubtitleCenter, error) {
-	if state == nil || state.sessionID == "" || state.backend == nil || preparer == nil || workDir == "" {
+	if state == nil || state.sessionID == "" || state.backend == nil && state.cleaner == nil || state.backend != nil && preparer == nil || workDir == "" {
 		return nil, errors.New("center_session_invalid")
 	}
 	adapter := &replaceableSubtitleCenter{preparer: preparer, workDir: workDir}
@@ -170,7 +210,7 @@ func newReplaceableSubtitleCenter(state *subtitleCenterState, preparer audio.Aud
 }
 
 func (a *replaceableSubtitleCenter) Replace(next *subtitleCenterState) error {
-	if next == nil || next.sessionID == "" || next.backend == nil {
+	if next == nil || next.sessionID == "" || next.backend == nil && next.cleaner == nil {
 		return errors.New("center_session_invalid")
 	}
 	current := a.current.Load()
@@ -179,6 +219,14 @@ func (a *replaceableSubtitleCenter) Replace(next *subtitleCenterState) error {
 	}
 	a.current.Store(next)
 	return nil
+}
+
+func (a *replaceableSubtitleCenter) RemoveVideo(ctx context.Context, input, output, mode, ocr string, bandStart float64, progress func(float64) error) error {
+	state := a.current.Load()
+	if state == nil || state.cleaner == nil {
+		return errors.New("subtitle_remove_failed: 模型中心字幕清理器未配置")
+	}
+	return state.cleaner.RemoveVideo(ctx, input, output, mode, ocr, bandStart, progress)
 }
 
 func (a *replaceableSubtitleCenter) Rewrite(ctx context.Context, cues []subtitlecue.Cue) ([]string, error) {
@@ -265,6 +313,9 @@ func (a *replaceableSubtitleCenter) options() engine.SubtitleOptions {
 		PrepareSubtitleSource: a.PrepareSubtitleSource,
 	}
 	state := a.current.Load()
+	if state != nil && state.cleaner != nil {
+		options.Cleaner = &subtitleproc.RoutingCleaner{Center: a}
+	}
 	if state != nil && state.rewriter != nil {
 		options.Rewriter = a
 	}
@@ -634,13 +685,21 @@ func newSubtitleCenterState(runtime *integration.RuntimeClient, session *integra
 		return nil, errors.New("center_session_invalid")
 	}
 	state := &subtitleCenterState{sessionID: session.Scope().SessionID, plan: *plan}
-	switch plan.Transcribe.Component.ID {
-	case "whisper-batch":
-		state.backend = batchSubtitleBackend{client: client, vad: vad}
-	case "whisper-stream":
-		state.backend = streamSubtitleBackend{client: client, vad: vad}
-	default:
-		return nil, integration.ErrCenterBindingMissing
+	if plan.Remove.Binding.Scene != "" {
+		if plan.Remove.Binding.Scene != integration.SceneSubtitleRemove || plan.Remove.Component.ID != "vsr-runner" || plan.Remove.Component.Protocol != integration.SubtitleRemoveProtocol {
+			return nil, integration.ErrCenterBindingMissing
+		}
+		state.cleaner = client
+	}
+	if plan.Transcribe.Binding.Scene != "" {
+		switch plan.Transcribe.Component.ID {
+		case "whisper-batch":
+			state.backend = batchSubtitleBackend{client: client, vad: vad}
+		case "whisper-stream":
+			state.backend = streamSubtitleBackend{client: client, vad: vad}
+		default:
+			return nil, integration.ErrCenterBindingMissing
+		}
 	}
 	if plan.Rewrite != nil {
 		centerRewriter := &subtitleproc.CenterRewriter{Rewriter: &integration.Rewriter{
