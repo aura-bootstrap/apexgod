@@ -154,14 +154,6 @@ class ConfigStore extends ChangeNotifier {
         return;
       }
       final next = v.cast<String, dynamic>();
-      final normalizationError = normalizeCurrentSubtitleMode(next);
-      if (normalizationError != null) {
-        lastOrigin = EditOrigin.json;
-        jsonError = '$normalizationError，未写回';
-        onErrorToast?.call(jsonError);
-        notifyListeners();
-        return;
-      }
       final combinationError = validateSubtitleOutputCombination(next);
       if (combinationError != null) {
         lastOrigin = EditOrigin.json;
@@ -185,16 +177,6 @@ class ConfigStore extends ChangeNotifier {
   /// 粘贴新建版本:完整替换动态配置对象并立即落盘。
   Future<void> mergeConfigAndSave(Map<String, dynamic> m) async {
     final next = _currentCopy(m);
-    final normalizationError = normalizeCurrentSubtitleMode(next);
-    if (normalizationError != null) {
-      lastOrigin = EditOrigin.json;
-      jsonError = '$normalizationError，未保存';
-      savePhase = SavePhase.failed;
-      saveError = jsonError;
-      onErrorToast?.call(jsonError);
-      notifyListeners();
-      return;
-    }
     final combinationError = validateSubtitleOutputCombination(next);
     if (combinationError != null) {
       lastOrigin = EditOrigin.json;
@@ -218,20 +200,13 @@ class ConfigStore extends ChangeNotifier {
     _debounce?.cancel();
     _pending = false;
     data = _currentCopy(m);
-    final normalizationError = normalizeCurrentSubtitleMode(data);
     pruneRetiredModelFields(data);
     if (version != null) this.version = version;
     lastOrigin = EditOrigin.remote;
-    jsonError = normalizationError ?? '';
-    loadFailed = normalizationError != null;
-    if (loadFailed) {
-      savePhase = SavePhase.failed;
-      saveError = '$normalizationError，禁止自动保存';
-      onErrorToast?.call(saveError);
-    } else {
-      savePhase = SavePhase.idle;
-      saveError = '';
-    }
+    jsonError = '';
+    loadFailed = false;
+    savePhase = SavePhase.idle;
+    saveError = '';
     notifyListeners();
   }
 
@@ -253,12 +228,6 @@ class ConfigStore extends ChangeNotifier {
     }
     if (_inFlight) {
       _pending = true; // C-2 不叠发:在途时只记一笔,结束后补一发
-      return;
-    }
-    final normalizationError = normalizeCurrentSubtitleMode(data);
-    if (normalizationError != null) {
-      _failSave(normalizationError);
-      notifyListeners();
       return;
     }
     final combinationError = validateSubtitleOutputCombination(data);
@@ -343,14 +312,9 @@ class ConfigStore extends ChangeNotifier {
       if (snapshot.version != version) return; // 已被他人改写:交给后续冲突接管,不在此覆盖
       if (jsonEncode(data) != sent) return; // 期间有新编辑:不覆盖,交由后续保存推送
       final fresh = _decodeObject(snapshot.payload);
-      final normalizationError = normalizeCurrentSubtitleMode(fresh);
       data = fresh;
-      if (normalizationError != null) {
-        loadFailed = true;
-        _failSave('$normalizationError，禁止自动保存');
-      }
       lastOrigin = EditOrigin.remote;
-      jsonError = normalizationError ?? '';
+      jsonError = '';
     } catch (_) {
       // 静默:保存已成功,补全值下次加载/编辑时体现
     }

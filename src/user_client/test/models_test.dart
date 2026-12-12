@@ -64,10 +64,10 @@ void main() {
     expect(SubtitleTaskOptions.fromParams(null).mode, 'off');
   });
 
-  test('字幕快照支持 remaster 续跑读取与非法字体回退', () {
+  test('字幕快照仅读 processing.mode 并校验字体 ID', () {
     final params = jsonEncode({
       'subtitle': {
-        'mode': 'remaster',
+        'processing': {'mode': 'remaster'},
         'text': {'conversion': 's2t', 'rewrite': true},
         'style': {'override_font': true, 'font_file': 'NotoSansCJK.ttc'},
       },
@@ -80,7 +80,7 @@ void main() {
     expect(SubtitleTaskOptions.fromJson(task.subtitle.toJson()).toJson(),
         task.subtitle.toJson());
     final unsafe = SubtitleTaskOptions.fromJson({
-      'mode': 'remaster',
+      'processing': {'mode': 'remaster'},
       'style': {'font_file': r'..\secret.otf'},
     });
     expect(unsafe.fontFile, SubtitleTaskOptions.defaultFontFile);
@@ -89,7 +89,8 @@ void main() {
     expect(SubtitleTaskOptions.fromJson({
       'mode': 'remove',
       'processing': {'mode': 'remaster'},
-    }).mode, 'remaster', reason: '历史快照同时存在时优先读新路径且不回写原文');
+    }).mode, 'remaster', reason: '旧根字段不参与任务快照读取');
+    expect(SubtitleTaskOptions.fromJson({'mode': 'remove'}).mode, 'off');
   });
 
   test('fake 后端:普通/高光创建不含 subtitle，续跑只调用 run 且快照不变', () async {
@@ -438,10 +439,10 @@ void main() {
     expect(normalizeVisibleConfig(normalized), normalized);
   });
 
-  test('subtitle 历史投影保留旧根 mode,当前编辑态规范化且保留 false/none', () {
+  test('subtitle 当前三级投影保留 false/none 且不修改输入', () {
     final source = <String, dynamic>{
       'subtitle': {
-        'mode': 'remaster',
+        'processing': {'mode': 'remaster'},
         'text': {'conversion': 'none', 'rewrite': false, 'extra': 'drop'},
         'style': {
           'override_font': false,
@@ -452,50 +453,42 @@ void main() {
         'output': {'format': 'ass'},
       },
     };
-    final historical = normalizeVisibleConfig(source);
-    expect(historical, {
-      'subtitle': {
-        'mode': 'remaster',
-        'text': {'conversion': 'none', 'rewrite': false},
-        'style': {'override_font': false, 'font_file': ''},
-      },
-    });
-    expect(normalizeVisibleConfig(historical), historical);
-
-    final current = normalizeVisibleConfig(source, current: true);
-    expect(current, {
+    final before = jsonEncode(source);
+    final projected = normalizeVisibleConfig(source);
+    expect(projected, {
       'subtitle': {
         'processing': {'mode': 'remaster'},
         'text': {'conversion': 'none', 'rewrite': false},
         'style': {'override_font': false, 'font_file': ''},
       },
     });
-    expect(getPath(current, 'subtitle.mode'), isNull);
-    expect(normalizeVisibleConfig(current, current: true), current);
-    expect(getPath(source, 'subtitle.mode'), 'remaster',
-        reason: '当前投影也不得修改历史原始对象');
+    expect(normalizeVisibleConfig(projected), projected);
+    expect(jsonEncode(source), before);
   });
 
-  test('subtitle 双路径仅历史只读保留,当前编辑态明确拒绝', () {
-    final source = <String, dynamic>{
-      'subtitle': <String, dynamic>{
-        'mode': 'remove',
-        'processing': <String, dynamic>{'mode': 'remaster'},
+  test('subtitle 旧根 mode 与双路径均明确拒绝', () {
+    for (final source in <Map<String, dynamic>>[
+      <String, dynamic>{
+        'subtitle': <String, dynamic>{'mode': 'remove'},
       },
-    };
-    final before = jsonEncode(source);
-    final historical = normalizeVisibleConfig(source);
-    expect(getPath(historical, 'subtitle.mode'), 'remove');
-    expect(getPath(historical, 'subtitle.processing.mode'), 'remaster');
-    expect(jsonEncode(source), before);
-    expect(
-      () => normalizeVisibleConfig(source, current: true),
-      throwsA(isA<VisibleConfigException>().having(
-        (error) => error.message,
-        'message',
-        contains('不得同时出现'),
-      )),
-    );
+      <String, dynamic>{
+        'subtitle': <String, dynamic>{
+          'mode': 'remove',
+          'processing': <String, dynamic>{'mode': 'remaster'},
+        },
+      },
+    ]) {
+      final before = jsonEncode(source);
+      expect(
+        () => normalizeVisibleConfig(source),
+        throwsA(isA<VisibleConfigException>().having(
+          (error) => error.message,
+          'message',
+          contains('未知字段: mode'),
+        )),
+      );
+      expect(jsonEncode(source), before);
+    }
   });
 
   test('其它顶层配置按原始 JSON 深拷贝保留且不修改输入', () {

@@ -123,7 +123,7 @@ void main() {
         'done': 1,
         'task_mode': mode,
         'params_json': '''{"subtitle":{
-          "mode":"remaster",
+          "processing":{"mode":"remaster"},
           "text":{"conversion":"none","rewrite":false},
           "style":{"override_font":false,"font_file":"TaskFont.otf"}
         }}''',

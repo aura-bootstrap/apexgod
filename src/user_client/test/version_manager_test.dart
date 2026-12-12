@@ -64,7 +64,7 @@ class _FakeClient extends EngineClient {
         'top_band': {'enabled': false},
       },
       'subtitle': {
-        'mode': 'remove',
+        'processing': {'mode': 'remove'},
         'text': {'conversion': 'none', 'rewrite': false},
       },
     },
@@ -219,7 +219,7 @@ void main() {
       addTearDown(st.dispose);
       // 合法:直接读取 master/overlay/subtitle,保留 project/src_dir
       st.setConfigJson('{"master":{"cropping":{"mode":"full"}},"overlay":{},'
-          '"subtitle":{"mode":"remove","text":{"conversion":"none","rewrite":false},'
+          '"subtitle":{"processing":{"mode":"remove"},"text":{"conversion":"none","rewrite":false},'
           '"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf"},'
           '"detection":{"enabled":true}}}');
       expect(st.jsonError, '');
@@ -245,21 +245,21 @@ void main() {
       await t.pumpAndSettle();
     });
 
-    testWidgets('当前字幕双路径冲突拒绝写回与保存', (t) async {
+    testWidgets('旧根字幕 mode 拒绝写回与保存', (t) async {
       final c = _FakeClient();
       final st = _state(c);
       addTearDown(st.dispose);
-      final conflict = <String, dynamic>{
+      final legacy = <String, dynamic>{
         'subtitle': <String, dynamic>{
           'mode': 'remove',
           'processing': <String, dynamic>{'mode': 'remaster'},
         },
       };
-      st.setConfigJson(jsonEncode(conflict));
-      expect(st.jsonError, contains('不得同时出现'));
+      st.setConfigJson(jsonEncode(legacy));
+      expect(st.jsonError, contains('未知字段: mode'));
       expect(st.config.containsKey('subtitle'), isFalse);
-      await st.mergeConfigAndSave(conflict);
-      expect(st.saveError, contains('不得同时出现'));
+      await st.mergeConfigAndSave(legacy);
+      expect(st.saveError, contains('未知字段: mode'));
       expect(c.putCalls, 0);
       await t.pump(const Duration(seconds: 2));
     });
@@ -279,7 +279,7 @@ void main() {
           'top_band': {'enabled': false}
         },
         'subtitle': {
-          'mode': 'remove',
+          'processing': {'mode': 'remove'},
           'text': {'conversion': 'none', 'rewrite': false},
           'style': {
             'override_font': false,

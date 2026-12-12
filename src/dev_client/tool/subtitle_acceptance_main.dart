@@ -366,10 +366,10 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
         case '02-config-text-style':
           await _openScene(scene);
           if (subscene == 'text') {
-            await _tapKey('config-section-nav-subtitle-2');
+            await _tapKey('config-section-nav-subtitle-1');
             await _showText('简体转繁体 (s2t)');
           } else if (subscene.isEmpty || subscene == 'style') {
-            await _tapKey('config-section-nav-subtitle-3');
+            await _tapKey('config-section-nav-subtitle-2');
             await _showText('思源宋体 Regular');
           } else {
             throw StateError('未知文本样式子场景 $subscene');
@@ -483,6 +483,12 @@ class _AcceptanceHomeState extends State<_AcceptanceHome> {
           exportPolicyRef: submission.exportPolicyRef,
         ),
       );
+      if (result != null) {
+        if (client.createBodies.length != 1 ||
+            client.createBodies.single.containsKey('subtitle')) {
+          throw StateError('开发版创建请求必须且只能发送一次，且不得包含 subtitle');
+        }
+      }
       if (result != null && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -963,7 +969,7 @@ class _RunSceneState extends State<_RunScene> {
           'name': '字幕任务',
           'status': 'running',
           'target': 2,
-          'params_json': '{"subtitle":{"mode":"remaster"}}',
+          'params_json': '{"subtitle":{"processing":{"mode":"remaster"}}}',
         }),
       '09-run-partial-artifacts' => traditional_models.TaskInfo.fromJson(const {
           'id': 60,
@@ -974,7 +980,7 @@ class _RunSceneState extends State<_RunScene> {
           'status': 'partial',
           'done': 1,
           'target': 2,
-          'params_json': '{"subtitle":{"mode":"remaster","text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}',
+          'params_json': '{"subtitle":{"processing":{"mode":"remaster"},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}',
         }),
       _ => traditional_models.TaskInfo.fromJson(const {
           'id': 61,
@@ -986,7 +992,7 @@ class _RunSceneState extends State<_RunScene> {
           'done': 0,
           'failed': 1,
           'target': 1,
-          'params_json': '{"subtitle":{"mode":"remove"}}',
+          'params_json': '{"subtitle":{"processing":{"mode":"remove"}}}',
         }),
     };
     client = _MemoryTraditionalClient(tasks: [task]);
@@ -1210,6 +1216,7 @@ class _MemoryTraditionalClient implements traditional_api.EngineClient {
   final List<String> fontFiles;
   final List<traditional_models.TaskInfo> taskFixtures;
   final List<int> runRequests = [];
+  final List<Map<String, dynamic>> createBodies = [];
   final StreamController<traditional_models.EngineEvent> eventController =
       StreamController<traditional_models.EngineEvent>.broadcast();
   int currentVersion = 0;
@@ -1408,6 +1415,22 @@ class _MemoryTraditionalClient implements traditional_api.EngineClient {
     traditional_models.HighlightExportPolicyRef? exportPolicyRef,
   }) async {
     createCount++;
+    createBodies.add(<String, dynamic>{
+      if (modelExecution == 'center') 'model_execution': 'center',
+      if (taskMode == 'highlight' && modelExecution == 'center') ...{
+        if (exportDurationSec != null) 'export_duration_sec': exportDurationSec,
+        'export_policy_ref': exportPolicyRef!.toJson(),
+      },
+      'name': name,
+      'src_dir': srcDir,
+      'episode_regex': episodeRegex,
+      'episode_files': episodeFiles,
+      'master_file': masterFile,
+      'out_dir': outDir,
+      'target': target,
+      'run_now': runNow,
+      ...traditional_api.taskCreateModeField(taskMode),
+    });
     final task = traditional_models.TaskInfo.fromJson({
       'id': 9000 + createCount,
       'name': name,

@@ -221,7 +221,7 @@ void main() {
       'status': 'running',
       'target': 2,
       'params_json': '''{"subtitle":{
-        "mode":"remaster",
+        "processing":{"mode":"remaster"},
         "text":{"conversion":"t2s","rewrite":false},
         "style":{"override_font":false,"font_file":"TaskFont.otf"},
         "detection":{"motion":true},"output":{"crf":17}
@@ -284,7 +284,7 @@ void main() {
       'status': 'partial',
       'done': 1,
       'target': 2,
-      'params_json': '{"subtitle":{"mode":"remaster","text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}',
+      'params_json': '{"subtitle":{"processing":{"mode":"remaster"},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"TaskFont.otf"}}}',
     })];
     state.selectedTaskId = 60;
     final opened = <String>[];
@@ -328,7 +328,7 @@ void main() {
       'status': 'partial',
       'done': done,
       'target': 1,
-      'params_json': '{"subtitle":{"mode":"remove"}}',
+      'params_json': '{"subtitle":{"processing":{"mode":"remove"}}}',
     };
     state.taskList = [TaskInfo.fromJson(task(0))];
     state.selectedTaskId = 61;
@@ -364,7 +364,7 @@ void main() {
         'id': 92,
         'task_mode': mode,
         'params_json': '''{"subtitle":{
-          "mode":"remaster",
+          "processing":{"mode":"remaster"},
           "text":{"conversion":"none","rewrite":false},
           "style":{"override_font":false,"font_file":"TaskFont.otf"}
         }${mode == 'highlight' ? ',"highlight":{"version":1,"analysis_chain":"audio_text_v1"}' : ''}}''',
@@ -629,7 +629,7 @@ void main() {
       'name': '字幕任务',
       'status': 'running',
       'target': 2,
-      'params_json': '{"subtitle":{"mode":"remaster"}}',
+      'params_json': '{"subtitle":{"processing":{"mode":"remaster"}}}',
     })];
     state.selectedTaskId = 15;
     state.running = true;
@@ -986,7 +986,7 @@ void main() {
     final state = makeState();
     state.taskList = [TaskInfo.fromJson(const {
       'id': 1, 'name': '字幕任务', 'status': 'running', 'target': 2,
-      'params_json': '{"subtitle":{"mode":"remaster"}}',
+      'params_json': '{"subtitle":{"processing":{"mode":"remaster"}}}',
     })];
     state.selectedTaskId = 1;
     state.running = true;

@@ -344,7 +344,7 @@ void main() {
       'id': 2,
       'params_json': jsonEncode({
         'subtitle': {
-          'mode': 'remaster',
+          'processing': {'mode': 'remaster'},
           'detection': {'motion': false},
           'text': {'conversion': 'none', 'rewrite': false},
           'style': {
@@ -370,14 +370,12 @@ void main() {
     expect(jsonEncode(task.subtitle.toCreateOverlay()), isNot(contains('output')));
   });
 
-  test('当前字幕路径规范化拒绝双路径,历史快照新路径优先旧路径回退', () {
+  test('旧根字幕 mode 不参与快照读取且当前配置严格拒绝', () {
     final legacy = <String, dynamic>{
       'subtitle': <String, dynamic>{'mode': 'remove'},
     };
-    expect(SubtitleTaskSnapshot.fromParams(jsonEncode(legacy)).mode, 'remove');
-    expect(normalizeCurrentSubtitleMode(legacy), isNull);
-    expect(getPath(legacy, 'subtitle.processing.mode'), 'remove');
-    expect(getPath(legacy, 'subtitle.mode'), isNull);
+    expect(SubtitleTaskSnapshot.fromParams(jsonEncode(legacy)).mode, 'off');
+    expect(validateSubtitleTree(legacy), contains('未知字段: mode'));
 
     final conflict = <String, dynamic>{
       'subtitle': <String, dynamic>{
@@ -387,9 +385,8 @@ void main() {
     };
     final before = jsonEncode(conflict);
     expect(SubtitleTaskSnapshot.fromParams(conflict).mode, 'remaster');
-    expect(jsonEncode(conflict), before, reason: '历史快照读取不得回写');
-    expect(normalizeCurrentSubtitleMode(conflict), contains('不得同时出现'));
-    expect(validateSubtitleTree(conflict), contains('不得同时出现'));
+    expect(jsonEncode(conflict), before, reason: '任务快照读取不得回写');
+    expect(validateSubtitleTree(conflict), contains('未知字段: mode'));
   });
 
   test('TaskInfo 解析:episode_files JSON 字符串容错 + 派生字段', () {

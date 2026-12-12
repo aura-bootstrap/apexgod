@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -161,7 +160,7 @@ func TestSubtitleLegacyFullSixDomainsRemainReadable(t *testing.T) {
 	}
 }
 
-func TestSubtitleLegacyModeNormalizationAndProjection(t *testing.T) {
+func TestSubtitleLegacyRootModeRejected(t *testing.T) {
 	full, err := json.Marshal(DefaultCoreProfile())
 	if err != nil {
 		t.Fatal(err)
@@ -174,121 +173,41 @@ func TestSubtitleLegacyModeNormalizationAndProjection(t *testing.T) {
 	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
-	delete(subtitle, "processing")
 	subtitle["mode"] = json.RawMessage(`"remove"`)
 	object["subtitle"] = mustJSON(subtitle)
 	legacyFull := mustJSON(object)
-	before := append([]byte(nil), legacyFull...)
-	if err := RequireFullSchema(legacyFull); err != nil {
-		t.Fatalf("旧根 mode 完整配置应可读: %v", err)
+	if err := RequireFullSchema(legacyFull); err == nil {
+		t.Fatal("完整配置中的旧根 mode 必须拒绝")
 	}
 	var restored CoreProfile
-	if err := DecodeStrict(legacyFull, &restored); err != nil {
-		t.Fatalf("旧根 mode 完整配置应可解码: %v", err)
-	}
-	if restored.Subtitle.Processing.Mode != "remove" || !bytes.Equal(before, legacyFull) {
-		t.Fatalf("旧完整配置内存规范化错误或输入被改写: %+v", restored.Subtitle)
-	}
-	encoded, err := json.Marshal(restored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	object = nil
-	if err := json.Unmarshal(encoded, &object); err != nil {
-		t.Fatal(err)
-	}
-	subtitle = nil
-	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := subtitle["mode"]; exists {
-		t.Fatalf("新序列化不得写根 mode: %s", object["subtitle"])
-	}
-	var processing struct {
-		Mode string `json:"mode"`
-	}
-	if err := json.Unmarshal(subtitle["processing"], &processing); err != nil || processing.Mode != "remove" {
-		t.Fatalf("新序列化缺少 processing.mode: %s", object["subtitle"])
+	if err := DecodeStrict(legacyFull, &restored); err == nil {
+		t.Fatal("完整配置解码不得迁移旧根 mode")
 	}
 
 	local, err := MarshalLocal(DefaultLocal())
 	if err != nil {
 		t.Fatal(err)
 	}
-	object = nil
 	if err := json.Unmarshal(local, &object); err != nil {
 		t.Fatal(err)
 	}
-	subtitle = nil
 	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
 		t.Fatal(err)
 	}
 	delete(subtitle, "processing")
 	subtitle["mode"] = json.RawMessage(`"remove"`)
 	object["subtitle"] = mustJSON(subtitle)
-	legacyLocal := mustJSON(object)
-	before = append(before[:0], legacyLocal...)
-	localCfg, err := DecodeLocal(legacyLocal)
-	if err != nil {
-		t.Fatalf("旧根 mode 本地投影应可解码: %v", err)
+	if _, err := DecodeLocal(mustJSON(object)); err == nil {
+		t.Fatal("本地投影中的旧根 mode 必须拒绝")
 	}
-	if localCfg.Subtitle.Processing.Mode != "remove" || !bytes.Equal(before, legacyLocal) {
-		t.Fatalf("旧本地投影内存规范化错误或输入被改写: %+v", localCfg.Subtitle)
-	}
-	projection, err := MarshalLocal(localCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	object = nil
-	if err := json.Unmarshal(projection, &object); err != nil {
-		t.Fatal(err)
-	}
-	subtitle = nil
-	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := subtitle["mode"]; exists {
-		t.Fatalf("新投影不得写根 mode: %s", object["subtitle"])
-	}
-	if err := json.Unmarshal(subtitle["processing"], &processing); err != nil || processing.Mode != "remove" {
-		t.Fatalf("新投影缺少 processing.mode: %s", object["subtitle"])
-	}
-
-	legacyMode, preferredMode := "remaster", "remove"
-	cfg := Default()
-	cfg.ApplySubtitleOverlay(&SubtitleOverlay{Mode: &legacyMode})
-	if cfg.Subtitle.Processing.Mode != legacyMode {
-		t.Fatalf("旧请求根 mode 应可应用: %+v", cfg.Subtitle)
-	}
-	cfg.ApplySubtitleOverlay(&SubtitleOverlay{
-		Mode:       &legacyMode,
-		Processing: &SubtitleProcessingOverlay{Mode: &preferredMode},
-	})
-	if cfg.Subtitle.Processing.Mode != preferredMode {
-		t.Fatalf("processing.mode 应优先于旧根 mode: %+v", cfg.Subtitle)
-	}
-
-	subtitle["mode"] = json.RawMessage(`"remaster"`)
+	subtitle["processing"] = json.RawMessage(`{"mode":"remaster"}`)
 	object["subtitle"] = mustJSON(subtitle)
-	if _, err := DecodeLocal(mustJSON(object)); err == nil || !strings.Contains(err.Error(), "配置冲突") {
-		t.Fatalf("本地投影双写必须报明确冲突: %v", err)
+	if _, err := DecodeLocal(mustJSON(object)); err == nil {
+		t.Fatal("旧根与当前 mode 同时出现必须拒绝")
 	}
-	object = nil
-	if err := json.Unmarshal(full, &object); err != nil {
-		t.Fatal(err)
-	}
-	subtitle = nil
-	if err := json.Unmarshal(object["subtitle"], &subtitle); err != nil {
-		t.Fatal(err)
-	}
-	subtitle["mode"] = json.RawMessage(`"remove"`)
-	object["subtitle"] = mustJSON(subtitle)
-	conflictFull := mustJSON(object)
-	if err := RequireFullSchema(conflictFull); err == nil || !strings.Contains(err.Error(), "配置冲突") {
-		t.Fatalf("完整配置双写必须报明确冲突: %v", err)
-	}
-	if err := DecodeStrict(conflictFull, &restored); err == nil || !strings.Contains(err.Error(), "配置冲突") {
-		t.Fatalf("完整配置双写解码必须报明确冲突: %v", err)
+	var overlay SubtitleOverlay
+	if err := DecodeStrict([]byte(`{"mode":"remove"}`), &overlay); err == nil {
+		t.Fatal("任务请求不得接受旧根 mode Overlay")
 	}
 }
 

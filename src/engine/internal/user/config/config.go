@@ -813,33 +813,6 @@ func normalizeOptionalFeatures(data []byte, includeSubtitle ...bool) ([]byte, er
 	if object == nil {
 		return nil, fmt.Errorf("配置顶层须为对象")
 	}
-	if raw, exists := object["subtitle"]; exists {
-		var subtitle map[string]json.RawMessage
-		if json.Unmarshal(raw, &subtitle) == nil && subtitle != nil {
-			if legacyMode, hasLegacyMode := subtitle["mode"]; hasLegacyMode {
-				processing := map[string]json.RawMessage{}
-				if rawProcessing, hasProcessing := subtitle["processing"]; hasProcessing {
-					if err := json.Unmarshal(rawProcessing, &processing); err != nil || processing == nil {
-						return nil, fmt.Errorf("subtitle.processing 须为对象")
-					}
-				}
-				if _, exists := processing["mode"]; exists {
-					return nil, fmt.Errorf("subtitle.mode 与 subtitle.processing.mode 同时存在，配置冲突")
-				}
-				processing["mode"] = legacyMode
-				delete(subtitle, "mode")
-				value, err := json.Marshal(processing)
-				if err != nil {
-					return nil, err
-				}
-				subtitle["processing"] = value
-				object["subtitle"], err = json.Marshal(subtitle)
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
 	for _, item := range []struct {
 		domain, field string
 		value         any

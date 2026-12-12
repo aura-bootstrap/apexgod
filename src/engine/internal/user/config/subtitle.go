@@ -92,8 +92,6 @@ func DefaultSubtitle() SubtitleCfg {
 // SubtitleOverlay 与完整配置共用 subtitle 路径，仅以指针表达本地稀疏覆盖。
 // detection、output 和高级 style 字段有意不在此类型中，任务快照不能冻结它们。
 type SubtitleOverlay struct {
-	// Mode 仅供旧请求读取；当前投影只写 Processing.Mode。
-	Mode       *string                    `json:"mode,omitempty"`
 	Processing *SubtitleProcessingOverlay `json:"processing,omitempty"`
 	Text       *SubtitleTextOverlay       `json:"text,omitempty"`
 	Style      *SubtitleStyleOverlay      `json:"style,omitempty"`
@@ -130,12 +128,8 @@ func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
 	if overlay == nil {
 		return
 	}
-	mode := overlay.Mode
 	if overlay.Processing != nil && overlay.Processing.Mode != nil {
-		mode = overlay.Processing.Mode
-	}
-	if mode != nil {
-		c.Subtitle.Processing.Mode = *mode
+		c.Subtitle.Processing.Mode = *overlay.Processing.Mode
 		c.subtitleOverlayMask |= subtitleModeMask
 	}
 	if overlay.Text != nil {

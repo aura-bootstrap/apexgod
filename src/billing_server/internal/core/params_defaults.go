@@ -88,8 +88,7 @@ func rejectLegacyParamsLayout(payload map[string]any) error {
 // completeParamsPayload 保存补全:把 payload 中缺失或为 null 的配置项补上,
 // 保证入库 payload 键完整——下游客户端按域整取(MergeCore)时不因缺键拿到 Go 零值。
 // 填补顺序:显式提交的 > 当前已存 payload 的 > 内置默认值;已有值(含 false/0/""/[] 等
-// 显式值)一律不动,额外键(默认表中没有的)原样透传。除 subtitle.mode 的当前保存兼容迁移外,
-// 断代旧结构不迁移、不双写。
+// 显式值)一律不动,额外键(默认表中没有的)原样透传;断代旧结构不迁移、不双写。
 func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, error) {
 	cur, err := decodeParamsObject(payload)
 	if err != nil {
@@ -100,12 +99,6 @@ func completeParamsPayload(payload, current json.RawMessage) (json.RawMessage, e
 	}
 	prev, err := decodeParamsObject(current)
 	if err != nil {
-		return nil, err
-	}
-	if err := normalizeSubtitleMode(cur); err != nil {
-		return nil, err
-	}
-	if err := normalizeSubtitleMode(prev); err != nil {
 		return nil, err
 	}
 	def, err := loadParamsDefaults()

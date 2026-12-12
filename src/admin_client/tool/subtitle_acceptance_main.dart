@@ -306,7 +306,7 @@ Map<String, dynamic> _explicitSubtitleConfig() {
   style['override_font'] = false;
   style['font_size'] = 0;
   (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
-  subtitle['future_extension'] = <String, dynamic>{
+  config['future_extension'] = <String, dynamic>{
     'enabled': true,
     'mode': 'preserved',
   };
@@ -463,7 +463,7 @@ class _SubtitleAcceptance {
       throw StateError('非法 Remaster 输出不应触发保存');
     }
 
-    // 同一真实对话框改为合法 JSON；未知扩展必须随完整 payload 保存并回读。
+    // 同一真实对话框改为合法 JSON；顶层未知扩展必须随完整 payload 保存并回读。
     _setEditableKey(
       'paste-json-field',
       const JsonEncoder.withIndent('    ').convert(valid),
@@ -473,8 +473,8 @@ class _SubtitleAcceptance {
       () => api.currentVersion == 3 && store.version == 3,
       '合法扩展保存与回读',
     );
-    if (getPath(store.data, 'subtitle.future_extension.enabled') != true) {
-      throw StateError('合法未知字幕扩展未保留');
+    if (getPath(store.data, 'future_extension.enabled') != true) {
+      throw StateError('合法顶层未知扩展未保留');
     }
     await _waitUntil(
       () => _keyedOrNull('v2:version-item-3') != null,
@@ -482,6 +482,71 @@ class _SubtitleAcceptance {
     );
     await _tapKey('v2:version-item-3');
     await _revealTextContaining('"future_extension"');
+
+    final second = _config(mode: 'remaster');
+    final subtitle = second['subtitle'] as Map<String, dynamic>;
+    final detection = subtitle['detection'] as Map<String, dynamic>;
+    detection['band_start'] = 0.66;
+    detection['scene_threshold'] = 0.8;
+    detection['close_gap'] = 12;
+    detection['edge_pad'] = 1;
+    detection['motion'] = true;
+    detection['alpha'] = true;
+    detection['grain'] = false;
+    final text = subtitle['text'] as Map<String, dynamic>;
+    text['conversion'] = 't2s';
+    text['rewrite'] = false;
+    final style = subtitle['style'] as Map<String, dynamic>;
+    style['override_font'] = false;
+    style['font_size'] = 44;
+    style['max_lines'] = 2;
+    style['bottom_margin'] = 32;
+    style['outline'] = 1;
+    style['shadow'] = 2;
+    final output = subtitle['output'] as Map<String, dynamic>;
+    output['verify'] = false;
+    output['crf'] = 23;
+
+    await _tapKey('paste-create-btn');
+    _setEditableKey(
+      'paste-json-field',
+      const JsonEncoder.withIndent('    ').convert(second),
+    );
+    await _tapKey('paste-create-confirm');
+    await _waitUntil(
+      () => api.currentVersion == 4 && store.version == 4,
+      '第二组多字幕块保存与回读',
+    );
+    const expected = <String, Object?>{
+      'subtitle.processing.mode': 'remaster',
+      'subtitle.detection.band_start': 0.66,
+      'subtitle.detection.scene_threshold': 0.8,
+      'subtitle.detection.close_gap': 12,
+      'subtitle.detection.edge_pad': 1,
+      'subtitle.detection.motion': true,
+      'subtitle.detection.alpha': true,
+      'subtitle.detection.grain': false,
+      'subtitle.text.conversion': 't2s',
+      'subtitle.text.rewrite': false,
+      'subtitle.style.override_font': false,
+      'subtitle.style.font_size': 44,
+      'subtitle.style.max_lines': 2,
+      'subtitle.style.bottom_margin': 32,
+      'subtitle.style.outline': 1,
+      'subtitle.style.shadow': 2,
+      'subtitle.output.write_srt': true,
+      'subtitle.output.write_ass': true,
+      'subtitle.output.burn_in': true,
+      'subtitle.output.verify': false,
+      'subtitle.output.crf': 23,
+    };
+    for (final entry in expected.entries) {
+      if (getPath(store.data, entry.key) != entry.value) {
+        throw StateError('多字幕块回读漂移：${entry.key}');
+      }
+    }
+    await _tapKey('v2:version-item-4');
+    await _revealTextContaining('"conversion": "t2s"');
   }
 
   Future<void> _autosaveReadback() async {
@@ -595,7 +660,7 @@ class _SubtitleAcceptance {
     if (getPath(store.data, 'subtitle.text.conversion') != 'none' ||
         getPath(store.data, 'subtitle.text.rewrite') != false ||
         getPath(store.data, 'subtitle.style.font_size') != 0 ||
-        getPath(store.data, 'subtitle.future_extension.enabled') != true ||
+        getPath(store.data, 'future_extension.enabled') != true ||
         jsonEncode(api.history[1]) != historicalBefore) {
       throw StateError('回滚未完整保留字幕显式值/扩展，或改写了历史');
     }
@@ -618,7 +683,7 @@ class _SubtitleAcceptance {
     final snapshot = api.lockSnapshots[2];
     if (snapshot == null ||
         getPath(snapshot, 'subtitle.text.rewrite') != false ||
-        getPath(snapshot, 'subtitle.future_extension.enabled') != true ||
+        getPath(snapshot, 'future_extension.enabled') != true ||
         api.history[1]!.containsKey('subtitle')) {
       throw StateError('锁定快照未保留完整字幕 payload 或 legacy 被补域');
     }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,50 +64,57 @@ func TestSubtitleDefaultsAndCurrentCompletion(t *testing.T) {
 	}
 }
 
-func TestSubtitleLegacyRootModeCurrentSaveNormalized(t *testing.T) {
-	raw, err := completeParamsPayload(json.RawMessage(`{"subtitle":{"mode":"remove"}}`), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := defsDecode(t, raw)
-	if value := mustDefsAt(t, got, "subtitle", "processing", "mode"); value != "remove" {
-		t.Fatalf("旧根 mode 应迁入 processing.mode: %#v", value)
-	}
-	if _, present := defsAt(got, "subtitle", "mode"); present {
-		t.Fatal("旧客户端当前保存入库后不得保留 subtitle.mode 根字段")
-	}
-}
-
-func TestSubtitleLegacyRootModePreviousCompletion(t *testing.T) {
-	previous := json.RawMessage(`{"subtitle":{"mode":"remaster"}}`)
-	raw, err := completeParamsPayload(json.RawMessage(`{}`), previous)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := defsDecode(t, raw)
-	if value := mustDefsAt(t, got, "subtitle", "processing", "mode"); value != "remaster" {
-		t.Fatalf("旧 current 的根 mode 应经 processing.mode 补全: %#v", value)
-	}
-	if _, present := defsAt(got, "subtitle", "mode"); present {
-		t.Fatal("旧 current 补全入库后不得保留 subtitle.mode 根字段")
-	}
-}
-
-func TestSubtitleLegacyAndCurrentModeConflictRejected(t *testing.T) {
+func TestSubtitleLegacyRootModeRejected(t *testing.T) {
 	conflict := `{"subtitle":{"mode":"off","processing":{"mode":"remove"}}}`
 	for _, tc := range []struct {
 		name     string
 		payload  string
 		previous string
 	}{
-		{name: "explicit", payload: conflict},
-		{name: "previous", payload: `{}`, previous: conflict},
+		{name: "explicit", payload: `{"subtitle":{"mode":"remove"}}`},
+		{name: "previous", payload: `{}`, previous: `{"subtitle":{"mode":"remaster"}}`},
+		{name: "conflict", payload: conflict},
+		{name: "previous conflict", payload: `{}`, previous: conflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := completeParamsPayload(json.RawMessage(tc.payload), json.RawMessage(tc.previous))
-			if err == nil || !strings.Contains(err.Error(), "冲突") ||
-				!strings.Contains(err.Error(), "subtitle.mode") || !strings.Contains(err.Error(), "subtitle.processing.mode") {
-				t.Fatalf("新旧 mode 同时出现应明确拒绝: %v", err)
+			if err == nil || !strings.Contains(err.Error(), "subtitle") || !strings.Contains(err.Error(), "mode") {
+				t.Fatalf("旧根 mode 必须按未知字段拒绝: %v", err)
+			}
+		})
+	}
+}
+
+func TestSubtitleMultiBlockConfigurationSmoke(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		subtitle string
+	}{
+		{
+			name:     "off preserves explicit false and zero",
+			subtitle: `{"processing":{"mode":"off"},"detection":{"band_start":0.5,"scene_threshold":0,"close_gap":0,"edge_pad":0,"motion":false,"alpha":false,"grain":false},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":1,"bottom_margin":0,"outline":0,"shadow":0},"output":{"write_srt":false,"write_ass":false,"burn_in":false,"verify":false,"crf":0}}`,
+		},
+		{
+			name:     "remove detection and verification",
+			subtitle: `{"processing":{"mode":"remove"},"detection":{"band_start":0.73,"scene_threshold":0.42,"close_gap":36,"edge_pad":5,"motion":true,"alpha":false,"grain":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":false,"burn_in":false,"verify":true,"crf":19}}`,
+		},
+		{
+			name:     "remaster s2t rewrite and font",
+			subtitle: `{"processing":{"mode":"remaster"},"detection":{"band_start":0.61,"scene_threshold":0.3,"close_gap":18,"edge_pad":3,"motion":false,"alpha":true,"grain":true},"text":{"conversion":"s2t","rewrite":true},"style":{"override_font":true,"font_file":"SourceHanSerifCN-Bold.otf","font_size":52,"max_lines":1,"bottom_margin":64,"outline":3,"shadow":0},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":16}}`,
+		},
+		{
+			name:     "remaster t2s custom style and output",
+			subtitle: `{"processing":{"mode":"remaster"},"detection":{"band_start":0.66,"scene_threshold":0.8,"close_gap":12,"edge_pad":1,"motion":true,"alpha":true,"grain":false},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":44,"max_lines":2,"bottom_margin":32,"outline":1,"shadow":2},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":false,"crf":23}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := completeParamsPayload(json.RawMessage(`{"subtitle":`+tc.subtitle+`}`), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := defsDecode(t, json.RawMessage(tc.subtitle))
+			if got := mustDefsAt(t, defsDecode(t, raw), "subtitle"); !reflect.DeepEqual(got, want) {
+				t.Fatalf("多子块配置保存后漂移\ngot=%#v\nwant=%#v", got, want)
 			}
 		})
 	}
@@ -139,7 +147,9 @@ func TestSubtitleCurrentSchemaRejectsInvalidValues(t *testing.T) {
 		{"font path", `{"subtitle":{"style":{"font_file":"C:/Fonts/a.otf"}}}`, "font_file"},
 		{"lines", `{"subtitle":{"style":{"max_lines":3}}}`, "max_lines"},
 		{"crf", `{"subtitle":{"output":{"crf":52}}}`, "crf"},
-		{"remaster output", `{"subtitle":{"processing":{"mode":"remaster"},"output":{"write_srt":false}}}`, "write_srt"},
+		{"remaster srt output", `{"subtitle":{"processing":{"mode":"remaster"},"output":{"write_srt":false}}}`, "write_srt"},
+		{"remaster ass output", `{"subtitle":{"processing":{"mode":"remaster"},"output":{"write_ass":false}}}`, "write_ass"},
+		{"remaster burn output", `{"subtitle":{"processing":{"mode":"remaster"},"output":{"burn_in":false}}}`, "burn_in"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := completeParamsPayload(json.RawMessage(tc.payload), nil)

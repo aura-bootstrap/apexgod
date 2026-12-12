@@ -827,7 +827,7 @@ void main() {
     final state = makeState();
     state.taskList = [TaskInfo.fromJson(const {
       'id': 1, 'name': '字幕任务', 'status': 'running', 'target': 2,
-      'params_json': '{"subtitle":{"mode":"remaster"}}',
+      'params_json': '{"subtitle":{"processing":{"mode":"remaster"}}}',
     })];
     state.selectedTaskId = 1;
     state.running = true;

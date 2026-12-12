@@ -614,7 +614,9 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
       ));
   }
 
-  Future<Map<String, dynamic>> _saveAndCreate() async {
+  Future<Map<String, dynamic>> _saveAndCreate([
+    Map<String, Object?> expectedValues = const <String, Object?>{},
+  ]) async {
     final current = _configState.config['subtitle'];
     final subtitle = current is Map
         ? current.cast<String, dynamic>()
@@ -627,6 +629,23 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
     }
     final client = _configState.client as _AcceptanceEngineClient;
     if (client.putBodies.isEmpty) throw StateError('全局字幕配置未先落盘');
+    final saved = client.putBodies.last;
+    final savedSubtitle = saved['subtitle'];
+    if (savedSubtitle is! Map ||
+        savedSubtitle.length != 3 ||
+        !savedSubtitle.containsKey('processing') ||
+        !savedSubtitle.containsKey('text') ||
+        !savedSubtitle.containsKey('style')) {
+      throw StateError('用户版只能保存 processing/text/style 三个字幕子块');
+    }
+    for (final entry in expectedValues.entries) {
+      if (getPath(saved, entry.key) != entry.value) {
+        throw StateError(
+          '字幕保存值漂移：${entry.key}=${getPath(saved, entry.key)}，'
+          '预期 ${entry.value}',
+        );
+      }
+    }
     await _configState.createTask(
       name: '字幕验收任务',
       srcDir: _testSourceDir,
@@ -648,6 +667,10 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
   }
 
   Future<void> _showConfigScene(String scene) async {
+    while (_navigatorKey.currentState?.canPop() ?? false) {
+      _navigatorKey.currentState!.pop();
+    }
+    await _settle();
     if (_configState.config['subtitle'] is! Map) {
       _configState.editManyConfig(const <String, Object?>{
         'subtitle.processing.mode': 'off',
@@ -699,7 +722,7 @@ class _SubtitleAcceptanceAppState extends State<SubtitleAcceptanceApp> {
     };
     await _showConfigScene(scene);
     _configState.editManyConfig(values);
-    return _saveAndCreate();
+    return _saveAndCreate(values);
   }
 
   Future<Map<String, dynamic>?> _driveWizard({required bool create}) async {

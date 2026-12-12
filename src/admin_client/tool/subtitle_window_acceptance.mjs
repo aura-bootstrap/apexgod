@@ -5,7 +5,7 @@ export const subtitleWindowScenes = Object.freeze([
   { id: '02-subtitle-remove', requirements: ['17.2'], instruction: 'Select Remove; show detection/repair fields and disabled text conversion/rewrite controls.' },
   { id: '03-subtitle-remaster', requirements: ['17.3'], instruction: 'Select Remaster; show conversion, rewrite, long left-aligned font, style, output, and verification fields.' },
   { id: '04-form-json-explicit-values', requirements: ['17.1', '17.5'], instruction: 'Show explicit false/none/zero in the form and identical paths in the JSON subtitle tree.' },
-  { id: '05-json-invalid-extension', requirements: ['17.5'], instruction: 'Show invalid Remaster output rejected without saving, then a valid unknown extension preserved.' },
+  { id: '05-json-invalid-extension', requirements: ['17.5'], instruction: 'Show invalid Remaster output rejected without saving, then valid multi-block subtitle combinations and a top-level unknown extension preserved.' },
   { id: '06-autosave-readback', requirements: ['17.4'], instruction: 'Edit a subtitle field; capture autosave completion and server-readback values, including explicit false.' },
   { id: '07-autosave-conflict', requirements: ['17.4'], instruction: 'Reproduce a 409 conflict; capture remote takeover and verify no rejected local edit is replayed.' },
   { id: '08-history-old-diff', requirements: ['17.6', '17.9'], instruction: 'Open legacy history read-only and a legacy/new diff containing the complete subtitle domain without migration.' },

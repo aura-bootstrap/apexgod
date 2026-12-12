@@ -49,39 +49,6 @@ type subtitleParams struct {
 	} `json:"output"`
 }
 
-// normalizeSubtitleMode 仅用于当前保存的内存补全：兼容旧客户端提交的 subtitle.mode，
-// 以及旧 current 中待继承的同名字段。历史详情、锁定线和原始下发不得调用此函数。
-func normalizeSubtitleMode(payload map[string]any) error {
-	raw, present := payload[subtitleDomainKey]
-	if !present {
-		return nil
-	}
-	domain, ok := raw.(map[string]any)
-	if !ok {
-		return nil // 交由当前 Schema 门禁报告类型错误。
-	}
-	legacyMode, legacyPresent := domain["mode"]
-	if !legacyPresent {
-		return nil
-	}
-
-	processing := map[string]any{}
-	if rawProcessing, present := domain["processing"]; present && rawProcessing != nil {
-		var ok bool
-		processing, ok = rawProcessing.(map[string]any)
-		if !ok {
-			return fmt.Errorf("subtitle.processing 须为 JSON 对象，无法迁移 subtitle.mode")
-		}
-	}
-	if _, present := processing["mode"]; present {
-		return fmt.Errorf("subtitle.mode 与 subtitle.processing.mode 同时出现，配置冲突；请只使用 subtitle.processing.mode")
-	}
-	processing["mode"] = legacyMode
-	domain["processing"] = processing
-	delete(domain, "mode")
-	return nil
-}
-
 // completeSubtitleDomain 只服务当前配置写入/补全。历史详情和版本锁定直接读取
 // 原始 payload，不经过此门禁，因此旧 Schema 的字节、canonical hash 与 AAD 不变。
 func completeSubtitleDomain(payload map[string]any) error {

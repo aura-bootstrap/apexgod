@@ -104,9 +104,7 @@ class SubtitleTaskSnapshot {
       final text = subtitle['text'];
       final style = subtitle['style'];
       final processing = subtitle['processing'];
-      final mode = processing is Map && processing.containsKey('mode')
-          ? processing['mode']
-          : subtitle['mode'];
+      final mode = processing is Map ? processing['mode'] : null;
       final conversion = text is Map ? text['conversion'] : null;
       final rewrite = text is Map ? text['rewrite'] : null;
       final overrideFont = style is Map ? style['override_font'] : null;
@@ -137,48 +135,19 @@ Object? _subtitlePath(Map value, String path) {
   return node;
 }
 
-const subtitleModeConflictMessage =
-    'subtitle.mode 与 subtitle.processing.mode 不得同时出现';
-
-/// 仅当前配置编辑态调用：旧根 mode 在内存中迁入 processing.mode。
-/// 历史版本详情和任务快照只读兼容，不得调用本函数改写旧 Schema。
-String? normalizeCurrentSubtitleMode(Map<String, dynamic> root) {
-  final subtitle = root['subtitle'];
-  if (subtitle is! Map) return null;
-  final processing = subtitle['processing'];
-  if (processing != null && processing is! Map) {
-    return '配置域必须是 object:subtitle.processing';
-  }
-  final hasLegacy = subtitle.containsKey('mode');
-  final hasCurrent = processing is Map && processing.containsKey('mode');
-  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
-  if (!hasLegacy) return null;
-  final nextProcessing = processing is Map
-      ? Map<String, dynamic>.from(processing)
-      : <String, dynamic>{};
-  nextProcessing['mode'] = subtitle['mode'];
-  subtitle['processing'] = nextProcessing;
-  subtitle.remove('mode');
-  return null;
-}
-
 /// 对出现的字幕叶做本地值域校验；未出现的叶由引擎按当前值/默认值补全。
-/// 当前配置使用 processing.mode；旧历史原文可按根 mode 做只读语义校验。
 String? validateSubtitleTree(Map<String, dynamic> root) {
   final value = root['subtitle'];
   if (value == null) return null; // 六域旧历史/旧锁定 payload 保持只读兼容。
   if (value is! Map) return '配置域必须是 object:subtitle';
+  if (value.containsKey('mode')) return 'subtitle 域含未知字段: mode';
   final processing = value['processing'];
   if (processing != null && processing is! Map) {
     return '配置域必须是 object:subtitle.processing';
   }
-  final hasLegacy = value.containsKey('mode');
-  final hasCurrent = processing is Map && processing.containsKey('mode');
-  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
-  final mode = hasCurrent ? processing['mode'] : value['mode'];
-  final modePath = hasCurrent ? 'subtitle.processing.mode' : 'subtitle.mode';
+  final mode = processing is Map ? processing['mode'] : null;
   if (mode != null && !subtitleModeLabels.containsKey(mode)) {
-    return '$modePath 只能是 off、remove 或 remaster';
+    return 'subtitle.processing.mode 只能是 off、remove 或 remaster';
   }
   final conversion = _subtitlePath(value, 'text.conversion');
   if (conversion != null && !subtitleConversionLabels.containsKey(conversion)) {

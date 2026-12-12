@@ -175,33 +175,7 @@ const subtitleDefaults = <String, dynamic>{
   },
 };
 
-const subtitleModeConflictMessage =
-    'subtitle.mode 与 subtitle.processing.mode 不得同时出现';
-
-/// 仅当前配置编辑态调用：旧根 mode 在内存中迁入 processing.mode。
-/// 历史详情、锁定快照与任务快照不得调用本函数，以免改写旧 Schema。
-String? normalizeCurrentSubtitleMode(Map<String, dynamic> cfg) {
-  final subtitle = cfg['subtitle'];
-  if (subtitle is! Map) return null;
-  final processing = subtitle['processing'];
-  if (processing != null && processing is! Map) {
-    return '配置域必须是 object:subtitle.processing';
-  }
-  final hasLegacy = subtitle.containsKey('mode');
-  final hasCurrent = processing is Map && processing.containsKey('mode');
-  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
-  if (!hasLegacy) return null;
-  final nextProcessing = processing is Map
-      ? Map<String, dynamic>.from(processing)
-      : <String, dynamic>{};
-  nextProcessing['mode'] = subtitle['mode'];
-  subtitle['processing'] = nextProcessing;
-  subtitle.remove('mode');
-  return null;
-}
-
 /// 首版 remaster 必须同时交付 SRT、ASS 和烧录成片。
-/// 当前配置使用 processing.mode；旧历史原文可按根 mode 做只读语义校验。
 String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
   final subtitle = cfg['subtitle'];
   if (subtitle is! Map) return null;
@@ -209,18 +183,13 @@ String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
   if (processing != null && processing is! Map) {
     return '配置域必须是 object:subtitle.processing';
   }
-  final hasLegacy = subtitle.containsKey('mode');
-  final hasCurrent = processing is Map && processing.containsKey('mode');
-  if (hasLegacy && hasCurrent) return subtitleModeConflictMessage;
-  final mode = hasCurrent ? processing['mode'] : subtitle['mode'];
-  if (mode != 'remaster') return null;
-  final modePath = hasCurrent ? 'subtitle.processing.mode' : 'subtitle.mode';
+  if (processing is! Map || processing['mode'] != 'remaster') return null;
   final output = subtitle['output'];
   if (output is! Map) return null;
   const requiredOutputs = ['write_srt', 'write_ass', 'burn_in'];
   for (final key in requiredOutputs) {
     if (output[key] == false) {
-      return '$modePath=remaster 时 subtitle.output.$key 必须开启';
+      return 'subtitle.processing.mode=remaster 时 subtitle.output.$key 必须开启';
     }
   }
   return null;

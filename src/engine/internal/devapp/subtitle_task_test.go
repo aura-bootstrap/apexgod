@@ -159,17 +159,16 @@ func TestSubtitleTaskSnapshotAndResumeOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	task.ParamsJSON = string(legacyRootParams)
-	legacy, err = cfgFromTask(task)
-	if err != nil {
-		t.Fatalf("旧根 mode 任务快照应可续跑: %v", err)
+	if _, err = cfgFromTask(task); err == nil {
+		t.Fatal("旧根 mode 任务快照必须拒绝续跑")
 	}
-	if legacy.Subtitle.Processing.Mode != "remove" || task.ParamsJSON != string(legacyRootParams) {
-		t.Fatal("旧根 mode 应只在内存规范化且不得改写任务存储字节")
+	if task.ParamsJSON != string(legacyRootParams) {
+		t.Fatal("拒绝旧根 mode 不得改写任务存储字节")
 	}
 
 	legacyBody := strings.Replace(body, `"processing":{"mode":"remove"}`, `"mode":"remove"`, 1)
-	if rec := post(legacyBody); rec.Code != 201 {
-		t.Fatalf("旧请求根 mode 应兼容: %d %s", rec.Code, rec.Body)
+	if rec := post(legacyBody); rec.Code != 400 {
+		t.Fatalf("旧请求根 mode 应严格拒绝: %d %s", rec.Code, rec.Body)
 	}
 
 	if rec := post(`{"src_dir":` + jsonq(src) + `,"episode_regex":"^(.*)$","subtitle":{"processing":{"mode":"off"},"unknown":true}}`); rec.Code != 400 {

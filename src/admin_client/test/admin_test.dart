@@ -113,13 +113,6 @@ Map<String, dynamic> _configWithSubtitle({
   return config;
 }
 
-Map<String, dynamic> _legacyRootModeConfig(Map<String, dynamic> config) {
-  final subtitle = config['subtitle'] as Map<String, dynamic>;
-  final processing = subtitle.remove('processing') as Map<String, dynamic>;
-  subtitle['mode'] = processing['mode'];
-  return config;
-}
-
 Directory _repositoryRoot() {
   final starts = <Directory>[Directory.current.absolute];
   if (Platform.script.scheme == 'file') {
@@ -763,16 +756,13 @@ void main() {
     final valid = _configWithSubtitle(mode: 'remove');
     final subtitle = valid['subtitle'] as Map<String, dynamic>;
     (subtitle['output'] as Map<String, dynamic>)['write_srt'] = false;
-    subtitle['future_extension'] = {'enabled': true};
     valid['future_domain'] = {'token': 'keep'};
     store.editFromJsonText(jsonEncode(valid));
     expect(getPath(store.data, 'subtitle.output.write_srt'), isFalse);
-    expect(getPath(store.data, 'subtitle.future_extension.enabled'), isTrue);
     expect(getPath(store.data, 'future_domain.token'), 'keep');
 
     store.editFromForm('subtitle.detection.motion', false);
     expect(getPath(store.data, 'subtitle.detection.motion'), isFalse);
-    expect(getPath(store.data, 'subtitle.future_extension.enabled'), isTrue);
     expect(getPath(store.data, 'future_domain.token'), 'keep');
 
     store.applyRemote(_sixDomainConfig(), version: 2);
@@ -780,48 +770,54 @@ void main() {
     expect(store.prettyJson.contains('subtitle'), isFalse);
   });
 
-  test('当前字幕配置旧根 mode 仅内存规范化,保存只写 processing.mode', () async {
+  test('多字幕块显式 false/0 经 JSON 编辑与保存保持原值', () async {
     final api = _FakeApi();
     final st = _stateWith(api);
     addTearDown(st.dispose);
     await st.login('admin1', 'pw');
     final store = st.paramsV2;
-    final legacy = _legacyRootModeConfig(_configWithSubtitle(mode: 'remaster'));
-    final before = jsonEncode(legacy);
+    store.applyRemote({'marker': 'base'}, version: 1);
+    final config = _configWithSubtitle(mode: 'remaster');
+    final subtitle = config['subtitle'] as Map<String, dynamic>;
+    (subtitle['text'] as Map<String, dynamic>)['conversion'] = 'none';
+    (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
+    (subtitle['style'] as Map<String, dynamic>)['override_font'] = false;
+    (subtitle['style'] as Map<String, dynamic>)['font_size'] = 0;
+    (subtitle['detection'] as Map<String, dynamic>)['motion'] = false;
+    (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
+    (subtitle['output'] as Map<String, dynamic>)['crf'] = 0;
 
-    store.applyRemote(legacy, version: 2);
-    expect(jsonEncode(legacy), before, reason: '远端原始旧对象不得被迁移');
-    expect(getPath(store.data, 'subtitle.processing.mode'), 'remaster');
-    expect(getPath(store.data, 'subtitle.mode'), isNull);
-
+    store.editFromJsonText(jsonEncode(config));
+    expect(store.jsonError, isEmpty);
     await store.mergeConfigAndSave(store.data);
     expect(getPath(api.lastPutPayload!, 'subtitle.processing.mode'), 'remaster');
+    expect(getPath(api.lastPutPayload!, 'subtitle.text.conversion'), 'none');
+    expect(getPath(api.lastPutPayload!, 'subtitle.text.rewrite'), isFalse);
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.font_size'), 0);
+    expect(getPath(api.lastPutPayload!, 'subtitle.detection.motion'), isFalse);
+    expect(getPath(api.lastPutPayload!, 'subtitle.output.verify'), isFalse);
+    expect(getPath(api.lastPutPayload!, 'subtitle.output.crf'), 0);
     expect(getPath(api.lastPutPayload!, 'subtitle.mode'), isNull);
-    expect(validateSubtitleOutputCombination(legacy), isNull,
-        reason: '旧历史原文仍按根 mode 只读校验');
   });
 
-  test('当前字幕配置双路径冲突明确报错并禁存', () async {
+  test('remaster 三项输出依赖分别拒绝且禁存', () async {
     final api = _FakeApi();
     final st = _stateWith(api);
     addTearDown(st.dispose);
     await st.login('admin1', 'pw');
     final store = st.paramsV2;
-    final conflict = _configWithSubtitle(mode: 'remove');
-    (conflict['subtitle'] as Map<String, dynamic>)['mode'] = 'remaster';
-
-    store.applyRemote(conflict, version: 2);
-    expect(store.loadFailed, isTrue);
-    expect(store.jsonError, contains('不得同时出现'));
-    expect(getPath(store.data, 'subtitle.mode'), 'remaster');
-    expect(getPath(store.data, 'subtitle.processing.mode'), 'remove');
-
-    store.editFromJsonText(jsonEncode(conflict));
-    expect(store.jsonError, contains('不得同时出现'));
+    store.applyRemote({'marker': 'base'}, version: 1);
+    for (final key in const ['write_srt', 'write_ass', 'burn_in']) {
+      final invalid = _configWithSubtitle(mode: 'remaster');
+      (invalid['subtitle'] as Map<String, dynamic>)['output'][key] = false;
+      store.editFromJsonText(jsonEncode(invalid));
+      expect(store.jsonError, contains('subtitle.output.$key'));
+      expect(store.data, {'marker': 'base'});
+      await store.mergeConfigAndSave(invalid);
+      expect(store.saveError, contains('subtitle.output.$key'));
+    }
     expect(api.lastPutPayload, isNull);
-    await store.mergeConfigAndSave(conflict);
-    expect(api.lastPutPayload, isNull);
-    expect(store.saveError, contains('不得同时出现'));
   });
 
   test('秒级时间戳显示完整本地时间', () {
@@ -2298,14 +2294,13 @@ void main() {
             .setMockMethodCallHandler(SystemChannels.platform, null));
 
     final current = _configWithSubtitle();
-    final historical =
-        _legacyRootModeConfig(_configWithSubtitle(mode: 'remaster'));
+    final historical = _configWithSubtitle(mode: 'remaster');
     final subtitle = historical['subtitle'] as Map<String, dynamic>;
     (subtitle['text'] as Map<String, dynamic>)['conversion'] = 'none';
     (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
     (subtitle['style'] as Map<String, dynamic>)['override_font'] = false;
     (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
-    subtitle['future_extension'] = {'enabled': true};
+    historical['future_extension'] = {'enabled': true};
     final before = jsonEncode(historical);
     final api = _FakeApi()
       ..paramsValue = (2, jsonEncode(current))
@@ -2332,8 +2327,8 @@ void main() {
     expect(copied, contains('"verify": false'));
     expect(copied, contains('"future_extension"'));
     final copiedConfig = jsonDecode(copied!) as Map<String, dynamic>;
-    expect(getPath(copiedConfig, 'subtitle.mode'), 'remaster');
-    expect(getPath(copiedConfig, 'subtitle.processing.mode'), isNull);
+    expect(getPath(copiedConfig, 'subtitle.processing.mode'), 'remaster');
+    expect(getPath(copiedConfig, 'subtitle.mode'), isNull);
     expect(getPath(st.paramsV2.data, 'subtitle.processing.mode'), 'off');
     expect(jsonEncode(historical), before);
 
@@ -2350,7 +2345,7 @@ void main() {
     expect(getPath(st.paramsV2.data, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(st.paramsV2.data, 'subtitle.style.override_font'), isFalse);
     expect(getPath(st.paramsV2.data, 'subtitle.output.verify'), isFalse);
-    expect(getPath(st.paramsV2.data, 'subtitle.future_extension.enabled'), isTrue);
+    expect(getPath(st.paramsV2.data, 'future_extension.enabled'), isTrue);
     expect(jsonEncode(historical), before);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
@@ -2726,7 +2721,7 @@ void main() {
     final subtitle = current['subtitle'] as Map<String, dynamic>;
     (subtitle['text'] as Map<String, dynamic>)['rewrite'] = false;
     (subtitle['output'] as Map<String, dynamic>)['verify'] = false;
-    subtitle['future_extension'] = {'enabled': true};
+    current['future_extension'] = {'enabled': true};
     final legacy = _sixDomainConfig();
     final api = _FakeApi()
       ..paramsValue = (7, jsonEncode(current))
@@ -2759,7 +2754,7 @@ void main() {
     expect(getPath(api.lastLockPayload!, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(api.lastLockPayload!, 'subtitle.output.verify'), isFalse);
     expect(getPath(api.lastLockPayload!, 'subtitle.output.burn_in'), isTrue);
-    expect(getPath(api.lastLockPayload!, 'subtitle.future_extension.enabled'), isTrue);
+    expect(getPath(api.lastLockPayload!, 'future_extension.enabled'), isTrue);
     await t.pump(const Duration(seconds: 3));
     await t.pumpAndSettle();
 
