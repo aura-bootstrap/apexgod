@@ -133,21 +133,46 @@ func (m *Manager) inspect(s *safefs.Scope, id, version string) (Evidence, Manife
 		e.Platform = "mismatch"
 	}
 	e.FilesState = "complete"
-	entries := []safefs.Entry{a}
-	for _, item := range manifest.Files {
-		g, a, err := open(s, prefix+item.Path)
-		if err != nil {
+	entries := make([]safefs.Entry, len(manifest.Files)+1)
+	entries[0] = a
+	type fileObservation struct {
+		entry      safefs.Entry
+		diagnostic string
+	}
+	observations := make([]fileObservation, len(manifest.Files))
+	jobs := make(chan int)
+	workers := min(8, len(manifest.Files))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				item := manifest.Files[i]
+				g, entry, err := open(s, prefix+item.Path)
+				observations[i].entry = entry
+				if err != nil {
+					observations[i].diagnostic = "component_file_missing: " + item.Path
+					continue
+				}
+				g.Close()
+				n, _ := strconv.ParseInt(item.Bytes, 10, 64)
+				if entry.Size < 0 || entry.Size != n || entry.Size == 0 && item.Path == manifest.Entry {
+					observations[i].diagnostic = "component_file_size: " + item.Path
+				}
+			}
+		}()
+	}
+	for i := range manifest.Files {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	for i, observation := range observations {
+		entries[i+1] = observation.entry
+		if observation.diagnostic != "" {
 			e.FilesState = "incomplete"
-			e.Diagnostics = append(e.Diagnostics, "component_file_missing: "+item.Path)
-			entries = append(entries, a)
-			continue
-		}
-		g.Close()
-		entries = append(entries, a)
-		n, _ := strconv.ParseInt(item.Bytes, 10, 64)
-		if a.Size < 0 || a.Size != n || a.Size == 0 && item.Path == manifest.Entry {
-			e.FilesState = "incomplete"
-			e.Diagnostics = append(e.Diagnostics, "component_file_size: "+item.Path)
+			e.Diagnostics = append(e.Diagnostics, observation.diagnostic)
 		}
 	}
 	if len(manifest.Protocols) > 0 {

@@ -106,6 +106,61 @@ func TestEmptyPackageMarkerIsComplete(t *testing.T) {
 	}
 }
 
+func TestInspectionPreservesManifestOrder(t *testing.T) {
+	root, manifest := fixture(t)
+	dir := ComponentDirectory(root, manifest.ComponentID, manifest.Version)
+	for _, name := range []string{"z-last.txt", "a-first.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("abc"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	textSHA := sha256.Sum256([]byte("abc"))
+	textHash := hex.EncodeToString(textSHA[:])
+	manifest.Files = []File{
+		{Path: "missing-first.txt", Bytes: "1", SHA256: strings.Repeat("1", 64)},
+		{Path: "runner.exe", Bytes: "18", SHA256: manifest.Files[0].SHA256},
+		{Path: "z-last.txt", Bytes: "3", SHA256: textHash},
+		{Path: "missing-last.txt", Bytes: "1", SHA256: strings.Repeat("2", 64)},
+		{Path: "a-first.txt", Bytes: "3", SHA256: textHash},
+	}
+	save(t, dir, manifest)
+	mgr := New(root)
+	s, err := mgr.scope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	e, _, entries, err := mgr.inspect(s, manifest.ComponentID, manifest.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDiagnostics := []string{
+		"本地清单仅证明一致性，不代表发行方认证、可信供应链或推理可用",
+		"component_file_missing: missing-first.txt",
+		"component_file_size: runner.exe",
+		"component_file_missing: missing-last.txt",
+	}
+	if !reflect.DeepEqual(e.Diagnostics, wantDiagnostics) {
+		t.Fatalf("diagnostics = %#v, want %#v", e.Diagnostics, wantDiagnostics)
+	}
+	wantPaths := []string{
+		"whisper-batch/manifest.json",
+		"whisper-batch/missing-first.txt",
+		"whisper-batch/runner.exe",
+		"whisper-batch/z-last.txt",
+		"whisper-batch/missing-last.txt",
+		"whisper-batch/a-first.txt",
+	}
+	if len(entries) != len(wantPaths) {
+		t.Fatalf("entries = %d, want %d", len(entries), len(wantPaths))
+	}
+	for i, want := range wantPaths {
+		if entries[i].Relative != want {
+			t.Errorf("entries[%d].Relative = %q, want %q", i, entries[i].Relative, want)
+		}
+	}
+}
+
 func TestVersionSubdirectoryIsNotDiscovered(t *testing.T) {
 	root, manifest := fixture(t)
 	dir := ComponentDirectory(root, manifest.ComponentID, manifest.Version)
