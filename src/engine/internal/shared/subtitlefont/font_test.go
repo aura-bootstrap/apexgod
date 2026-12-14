@@ -272,6 +272,49 @@ func TestBundledFontSimplifiedTraditionalGolden(t *testing.T) {
 	}
 }
 
+func TestBundledFontsResolve(t *testing.T) {
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("无法定位字体测试源文件")
+	}
+	fontsDir := filepath.Join(filepath.Dir(source), "..", "..", "..", "..", "..", "assets", "fonts")
+	manifestPath := filepath.Join(fontsDir, "manifest.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc manifestDocument
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	legacyFamilies := map[string]string{
+		"OPPOSans-R.ttf":     "OPPOSans R",
+		"OPPOSans-B.ttf":     "OPPOSans B",
+		"杨任东竹石体-Regular.ttf": "YRDZST",
+	}
+	for _, entry := range doc.Fonts {
+		t.Run(entry.File, func(t *testing.T) {
+			asset, err := Resolve(manifestPath, fontsDir, entry.File)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if asset.Family == "" || asset.Font == nil {
+				t.Fatalf("字体解析不完整: %+v", asset)
+			}
+			if expected := legacyFamilies[entry.File]; expected != "" && asset.Family != expected {
+				t.Fatalf("legacy 字族 = %q，应为 %q", asset.Family, expected)
+			}
+			resolved, err := ResolveFaceFile(fontsDir, asset.Family, asset.Bold)
+			if err != nil || filepath.Base(resolved) != entry.File {
+				t.Fatalf("字体自身回解 = %q, %v (family %q bold %v)", resolved, err, asset.Family, asset.Bold)
+			}
+			if err := RequireGlyphs(asset, []string{"简体字幕测试 ABC 123"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestStyleValidation(t *testing.T) {
 	style := DefaultStyle()
 	if err := style.Validate(); err != nil {

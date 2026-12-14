@@ -7,7 +7,7 @@ export 'highlight_export_models.dart';
 export 'subtitle_models.dart';
 
 /// 与 assets/fonts/manifest.json 的 file 列表逐字一致。
-const bundledFontFiles = [
+const bundledFontFiles = <String>[
   'SourceHanSansCN-Regular.otf',
   'SourceHanSansCN-Bold.otf',
   'SourceHanSerifCN-Regular.ttf',
@@ -20,6 +20,14 @@ const bundledFontFiles = [
   '优设标题黑.ttf',
   '演示悠然小楷.ttf',
   '钟齐志莽行书.ttf',
+  'Alibaba-PuHuiTi-Regular.ttf',
+  'Alibaba-PuHuiTi-Bold.ttf',
+  'OPPOSans-R.ttf',
+  'OPPOSans-B.ttf',
+  '杨任东竹石体-Regular.ttf',
+  '江西拙楷.ttf',
+  '演示春风楷.ttf',
+  '手书体.ttf',
 ];
 
 const bundledFontLabels = {
@@ -36,6 +44,14 @@ const bundledFontLabels = {
   '优设标题黑.ttf': '优设标题黑',
   '演示悠然小楷.ttf': '演示悠然小楷',
   '钟齐志莽行书.ttf': '钟齐志莽行书',
+  'Alibaba-PuHuiTi-Regular.ttf': '阿里巴巴普惠体 Regular',
+  'Alibaba-PuHuiTi-Bold.ttf': '阿里巴巴普惠体 Bold',
+  'OPPOSans-R.ttf': 'OPPO Sans Regular',
+  'OPPOSans-B.ttf': 'OPPO Sans Bold',
+  '杨任东竹石体-Regular.ttf': '杨任东竹石体',
+  '江西拙楷.ttf': '江西拙楷',
+  '演示春风楷.ttf': '演示春风楷',
+  '手书体.ttf': '手书体',
 };
 
 /// 与 Go 侧 config.json 完全一致的字典模型 + 声明式字段定义。

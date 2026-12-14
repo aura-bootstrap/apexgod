@@ -102,6 +102,73 @@
       "size": 4063532,
       "sha256": "644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969",
       "license": "钟齐字库免费商用授权"
+    },
+    {
+      "file": "Alibaba-PuHuiTi-Regular.ttf",
+      "name": "阿里巴巴普惠体 Regular",
+      "path": "assets/font/中文/阿里巴巴普惠体/Alibaba-PuHuiTi-Regular.ttf",
+      "size": 9724448,
+      "sha256": "fb633db41cedc5abc292157a9a78ed97ae58d2e6c056151c50498483042cbb81",
+      "license": "阿里巴巴普惠体永久免费商用授权"
+    },
+    {
+      "file": "Alibaba-PuHuiTi-Bold.ttf",
+      "name": "阿里巴巴普惠体 Bold",
+      "path": "assets/font/中文/阿里巴巴普惠体/Alibaba-PuHuiTi-Bold.ttf",
+      "size": 9312212,
+      "sha256": "8a6cbceb875e00504071b353b35925cc8cb405963e67dc2da4b8ea4f9209d434",
+      "license": "阿里巴巴普惠体永久免费商用授权"
+    },
+    {
+      "file": "OPPOSans-R.ttf",
+      "name": "OPPO Sans Regular",
+      "family": "OPPOSans R",
+      "path": "assets/font/中文/其他字体/OPPO Sans/OPPOSans-R.ttf",
+      "size": 10152780,
+      "sha256": "ea92535935f8b5da18b64bb23e5ffbfef1417b7ae4ff3fc15372a65ee95a9580",
+      "license": "OPPO 免费商用授权"
+    },
+    {
+      "file": "OPPOSans-B.ttf",
+      "name": "OPPO Sans Bold",
+      "family": "OPPOSans B",
+      "path": "assets/font/中文/其他字体/OPPO Sans/OPPOSans-B.ttf",
+      "size": 9897168,
+      "sha256": "b18bfbabca7af99e8dc12a1a834a5b98a0f69a1a081c972fb6b72cd807db4612",
+      "license": "OPPO 免费商用授权"
+    },
+    {
+      "file": "杨任东竹石体-Regular.ttf",
+      "name": "杨任东竹石体",
+      "family": "YRDZST",
+      "path": "assets/font/中文/其他字体/杨任东竹石体/杨任东竹石体-Regular.ttf",
+      "size": 4301308,
+      "sha256": "10143c939b16779bb9884cf9a5f68fb1e1f1869e7abf26764ee0a7b83b09fcc7",
+      "license": "杨任东竹石体免费商用授权"
+    },
+    {
+      "file": "江西拙楷.ttf",
+      "name": "江西拙楷",
+      "path": "assets/font/中文/其他字体/江西拙楷.ttf",
+      "size": 9917076,
+      "sha256": "6d0e19bfee5b481b69cdf338ee848c48a4775ca4ed999606eb59a2feb26a9d22",
+      "license": "江西拙楷免费商用授权"
+    },
+    {
+      "file": "演示春风楷.ttf",
+      "name": "演示春风楷",
+      "path": "assets/font/中文/其他字体/演示春风楷.ttf",
+      "size": 9673860,
+      "sha256": "0c2c7998ca39dd2be38e302a457198ea6e573af2834ccd84015fe714f9569cca",
+      "license": "演示字体免费商用授权"
+    },
+    {
+      "file": "手书体.ttf",
+      "name": "手书体",
+      "path": "assets/font/中文/其他字体/手书体.ttf",
+      "size": 9022620,
+      "sha256": "6d68dc4f554e24dbb7bbb713368c29caf2c99c3fdf2e61b281103de534701d9f",
+      "license": "手书体免费商用授权"
     }
   ]
 }

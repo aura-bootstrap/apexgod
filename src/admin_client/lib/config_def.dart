@@ -100,7 +100,7 @@ class FieldGroup {
 
 /// 预植字体(随安装包进引擎 fonts/ 目录)。与 assets/fonts/manifest.json 的 file
 /// 列表逐字一致;增删字体须两侧同步,并重跑 installer/fetch_fonts.ps1 与发版。
-const bundledFontFiles = [
+const bundledFontFiles = <String>[
   'SourceHanSansCN-Regular.otf',
   'SourceHanSansCN-Bold.otf',
   'SourceHanSerifCN-Regular.ttf',
@@ -113,6 +113,14 @@ const bundledFontFiles = [
   '优设标题黑.ttf',
   '演示悠然小楷.ttf',
   '钟齐志莽行书.ttf',
+  'Alibaba-PuHuiTi-Regular.ttf',
+  'Alibaba-PuHuiTi-Bold.ttf',
+  'OPPOSans-R.ttf',
+  'OPPOSans-B.ttf',
+  '杨任东竹石体-Regular.ttf',
+  '江西拙楷.ttf',
+  '演示春风楷.ttf',
+  '手书体.ttf',
 ];
 
 /// 字体下拉选项值 → 显示名;'' 是「留空用内置默认字体」。
@@ -130,6 +138,14 @@ const bundledFontLabels = {
   '优设标题黑.ttf': '优设标题黑',
   '演示悠然小楷.ttf': '演示悠然小楷',
   '钟齐志莽行书.ttf': '钟齐志莽行书',
+  'Alibaba-PuHuiTi-Regular.ttf': '阿里巴巴普惠体 Regular',
+  'Alibaba-PuHuiTi-Bold.ttf': '阿里巴巴普惠体 Bold',
+  'OPPOSans-R.ttf': 'OPPO Sans Regular',
+  'OPPOSans-B.ttf': 'OPPO Sans Bold',
+  '杨任东竹石体-Regular.ttf': '杨任东竹石体',
+  '江西拙楷.ttf': '江西拙楷',
+  '演示春风楷.ttf': '演示春风楷',
+  '手书体.ttf': '手书体',
 };
 
 class ConfigPage {
