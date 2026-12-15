@@ -39,10 +39,15 @@ func NewManager(ch, configRoot, runtimeBinDir string) *Manager {
 }
 
 // Start 启动期拉起;失败留痕不阻断引擎(模型功能降级,UI 可见不可用)。
+// 显式外部中心地址(env)由运营方/调试脚本托管:不拉起本地中心,避免在正式
+// 端口多起一个用不到的进程并与同端安装版争端口。Ensure 同语义:只探测不重启。
 func (m *Manager) Start() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.sup != nil {
+		return nil
+	}
+	if strings.TrimSpace(os.Getenv(modelclient.BaseURLEnv)) != "" {
 		return nil
 	}
 	m.sup, m.startErr = m.StartFn(m.ch, m.configRoot, m.runtimeBinDir)

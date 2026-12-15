@@ -341,6 +341,26 @@ func TestEnsureProbeSuccessRejectsForeignImage(t *testing.T) {
 	}
 }
 
+// env 显式外部中心地址:启动期不拉起本地中心,正式端口不被占用。
+func TestManagerStartSkipsWhenExternalURL(t *testing.T) {
+	t.Setenv(modelclient.BaseURLEnv, "http://127.0.0.1:18222")
+	m := NewManager("dev", t.TempDir(), "")
+	starts := 0
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
+		starts++
+		return nil, errors.New("unexpected start")
+	}
+	if err := m.Start(); err != nil {
+		t.Fatalf("external url start: %v", err)
+	}
+	if starts != 0 {
+		t.Fatalf("external url must not spawn local center, starts=%d", starts)
+	}
+	if m.StartErr() != nil {
+		t.Fatalf("skipped start must not leave error: %v", m.StartErr())
+	}
+}
+
 func TestEnsureEnvOverrideRetriesWithoutRestart(t *testing.T) {
 	t.Setenv(modelclient.BaseURLEnv, "http://127.0.0.1:9")
 	root := t.TempDir()
