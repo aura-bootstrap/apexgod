@@ -189,10 +189,6 @@ class _RunPageState extends State<RunPage> {
                 _statRow(),
                 const SizedBox(height: 16),
                 _totalCard(pct),
-                if (tk.subtitle.enabled) ...[
-                  const SizedBox(height: 16),
-                  _subtitleDeliveryCard(tk),
-                ],
                 if (st.tasks.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _taskGrid(),
@@ -447,122 +443,6 @@ class _RunPageState extends State<RunPage> {
         ),
       );
     });
-  }
-
-  Widget _subtitleDeliveryCard(TaskInfo tk) {
-    final t = context.tokens;
-    final subtitle = tk.subtitle;
-    final outputDir = taskOutputDirectory(tk);
-    final sequences = <int>{
-      ...st.tasks.keys,
-      for (var i = 1; i <= tk.displayTotal; i++) i,
-    }.toList()
-      ..sort();
-    return Card(
-      key: const Key('run-subtitle-delivery'),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(Icons.subtitles_outlined, size: 20, color: t.primaryInk),
-            const SizedBox(width: 8),
-            Text('字幕处理与交付',
-                style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700, color: t.ink)),
-          ]),
-          const SizedBox(height: 10),
-          Text(
-            '模式：${subtitle.modeLabel}　转换：${subtitle.conversionLabel}　'
-            '微改：${subtitle.rewrite ? '开启' : '关闭'}　字体：${subtitle.fontLabel}',
-            style: TextStyle(fontSize: 12, height: 1.5, color: t.dim),
-          ),
-          if (st.stage.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text('当前阶段：${st.stage}',
-                style: TextStyle(fontSize: 12, color: t.primaryInk)),
-          ],
-          if (tk.partialWithOutput) ...[
-            const SizedBox(height: 8),
-            Text('部分完成：已交付 ${tk.done}/${tk.target} 个版本，其余版本失败；可打开已存在的产物。',
-                style: TextStyle(fontSize: 12, height: 1.5, color: t.accent2)),
-          ],
-          if (tk.zeroOutputPartial) ...[
-            const SizedBox(height: 8),
-            Text('失败：任务未产出任何成片，不能按部分完成交付。请查看失败诊断后续跑。',
-                key: const Key('run-subtitle-zero-output'),
-                style: TextStyle(fontSize: 12, height: 1.5, color: t.danger)),
-          ],
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            OutlinedButton.icon(
-              key: const Key('run-open-output-dir'),
-              onPressed: outputDir.isEmpty ? null : () => _openPath(outputDir),
-              icon: const Icon(Icons.folder_open, size: 17),
-              label: const Text('打开输出目录'),
-            ),
-          ]),
-          if (sequences.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text('暂无可交付成片；文件生成后会在这里提供入口。',
-                  style: TextStyle(fontSize: 12, color: t.faint)),
-            )
-          else
-            for (final seq in sequences) _subtitleVersionArtifacts(tk, seq),
-        ]),
-      ),
-    );
-  }
-
-  Widget _subtitleVersionArtifacts(TaskInfo tk, int seq) {
-    final video = taskVideoPath(tk, seq);
-    final srt = taskSubtitleArtifactPath(video, '.srt');
-    final ass = taskSubtitleArtifactPath(video, '.ass');
-    final report = taskSubtitleArtifactPath(video, '.subtitle-report.json');
-    final t = context.tokens;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('版本 $seq',
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: t.ink)),
-        const SizedBox(height: 7),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _artifactButton('video', seq, '成片', Icons.movie_outlined, video),
-          if (tk.subtitle.remaster) ...[
-            _artifactButton('srt', seq, 'SRT', Icons.subtitles_outlined, srt),
-            _artifactButton('ass', seq, 'ASS', Icons.subtitles, ass),
-          ],
-          _artifactButton(
-              'report', seq, '风险报告', Icons.fact_check_outlined, report),
-        ]),
-      ]),
-    );
-  }
-
-  Widget _artifactButton(
-      String kind, int seq, String label, IconData icon, String? path) {
-    final available = path != null && path.isNotEmpty && widget.fileExists(path);
-    final disabledReason = path == null
-        ? '无法从任务模板确定产物路径'
-        : '文件尚未生成或当前路径不存在：$path';
-    return Tooltip(
-      message: available ? path : disabledReason,
-      child: OutlinedButton.icon(
-        key: Key('run-subtitle-$kind-$seq'),
-        onPressed: available ? () => _openPath(path) : null,
-        icon: Icon(icon, size: 16),
-        label: Text(label),
-      ),
-    );
-  }
-
-  Future<void> _openPath(String path) async {
-    try {
-      await widget.pathOpener(path);
-    } catch (_) {
-      _toast('无法打开本地产物，请通过“打开输出目录”查看', error: true);
-    }
   }
 
   Widget _taskGrid() {

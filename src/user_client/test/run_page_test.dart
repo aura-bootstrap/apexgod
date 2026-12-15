@@ -251,28 +251,18 @@ void main() {
             path.endsWith('.srt') ||
             path.endsWith('.subtitle-report.json'));
     expect(t.takeException(), isNull);
-    expect(find.byKey(const Key('run-subtitle-delivery')), findsOneWidget);
-    expect(find.textContaining('当前阶段：字幕微改'), findsOneWidget);
-    expect(find.textContaining('模式：去字幕后重做'), findsOneWidget);
-    expect(find.textContaining('转换：简体转繁体'), findsOneWidget);
-    expect(find.textContaining('微改：开启'), findsOneWidget);
-    expect(find.textContaining('字体：NotoSansCJK.ttc'), findsOneWidget);
-    expect(find.textContaining('部分完成：已交付 1/2'), findsOneWidget);
-
-    OutlinedButton artifact(String kind) => t.widget<OutlinedButton>(
-        find.byKey(Key('run-subtitle-$kind-1')));
-    expect(artifact('video').onPressed, isNotNull);
-    expect(artifact('srt').onPressed, isNotNull);
-    expect(artifact('ass').onPressed, isNull);
-    expect(artifact('report').onPressed, isNotNull);
-    await t.tap(find.byKey(const Key('run-subtitle-video-1')));
-    await t.tap(find.byKey(const Key('run-subtitle-srt-1')));
-    await t.tap(find.byKey(const Key('run-open-output-dir')));
-    await t.pumpAndSettle();
-    expect(opened, hasLength(3));
-    expect(opened[0], taskVideoPath(state.selectedTask!, 1));
-    expect(opened[1], endsWith('.srt'));
-    expect(opened[2], r'W:\src\切片');
+    expect(find.byKey(const Key('run-subtitle-delivery')), findsNothing);
+    expect(find.textContaining('当前阶段：字幕微改'), findsNothing);
+    expect(find.textContaining('模式：去字幕后重做'), findsNothing);
+    expect(find.textContaining('转换：简体转繁体'), findsNothing);
+    expect(find.textContaining('微改：开启'), findsNothing);
+    expect(find.textContaining('字体：NotoSansCJK.ttc'), findsNothing);
+    expect(find.textContaining('部分完成：已交付 1/2'), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-video-1')), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-srt-1')), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-ass-1')), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-report-1')), findsNothing);
+    expect(find.byKey(const Key('run-open-output-dir')), findsNothing);
     expect(find.byKey(const Key('run-subtitle-zero-output')), findsNothing);
   });
 
@@ -286,7 +276,7 @@ void main() {
     await pump(t, state, fileExists: (_) => true);
     expect(find.byKey(const Key('run-subtitle-srt-1')), findsNothing);
     expect(find.byKey(const Key('run-subtitle-ass-1')), findsNothing);
-    expect(find.byKey(const Key('run-subtitle-zero-output')), findsOneWidget);
+    expect(find.byKey(const Key('run-subtitle-zero-output')), findsNothing);
     expect(find.textContaining('失败，未产出成片'), findsOneWidget);
     final start = t.widget<FilledButton>(find.ancestor(
         of: find.text('续跑任务'), matching: find.byType(FilledButton)));
@@ -297,8 +287,8 @@ void main() {
       subtitle: const SubtitleTaskOptions(mode: 'remove'),
     )];
     await pump(t, state, fileExists: (_) => true);
-    expect(find.byKey(const Key('run-subtitle-video-1')), findsOneWidget);
-    expect(find.byKey(const Key('run-subtitle-report-1')), findsOneWidget);
+    expect(find.byKey(const Key('run-subtitle-video-1')), findsNothing);
+    expect(find.byKey(const Key('run-subtitle-report-1')), findsNothing);
     expect(find.byKey(const Key('run-subtitle-srt-1')), findsNothing);
     expect(find.byKey(const Key('run-subtitle-ass-1')), findsNothing);
     // off 任务保持原有运行页，不新增交付区。
