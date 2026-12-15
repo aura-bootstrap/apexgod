@@ -204,8 +204,21 @@ class _GroupFields extends StatelessWidget {
             final disabled = disabledRule(store.data, def.key);
             final ctl = buildFieldControl(
               def: def,
-              value: getPath(store.data, def.key),
+              value: def.key == 'subtitle.style.auto_fit_font_size'
+                  ? subtitleAutoFitEffective(store.data)
+                  : getPath(store.data, def.key),
               onChanged: (key, value) {
+                if (key == 'subtitle.style.auto_fit_font_size') {
+                  final size =
+                      getPath(store.data, 'subtitle.style.font_size');
+                  store.editManyFromForm({
+                    key: value,
+                    'subtitle.style.font_size': value == true
+                        ? 0
+                        : (size is! num || size <= 0 ? 48 : size),
+                  });
+                  return;
+                }
                 if (def.kind == FieldKind.range && value is Map) {
                   final lo = asDouble(value['min']);
                   final hi = asDouble(value['max']);

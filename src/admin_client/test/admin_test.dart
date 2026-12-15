@@ -12,6 +12,7 @@ import 'package:fengshen_admin_client/api.dart';
 import 'package:fengshen_admin_client/config_def.dart';
 import 'package:fengshen_admin_client/diff.dart';
 import 'package:fengshen_admin_client/main.dart';
+import 'package:fengshen_admin_client/pages/config_form_page.dart';
 import 'package:fengshen_admin_client/pages/versions_page.dart';
 import 'package:fengshen_admin_client/params_store.dart';
 import 'package:fengshen_admin_client/state.dart';
@@ -708,6 +709,93 @@ void main() {
         expect(actual, expected, reason: '$client ${entry.key} 默认值漂移');
       }
     }
+  });
+
+  test('字幕自动适配与手动字号置灰规则一致', () {
+    final config = _configWithSubtitle(mode: 'remaster');
+    expect(subtitleAutoFitEffective(config), isTrue);
+    expect(fieldDisabled(config, 'subtitle.style.font_size'), isTrue);
+
+    setPath(config, 'subtitle.style.auto_fit_font_size', false);
+    setPath(config, 'subtitle.style.font_size', 48);
+    expect(subtitleAutoFitEffective(config), isFalse);
+    expect(fieldDisabled(config, 'subtitle.style.font_size'), isFalse);
+
+    final legacy = _configWithSubtitle(mode: 'remaster');
+    final style = legacy['subtitle']['style'] as Map<String, dynamic>;
+    style.remove('auto_fit_font_size');
+    style['font_size'] = 24;
+    expect(subtitleAutoFitEffective(legacy), isFalse);
+    style['font_size'] = 0;
+    expect(subtitleAutoFitEffective(legacy), isTrue);
+  });
+
+  testWidgets('管理端字幕自动适配开关联动手动字号并保存', (t) async {
+    t.view.physicalSize = const Size(1440, 1200);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final api = _FakeApi();
+    api.paramsValue = (1, jsonEncode(_configWithSubtitle(mode: 'remaster')));
+    final st = _stateWith(api);
+    addTearDown(st.dispose);
+    await st.login('admin1', 'pw');
+    final page = configPages.singleWhere((item) => item.navId == 'subtitle');
+    await t.pumpWidget(MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(
+        body: ConfigFormPage(
+          store: st.paramsV2,
+          page: page,
+          disabledRule: fieldDisabled,
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const Key('config-section-nav-subtitle-3')));
+    await t.pumpAndSettle();
+    final autoField = find.byWidgetPredicate(
+      (widget) =>
+          widget is FieldShell &&
+          widget.def.key == 'subtitle.style.auto_fit_font_size',
+    );
+    await t.ensureVisible(autoField);
+    await t.pumpAndSettle();
+    expect(getPath(st.paramsV2.data, 'subtitle.style.auto_fit_font_size'),
+        isTrue);
+    expect(fieldDisabled(st.paramsV2.data, 'subtitle.style.font_size'), isTrue);
+
+    await t.tap(find.descendant(
+      of: autoField,
+      matching: find.byType(Switch),
+    ));
+    await t.pump();
+    expect(getPath(st.paramsV2.data, 'subtitle.style.auto_fit_font_size'),
+        isFalse);
+    expect(getPath(st.paramsV2.data, 'subtitle.style.font_size'), 48);
+    expect(fieldDisabled(st.paramsV2.data, 'subtitle.style.font_size'), isFalse);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.auto_fit_font_size'),
+        isFalse);
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.font_size'), 48);
+
+    await t.tap(find.descendant(
+      of: autoField,
+      matching: find.byType(Switch),
+    ));
+    await t.pump();
+    expect(getPath(st.paramsV2.data, 'subtitle.style.auto_fit_font_size'),
+        isTrue);
+    expect(getPath(st.paramsV2.data, 'subtitle.style.font_size'), 0);
+    expect(fieldDisabled(st.paramsV2.data, 'subtitle.style.font_size'), isTrue);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.auto_fit_font_size'),
+        isTrue);
+    expect(getPath(api.lastPutPayload!, 'subtitle.style.font_size'), 0);
   });
 
   testWidgets('旧配置缺 subtitle 时表单显示默认值且不迁移原始数据', (t) async {

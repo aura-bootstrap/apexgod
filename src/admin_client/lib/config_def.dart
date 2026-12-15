@@ -214,6 +214,13 @@ String? validateSubtitleOutputCombination(Map<String, dynamic> cfg) {
   return null;
 }
 
+bool subtitleAutoFitEffective(Map<String, dynamic> cfg) {
+  final explicit = getPath(cfg, 'subtitle.style.auto_fit_font_size');
+  if (explicit != null) return explicit == true;
+  final size = getPath(cfg, 'subtitle.style.font_size');
+  return size is! num || size <= 0;
+}
+
 /// 字段联动置灰规则(配置页逐字段求值):
 /// 色带关→该侧色带控件置灰;标题两开关全关→标题组样式/文案库置灰;滚动两开关全关→
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
@@ -228,6 +235,9 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
       if (mode != 'remaster') return true;
       if (key == 'subtitle.style.font_file') {
         return getPath(cfg, 'subtitle.style.override_font') != true;
+      }
+      if (key == 'subtitle.style.font_size') {
+        return subtitleAutoFitEffective(cfg);
       }
       return false;
     }
