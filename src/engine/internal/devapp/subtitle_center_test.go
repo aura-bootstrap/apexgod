@@ -56,6 +56,18 @@ func TestStandardOffRunsWithoutCenterAndRemoveFailsClosed(t *testing.T) {
 			cfg.Project = "subtitle-without-center"
 			cfg.EpisodeRegex = `^(.*)$`
 			s := &server{runner: &ffmpeg.Runner{}}
+			if mode == "remove" {
+				center := modelcentertest.New(modelcentertest.Options{})
+				t.Cleanup(center.Close)
+				shared, err := integration.New(center.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.modelCenterClient = shared
+				s.centerCapabilitiesReader = func(context.Context) (integration.RuntimeCapabilities, error) {
+					return integration.RuntimeCapabilities{Schema: 1}, nil
+				}
+			}
 			events := make(chan engine.Event, 256)
 			err := s.runCenterTimbreTask(context.Background(), &store.Task{ID: 1, WorkDir: work}, cfg, &centerTimbreVerifier{core: config.DefaultCoreProfile()}, nil, events, localhighlight.FrozenCenterTimbre{Schema: 1, Bindings: []localhighlight.CenterExecutionBinding{}})
 			if mode == "remove" {
