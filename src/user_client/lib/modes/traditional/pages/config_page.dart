@@ -479,8 +479,21 @@ class _GroupCard extends StatelessWidget {
                     final ctl = buildFieldControl(
                       def: def,
                       onBrowse: () => _browse(context, def),
-                      value: getPath(state.config, def.key),
+                      value: def.key == 'subtitle.style.auto_fit_font_size'
+                          ? subtitleAutoFitEffective(state.config)
+                          : getPath(state.config, def.key),
                       onChanged: (key, value) {
+                        if (key == 'subtitle.style.auto_fit_font_size') {
+                          state.editConfig(key, value);
+                          // 开启=交回引擎自动适配(font_size=0);关闭=给出手动起点,避免开关与行为不一致。
+                          final size = getPath(state.config, 'subtitle.style.font_size');
+                          if (value == true) {
+                            state.editConfig('subtitle.style.font_size', 0);
+                          } else if (size is! num || size <= 0) {
+                            state.editConfig('subtitle.style.font_size', 48);
+                          }
+                          return;
+                        }
                         if (def.kind == FieldKind.range && value is Map) {
                           final lo = asDouble(value['min']);
                           final hi = asDouble(value['max']);

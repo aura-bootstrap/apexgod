@@ -56,10 +56,12 @@ type StyleConfig struct {
 	OverrideFont bool   `json:"override_font"`
 	FontFile     string `json:"font_file"`
 	FontSize     int    `json:"font_size"`
-	MaxLines     int    `json:"max_lines"`
-	BottomMargin int    `json:"bottom_margin"`
-	Outline      int    `json:"outline"`
-	Shadow       int    `json:"shadow"`
+	// AutoFitFontSize 开启后按画面尺寸自动适配字号（等价 font_size=0），无需手动选择。
+	AutoFitFontSize bool `json:"auto_fit_font_size"`
+	MaxLines        int  `json:"max_lines"`
+	BottomMargin    int  `json:"bottom_margin"`
+	Outline         int  `json:"outline"`
+	Shadow          int  `json:"shadow"`
 }
 
 type OutputConfig struct {
@@ -487,6 +489,9 @@ func (p *Processor) Finish(ctx context.Context, prepared *Prepared, composedPath
 		FontID: fontID, FontSize: req.Config.Style.FontSize, MaxLines: req.Config.Style.MaxLines,
 		BottomMargin: req.Config.Style.BottomMargin, Outline: req.Config.Style.Outline, Shadow: req.Config.Style.Shadow,
 	}
+	if req.Config.Style.AutoFitFontSize {
+		style.FontSize = 0
+	}
 	ReportProgress(ctx, Progress{StageID: StageRender, Stage: "layout", Pct: 0, CuesTotal: len(processed)})
 	for i, cue := range processed {
 		layout, err := subtitlefont.LayoutSubtitle(fontAsset, cue.FinalText, req.Width, req.Height, style, req.Reserved)
@@ -517,6 +522,7 @@ func (p *Processor) Finish(ctx context.Context, prepared *Prepared, composedPath
 		OverrideFont: req.Config.Style.OverrideFont, FontFile: fontAsset.Family, Bold: fontAsset.Bold,
 		FontSize: style.EffectiveSize(req.Width, req.Height), MaxLines: style.MaxLines,
 		BottomMargin: effectiveBottomMargin, Outline: style.Outline, Shadow: style.Shadow,
+		PlayResX: req.Width, PlayResY: req.Height,
 	}
 	if err := subtitlecue.WriteASS(stageASS, processed, cueStyle); err != nil {
 		return Result{}, err

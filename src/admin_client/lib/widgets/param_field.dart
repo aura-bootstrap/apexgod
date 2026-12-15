@@ -858,12 +858,17 @@ Widget buildFieldControl({
         ),
       );
     case FieldKind.slider:
+      // font_size<=0 在引擎语义里=自动适配;手动模式下统一以 48 作为显示与回写起点。
+      final sliderValue = def.key == 'subtitle.style.font_size'
+          ? ((asDouble(value) ?? 0) <= 0 ? 48.0 : asDouble(value)!)
+          : asDouble(value) ?? 0;
       return FieldShell(
         def: def,
         child: SliderNumberField(
           def: def,
-          value: asDouble(value) ?? 0,
-          onChanged: (v) => onChanged(def.key, v),
+          value: sliderValue,
+          onChanged: (v) =>
+              onChanged(def.key, def.rangeInteger ? v.round() : v),
         ),
       );
     case FieldKind.range:

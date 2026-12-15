@@ -37,10 +37,12 @@ type subtitleParams struct {
 		OverrideFont bool   `json:"override_font"`
 		FontFile     string `json:"font_file"`
 		FontSize     int    `json:"font_size"`
-		MaxLines     int    `json:"max_lines"`
-		BottomMargin int    `json:"bottom_margin"`
-		Outline      int    `json:"outline"`
-		Shadow       int    `json:"shadow"`
+		// AutoFitFontSize 开启后按画面尺寸自动适配字号（等价 font_size=0），无需手动选择。
+		AutoFitFontSize bool `json:"auto_fit_font_size"`
+		MaxLines        int  `json:"max_lines"`
+		BottomMargin    int  `json:"bottom_margin"`
+		Outline         int  `json:"outline"`
+		Shadow          int  `json:"shadow"`
 	} `json:"style"`
 	Output struct {
 		WriteSRT bool `json:"write_srt"`

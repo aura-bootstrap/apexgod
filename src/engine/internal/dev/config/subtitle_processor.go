@@ -14,6 +14,7 @@ func (s SubtitleCfg) ProcessorConfig() subtitleproc.Config {
 		Text: subtitleproc.TextConfig{Conversion: s.Text.Conversion, Rewrite: s.Text.Rewrite},
 		Style: subtitleproc.StyleConfig{
 			OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile, FontSize: s.Style.FontSize,
+			AutoFitFontSize: s.Style.AutoFitFontSize,
 			MaxLines: s.Style.MaxLines, BottomMargin: s.Style.BottomMargin, Outline: s.Style.Outline, Shadow: s.Style.Shadow,
 		},
 		Output: subtitleproc.OutputConfig{

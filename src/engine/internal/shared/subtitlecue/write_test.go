@@ -18,7 +18,7 @@ func TestWriteSRTAndASSShareFinalCueData(t *testing.T) {
 	if err := WriteSRT(srtPath, cues); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteASS(assPath, cues, Style{FontFile: "TestFont", MaxLines: 2, BottomMargin: 48, Outline: 2, Shadow: 1}); err != nil {
+	if err := WriteASS(assPath, cues, Style{FontFile: "TestFont", PlayResX: 640, PlayResY: 360, MaxLines: 2, BottomMargin: 48, Outline: 2, Shadow: 1}); err != nil {
 		t.Fatal(err)
 	}
 	srt, err := os.ReadFile(srtPath)
@@ -35,6 +35,9 @@ func TestWriteSRTAndASSShareFinalCueData(t *testing.T) {
 	if !strings.Contains(string(ass), "0:00:00.00,0:00:01.25") || !strings.Contains(string(ass), `最終文本\N第二行`) {
 		t.Fatalf("ASS does not use final cue: %s", ass)
 	}
+	if !strings.Contains(string(ass), "PlayResX: 640\nPlayResY: 360\n") {
+		t.Fatalf("ASS 未按视频画布声明像素坐标: %s", ass)
+	}
 	parsed, err := ParseSRTText(string(srt))
 	if err != nil || len(parsed) != 1 || parsed[0].FinalText != cues[0].FinalText || parsed[0].Start != 0 || parsed[0].End != 1.25 {
 		t.Fatalf("SRT round trip = %#v, %v", parsed, err)
@@ -44,7 +47,7 @@ func TestWriteSRTAndASSShareFinalCueData(t *testing.T) {
 func TestWriteASSAcceptsSingleLineStyle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "single.ass")
 	cues := []Cue{{ID: "single", Start: 0, End: 1, FinalText: "单行字幕"}}
-	if err := WriteASS(path, cues, Style{FontFile: "TestFont", MaxLines: 1, BottomMargin: 48}); err != nil {
+	if err := WriteASS(path, cues, Style{FontFile: "TestFont", PlayResX: 640, PlayResY: 360, MaxLines: 1, BottomMargin: 48}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -64,7 +67,7 @@ func TestWriteEscapesASSControlsAndOverrideSyntax(t *testing.T) {
 	text := `字面 {\c&H0000FF&} 与 \N \h` + "\x00\u0085\r\n第二行\u2028第三行"
 	cues := []Cue{{ID: "controls", Start: 0, End: 1, FinalText: text}}
 	assPath := filepath.Join(directory, "controls.ass")
-	if err := WriteASS(assPath, cues, Style{FontFile: "Bad,Font\r\nInjected: yes\x00", MaxLines: 2}); err != nil {
+	if err := WriteASS(assPath, cues, Style{FontFile: "Bad,Font\r\nInjected: yes\x00", PlayResX: 640, PlayResY: 360, MaxLines: 2}); err != nil {
 		t.Fatal(err)
 	}
 	ass, err := os.ReadFile(assPath)
@@ -113,7 +116,7 @@ func TestWriteAtomicFailurePreservesArtifactsAndRemovesTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 	cues := []Cue{{ID: "valid", Start: 0, End: 1, FinalText: "有效字幕"}}
-	if err := WriteASS(blocked, cues, Style{MaxLines: 2}); err == nil {
+	if err := WriteASS(blocked, cues, Style{PlayResX: 640, PlayResY: 360, MaxLines: 2}); err == nil {
 		t.Fatal("目标发布失败未返回错误")
 	}
 	matches, err := filepath.Glob(filepath.Join(directory, ".subtitle-*.tmp"))

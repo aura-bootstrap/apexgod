@@ -555,7 +555,7 @@ void main() {
         .expand((page) => page.groups)
         .expand((group) => group.fields)
         .toList();
-    expect(fields, hasLength(178));
+    expect(fields, hasLength(179));
     expect(configPages.map((page) => page.navId),
         ['master', 'subtitle', 'dedup', 'overlay', 'encoding', 'spec', 'concurrency']);
     final subtitleProcessing = configPages
@@ -647,6 +647,7 @@ void main() {
       'subtitle.style.override_font': ('SubtitleStyleCfg', 'OverrideFont', 'override_font'),
       'subtitle.style.font_file': ('SubtitleStyleCfg', 'FontFile', 'font_file'),
       'subtitle.style.font_size': ('SubtitleStyleCfg', 'FontSize', 'font_size'),
+      'subtitle.style.auto_fit_font_size': ('SubtitleStyleCfg', 'AutoFitFontSize', 'auto_fit_font_size'),
       'subtitle.style.max_lines': ('SubtitleStyleCfg', 'MaxLines', 'max_lines'),
       'subtitle.style.bottom_margin': ('SubtitleStyleCfg', 'BottomMargin', 'bottom_margin'),
       'subtitle.style.outline': ('SubtitleStyleCfg', 'Outline', 'outline'),

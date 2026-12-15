@@ -241,7 +241,7 @@ func TestRealBurnSelectedFontWeight(t *testing.T) {
 		}
 		dir := t.TempDir()
 		ass := filepath.Join(dir, "selected.ass")
-		if err := subtitlecue.WriteASS(ass, cues, subtitlecue.Style{FontFile: asset.Family, Bold: asset.Bold, FontSize: 26, MaxLines: 2, BottomMargin: 12, Outline: 2, Shadow: 1}); err != nil {
+		if err := subtitlecue.WriteASS(ass, cues, subtitlecue.Style{FontFile: asset.Family, Bold: asset.Bold, FontSize: 26, MaxLines: 2, BottomMargin: 12, Outline: 2, Shadow: 1, PlayResX: 320, PlayResY: 180}); err != nil {
 			t.Fatal(err)
 		}
 		output := filepath.Join(dir, "selected.mp4")

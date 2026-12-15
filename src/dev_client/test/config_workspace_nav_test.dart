@@ -112,7 +112,7 @@ void main() {
     await t.pump();
   }
 
-  testWidgets('独立字幕页与用户版同为七叶四分组，侧栏提供 subtitle 顶级入口', (t) async {
+  testWidgets('独立字幕页与用户版同为九叶四分组，侧栏提供 subtitle 顶级入口', (t) async {
     final page = configPages.singleWhere((p) => p.navId == 'subtitle');
     await pumpWide(t, page: page);
     for (final title in const ['处理模式', '检测与修复', '台词文本', '字幕样式']) {
@@ -127,6 +127,8 @@ void main() {
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
       'subtitle.style.font_file',
+      'subtitle.style.auto_fit_font_size',
+      'subtitle.style.font_size',
     ]);
     for (final (index, _) in page.groups.indexed) {
       expect(_nav(_id(page, index)), findsOneWidget);

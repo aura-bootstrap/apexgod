@@ -874,7 +874,32 @@ func normalizeOptionalFeatures(data []byte, includeSubtitle ...bool) ([]byte, er
 		object["highlight"] = value
 	}
 	if len(includeSubtitle) == 0 || includeSubtitle[0] {
-		if _, exists := object["subtitle"]; !exists {
+		if raw, exists := object["subtitle"]; exists {
+			var subtitle map[string]json.RawMessage
+			if json.Unmarshal(raw, &subtitle) == nil && subtitle != nil {
+				var style map[string]json.RawMessage
+				if styleRaw, ok := subtitle["style"]; ok && json.Unmarshal(styleRaw, &style) == nil && style != nil {
+					if _, present := style["auto_fit_font_size"]; !present {
+						var fontSize *int
+						if sizeRaw, ok := style["font_size"]; ok && json.Unmarshal(sizeRaw, &fontSize) == nil && fontSize != nil {
+							// 新增开关前以 font_size<=0 表示自动适配，只给缺省叶补历史语义。
+							autoFit, _ := json.Marshal(*fontSize <= 0)
+							style["auto_fit_font_size"] = autoFit
+							styleValue, err := json.Marshal(style)
+							if err != nil {
+								return nil, err
+							}
+							subtitle["style"] = styleValue
+							subtitleValue, err := json.Marshal(subtitle)
+							if err != nil {
+								return nil, err
+							}
+							object["subtitle"] = subtitleValue
+						}
+					}
+				}
+			}
+		} else {
 			value, err := json.Marshal(DefaultSubtitle())
 			if err != nil {
 				return nil, err

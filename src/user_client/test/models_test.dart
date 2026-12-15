@@ -237,7 +237,7 @@ void main() {
   test('字段定义覆盖:前段与字幕仅声明本地叶', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 54);
+    expect(total, 56);
     expect(runFields.map((f) => f.key), ['versions_per_process']);
     expect(configPages.map((p) => p.navId),
         ['master', 'highlight', 'subtitle', 'overlay', 'encoding', 'spec']);
@@ -465,7 +465,7 @@ void main() {
       'subtitle': {
         'processing': {'mode': 'remaster'},
         'text': {'conversion': 'none', 'rewrite': false},
-        'style': {'override_font': false, 'font_file': ''},
+        'style': {'override_font': false, 'font_file': '', 'font_size': 48},
       },
     });
     expect(normalizeVisibleConfig(projected), projected);

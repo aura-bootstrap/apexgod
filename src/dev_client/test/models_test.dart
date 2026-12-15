@@ -122,7 +122,7 @@ void main() {
   test('字段定义覆盖:七个配置页 161 个字段,字幕规范树严格三级', () {
     final total = configPages.fold<int>(
         0, (s, p) => s + p.groups.fold(0, (a, g) => a + g.fields.length));
-    expect(total, 161);
+    expect(total, 163);
     final fields = configPages
         .expand((page) => page.groups)
         .expand((group) => group.fields)
@@ -283,6 +283,8 @@ void main() {
       'subtitle.text.rewrite',
       'subtitle.style.override_font',
       'subtitle.style.font_file',
+      'subtitle.style.auto_fit_font_size',
+      'subtitle.style.font_size',
     ]);
     expect(configTopKeys, contains('subtitle'));
     final concurrency = configPages.singleWhere((p) => p.navId == 'concurrency');
@@ -312,6 +314,7 @@ void main() {
     expect(getPath(root, 'subtitle.text.conversion'), 'none');
     expect(getPath(root, 'subtitle.text.rewrite'), isFalse);
     expect(getPath(root, 'subtitle.style.override_font'), isFalse);
+    expect(getPath(root, 'subtitle.style.auto_fit_font_size'), isTrue);
     expect(getPath(root, 'subtitle.style.font_size'), 0);
     expect(getPath(root, 'subtitle.output.crf'), 17);
     expect(fieldDisabled(root, 'subtitle.detection.motion'), isTrue);
@@ -326,6 +329,10 @@ void main() {
     expect(fieldDisabled(root, 'subtitle.style.font_file'), isTrue);
     setPath(root, 'subtitle.style.override_font', true);
     expect(fieldDisabled(root, 'subtitle.style.font_file'), isFalse);
+    expect(fieldDisabled(root, 'subtitle.style.font_size'), isTrue,
+        reason: '默认 auto_fit=true 时手动字号置灰');
+    setPath(root, 'subtitle.style.auto_fit_font_size', false);
+    expect(fieldDisabled(root, 'subtitle.style.font_size'), isFalse);
     expect(getPath(root, 'subtitle.text.conversion'), 'none');
     expect(getPath(root, 'subtitle.style.font_size'), 0);
 

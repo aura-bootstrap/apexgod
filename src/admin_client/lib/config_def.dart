@@ -178,6 +178,7 @@ const subtitleDefaults = <String, dynamic>{
   'style': <String, dynamic>{
     'override_font': false,
     'font_file': 'SourceHanSansCN-Regular.otf',
+    'auto_fit_font_size': true,
     'font_size': 0,
     'max_lines': 2,
     'bottom_margin': 48,
@@ -572,12 +573,17 @@ final configPages = <ConfigPage>[
         hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
       ),
       FieldDef(
+        'subtitle.style.auto_fit_font_size',
+        '自动适配字幕大小',
+        FieldKind.bool,
+        hint: '开启后按画面尺寸自动适配字号（宽高分别钳制），无需拖动选择',
+      ),
+      FieldDef(
         'subtitle.style.font_size',
         '字幕字号',
-        FieldKind.integer,
-        hardMin: 0,
-        unit: 'px',
-        hint: '0 表示按画幅自动计算',
+        FieldKind.slider,
+        sliderMin: 12, sliderMax: 96, unit: 'px', rangeInteger: true,
+        hint: '仅在关闭自动适配字幕大小时生效',
       ),
       FieldDef(
         'subtitle.style.max_lines',

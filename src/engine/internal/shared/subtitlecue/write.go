@@ -21,6 +21,8 @@ type Style struct {
 	BottomMargin int    `json:"bottom_margin"`
 	Outline      int    `json:"outline"`
 	Shadow       int    `json:"shadow"`
+	PlayResX     int    `json:"-"`
+	PlayResY     int    `json:"-"`
 }
 
 // WriteSRT atomically writes the same final cue text used by ASS. It never
@@ -58,7 +60,7 @@ func WriteASS(path string, cues []Cue, style Style) error {
 	if style.FontSize == 0 {
 		style.FontSize = 48
 	}
-	if style.FontSize < 1 || style.BottomMargin < 0 || style.Outline < 0 || style.Shadow < 0 {
+	if style.FontSize < 1 || style.BottomMargin < 0 || style.Outline < 0 || style.Shadow < 0 || style.PlayResX < 1 || style.PlayResY < 1 {
 		return fmt.Errorf("ASS 字幕样式参数无效")
 	}
 	font := strings.TrimSpace(style.FontFile)
@@ -71,7 +73,8 @@ func WriteASS(path string, cues []Cue, style Style) error {
 	}
 
 	var output strings.Builder
-	output.WriteString("[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n")
+	output.WriteString("[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n")
+	fmt.Fprintf(&output, "PlayResX: %d\nPlayResY: %d\n\n", style.PlayResX, style.PlayResY)
 	output.WriteString("[V4+ Styles]\n")
 	output.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
 	fmt.Fprintf(&output, "Style: Subtitle,%s,%d,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,%d,0,0,0,100,100,0,0,1,%d,%d,2,48,48,%d,1\n\n",

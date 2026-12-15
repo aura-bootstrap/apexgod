@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 )
@@ -14,7 +15,7 @@ var subtitleCoreShape = map[string]any{
 	},
 	"text": map[string]any{"conversion": nil, "rewrite": nil},
 	"style": map[string]any{
-		"override_font": nil, "font_file": nil, "font_size": nil, "max_lines": nil,
+		"override_font": nil, "font_file": nil, "font_size": nil, "auto_fit_font_size": nil, "max_lines": nil,
 		"bottom_margin": nil, "outline": nil, "shadow": nil,
 	},
 	"output": map[string]any{
@@ -26,7 +27,7 @@ var subtitleLocalShape = map[string]any{
 	"processing": optionalShape(map[string]any{"mode": nil}),
 	"detection":  optionalShape(map[string]any{"inpaint_mode": nil, "ocr_model": nil}),
 	"text":       optionalShape(map[string]any{"conversion": nil, "rewrite": nil}),
-	"style":      optionalShape(map[string]any{"override_font": nil, "font_file": nil}),
+	"style":      optionalShape(map[string]any{"override_font": nil, "font_file": nil, "auto_fit_font_size": nil, "font_size": nil}),
 }
 
 // SubtitleCfg 是 design.md 定义的唯一顶层 subtitle 配置域。
@@ -63,10 +64,12 @@ type SubtitleStyleCfg struct {
 	OverrideFont bool   `json:"override_font"`
 	FontFile     string `json:"font_file"`
 	FontSize     int    `json:"font_size"`
-	MaxLines     int    `json:"max_lines"`
-	BottomMargin int    `json:"bottom_margin"`
-	Outline      int    `json:"outline"`
-	Shadow       int    `json:"shadow"`
+	// AutoFitFontSize 开启后按画面尺寸自动适配字号（font_size=0），无需手动拖动。
+	AutoFitFontSize bool `json:"auto_fit_font_size"`
+	MaxLines        int  `json:"max_lines"`
+	BottomMargin    int  `json:"bottom_margin"`
+	Outline         int  `json:"outline"`
+	Shadow          int  `json:"shadow"`
 }
 
 type SubtitleOutputCfg struct {
@@ -88,6 +91,7 @@ func DefaultSubtitle() SubtitleCfg {
 		Text: SubtitleTextCfg{Conversion: "none"},
 		Style: SubtitleStyleCfg{
 			FontFile: "SourceHanSansCN-Regular.otf", MaxLines: 2,
+			AutoFitFontSize: true,
 			BottomMargin: 48, Outline: 2, Shadow: 1,
 		},
 		Output: SubtitleOutputCfg{WriteSRT: true, WriteASS: true, BurnIn: true, Verify: true, CRF: 17},
@@ -118,11 +122,13 @@ type SubtitleTextOverlay struct {
 }
 
 type SubtitleStyleOverlay struct {
-	OverrideFont *bool   `json:"override_font,omitempty"`
-	FontFile     *string `json:"font_file,omitempty"`
+	OverrideFont    *bool   `json:"override_font,omitempty"`
+	FontFile        *string `json:"font_file,omitempty"`
+	AutoFitFontSize *bool   `json:"auto_fit_font_size,omitempty"`
+	FontSize        *int    `json:"font_size,omitempty"`
 }
 
-type subtitleOverlayMask uint8
+type subtitleOverlayMask uint16
 
 const (
 	subtitleModeMask subtitleOverlayMask = 1 << iota
@@ -132,9 +138,23 @@ const (
 	subtitleRewriteMask
 	subtitleOverrideFontMask
 	subtitleFontFileMask
+	subtitleAutoFitFontSizeMask
+	subtitleFontSizeMask
 )
 
-const subtitleOverlayAll = subtitleModeMask | subtitleInpaintModeMask | subtitleOCRModelMask | subtitleConversionMask | subtitleRewriteMask | subtitleOverrideFontMask | subtitleFontFileMask
+const subtitleOverlayAll = subtitleModeMask | subtitleInpaintModeMask | subtitleOCRModelMask | subtitleConversionMask | subtitleRewriteMask | subtitleOverrideFontMask | subtitleFontFileMask | subtitleAutoFitFontSizeMask | subtitleFontSizeMask
+
+// ApplySubtitleOverlayFromRequest 在 PUT 合并语义下补记字幕覆盖掩码:
+// 以磁盘配置为底直接 Unmarshal 不会触碰 mask,新增的 overlay 叶(如字号两叶)
+// 必须经此记录存在性,否则保存投影按旧 mask 丢弃新叶。
+func (c *Config) ApplySubtitleOverlayFromRequest(body []byte) {
+	var request struct {
+		Subtitle *SubtitleOverlay `json:"subtitle"`
+	}
+	if err := json.Unmarshal(body, &request); err == nil {
+		c.ApplySubtitleOverlay(request.Subtitle)
+	}
+}
 
 // ApplySubtitleOverlay 应用显式出现的键；false 和空值不会因零值判断而丢失。
 func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
@@ -174,6 +194,14 @@ func (c *Config) ApplySubtitleOverlay(overlay *SubtitleOverlay) {
 			c.Subtitle.Style.FontFile = *overlay.Style.FontFile
 			c.subtitleOverlayMask |= subtitleFontFileMask
 		}
+		if overlay.Style.AutoFitFontSize != nil {
+			c.Subtitle.Style.AutoFitFontSize = *overlay.Style.AutoFitFontSize
+			c.subtitleOverlayMask |= subtitleAutoFitFontSizeMask
+		}
+		if overlay.Style.FontSize != nil {
+			c.Subtitle.Style.FontSize = *overlay.Style.FontSize
+			c.subtitleOverlayMask |= subtitleFontSizeMask
+		}
 	}
 }
 
@@ -203,6 +231,12 @@ func effectiveSubtitleOverlayMask(c *Config) subtitleOverlayMask {
 	}
 	if c.Subtitle.Style.FontFile != "" {
 		mask |= subtitleFontFileMask
+	}
+	if c.Subtitle.Style.AutoFitFontSize {
+		mask |= subtitleAutoFitFontSizeMask
+	}
+	if c.Subtitle.Style.FontSize != 0 {
+		mask |= subtitleFontSizeMask
 	}
 	return mask
 }
@@ -239,7 +273,7 @@ func subtitleOverlayProjection(c *Config) *SubtitleOverlay {
 			out.Text.Rewrite = &value
 		}
 	}
-	if mask&(subtitleOverrideFontMask|subtitleFontFileMask) != 0 {
+	if mask&(subtitleOverrideFontMask|subtitleFontFileMask|subtitleAutoFitFontSizeMask|subtitleFontSizeMask) != 0 {
 		out.Style = &SubtitleStyleOverlay{}
 		if mask&subtitleOverrideFontMask != 0 {
 			value := c.Subtitle.Style.OverrideFont
@@ -248,6 +282,14 @@ func subtitleOverlayProjection(c *Config) *SubtitleOverlay {
 		if mask&subtitleFontFileMask != 0 {
 			value := c.Subtitle.Style.FontFile
 			out.Style.FontFile = &value
+		}
+		if mask&subtitleAutoFitFontSizeMask != 0 {
+			value := c.Subtitle.Style.AutoFitFontSize
+			out.Style.AutoFitFontSize = &value
+		}
+		if mask&subtitleFontSizeMask != 0 {
+			value := c.Subtitle.Style.FontSize
+			out.Style.FontSize = &value
 		}
 	}
 	return out
@@ -267,7 +309,7 @@ func subtitleLocalOnly(s SubtitleCfg) SubtitleCfg {
 		Processing: s.Processing,
 		Detection:  SubtitleDetectionCfg{InpaintMode: s.Detection.InpaintMode, OCRModel: s.Detection.OCRModel},
 		Text:       s.Text,
-		Style:      SubtitleStyleCfg{OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile},
+		Style:      SubtitleStyleCfg{OverrideFont: s.Style.OverrideFont, FontFile: s.Style.FontFile, AutoFitFontSize: s.Style.AutoFitFontSize, FontSize: s.Style.FontSize},
 	}
 }
 
@@ -278,6 +320,8 @@ func subtitleServerOnly(s SubtitleCfg) SubtitleCfg {
 	s.Text = SubtitleTextCfg{}
 	s.Style.OverrideFont = false
 	s.Style.FontFile = ""
+	s.Style.AutoFitFontSize = false
+	s.Style.FontSize = 0
 	return s
 }
 

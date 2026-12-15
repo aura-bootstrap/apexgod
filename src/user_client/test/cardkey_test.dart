@@ -520,7 +520,7 @@ void main() {
         isEmpty);
   });
 
-  testWidgets('配置页:字幕七叶保留 false/none 并按模式与字体开关联动', (t) async {
+  testWidgets('配置页:字幕九叶保留 false/none 并按模式与字体开关联动', (t) async {
     t.view.physicalSize = const Size(1440, 1200);
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -533,6 +533,8 @@ void main() {
         'style': {
           'override_font': false,
           'font_file': bundledFontFiles.first,
+          'auto_fit_font_size': false,
+          'font_size': 48,
         },
         'detection': {'enabled': true},
         'output': {'format': 'ass'},
@@ -581,6 +583,18 @@ void main() {
     await t.tap(find.byType(Switch).at(0));
     await t.pumpAndSettle();
     expect(getPath(st.config, 'subtitle.text.rewrite'), isTrue);
+    expect(fieldDisabled(st.config, 'subtitle.style.font_size'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.font_size'), 48);
+    await t.tap(find.byType(Switch).at(2));
+    await t.pumpAndSettle();
+    expect(getPath(st.config, 'subtitle.style.auto_fit_font_size'), isTrue);
+    expect(fieldDisabled(st.config, 'subtitle.style.font_size'), isTrue);
+    expect(getPath(st.config, 'subtitle.style.font_size'), 0);
+    await t.tap(find.byType(Switch).at(2));
+    await t.pumpAndSettle();
+    expect(getPath(st.config, 'subtitle.style.auto_fit_font_size'), isFalse);
+    expect(fieldDisabled(st.config, 'subtitle.style.font_size'), isFalse);
+    expect(getPath(st.config, 'subtitle.style.font_size'), 48);
     await t.tap(find.byType(Switch).at(1));
     await t.pumpAndSettle();
     expect(getPath(st.config, 'subtitle.style.override_font'), isTrue);

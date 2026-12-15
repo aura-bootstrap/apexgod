@@ -98,19 +98,19 @@ func TestSubtitleMultiBlockConfigurationSmoke(t *testing.T) {
 	}{
 		{
 			name:     "off preserves explicit false and zero",
-			subtitle: `{"processing":{"mode":"off"},"detection":{"inpaint_mode":"opencv","ocr_model":"PP_OCRv5_MOBILE","band_start":0.5,"scene_threshold":0,"close_gap":0,"edge_pad":0,"motion":false,"alpha":false,"grain":false},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":1,"bottom_margin":0,"outline":0,"shadow":0},"output":{"write_srt":false,"write_ass":false,"burn_in":false,"verify":false,"crf":0}}`,
+			subtitle: `{"processing":{"mode":"off"},"detection":{"inpaint_mode":"opencv","ocr_model":"PP_OCRv5_MOBILE","band_start":0.5,"scene_threshold":0,"close_gap":0,"edge_pad":0,"motion":false,"alpha":false,"grain":false},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","auto_fit_font_size":true,"font_size":0,"max_lines":1,"bottom_margin":0,"outline":0,"shadow":0},"output":{"write_srt":false,"write_ass":false,"burn_in":false,"verify":false,"crf":0}}`,
 		},
 		{
 			name:     "remove detection and verification",
-			subtitle: `{"processing":{"mode":"remove"},"detection":{"inpaint_mode":"sttn-auto","ocr_model":"PP_OCRv5_SERVER","band_start":0.73,"scene_threshold":0.42,"close_gap":36,"edge_pad":5,"motion":true,"alpha":false,"grain":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":false,"burn_in":false,"verify":true,"crf":19}}`,
+			subtitle: `{"processing":{"mode":"remove"},"detection":{"inpaint_mode":"sttn-auto","ocr_model":"PP_OCRv5_SERVER","band_start":0.73,"scene_threshold":0.42,"close_gap":36,"edge_pad":5,"motion":true,"alpha":false,"grain":true},"text":{"conversion":"none","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","auto_fit_font_size":true,"font_size":0,"max_lines":2,"bottom_margin":48,"outline":2,"shadow":1},"output":{"write_srt":true,"write_ass":false,"burn_in":false,"verify":true,"crf":19}}`,
 		},
 		{
 			name:     "remaster s2t rewrite and font",
-			subtitle: `{"processing":{"mode":"remaster"},"detection":{"inpaint_mode":"lama","ocr_model":"PP_OCRv5_MOBILE","band_start":0.61,"scene_threshold":0.3,"close_gap":18,"edge_pad":3,"motion":false,"alpha":true,"grain":true},"text":{"conversion":"s2t","rewrite":true},"style":{"override_font":true,"font_file":"SourceHanSerifCN-Bold.otf","font_size":52,"max_lines":1,"bottom_margin":64,"outline":3,"shadow":0},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":16}}`,
+			subtitle: `{"processing":{"mode":"remaster"},"detection":{"inpaint_mode":"lama","ocr_model":"PP_OCRv5_MOBILE","band_start":0.61,"scene_threshold":0.3,"close_gap":18,"edge_pad":3,"motion":false,"alpha":true,"grain":true},"text":{"conversion":"s2t","rewrite":true},"style":{"override_font":true,"font_file":"SourceHanSerifCN-Bold.otf","auto_fit_font_size":false,"font_size":52,"max_lines":1,"bottom_margin":64,"outline":3,"shadow":0},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":true,"crf":16}}`,
 		},
 		{
 			name:     "remaster t2s custom style and output",
-			subtitle: `{"processing":{"mode":"remaster"},"detection":{"inpaint_mode":"propainter","ocr_model":"PP_OCRv5_SERVER","band_start":0.66,"scene_threshold":0.8,"close_gap":12,"edge_pad":1,"motion":true,"alpha":true,"grain":false},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","font_size":44,"max_lines":2,"bottom_margin":32,"outline":1,"shadow":2},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":false,"crf":23}}`,
+			subtitle: `{"processing":{"mode":"remaster"},"detection":{"inpaint_mode":"propainter","ocr_model":"PP_OCRv5_SERVER","band_start":0.66,"scene_threshold":0.8,"close_gap":12,"edge_pad":1,"motion":true,"alpha":true,"grain":false},"text":{"conversion":"t2s","rewrite":false},"style":{"override_font":false,"font_file":"SourceHanSansCN-Regular.otf","auto_fit_font_size":false,"font_size":44,"max_lines":2,"bottom_margin":32,"outline":1,"shadow":2},"output":{"write_srt":true,"write_ass":true,"burn_in":true,"verify":false,"crf":23}}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

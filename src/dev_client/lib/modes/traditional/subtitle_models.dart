@@ -37,6 +37,7 @@ const subtitleDefaults = <String, Object>{
   'style': <String, Object>{
     'override_font': false,
     'font_file': defaultSubtitleFontFile,
+    'auto_fit_font_size': true,
     'font_size': 0,
     'max_lines': 2,
     'bottom_margin': 48,

@@ -142,6 +142,15 @@ class ConfigPage {
 /// 色带关→该侧色带控件置灰;标题两开关全关→标题组样式/文案库置灰;滚动两开关全关→
 /// 滚动组样式/文案库置灰;自动厚度开→厚度滑杆置灰;
 /// 自动并发开→并发固化值置灰;自动编码开→编码器组置灰(后两条用户版无对应页,保留同构)。
+/// 自动适配字号有效值:显式 auto_fit_font_size 优先;旧配置缺省时按 font_size<=0 推导,
+/// 与引擎 font_size=0 即自动适配的历史语义保持一致。
+bool subtitleAutoFitEffective(Map<String, dynamic> cfg) {
+  final explicit = getPath(cfg, 'subtitle.style.auto_fit_font_size');
+  if (explicit != null) return explicit == true;
+  final size = getPath(cfg, 'subtitle.style.font_size');
+  return size is! num || size <= 0;
+}
+
 bool fieldDisabled(Map<String, dynamic> cfg, String key) {
   if (key.startsWith('subtitle.')) {
     if (key == 'subtitle.processing.mode') return false;
@@ -150,6 +159,9 @@ bool fieldDisabled(Map<String, dynamic> cfg, String key) {
     if (mode != 'remaster') return true;
     if (key == 'subtitle.style.font_file') {
       return getPath(cfg, 'subtitle.style.override_font') != true;
+    }
+    if (key == 'subtitle.style.font_size') {
+      return subtitleAutoFitEffective(cfg);
     }
   }
   if (key == 'master.cropping.window_duration_sec') {
@@ -344,6 +356,11 @@ final configPages = <ConfigPage>[
         optionLabels: bundledFontLabels,
         hint: '须先开启更换预植字体；缺字或摘要不符时明确失败，不静默替换',
       ),
+      FieldDef('subtitle.style.auto_fit_font_size', '自动适配字幕大小', FieldKind.bool,
+          hint: '开启后按画面尺寸自动适配字号（宽高分别钳制），无需拖动选择'),
+      FieldDef('subtitle.style.font_size', '字幕字号', FieldKind.slider,
+          sliderMin: 12, sliderMax: 96, unit: 'px', rangeInteger: true,
+          hint: '仅在关闭自动适配字幕大小时生效'),
     ]),
   ]),
   ConfigPage('overlay', '蒙版', '本地配置优先;色带与文字层独立开关,厚度/透明度/字号按区间每版本随机', [
@@ -806,6 +823,8 @@ const localSubtitleFieldPaths = <String>[
   'subtitle.text.rewrite',
   'subtitle.style.override_font',
   'subtitle.style.font_file',
+  'subtitle.style.auto_fit_font_size',
+  'subtitle.style.font_size',
 ];
 
 class VisibleConfigException implements Exception {

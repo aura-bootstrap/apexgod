@@ -303,6 +303,7 @@ void main() {
         'style': {
           'override_font': false,
           'font_file': 'SourceHanSansCN-Regular.otf',
+          'font_size': 48,
         },
       });
       expect(c.lastPut!['project'], '传奇');

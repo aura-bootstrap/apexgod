@@ -307,9 +307,9 @@ func TestParamsDefaultsTableContract(t *testing.T) {
 	// 285 → 251:generation/V3 下线,generation 域 34 条叶路径退出默认表。
 	// 251 → 253:highlight.media 新增字幕开关与镜头阈值两条叶路径。
 	// 253 → 275:新增 subtitle 规范域 22 条叶路径。
-	// 275 → 277:字幕检测新增修复引擎与 OCR 模型两叶。
-	if len(leaves) != 277 {
-		t.Errorf("默认值表叶路径应 277 条(range 计 min/max 两条),得 %d", len(leaves))
+	// 275 → 277:字幕检测新增修复引擎与 OCR 模型两叶;277 → 278:字幕样式新增自动适配字号。
+	if len(leaves) != 278 {
+		t.Errorf("默认值表叶路径应 278 条(range 计 min/max 两条),得 %d", len(leaves))
 	}
 	if _, present := defsAt(def, "subtitle", "mode"); present {
 		t.Error("默认值表不得再含 subtitle.mode 根字段")

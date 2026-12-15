@@ -463,6 +463,7 @@ func (s *server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applyHighlightOverrideFromRequest(body, cfg)
+	cfg.ApplySubtitleOverlayFromRequest(body)
 	if errs := cfg.ValidateForSave(); len(errs) > 0 {
 		msgs := make([]map[string]string, len(errs))
 		for i, e := range errs {

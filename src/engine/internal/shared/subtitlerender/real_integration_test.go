@@ -366,7 +366,7 @@ func TestRealBurnSpecialPathLongTraditionalTimelineAndCanvas(t *testing.T) {
 	}
 	ass := filepath.Join(originalDir, "原 字幕's,[v1].ass")
 	srt := filepath.Join(originalDir, "原 字幕's,[v1].srt")
-	cueStyle := subtitlecue.Style{FontFile: asset.Family, FontSize: 24, MaxLines: 2, BottomMargin: 36, Outline: 2, Shadow: 1}
+	cueStyle := subtitlecue.Style{FontFile: asset.Family, FontSize: 24, MaxLines: 2, BottomMargin: 36, Outline: 2, Shadow: 1, PlayResX: 640, PlayResY: 360}
 	if err := subtitlecue.WriteASS(ass, cues, cueStyle); err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func TestRealBurnPreservesPerSegmentAVSyncAndAudioPackets(t *testing.T) {
 		t.Fatal(err)
 	}
 	ass := filepath.Join(dir, "segments.ass")
-	if err := subtitlecue.WriteASS(ass, cues, subtitlecue.Style{FontFile: asset.Family, FontSize: 18, MaxLines: 2, BottomMargin: 20, Outline: 1, Shadow: 1}); err != nil {
+	if err := subtitlecue.WriteASS(ass, cues, subtitlecue.Style{FontFile: asset.Family, FontSize: 18, MaxLines: 2, BottomMargin: 20, Outline: 1, Shadow: 1, PlayResX: 320, PlayResY: 180}); err != nil {
 		t.Fatal(err)
 	}
 	output := filepath.Join(dir, "burned.mp4")
