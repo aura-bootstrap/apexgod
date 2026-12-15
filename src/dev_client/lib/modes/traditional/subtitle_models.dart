@@ -281,6 +281,9 @@ String? subtitleDiagnostic(
       '中心运行组件缺失或协议不支持，请检查组件交付',
     'center_model_incompatible' => '中心模型与组件不兼容，请检查本机绑定',
     'center_identity_unconfirmed' => '模型中心身份尚未确认，请检查中心后重试',
+    'center_identity_mismatch' => '模型中心身份不匹配或版本不兼容，请检查本机中心',
+    'center_unavailable' => '模型中心未运行或无法确认，请检查中心后重试',
+    'center_binding_store_unavailable' => '模型中心绑定存储不可用，请打开中心确认',
     'center_runtime_unavailable' => '中心运行能力暂不可用，请检查中心后重试',
     _ => '字幕处理失败：请检查模型中心、字体与字幕配置；敏感详情已隐藏。',
   };

@@ -26,6 +26,10 @@ const runtimeResultLimit = 4 << 20
 var ErrRuntimeEventCursorExpired = errors.New("center_event_cursor_expired")
 var errRuntimeInvalid = errors.New("center_result_invalid")
 
+// ErrCenterProtocol 标识中心应答未通过协议校验(绑定快照/组件记录非法):
+// 通常是连错中心或新旧版本不兼容,调用方据此归因身份不匹配而非笼统未确认。
+var ErrCenterProtocol = errRuntimeInvalid
+
 // RuntimeHTTPError deliberately retains no server text, request URL or secrets.
 type RuntimeHTTPError struct {
 	Status int

@@ -348,7 +348,8 @@ func (s *server) prepareCenterHighlight(w http.ResponseWriter, r *http.Request, 
 	}
 	caps, err := s.readCenterCapabilities(r.Context())
 	if err != nil {
-		modelCenterError(w, 503, "center_identity_unconfirmed", "模型中心运行身份未确认")
+		code, message := modelCenterDiagnostic(err)
+		modelCenterError(w, 503, code, message)
 		return nil, false
 	}
 	timbre, err := s.readCenterTimbre(r.Context(), info)

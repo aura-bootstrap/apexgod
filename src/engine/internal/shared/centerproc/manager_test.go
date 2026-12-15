@@ -311,6 +311,36 @@ func TestEnsureRelaunchFailFastOnChildExit(t *testing.T) {
 	m.Close()
 }
 
+// 探测成功但端口占用者非受信中心映像(改名实验二进制/无关服务):拒绝盲连,
+// 归因 center_identity_mismatch,不得重启也不得当作健康中心放行。
+func TestEnsureProbeSuccessRejectsForeignImage(t *testing.T) {
+	root := t.TempDir()
+	port := freePort(t)
+	squatter := helperCmd(t, port, "", false)
+	if err := squatter.Start(); err != nil {
+		t.Fatal(err)
+	}
+	killCleanup(t, squatter)
+	deadline := time.Now().Add(3 * time.Second)
+	for !ownsPort(squatter.Process.Pid, port) {
+		if time.Now().After(deadline) {
+			t.Fatal("squatter never bound port")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	m := NewManager("user", root, "")
+	m.Port = port
+	m.StartFn = func(ch, configRoot, runtimeBinDir string) (*Supervisor, error) {
+		t.Error("foreign image on healthy probe must not trigger restart")
+		return nil, errors.New("unexpected start")
+	}
+	err := m.Ensure(context.Background(), tcpProbe(port))
+	if err == nil || err.Error() != "center_identity_mismatch" {
+		t.Fatalf("expected center_identity_mismatch, got %v", err)
+	}
+}
+
 func TestEnsureEnvOverrideRetriesWithoutRestart(t *testing.T) {
 	t.Setenv(modelclient.BaseURLEnv, "http://127.0.0.1:9")
 	root := t.TempDir()

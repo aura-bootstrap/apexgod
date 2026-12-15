@@ -99,6 +99,15 @@ func (m *Manager) Ensure(ctx context.Context, probe func(context.Context) error)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if probe(ctx) == nil {
+		// 探测成功不等于身份可信:端口可能被改名实验二进制或无关服务占用,
+		// 盲连会把后续协议错误报成笼统「身份未确认」。占用者非受信中心映像时
+		// 拒绝并归因身份不匹配。env 地址由运营方管理保持信任;受信映像但 pid
+		// 不匹配的手动中心(run.bat 独立实例)维持兼容,由能力协议校验兜底。
+		if strings.TrimSpace(os.Getenv(modelclient.BaseURLEnv)) == "" {
+			if owner, taken := portOwner(m.Port); taken && !centerImage(owner) {
+				return errors.New("center_identity_mismatch")
+			}
+		}
 		return nil
 	}
 	if strings.TrimSpace(os.Getenv(modelclient.BaseURLEnv)) != "" {

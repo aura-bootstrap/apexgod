@@ -568,6 +568,33 @@ func TestCenterCreateCapabilityGates(t *testing.T) {
 	}
 }
 
+// 能力读取失败按错误性质细分:不可达=unavailable,协议/版本错配=identity_mismatch,
+// 中心显式错误保留原码;不再一律报 center_identity_unconfirmed。
+func TestCenterCreateCapabilitiesErrorDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"transport", errors.New("center_transport_failed"), "center_unavailable"},
+		{"protocol", integration.ErrCenterProtocol, "center_identity_mismatch"},
+		{"http_status", errors.New("center_http_status_404"), "center_identity_mismatch"},
+		{"store", &integration.BindingHTTPError{Status: 503, Code: "center_binding_store_unavailable"}, "center_binding_store_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, _ := centerCreateFixture(t)
+			s.centerCapabilitiesReader = func(context.Context) (integration.RuntimeCapabilities, error) {
+				return integration.RuntimeCapabilities{}, tc.err
+			}
+			w := centerCreateRequest(s, p.PolicyRef, "")
+			if w.Code != 503 || !strings.Contains(w.Body.String(), `"code":"`+tc.want+`"`) {
+				t.Fatalf("%d %s; want %s", w.Code, w.Body.String(), tc.want)
+			}
+			assertCenterNoWrites(t, s)
+		})
+	}
+}
+
 func TestCenterCreateVADRejectsBeforeWrites(t *testing.T) {
 	// dev 渠道身份恒流式(convergeHighlightIdentity),whisper-stream 恒支持 VAD:
 	// HTTP 创建链仅 nil 投影拒绝可达;VAD 版本拒绝面在 freeze 层对批处理档验证。

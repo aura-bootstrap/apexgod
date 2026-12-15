@@ -126,6 +126,15 @@ func modelCenterDiagnostic(err error) (string, string) {
 			return item.code, item.message
 		}
 	}
+	var bindErr *integration.BindingHTTPError
+	if errors.As(err, &bindErr) {
+		return bindErr.Code, "模型中心绑定或会话状态不可用，请打开中心确认后重试"
+	}
+	// 能力快照/组件记录未通过协议校验或非 200:多为连错中心或新旧版本不兼容,
+	// 归因身份不匹配,不再笼统报「身份未确认」。
+	if errors.Is(err, integration.ErrCenterProtocol) || strings.HasPrefix(err.Error(), "center_http_status_") {
+		return "center_identity_mismatch", "模型中心应答不兼容，可能连错中心或版本不匹配"
+	}
 	return "center_unavailable", "模型中心未运行或无法确认；请检查交付组件后重试"
 }
 
