@@ -16,6 +16,7 @@ import (
 )
 
 func TestRunRejectsMissingAssetsManifest(t *testing.T) {
+	t.Setenv("FENGSHEN_ASSETS_MANIFEST", "")
 	root := t.TempDir()
 	stateDir := t.TempDir()
 	err := run("127.0.0.1:0", root, "development", "", "", root, "", stateDir, true, "user")
