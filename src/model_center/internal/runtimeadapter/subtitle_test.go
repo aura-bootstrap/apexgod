@@ -74,9 +74,6 @@ func init() {
 	name := filepath.Base(os.Args[0])
 	switch {
 	case strings.HasPrefix(name, "subtitle-fail"):
-		if os.WriteFile(filepath.Join(filepath.Dir(job.Output), "output.runner.log"), []byte("local runner diagnostic"), 0600) != nil {
-			os.Exit(15)
-		}
 		_, _ = os.Stdout.WriteString("runner secret stdout\n")
 		_, _ = os.Stderr.WriteString("runner secret stderr\n")
 		os.Exit(23)
@@ -291,18 +288,18 @@ func TestSubtitleRunnerFailuresAreOpaque(t *testing.T) {
 				}
 				diagnostics[entry.Name()] = string(data)
 			}
-			if len(diagnostics) != 1 && mode != "fail" || len(diagnostics) != 2 && mode == "fail" {
+			if len(diagnostics) != 2 {
 				t.Fatalf("diagnostics=%v", diagnostics)
 			}
 			if mode == "fail" {
 				found := false
 				for name, data := range diagnostics {
 					if strings.HasSuffix(name, ".runner.log") {
-						found = data == "local runner diagnostic"
+						found = data == "runner secret stderr\n"
 					}
 				}
 				if !found {
-					t.Fatalf("runner diagnostic not retained: %v", diagnostics)
+					t.Fatalf("runner stderr not retained: %v", diagnostics)
 				}
 			}
 		})

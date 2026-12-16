@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/internal/shared/subtitleproc"
@@ -41,6 +42,31 @@ func TestSubtitleRemoveAndRemasterPlans(t *testing.T) {
 	plan, err = standardSubtitleCenterPlan(cfg, removeCaps)
 	if err != nil || plan == nil || plan.Transcribe.Binding.Scene != "highlight.transcribe" {
 		t.Fatalf("remaster plan = %+v, %v", plan, err)
+	}
+}
+
+func TestStandardCenterSubtitleJournalResumesFailedJobs(t *testing.T) {
+	snapshot := config.FrozenCenterTimbre{Schema: 1, Bindings: []config.CenterExecutionBinding{}}
+	plan := &subtitleCenterPlan{Remove: removeTestBinding()}
+	work := t.TempDir()
+	journal, err := openCenterTimbreSubtitleJournal(work, "1", snapshot, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = journal.begin(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err = journal.record(integration.RuntimeSnapshot{
+		ID: "failed-job", TaskID: "1", SessionID: "session", RequestID: "request",
+		Binding: plan.Remove.Binding, BodySHA256: strings.Repeat("e", 64),
+		State: "failed", Code: "subtitle_remove_failed", Cursor: 51,
+		CreatedAt: now, StartedAt: now, FinishedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = openCenterTimbreSubtitleJournal(work, "1", snapshot, plan); err != nil {
+		t.Fatalf("subtitle jobs blocked standard task resume: %v", err)
 	}
 }
 

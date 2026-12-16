@@ -9,6 +9,7 @@ set(OpenCV_DIR "" CACHE PATH "Verified static OpenCV install CMake config direct
 set(CLIPPER_ROOT "" CACHE PATH "Verified Clipper2 source root")
 set(JSON_HEADER "" CACHE FILEPATH "Verified json.hpp")
 set(FFMPEG_EXE "" CACHE FILEPATH "Verified upstream VSR ffmpeg.exe")
+set(VSR_TEST_OCR_MODEL "" CACHE FILEPATH "Explicit PP-OCRv5 mobile model for the no-subtitle integration test")
 option(VSR_NATIVE_CUDA "Enable the CUDA GPU backend with CPU fallback" OFF)
 
 if(NOT EXISTS "${TORCH_ROOT}/share/cmake/Torch/TorchConfig.cmake" OR
@@ -82,4 +83,8 @@ add_test(NAME vsr-runner-contract COMMAND vsr-runner-test)
 if(WIN32)
   add_test(NAME vsr-runner-unicode-argv
     COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:vsr-runner>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/unicode-argv" -P "${CMAKE_CURRENT_SOURCE_DIR}/unicode_argv_test.cmake")
+endif()
+if(VSR_TEST_OCR_MODEL)
+  add_test(NAME vsr-runner-no-subtitle
+    COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:vsr-runner>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/no-subtitle" "-DTEST_MODEL=${VSR_TEST_OCR_MODEL}" -P "${CMAKE_CURRENT_SOURCE_DIR}/no_subtitle_test.cmake")
 endif()

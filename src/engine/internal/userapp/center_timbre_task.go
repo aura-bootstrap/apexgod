@@ -131,7 +131,7 @@ func openCenterTimbreSubtitleJournal(workDir, taskID string, snapshot config.Fro
 	if err := j.beforeSourceCleanup(); err != nil {
 		return nil, err
 	}
-	if len(j.data.Jobs) != 0 {
+	if subtitles == nil && len(j.data.Jobs) != 0 {
 		return nil, errors.New("center_job_receipt_invalid")
 	}
 	for _, receipt := range j.data.MediaRequests {

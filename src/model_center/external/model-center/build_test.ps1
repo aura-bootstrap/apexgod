@@ -18,6 +18,8 @@ foreach ($required in @(
     "'fengshen.seedvc.cli/v1'",
     "[switch]`$BuildVSRNative",
     "[string]`$VSRNativeDependencyRoot = ''",
+    "[string]`$VSRTestOcrModel = ''",
+    "'-TestOcrModel',`$VSRTestOcrModel",
     "[ValidateSet('cpu','cuda')][string]`$VSRNativeProfile = 'cpu'",
     'external\vsr-native\build.ps1',
     "if (`$VSRNativeProfile -eq 'cuda') { `$nativeArgs += '-Cuda' }",

@@ -277,10 +277,11 @@ void execute(const Job& job) {
                                                     progress.percentage(std::floor((100.0 * current / info.frame_count) / 2.0));
                                                 });
             }
-            if (sub_list.empty()) throw JobError("no_subtitle_detected");
             std::vector<FrameRange> ranges = continuous_ranges_same_mask(sub_list);
             FrameReader reader(ffmpeg, job.input, info);
-            if (job.inpaint_mode == "propainter") {
+            if (sub_list.empty()) {
+                run_detected(reader, writer, info, sub_list, ranges, opencv_inpaint, progress, true);
+            } else if (job.inpaint_mode == "propainter") {
                 std::vector<int> scene_points;
                 {
                     FrameReader scene_reader(ffmpeg, job.input, info);

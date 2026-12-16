@@ -9,6 +9,7 @@ param(
     [switch]$FreezeSeedVC,
     [switch]$BuildVSRNative,
     [string]$VSRNativeDependencyRoot = '',
+    [string]$VSRTestOcrModel = '',
     [ValidateSet('cpu','cuda')][string]$VSRNativeProfile = 'cpu',
     [switch]$BuildWhisperBatch,
     [string]$BuildWhisperBatchDependencyRoot = '',
@@ -45,6 +46,7 @@ if (-not $outsideRepo -and -not $insideBuild) {
 }
 if ($Version -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') { throw 'Invalid component version.' }
 if ([bool]$Inputs -ne [bool]$InputLock) { throw 'Inputs and InputLock must be supplied together.' }
+if ($BuildVSRNative -and ($VSRTestOcrModel -notmatch '^[A-Za-z]:[\\/]' -or -not (Test-Path -LiteralPath $VSRTestOcrModel -PathType Leaf))) { throw 'BuildVSRNative requires an existing absolute VSRTestOcrModel path.' }
 if (Test-Path $Output) { throw 'Use a fresh output directory; old evidence must not survive a rebuild.' }
 function Run([string]$Program, [string[]]$Arguments) {
     # Preserve actual gate diagnostics outside the repository, including stderr.
@@ -288,7 +290,7 @@ foreach ($id in @('whisper-batch','whisper-stream','llama-runtime','vsr-runner')
         $nativeLock = Get-Content -LiteralPath (Join-Path $repo 'external\llama\runtime\source-lock.json') -Raw | ConvertFrom-Json
         $nativeVersion = $nativeLock.profiles.$LlamaProfile.version
     } else {
-        $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\vsr-native\build.ps1'),'-DependencyRoot',$inputPath,'-BuildDirectory',$nativeBuild)
+        $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\vsr-native\build.ps1'),'-DependencyRoot',$inputPath,'-BuildDirectory',$nativeBuild,'-TestOcrModel',$VSRTestOcrModel)
         if ($VSRNativeProfile -eq 'cuda') { $nativeArgs += '-Cuda' }
         Run $shell $nativeArgs
         $nativeVersion = $(if ($VSRNativeProfile -eq 'cuda') { 'vsr-1.4.0-native-v1-cuda' } else { 'vsr-1.4.0-native-v1' })

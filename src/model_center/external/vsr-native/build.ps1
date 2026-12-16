@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$DependencyRoot,
     [Parameter(Mandatory=$true)][string]$BuildDirectory,
+    [Parameter(Mandatory=$true)][string]$TestOcrModel,
     [switch]$Cuda
 )
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ $external = $build.StartsWith('W:\QoderCN\', [StringComparison]::OrdinalIgnoreCa
 if ($BuildDirectory -notmatch '^[Ww]:[\\/]' -or (-not $insideBuild -and -not $external)) { throw 'Use a new absolute build directory under W:/QoderCN or <repo>/build' }
 if (Test-Path -LiteralPath $build) { throw 'Build directory must not exist; no overwrite or source reuse' }
 if ($DependencyRoot -notmatch '^[A-Za-z]:[\\/]') { throw 'DependencyRoot must be absolute' }
+if ($TestOcrModel -notmatch '^[A-Za-z]:[\\/]' -or -not (Test-Path -LiteralPath $TestOcrModel -PathType Leaf)) { throw 'TestOcrModel must be an existing absolute PP-OCRv5 mobile model path' }
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function JsonFile($Value, [string]$Path) { [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false)) }
 function Native([string]$Program, [string[]]$Arguments, [string]$Log) {
@@ -103,7 +105,7 @@ foreach ($p in $inputList) {
     $inputs += [ordered]@{name=$p; version=$inputVersion; sha256=(Hash $p); license=$license}
 }
 $configureArgs = @('-S', $entry, '-B', $obj, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$ninja", '-DCMAKE_BUILD_TYPE=Release',
-    "-DTORCH_ROOT=$torch", "-DONNXRUNTIME_ROOT=$ort", "-DCLIPPER_ROOT=$clipper", "-DOpenCV_DIR=$($opencvConfig.DirectoryName)", "-DJSON_HEADER=$json", "-DFFMPEG_EXE=$ffmpeg")
+    "-DTORCH_ROOT=$torch", "-DONNXRUNTIME_ROOT=$ort", "-DCLIPPER_ROOT=$clipper", "-DOpenCV_DIR=$($opencvConfig.DirectoryName)", "-DJSON_HEADER=$json", "-DFFMPEG_EXE=$ffmpeg", "-DVSR_TEST_OCR_MODEL=$TestOcrModel")
 if ($Cuda) { $configureArgs += '-DVSR_NATIVE_CUDA=ON' }
 $null = Native $cmake $configureArgs (Join-Path $build 'configure.log')
 $null = Native $cmake @('--build', $obj, '--target', 'vsr-runner', 'vsr-runner-test', '-j', '4') (Join-Path $build 'compile.log')
@@ -124,7 +126,7 @@ Copy-Item -LiteralPath (Join-Path $opencv 'LICENSE') -Destination (Join-Path $de
 if (Test-Path -LiteralPath (Join-Path $torch 'LICENSE')) { Copy-Item -LiteralPath (Join-Path $torch 'LICENSE') -Destination (Join-Path $delivery 'libtorch-LICENSE') }
 if (Test-Path -LiteralPath (Join-Path $clipper 'LICENSE')) { Copy-Item -LiteralPath (Join-Path $clipper 'LICENSE') -Destination (Join-Path $delivery 'clipper2-LICENSE') }
 $null = Native $ctest @('--test-dir', $obj, '--output-on-failure', '-V') (Join-Path $build 'regression.log')
-JsonFile @{command=@($ctest, '--test-dir', $obj, '--output-on-failure', '-V'); exit_code=0; model_load=$false; tests=@('vsr-runner-contract','vsr-runner-unicode-argv'); unicode_native_argv=$true} (Join-Path $build 'regression-evidence.json')
+JsonFile @{command=@($ctest, '--test-dir', $obj, '--output-on-failure', '-V'); exit_code=0; model_load=$true; tests=@('vsr-runner-contract','vsr-runner-unicode-argv','vsr-runner-no-subtitle'); unicode_native_argv=$true; no_subtitle_passthrough=$true; test_ocr_model=@{path=$TestOcrModel; sha256=(Hash $TestOcrModel)}} (Join-Path $build 'regression-evidence.json')
 foreach ($input in $inputs) { if ((Hash $input.name) -cne $input.sha256) { throw "Build input changed: $($input.name)" } }
 $exe = Join-Path $delivery 'vsr-runner.exe'
 $imports = Native (Get-Command dumpbin.exe).Source @('/nologo', '/dependents', $exe) (Join-Path $delivery 'pe-dependencies.txt')

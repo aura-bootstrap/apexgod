@@ -289,8 +289,13 @@ func (e *Executor) subtitleRemove(ctx context.Context, req runtimejobs.Request, 
 	if err = os.WriteFile(jobPath, raw, 0600); err != nil {
 		return empty, errSubtitleRemoveFailed
 	}
+	stderrLog, err := os.Create(filepath.Join(dir, "output.runner.log"))
+	if err != nil {
+		return empty, errSubtitleRemoveFailed
+	}
 	proc, err := e.supervisor.Start(ctx, r.Entry, runtimeprocess.Options{Args: []string{"--job", jobPath}, MaxStdinBytes: 1, MaxStdoutBytes: 1 << 20, MaxStderrBytes: 1 << 20, BufferBytes: 64 << 10})
 	if err != nil {
+		_ = stderrLog.Close()
 		if ctx.Err() != nil {
 			return empty, ctx.Err()
 		}
@@ -298,19 +303,21 @@ func (e *Executor) subtitleRemove(ctx context.Context, req runtimejobs.Request, 
 	}
 	defer proc.Close()
 	_ = proc.Stdin().Close()
+	stderrDone := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(stderrLog, proc.Stderr())
+		stderrDone <- errors.Join(copyErr, stderrLog.Close())
+	}()
 	if emit != nil {
 		if err = emit(runtimejobs.Progress{Stage: runtimejobs.StageRunning}); err != nil {
+			_ = proc.Close()
+			<-stderrDone
 			if ctx.Err() != nil {
 				return empty, ctx.Err()
 			}
 			return empty, errSubtitleRemoveFailed
 		}
 	}
-	stderrDone := make(chan error, 1)
-	go func() {
-		_, err := io.Copy(io.Discard, proc.Stderr())
-		stderrDone <- err
-	}()
 	progressErr := subtitleProgress(ctx, proc, emit)
 	if progressErr != nil {
 		_ = proc.Close()

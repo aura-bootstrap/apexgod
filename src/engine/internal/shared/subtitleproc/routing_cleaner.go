@@ -116,22 +116,35 @@ func (c *RoutingCleaner) remove(ctx context.Context, req CleanRequest, opts Clea
 		}
 	}
 	emit(Progress{StageID: StageDetect, Stage: "prepare", Pct: 0, StagePct: 0})
-	args := media.InputArgs(req.Input, media.Range{Start: req.SourceStart, End: req.SourceEnd})
 	crf := opts.CRF
 	if crf <= 0 {
 		crf = 18
 	}
-	args = append(args,
-		"-map", "0:v:0", "-map", "0:a?", "-sn", "-dn",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(crf), "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-movflags", "+faststart", "-y", prepared,
-	)
-	if err = run(ctx, args...); err != nil {
+	prepareInput := func(end float64) error {
+		args := media.InputArgs(req.Input, media.Range{Start: req.SourceStart, End: end})
+		args = append(args,
+			"-map", "0:v:0", "-map", "0:a?", "-sn", "-dn",
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(crf), "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-movflags", "+faststart", "-y", prepared,
+		)
+		return run(ctx, args...)
+	}
+	if err = prepareInput(req.SourceEnd); err != nil {
 		return CleanReport{}, fmt.Errorf("subtitle_remove_failed: 准备中心输入失败: %w", err)
 	}
 	expected := req.SourceEnd - req.SourceStart
 	if _, err = probe(ctx, prepared); err != nil {
-		return CleanReport{}, fmt.Errorf("subtitle_remove_failed: 中心输入无效: %w", err)
+		prepareErr := err
+		source, sourceErr := probe(ctx, req.Input)
+		if sourceErr != nil || source.FPS <= 0 || expected > 1/source.FPS || req.SourceStart >= source.Duration {
+			return CleanReport{}, fmt.Errorf("subtitle_remove_failed: 中心输入无效（源区间 %.6f-%.6f）: %w", req.SourceStart, req.SourceEnd, prepareErr)
+		}
+		if retryErr := prepareInput(req.SourceEnd + 1/source.FPS); retryErr != nil {
+			return CleanReport{}, fmt.Errorf("subtitle_remove_failed: 准备中心微段输入失败: %w", retryErr)
+		}
+		if _, retryErr := probe(ctx, prepared); retryErr != nil {
+			return CleanReport{}, fmt.Errorf("subtitle_remove_failed: 中心微段输入无效（源区间 %.6f-%.6f）: %w", req.SourceStart, req.SourceEnd, retryErr)
+		}
 	}
 	emit(Progress{StageID: StageDetect, Stage: "prepare", Pct: 1, StagePct: 1})
 	emit(Progress{StageID: StageRepair, Stage: "vsr-runner", Pct: 0, StagePct: 0})

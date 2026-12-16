@@ -107,6 +107,49 @@ func TestRoutingCleanerRejectsUnknownAndFailedCenterWithoutCore(t *testing.T) {
 	}
 }
 
+func TestRoutingCleanerExtendsSubframeInputWhenNoVideo(t *testing.T) {
+	center := &fakeCenterCleaner{identity: "remove"}
+	cleaner, core, req := routingFixture(t, center)
+	req.SourceStart, req.SourceEnd = 4.04, 4.06
+	var durations []string
+	cleaner.runFFmpeg = func(ctx context.Context, args ...string) error {
+		for i, arg := range args {
+			if arg == "-t" && i+1 < len(args) {
+				durations = append(durations, args[i+1])
+			}
+		}
+		if len(args) > 0 && filepath.Ext(args[len(args)-1]) == ".mp4" {
+			return os.WriteFile(args[len(args)-1], []byte("input"), 0600)
+		}
+		return nil
+	}
+	preparedProbes := 0
+	cleaner.probe = func(ctx context.Context, path string) (*media.MediaInfo, error) {
+		switch path {
+		case req.Input:
+			return &media.MediaInfo{FPS: 30, Duration: 10}, nil
+		case req.Output:
+			return &media.MediaInfo{Duration: 0.053333}, nil
+		default:
+			preparedProbes++
+			if preparedProbes == 1 {
+				return nil, errors.New("ffprobe: no usable video stream")
+			}
+			return &media.MediaInfo{Duration: 0.053333}, nil
+		}
+	}
+	report, err := cleaner.Remove(context.Background(), req, CleanOptions{InpaintMode: "lama", OCRModel: "PP_OCRv5_MOBILE"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(durations) != 2 || durations[0] != "0.020000" || durations[1] != "0.053333" {
+		t.Fatalf("prepared durations = %v", durations)
+	}
+	if center.calls != 1 || core.calls != 0 || report.OutputDuration != 0.053333 {
+		t.Fatalf("center=%d core=%d report=%+v", center.calls, core.calls, report)
+	}
+}
+
 func TestRemoveCacheIdentityTracksCenterBinding(t *testing.T) {
 	center := &fakeCenterCleaner{identity: "binding-a"}
 	cleaner, _, _ := routingFixture(t, center)
