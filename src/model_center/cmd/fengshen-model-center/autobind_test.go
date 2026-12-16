@@ -40,9 +40,6 @@ func autoBindComponentFixtureBody(t *testing.T, m *Manager, id, version string, 
 		EntryType: "executable", Entry: "bin/runner.exe", Packaging: "native",
 		Protocols: protocols, ModelRefs: modelRefs, StartupReportRef: "startup.json",
 	}
-	if id == "vsr-runner" {
-		manifest.Packaging = "pyinstaller-onedir"
-	}
 	put(t, filepath.Join(dir, "bin", "runner.exe"), body)
 	sum := sha256.Sum256([]byte(body))
 	manifest.Files = []components.File{{Path: "bin/runner.exe", Bytes: strconv.Itoa(len(body)), SHA256: hex.EncodeToString(sum[:])}}
@@ -279,6 +276,25 @@ func TestAutoBindBatchWithoutVADSupportOmitsVAD(t *testing.T) {
 	}
 	if len(transcribe.Files) != 1 || transcribe.Files[0].ModelID != "whisper-asr" {
 		t.Fatalf("unsupported VAD attached: %+v", transcribe)
+	}
+}
+
+func TestAutoBindVSRDeviceFromNativeVersion(t *testing.T) {
+	for _, tc := range []struct{ version, device string }{
+		{"vsr-1.4.0-native-v1", "cpu"},
+		{"vsr-1.4.0-native-v1-cuda", "cuda"},
+	} {
+		t.Run(tc.device, func(t *testing.T) {
+			m := fixtureManager(t)
+			put(t, filepath.Join(m.root, "models", "sttn-auto.ts"), "native TorchScript weight")
+			autoBindComponentFixture(t, m, "vsr-runner", tc.version, []string{"vsr-sttn-auto"})
+			m.autoBindStartup(context.Background())
+			view := m.BindingSnapshot()
+			binding, ok := view.Bindings["subtitle.remove"]
+			if !ok || binding.Component.ID != "vsr-runner" || binding.Component.Version != tc.version || binding.Component.Protocol != integration.SubtitleRemoveProtocol || binding.Device != tc.device || len(binding.Files) != 1 {
+				t.Fatalf("VSR binding: %+v", view)
+			}
+		})
 	}
 }
 

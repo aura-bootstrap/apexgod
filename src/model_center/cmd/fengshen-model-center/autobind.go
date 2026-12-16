@@ -143,7 +143,11 @@ func (m *Manager) autoBindScene(ctx context.Context, scene string) error {
 		Component:        component,
 		Device:           "cpu",
 	}
-	if strings.Contains(component.Version, "vulkan") {
+	if component.ID == "vsr-runner" {
+		if strings.Contains(component.Version, "cuda") {
+			request.Device = "cuda"
+		}
+	} else if strings.Contains(component.Version, "vulkan") {
 		request.Device = "vulkan"
 	}
 	m.mu.Unlock()

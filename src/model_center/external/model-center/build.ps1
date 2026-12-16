@@ -7,7 +7,9 @@ param(
     [string]$InputLock = '',
     [switch]$FreezeDemucs,
     [switch]$FreezeSeedVC,
-    [switch]$FreezeVSR,
+    [switch]$BuildVSRNative,
+    [string]$VSRNativeDependencyRoot = '',
+    [ValidateSet('cpu','cuda')][string]$VSRNativeProfile = 'cpu',
     [switch]$BuildWhisperBatch,
     [string]$BuildWhisperBatchDependencyRoot = '',
     [switch]$BuildWhisperStream,
@@ -245,34 +247,6 @@ for name, signatures, weights in (
         $results += @{component_id=$id; build='failed'; startup_test='not_verified'; inference='not_tested'; reason=$_.Exception.Message}
     }
 }
-if (-not $FreezeVSR -or -not $lockData) {
-    $results += @{component_id='vsr-runner'; build='pending_build'; startup_test='not_tested'; clean_environment='not_verified'; inference='not_tested'; reason='No explicitly requested, complete offline tool/dependency/license lock.'}
-} else {
-    $previousVSRSource = $env:FENGSHEN_VSR_SOURCE
-    try {
-        $python = Join-Path $Inputs 'python\python.exe'
-        $vsrSource = Join-Path $Inputs 'vsr-official'
-        if (-not (Test-Path $python) -or -not (Test-Path (Join-Path $vsrSource 'backend\main.py')) -or -not (Test-Path (Join-Path $vsrSource 'backend\ffmpeg\win_x64\ffmpeg.exe'))) { throw 'Missing locked VSR source, build Python or FFmpeg.' }
-        $stage = Join-Path $Output 'vsr-runner-stage'
-        New-Item -ItemType Directory -Path $stage | Out-Null
-        Copy-Item (Join-Path $repo 'external\vsr\model_center_frozen_runner.py') (Join-Path $stage 'model_center_frozen_runner.py')
-        Copy-Item (Join-Path $repo 'external\vsr\fengshen_vsr_runner.spec') (Join-Path $stage 'fengshen_vsr_runner.spec')
-        $env:FENGSHEN_VSR_SOURCE = $vsrSource
-        Assert-Inputs
-        Run $python @('-I','-m','unittest','-v',(Join-Path $repo 'external\vsr\test_model_center_frozen_runner.py'))
-        Run $python @('-I','-m','PyInstaller','--noconfirm','--clean','--distpath',(Join-Path $Output 'freeze-dist'),'--workpath',(Join-Path $stage 'work'),(Join-Path $stage 'fengshen_vsr_runner.spec'))
-        $dir = Join-Path $Output 'model-center\components\vsr-runner'
-        New-Item -ItemType Directory -Path (Split-Path $dir) -Force | Out-Null
-        Move-Item (Join-Path $Output 'freeze-dist\vsr-runner') $dir
-        $pins = @($lockData.inputs | ForEach-Object {@{name=$_.path; version=$_.version; sha256=$_.sha256; license=$_.license}})
-        Metadata-Smoke 'vsr-runner' $dir 'vsr-runner.exe' 'pyinstaller-onedir' -Protocols @('subtitle_remove/v1') -BuildInputs $pins -ModelRefs @('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')
-        $results += @{component_id='vsr-runner'; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
-    } catch {
-        $results += @{component_id='vsr-runner'; build='failed'; startup_test='not_verified'; inference='not_tested'; reason=$_.Exception.Message}
-    } finally {
-        $env:FENGSHEN_VSR_SOURCE = $previousVSRSource
-    }
-}
 # Removed the private stock whisper-cli build: it cannot implement the runtime contract.
 # Each native builder receives its own new bounded directory and runs sequentially.
 # Do not ingest previously built component trees or guess a target by wildcard.
@@ -286,9 +260,9 @@ if ($BuildVulkanLoader) {
 }
 if (($VulkanSdk -ne '') -ne ($VulkanLoader -ne '')) { throw 'VulkanSdk and a source-built VulkanLoader must be supplied together.' }
 if ($LlamaProfile -eq 'vulkan' -and ($VulkanSdk -eq '' -or $SpirvHeaders -eq '')) { throw 'The llama vulkan profile requires VulkanSdk, VulkanLoader and SpirvHeaders.' }
-foreach ($id in @('whisper-batch','whisper-stream','llama-runtime')) {
-    $requested = if ($id -eq 'whisper-batch') { [bool]$BuildWhisperBatch } elseif ($id -eq 'whisper-stream') { [bool]$BuildWhisperStream } else { [bool]$BuildLlamaRuntime }
-    $inputPath = if ($id -eq 'whisper-batch') { $BuildWhisperBatchDependencyRoot } elseif ($id -eq 'whisper-stream') { $WhisperStreamDependencyRoot } else { $LlamaSourceArchive }
+foreach ($id in @('whisper-batch','whisper-stream','llama-runtime','vsr-runner')) {
+    $requested = if ($id -eq 'whisper-batch') { [bool]$BuildWhisperBatch } elseif ($id -eq 'whisper-stream') { [bool]$BuildWhisperStream } elseif ($id -eq 'llama-runtime') { [bool]$BuildLlamaRuntime } else { [bool]$BuildVSRNative }
+    $inputPath = if ($id -eq 'whisper-batch') { $BuildWhisperBatchDependencyRoot } elseif ($id -eq 'whisper-stream') { $WhisperStreamDependencyRoot } elseif ($id -eq 'llama-runtime') { $LlamaSourceArchive } else { $VSRNativeDependencyRoot }
     if (-not $requested -or -not $inputPath) {
         $results += @{component_id=$id; build='pending_build'; startup_test='not_tested'; clean_environment='not_verified'; inference='not_tested'; reason='Native implementation exists; explicit build switch and offline input path are required. No old binary is trusted.'}
         continue
@@ -307,12 +281,17 @@ foreach ($id in @('whisper-batch','whisper-stream','llama-runtime')) {
         if ($VulkanSdk) { $nativeArgs += @('-VulkanSdk',$VulkanSdk,'-VulkanLoader',$VulkanLoader) }
         Run $shell $nativeArgs
         $nativeVersion = $(if ($VulkanSdk) { '4979e04-stream-v4-vulkan' } else { '4979e04-stream-v2' })
-    } else {
+    } elseif ($id -eq 'llama-runtime') {
         $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\llama\runtime\build.ps1'),'-SourceArchive',$inputPath,'-BuildDirectory',$nativeBuild,'-Profile',$LlamaProfile)
         if ($LlamaProfile -eq 'vulkan') { $nativeArgs += @('-VulkanSdk',$VulkanSdk,'-VulkanLoader',$VulkanLoader,'-SpirvHeaders',$SpirvHeaders) }
         Run $shell $nativeArgs
         $nativeLock = Get-Content -LiteralPath (Join-Path $repo 'external\llama\runtime\source-lock.json') -Raw | ConvertFrom-Json
         $nativeVersion = $nativeLock.profiles.$LlamaProfile.version
+    } else {
+        $nativeArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repo 'external\vsr-native\build.ps1'),'-DependencyRoot',$inputPath,'-BuildDirectory',$nativeBuild)
+        if ($VSRNativeProfile -eq 'cuda') { $nativeArgs += '-Cuda' }
+        Run $shell $nativeArgs
+        $nativeVersion = $(if ($VSRNativeProfile -eq 'cuda') { 'vsr-1.4.0-native-v1-cuda' } else { 'vsr-1.4.0-native-v1' })
     }
     Assert-Inputs
     $from = Join-Path $nativeBuild ('components\' + $id)

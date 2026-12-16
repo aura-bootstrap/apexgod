@@ -318,14 +318,7 @@ Invoke-Test 'no Python model sidecar or experimental model becomes a default dep
       if ($relative -match '(?i)\.py[c]?$') { "$componentId`:$relative" }
     }
   })
-  $allowedPythonFiles = @(
-    'vsr-runner:_internal/cv2/__init__.py',
-    'vsr-runner:_internal/cv2/config-3.py',
-    'vsr-runner:_internal/cv2/config.py',
-    'vsr-runner:_internal/cv2/load_config_py3.py',
-    'vsr-runner:_internal/cv2/version.py'
-  )
-  Assert-Equal (($allowedPythonFiles | Sort-Object -CaseSensitive) -join "`n") (($pythonFiles | Sort-Object -CaseSensitive) -join "`n") 'Native lock Python files must be limited to the OpenCV bootstrap.'
+  Assert-Equal '' (($pythonFiles | Sort-Object -CaseSensitive) -join "`n") 'Native lock must not contain Python files.'
   $weights = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_weights.ps1'))
   $match = [regex]::Match($weights, "(?m)^\`$expectedModels\s*=\s*@\((?<body>[^\r\n]+)\)")
   Assert-True $match.Success 'Fixed model weight list not found.'

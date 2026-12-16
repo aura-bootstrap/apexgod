@@ -39,12 +39,12 @@ func catalog() []Model {
 		{ID: "bigvgan", Name: "BigVGAN · 22 kHz", Family: "BigVGAN", Category: "音色处理", Purpose: "将转换后的声学特征还原为音频波形。", Invocation: "Python → PyTorch", Runtime: "Python", Optional: true, Patterns: []string{"bigvgan_generator.pt"}, Description: "nvidia/bigvgan_v2_22khz_80band_256x；当前推理不要求自定义 CUDA kernel。"},
 		{ID: "haar-frontal", Name: "Haar · 正脸检测", Family: "OpenCV Haar", Category: "人脸检测", Purpose: "检测人物参考图是否包含正脸。", Invocation: "Go 直接检测", Runtime: "Go", Patterns: []string{"haarcascade_frontalface_default.xml"}, Description: "OpenCV 格式模型，由 shim 读取统一资源清单绑定的 XML；缺失时只报告未发现。"},
 		{ID: "haar-profile", Name: "Haar · 侧脸检测", Family: "OpenCV Haar", Category: "人脸检测", Purpose: "辅助区分侧脸与没有人脸。", Invocation: "Go 直接检测", Runtime: "Go", Patterns: []string{"haarcascade_profileface.xml"}, Description: "OpenCV 格式模型，由 shim 读取统一资源清单绑定的 XML；缺失时只报告未发现。"},
-		{ID: "vsr-sttn-auto", Name: "VSR · STTN 自动遮罩", Family: "STTN", Category: "字幕修复", Purpose: "使用固定下缘遮罩执行字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: []string{"infer_model.pth"}, Description: "自动遮罩模式的 STTN 推理权重。"},
-		{ID: "vsr-sttn-det", Name: "VSR · STTN 检测遮罩", Family: "STTN", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 STTN 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: []string{"sttn.pth"}, Description: "检测遮罩模式的 STTN 推理权重，执行时还需选定 OCR 模型。"},
-		{ID: "vsr-lama", Name: "VSR · LaMa", Family: "LaMa", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 LaMa 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: []string{"big-lama.pt"}, Description: "VSR 1.4.0 官方 big-lama JIT 权重。"},
-		{ID: "vsr-propainter", Name: "VSR · ProPainter", Family: "ProPainter", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 ProPainter 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: []string{"ProPainter.pth", "raft-things.pth", "recurrent_flow_completion.pth"}, Description: "ProPainter 及其光流和循环流补全推理权重。"},
-		{ID: "pp-ocrv5-mobile", Name: "PaddleOCR · PP-OCRv5 Mobile", Family: "PP-OCRv5", Category: "字幕检测", Purpose: "为字幕修复提供移动端文本检测权重。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: ocrComponents(), Description: "移动端 PP-OCRv5 文本检测模型由推理参数、配置和元数据组成。"},
-		{ID: "pp-ocrv5-server", Name: "PaddleOCR · PP-OCRv5 Server", Family: "PP-OCRv5", Category: "字幕检测", Purpose: "为字幕修复提供服务器端文本检测权重。", Invocation: "Go → vsr-runner", Runtime: "PyInstaller", Optional: true, Patterns: ocrComponents(), Description: "服务器端 PP-OCRv5 文本检测模型由推理参数、配置和元数据组成。"},
+		{ID: "vsr-sttn-auto", Name: "VSR · STTN 自动遮罩", Family: "STTN", Category: "字幕修复", Purpose: "使用固定下缘遮罩执行字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: []string{"sttn-auto.ts"}, Description: "自动遮罩模式的 STTN TorchScript 推理权重。"},
+		{ID: "vsr-sttn-det", Name: "VSR · STTN 检测遮罩", Family: "STTN", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 STTN 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: []string{"sttn-det.ts"}, Description: "检测遮罩模式的 STTN TorchScript 推理权重，执行时还需选定 OCR 模型。"},
+		{ID: "vsr-lama", Name: "VSR · LaMa", Family: "LaMa", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 LaMa 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: []string{"big-lama.pt"}, Description: "VSR 1.4.0 官方 big-lama JIT 权重。"},
+		{ID: "vsr-propainter", Name: "VSR · ProPainter", Family: "ProPainter", Category: "字幕修复", Purpose: "使用 OCR 检测遮罩执行 ProPainter 字幕视频修复。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: []string{"ProPainter.ts", "raft-things.ts", "recurrent_flow_completion.ts"}, Description: "ProPainter 及其光流和循环流补全 TorchScript 推理权重。"},
+		{ID: "pp-ocrv5-mobile", Name: "PaddleOCR · PP-OCRv5 Mobile", Family: "PP-OCRv5", Category: "字幕检测", Purpose: "为字幕修复提供移动端文本检测权重。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: ocrComponents(), Description: "移动端 PP-OCRv5 文本检测 ONNX 推理模型。"},
+		{ID: "pp-ocrv5-server", Name: "PaddleOCR · PP-OCRv5 Server", Family: "PP-OCRv5", Category: "字幕检测", Purpose: "为字幕修复提供服务器端文本检测权重。", Invocation: "Go → vsr-runner", Runtime: "原生推理", Optional: true, Patterns: ocrComponents(), Description: "服务器端 PP-OCRv5 文本检测 ONNX 推理模型。"},
 	}
 	for i := range models {
 		m := &models[i]
@@ -104,16 +104,16 @@ func catalog() []Model {
 			m.Consumer = "seedvc-runner"
 			m.RecognitionRules = append(m.RecognitionRules, "models--nvidia--bigvgan_v2_22khz_80band_256x/snapshots/{revision}")
 		case "vsr-sttn-auto", "vsr-sttn-det":
-			m.AllowedExtensions = []string{".pth"}
+			m.AllowedExtensions = []string{".ts"}
 			m.Consumer = "vsr-runner"
 		case "vsr-lama":
 			m.AllowedExtensions = []string{".pt"}
 			m.Consumer = "vsr-runner"
 		case "vsr-propainter":
-			m.AllowedExtensions = []string{".pth"}
+			m.AllowedExtensions = []string{".ts"}
 			m.Consumer = "vsr-runner"
 		case "pp-ocrv5-mobile", "pp-ocrv5-server":
-			m.AllowedExtensions = []string{".pdiparams", ".yml", ".json"}
+			m.AllowedExtensions = []string{".onnx"}
 			m.Consumer = "vsr-runner"
 		default:
 			m.AllowedExtensions = []string{".xml"}
@@ -179,7 +179,7 @@ func visionRepository(name string) string {
 }
 
 func ocrComponents() []string {
-	return []string{"inference.pdiparams", "inference.yml", "inference.json", "config.json"}
+	return []string{"inference.onnx"}
 }
 
 func modelGroupRoot(_ Model, file string) string {

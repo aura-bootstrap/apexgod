@@ -118,17 +118,15 @@ func init() {
 func TestSubtitleModelsModeAndOCRComposition(t *testing.T) {
 	root := t.TempDir()
 	all := []ModelFile{
-		{ModelID: "vsr-sttn-auto", Path: filepath.Join(root, "auto", "infer_model.pth")},
-		{ModelID: "vsr-sttn-det", Path: filepath.Join(root, "det", "sttn.pth")},
+		{ModelID: "vsr-sttn-auto", Path: filepath.Join(root, "auto", "sttn-auto.ts")},
+		{ModelID: "vsr-sttn-det", Path: filepath.Join(root, "det", "sttn-det.ts")},
 		{ModelID: "vsr-lama", Path: filepath.Join(root, "lama", "big-lama.pt")},
-		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "ProPainter.pth")},
-		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "raft-things.pth")},
-		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "recurrent_flow_completion.pth")},
+		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "ProPainter.ts")},
+		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "raft-things.ts")},
+		{ModelID: "vsr-propainter", Path: filepath.Join(root, "propainter", "recurrent_flow_completion.ts")},
 	}
 	for _, ocr := range []string{"pp-ocrv5-mobile", "pp-ocrv5-server"} {
-		for _, name := range []string{"inference.pdiparams", "inference.yml", "inference.json", "config.json"} {
-			all = append(all, ModelFile{ModelID: ocr, Path: filepath.Join(root, ocr, filepath.FromSlash(name))})
-		}
+		all = append(all, ModelFile{ModelID: ocr, Path: filepath.Join(root, ocr, "inference.onnx")})
 	}
 	for _, mode := range []string{"sttn-auto", "sttn-det", "lama", "propainter", "opencv"} {
 		for _, ocr := range []string{"PP_OCRv5_MOBILE", "PP_OCRv5_SERVER"} {
@@ -168,6 +166,7 @@ func TestSubtitleModelsModeAndOCRComposition(t *testing.T) {
 		{"lama", "PP_OCRv5_MOBILE", "vsr-lama"},
 		{"lama", "PP_OCRv5_MOBILE", "pp-ocrv5-mobile"},
 		{"propainter", "PP_OCRv5_SERVER", "vsr-propainter"},
+		{"propainter", "PP_OCRv5_SERVER", "vsr-lama"},
 		{"opencv", "PP_OCRv5_MOBILE", "pp-ocrv5-mobile"},
 	} {
 		var incomplete []ModelFile
@@ -248,8 +247,20 @@ func TestSubtitleRunnerSuccessJobAndProgress(t *testing.T) {
 	if job.Schema != 1 || job.InpaintMode != "lama" || job.OCRModel != "PP_OCRv5_SERVER" || job.BandStart != .58 || job.Device != "cpu" {
 		t.Fatalf("job = %#v", job)
 	}
-	if len(job.Models["vsr-lama"]) != 1 || len(job.Models["pp-ocrv5-server"]) != 4 || len(job.Models["vsr-sttn-auto"]) != 0 {
+	if len(job.Models["vsr-lama"]) != 1 || len(job.Models["pp-ocrv5-server"]) != 1 || len(job.Models["vsr-sttn-auto"]) != 0 {
 		t.Fatalf("models = %#v", job.Models)
+	}
+}
+
+func TestSubtitleRunnerRequiresNativePackaging(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows owned process contract")
+	}
+	e, store, req, resolved := subtitleTestExecution(t, "ok")
+	defer store.Close()
+	resolved.Manifest.Packaging = "pyinstaller-onedir"
+	if _, err := e.subtitleRemove(context.Background(), req, resolved, nil); err == nil || err.Error() != "center_component_missing" {
+		t.Fatalf("Python packaging accepted: %v", err)
 	}
 }
 
@@ -370,7 +381,7 @@ func subtitleTestExecution(t *testing.T, mode string) (*Executor, *runtimeassets
 	manifest := components.Manifest{
 		Schema: 1, ComponentID: component.ID, Version: component.Version,
 		OS: "windows", Arch: "amd64", EntryType: "executable", Entry: filepath.Base(entryPath),
-		Packaging: "pyinstaller-onedir", Protocols: []string{component.Protocol},
+		Packaging: "native", Protocols: []string{component.Protocol},
 		Files: []components.File{{Path: filepath.Base(entryPath), Bytes: strconv.Itoa(len(data)), SHA256: hex.EncodeToString(hash[:])}},
 	}
 	entry, err := runtimeprocess.VerifyBinary(entryPath, hex.EncodeToString(hash[:]), component.ID+"/"+component.Version, bindingRef.SHA256)
@@ -380,10 +391,8 @@ func subtitleTestExecution(t *testing.T, mode string) (*Executor, *runtimeassets
 	modelRoot := t.TempDir()
 	models := []ModelFile{
 		{ModelID: "vsr-lama", Path: filepath.Join(modelRoot, "lama", "big-lama.pt")},
-		{ModelID: "vsr-sttn-auto", Path: filepath.Join(modelRoot, "auto", "infer_model.pth")},
-	}
-	for _, name := range []string{"inference.pdiparams", "inference.yml", "inference.json", "config.json"} {
-		models = append(models, ModelFile{ModelID: "pp-ocrv5-server", Path: filepath.Join(modelRoot, "ocr", filepath.FromSlash(name))})
+		{ModelID: "vsr-sttn-auto", Path: filepath.Join(modelRoot, "auto", "sttn-auto.ts")},
+		{ModelID: "pp-ocrv5-server", Path: filepath.Join(modelRoot, "ocr", "inference.onnx")},
 	}
 	resolved := Resolved{
 		Binding:  bindings.Binding{Ref: bindingRef, Component: component, Device: "cpu"},

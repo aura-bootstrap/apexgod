@@ -16,12 +16,13 @@ foreach ($required in @(
     "-BuildInputs `$centerBuildInputs -ModelRefs @('haar-frontal','haar-profile')",
     "'fengshen.demucs.cli/v1'",
     "'fengshen.seedvc.cli/v1'",
-    "'subtitle_remove/v1'",
-    "[switch]`$FreezeVSR",
-    "Metadata-Smoke 'vsr-runner'",
-    "@('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')",
-    'external\vsr\model_center_frozen_runner.py',
-    'external\vsr\fengshen_vsr_runner.spec',
+    "[switch]`$BuildVSRNative",
+    "[string]`$VSRNativeDependencyRoot = ''",
+    "[ValidateSet('cpu','cuda')][string]`$VSRNativeProfile = 'cpu'",
+    'external\vsr-native\build.ps1',
+    "if (`$VSRNativeProfile -eq 'cuda') { `$nativeArgs += '-Cuda' }",
+    'vsr-1.4.0-native-v1-cuda',
+    'vsr-1.4.0-native-v1',
     "@('demucs','demucs-ft')",
     "@('seed-vc','seed-whisper','campplus','bigvgan')",
     "Copy-Item -LiteralPath (Join-Path `$centerDir 'fengshen-model-center.exe') -Destination (Join-Path `$haarDir 'fengshen-model-center.exe')",
@@ -43,7 +44,7 @@ foreach ($required in @(
 )) {
     if (-not $source.Contains($required)) { throw "Missing build contract: $required" }
 }
-foreach ($forbidden in @('pending_integration_build','component_info_passed','DevelopmentKey','make_all.ps1','git commit','git push')) {
+foreach ($forbidden in @('pending_integration_build','component_info_passed','DevelopmentKey','make_all.ps1','git commit','git push','FreezeVSR','FENGSHEN_VSR_SOURCE','external\vsr\','vsr-official',"Metadata-Smoke 'vsr-runner'")) {
     if ($source.Contains($forbidden)) { throw "Forbidden pipeline contract: $forbidden" }
 }
 # No engine is built unless the explicit switch gates that block.
@@ -51,6 +52,7 @@ $gates = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.IfStat
 if ($gates.Count -ne 3) { throw 'Expected explicit engine input and engine build gates.' }
 # Parse/source contracts only: never dot-source the build or execute third-party tools.
 if (-not @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'BuildWhisperBatch' -and $_.StaticType -eq [switch] }).Count) { throw 'Missing explicit Whisper switch.' }
+if (-not @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'BuildVSRNative' -and $_.StaticType -eq [switch] }).Count) { throw 'Missing explicit VSR native switch.' }
 if (-not $source.Contains('[string]$BuildWhisperBatchDependencyRoot')) { throw 'Missing fresh native batch dependency parameter.' }
 foreach ($required in @('external\whisper\batch\build.ps1', '$BuildWhisperBatchDependencyRoot', '4979e04-batch-v3', 'Removed the private stock whisper-cli build')) {
     if (-not $source.Contains($required)) { throw "Missing batch integration: $required" }
@@ -58,7 +60,7 @@ foreach ($required in @('external\whisper\batch\build.ps1', '$BuildWhisperBatchD
 if ($source.Contains("--target','whisper-cli")) { throw 'Stock CLI must not deliver a runtime component.' }
 $functions = @{}
 foreach ($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)) { $functions[$f.Name] = $f.Body.Extent.Text }
-foreach ($required in @('[switch]$BuildWhisperStream','[switch]$BuildLlamaRuntime','external\whisper\stream\build.ps1','external\llama\runtime\build.ps1',"Move-Item -LiteralPath `$from -Destination `$destination",'Shared facehaar is embedded','same-byte center copy')) {
+foreach ($required in @('[switch]$BuildWhisperStream','[switch]$BuildLlamaRuntime','external\whisper\stream\build.ps1','external\llama\runtime\build.ps1',"`$nativeManifest.component_id -cne `$id -or `$nativeManifest.version -cne `$nativeVersion","Move-Item -LiteralPath `$from -Destination `$destination",'Shared facehaar is embedded','same-byte center copy')) {
     if (-not $source.Contains($required)) { throw "Missing native/embedded integration gate: $required" }
 }
 foreach ($required in @("[ValidateSet('baseline','avx2','vulkan')][string]`$LlamaProfile = 'baseline'", "'-Profile',`$LlamaProfile", '$nativeLock.profiles.$LlamaProfile.version')) {
@@ -138,13 +140,16 @@ try {
     if (@($template.protocols).Count -ne 1 -or $template.protocols[0] -cne 'haar/v1' -or ($template.model_refs -join ',') -cne 'haar-frontal,haar-profile') { throw 'Embedded Haar manifest contract lost protocols/model refs.' }
     foreach ($runner in @(
         @{id='demucs-runner'; protocol='fengshen.demucs.cli/v1'; models=@('demucs','demucs-ft')},
-        @{id='seedvc-runner'; protocol='fengshen.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')},
-        @{id='vsr-runner'; protocol='subtitle_remove/v1'; models=@('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')}
+        @{id='seedvc-runner'; protocol='fengshen.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')}
     )) {
         Manifest $runner.id $Output ($runner.id + '.exe') 'pyinstaller-onedir' @() $runner.models 'startup-report.json' @($runner.protocol)
         $template = Get-Content -LiteralPath (Join-Path $Output ($runner.id + '.template.json')) -Raw | ConvertFrom-Json
         if (@($template.protocols).Count -ne 1 -or $template.protocols[0] -cne $runner.protocol -or ($template.model_refs -join ',') -cne ($runner.models -join ',')) { throw 'Frozen manifest lost exact protocol/model references.' }
     }
+    $vsrModels = @('vsr-sttn-auto','vsr-sttn-det','vsr-lama','vsr-propainter','pp-ocrv5-mobile','pp-ocrv5-server')
+    Manifest 'vsr-runner' $Output 'vsr-runner.exe' 'native' @() $vsrModels 'startup-report.json' @('subtitle_remove/v1')
+    $template = Get-Content -LiteralPath (Join-Path $Output 'vsr-runner.template.json') -Raw | ConvertFrom-Json
+    if ($template.packaging -cne 'native' -or @($template.protocols).Count -ne 1 -or $template.protocols[0] -cne 'subtitle_remove/v1' -or ($template.model_refs -join ',') -cne ($vsrModels -join ',')) { throw 'Native VSR manifest lost exact packaging/protocol/model references.' }
     Expect-Rejected { Metadata-Smoke 'model-center' $Output 'missing.exe' 'go' '--haar-component-info' @('haar/v1') } 'Haar argument used for center'
     Expect-Rejected { Metadata-Smoke 'haar-consumer' $Output 'missing.exe' 'go' '--haar-component-info --root=outside' @('haar/v1') } 'multiple metadata arguments'
 } finally {

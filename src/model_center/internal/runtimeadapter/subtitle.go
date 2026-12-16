@@ -39,8 +39,8 @@ var subtitleModelCounts = map[string]int{
 	"vsr-sttn-det":    1,
 	"vsr-lama":        1,
 	"vsr-propainter":  3,
-	"pp-ocrv5-mobile": 4,
-	"pp-ocrv5-server": 4,
+	"pp-ocrv5-mobile": 1,
+	"pp-ocrv5-server": 1,
 }
 
 func subtitleRequiredModels(input *runtimejobs.SubtitleRemoveInput) []string {
@@ -59,7 +59,7 @@ func subtitleRequiredModels(input *runtimejobs.SubtitleRemoveInput) []string {
 	case "lama":
 		return []string{"vsr-lama", ocr}
 	case "propainter":
-		return []string{"vsr-propainter", ocr}
+		return []string{"vsr-propainter", "vsr-lama", ocr}
 	case "opencv":
 		return []string{ocr}
 	default:
@@ -241,7 +241,7 @@ func (e *Executor) subtitleRemove(ctx context.Context, req runtimejobs.Request, 
 	if req.Binding.Scene != "subtitle.remove" || input == nil {
 		return empty, errors.New("center_request_invalid")
 	}
-	if r.Manifest.ComponentID != "vsr-runner" || r.Manifest.Packaging != "pyinstaller-onedir" || r.Manifest.EntryType != "executable" || components.Validate(r.Manifest) != nil || req.Body.Component.ID != "vsr-runner" || r.Manifest.Version != req.Body.Component.Version {
+	if r.Manifest.ComponentID != "vsr-runner" || r.Manifest.Packaging != "native" || r.Manifest.EntryType != "executable" || components.Validate(r.Manifest) != nil || req.Body.Component.ID != "vsr-runner" || r.Manifest.Version != req.Body.Component.Version {
 		return empty, errors.New("center_component_missing")
 	}
 	supported := false

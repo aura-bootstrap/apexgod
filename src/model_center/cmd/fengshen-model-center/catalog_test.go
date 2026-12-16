@@ -26,12 +26,12 @@ func TestCatalogContract(t *testing.T) {
 		{"bigvgan", "音色处理", "Python", "Python → PyTorch", "seedvc-runner", "还原为音频波形", true, []string{".pt"}, []string{}, []string{"bigvgan_generator.pt"}},
 		{"haar-frontal", "人脸检测", "Go", "Go 直接检测", "haar-consumer", "正脸", false, []string{".xml"}, []string{}, []string{"haarcascade_frontalface_default.xml"}},
 		{"haar-profile", "人脸检测", "Go", "Go 直接检测", "haar-consumer", "侧脸", false, []string{".xml"}, []string{}, []string{"haarcascade_profileface.xml"}},
-		{"vsr-sttn-auto", "字幕修复", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".pth"}, []string{}, []string{"infer_model.pth"}},
-		{"vsr-sttn-det", "字幕修复", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".pth"}, []string{}, []string{"sttn.pth"}},
-		{"vsr-lama", "字幕修复", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".pt"}, []string{}, []string{"big-lama.pt"}},
-		{"vsr-propainter", "字幕修复", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".pth"}, []string{}, []string{"ProPainter.pth", "raft-things.pth", "recurrent_flow_completion.pth"}},
-		{"pp-ocrv5-mobile", "字幕检测", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕修复", true, []string{".pdiparams", ".yml", ".json"}, []string{}, ocrComponents()},
-		{"pp-ocrv5-server", "字幕检测", "PyInstaller", "Go → vsr-runner", "vsr-runner", "字幕修复", true, []string{".pdiparams", ".yml", ".json"}, []string{}, ocrComponents()},
+		{"vsr-sttn-auto", "字幕修复", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".ts"}, []string{}, []string{"sttn-auto.ts"}},
+		{"vsr-sttn-det", "字幕修复", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".ts"}, []string{}, []string{"sttn-det.ts"}},
+		{"vsr-lama", "字幕修复", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".pt"}, []string{}, []string{"big-lama.pt"}},
+		{"vsr-propainter", "字幕修复", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕视频修复", true, []string{".ts"}, []string{}, []string{"ProPainter.ts", "raft-things.ts", "recurrent_flow_completion.ts"}},
+		{"pp-ocrv5-mobile", "字幕检测", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕修复", true, []string{".onnx"}, []string{}, ocrComponents()},
+		{"pp-ocrv5-server", "字幕检测", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕修复", true, []string{".onnx"}, []string{}, ocrComponents()},
 	}
 	models := catalog()
 	if len(models) != len(tests) {
