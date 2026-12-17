@@ -349,6 +349,17 @@ void main() {
     await t.enterText(find.byType(TextField).at(2), '0');
     await t.pumpAndSettle();
     expect(find.text('期望成片总数至少为 1'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(2), '10000');
+    await t.pumpAndSettle();
+    expect(find.text('期望成片总数须为 1..9999'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+    await t.enterText(find.byType(TextField).at(2), '9999');
+    await t.pumpAndSettle();
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNotNull);
     await t.enterText(find.byType(TextField).at(2), '2');
     await t.pumpAndSettle();
     await t.tap(find.text('下一步'));
@@ -555,6 +566,26 @@ void main() {
     expect(find.textContaining('输入已保留'), findsOneWidget);
     expect(find.textContaining('高光操作失败'), findsNothing);
     expect(find.textContaining('原始路径'), findsNothing);
+  });
+
+  testWidgets('向导:高光目标上限后端校验错误原样透传', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    final dir = Directory.systemTemp.createTempSync('highlight-target-error-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      throw const ApiException(422, '期望成片总数须为 1..9999');
+    })();
+    await toHighlightInfo(t, dir.path);
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.text('期望成片总数须为 1..9999'), findsOneWidget);
+    expect(find.textContaining('高光操作失败'), findsNothing);
   });
 
   testWidgets('向导:自定义母版三步(跳过选集)→ 母版所在目录为素材根', (t) async {

@@ -169,7 +169,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('期望成片总数'), findsOneWidget);
     expect(find.text('总切片数'), findsNothing);
-    await t.enterText(find.widgetWithText(TextField, '1'), '12');
+    final targetField = find.byType(TextField).at(2);
+    await t.enterText(targetField, '10000');
+    await t.pumpAndSettle();
+    expect(find.text('期望成片总数须为 1..9999'), findsOneWidget);
+    FilledButton next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNull);
+    await t.enterText(targetField, '9999');
+    await t.pumpAndSettle();
+    next = t.widget(find.ancestor(
+        of: find.text('下一步'), matching: find.byType(FilledButton)));
+    expect(next.onPressed, isNotNull);
+    await t.enterText(targetField, '12');
     for (var i = 0; i < 2; i++) {
       await t.tap(find.text('上一步'));
       await t.pumpAndSettle();
@@ -241,6 +253,35 @@ void main() {
     expect(find.textContaining('输入已保留'), findsOneWidget);
     expect(find.textContaining('高光操作失败'), findsNothing);
     expect(find.textContaining('原始路径'), findsNothing);
+  });
+
+  testWidgets('向导:高光目标上限后端校验错误原样透传', (t) async {
+    t.view.physicalSize = const Size(1280, 960);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final box = <TaskWizardResult?>[];
+    await openWizard(t, makeState(), box, onSubmit: (r) async {
+      throw const ApiException(422, '期望成片总数须为 1..9999');
+    })();
+    await t.tap(find.text('高光切片'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, r'W:\素材');
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('自动识别'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('使用这部剧'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('下一步'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('暂不运行,仅创建'));
+    await t.pumpAndSettle();
+    expect(box, isEmpty);
+    expect(find.text('期望成片总数须为 1..9999'), findsOneWidget);
+    expect(find.textContaining('高光操作失败'), findsNothing);
   });
 
   testWidgets('向导:自动识别嵌套选剧 → 第三步默认值 → 第四步仅创建', (t) async {

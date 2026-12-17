@@ -155,6 +155,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
 
   /// 已填的总切片数(解析失败为 0)。
   int get _targetNum => int.tryParse(_target.text.trim()) ?? 0;
+  bool get _targetOk => _targetNum >= 1 && (!_highlight || _targetNum <= 9999);
 
   @override
   void dispose() {
@@ -171,7 +172,7 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   bool get _infoOk =>
       _name.text.trim().isNotEmpty &&
       _outDir.text.trim().isNotEmpty &&
-      _targetNum >= 1 && _exportOk;
+      _targetOk && _exportOk;
 
   bool get _canNext => switch (_step) {
         0 => _customMaster
@@ -355,6 +356,9 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       return error is ApiException ? error.message : '创建失败，请检查连接后重试';
     }
     if (error is ApiException) {
+      if (error.message.trim() == '期望成片总数须为 1..9999') {
+        return error.message.trim();
+      }
       final hint = switch (error.code) {
         'highlight_export_policy_missing' => '本机导出策略不可用，请重试加载策略',
         'highlight_export_duration_invalid' => '本机导出策略范围不合法，请刷新策略后重试',
@@ -691,7 +695,6 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
   // ---- ③ 填写信息 ----
   Widget _stepInfo(AppTokens t) {
     final nameOk = _name.text.trim().isNotEmpty;
-    final targetOk = _targetNum >= 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _field(t, _name, '项目名字',
           hint: '切片命名为 项目名-批次号-001.mp4 形式,输出仅支持 mp4 格式',
@@ -713,9 +716,11 @@ class _TaskWizardDialogState extends State<_TaskWizardDialog> {
       _field(t, _target, _highlight ? '期望成片总数' : '总切片数',
           hint: _highlight ? '默认 1' : '默认 30',
           digitsOnly: true,
-          error: targetOk
+          error: _targetOk
               ? null
-              : (_highlight ? '期望成片总数至少为 1' : '总切片数至少为 1')),
+              : (_highlight && _targetNum > 9999
+                  ? '期望成片总数须为 1..9999'
+                  : (_highlight ? '期望成片总数至少为 1' : '总切片数至少为 1'))),
     ]);
   }
 
