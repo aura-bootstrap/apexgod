@@ -92,6 +92,19 @@ func TestStreamingSubmitRejectionIsFatal(t *testing.T) {
 	}
 }
 
+func TestStreamingCapacitySubmitRejectionKeepsStableCode(t *testing.T) {
+	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	episode, audio := prepared(t)
+	runtime.submitErr = &integration.RuntimeHTTPError{Status: 507, Code: "center_spool_full"}
+	err := client.StreamingTranscriber(false).TranscribeStream(context.Background(), episode, audio, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil })
+	if got := transcript.StreamFailureCode(err); got != "center_spool_full" {
+		t.Fatalf("capacity code = %q, err=%v", got, err)
+	}
+	if errors.Is(err, transcript.ErrStreamingBackendUnavailable) {
+		t.Fatalf("adapter promoted capacity before pipeline retry policy: %v", err)
+	}
+}
+
 func TestStreamingTransientSubmitRejectionStaysPerEpisode(t *testing.T) {
 	client, runtime, _ := setup(t, "highlight.transcribe", "whisper-stream")
 	episode, audio := prepared(t)

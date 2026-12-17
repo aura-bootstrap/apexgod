@@ -260,7 +260,8 @@ func (s *StreamStore) UpdateAnalysis(state StreamAnalysisState, summary domain.A
 }
 
 func (c StreamCatalog) CanResumeAnalysis() bool {
-	return c.Analysis.State == StreamStateRunning
+	return c.Analysis.State == StreamStateRunning ||
+		c.Analysis.State == StreamStateFailed && c.Analysis.StopReason == "center_spool_full"
 }
 
 func (c StreamCheckpoint) Validate() error {

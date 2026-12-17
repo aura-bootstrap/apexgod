@@ -445,6 +445,29 @@ type streamTestFailure string
 func (e streamTestFailure) Error() string       { return string(e) }
 func (e streamTestFailure) FailureCode() string { return string(e) }
 
+func TestAnalyzeStreamingCapacityFailureIsFatalWithoutSessionRecovery(t *testing.T) {
+	for _, emitted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("emitted=%v", emitted), func(t *testing.T) {
+			h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
+			failure := transcript.NewStreamFailure("center_spool_full", errors.New("private response must not escape"))
+			if emitted {
+				h.transcriber.endErrByEp = map[int]error{1: failure}
+			} else {
+				h.transcriber.startErrByEp = map[int]error{1: failure}
+			}
+			recovered := 0
+			h.deps.RecoverStreaming = func(context.Context) error { recovered++; return nil }
+			outcome, err := h.run()
+			if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) || transcript.StreamFailureCode(err) != "center_spool_full" {
+				t.Fatalf("outcome=%+v err=%v", outcome, err)
+			}
+			if recovered != 0 || outcome.UnprocessedEpisodes != 1 || strings.Contains(fmt.Sprint(err), "private response") {
+				t.Fatalf("recovered=%d outcome=%+v err=%v", recovered, outcome, err)
+			}
+		})
+	}
+}
+
 func TestAnalyzeStreamingRetriesOnlyZeroProgressResultInvalid(t *testing.T) {
 	h := newStreamHarness(t, streamHarnessConfig{episodes: 1, target: 4})
 	h.transcriber.startErrorsByEp = map[int][]error{1: {streamTestFailure("center_result_invalid"), nil}}

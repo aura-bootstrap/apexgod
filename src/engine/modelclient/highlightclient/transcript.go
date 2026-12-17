@@ -310,6 +310,8 @@ func streamingBackendFailure(err error) error {
 		case "center_model_incompatible", "center_binding_stale", "center_component_missing", "center_protocol_unsupported",
 			"center_session_expired", "center_session_denied", "center_closed":
 			return errors.Join(transcript.ErrStreamingBackendUnavailable, transcript.NewStreamFailure(code, err))
+		case "center_spool_full":
+			return transcript.NewStreamFailure(code, err)
 		}
 	}
 	if errors.Is(err, errResult) {

@@ -122,7 +122,16 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		}
 		switch existing.Analysis.State {
 		case catalog.StreamStateFailed:
-			return StreamResult{}, fmt.Errorf("%w: 上次流式分析失败（%s），请检查后重新开始", catalog.ErrInvalid, sanitizeStopReason(existing.Analysis.StopReason))
+			if !existing.CanResumeAnalysis() {
+				return StreamResult{}, fmt.Errorf("%w: 上次流式分析失败（%s），请检查后重新开始", catalog.ErrInvalid, sanitizeStopReason(existing.Analysis.StopReason))
+			}
+			reopened := existing.Analysis
+			reopened.State = catalog.StreamStateRunning
+			reopened.StopReason = ""
+			if err := store.UpdateAnalysis(reopened, existing.AnalysisSummary); err != nil {
+				return StreamResult{}, err
+			}
+			resumedRunning = true
 		case catalog.StreamStateTargetReached, catalog.StreamStateExhausted:
 			terminalCatalog = &existing
 		default:
@@ -368,6 +377,8 @@ func streamStopClassification(err error) string {
 		return "catalog_invalid"
 	case errors.Is(err, catalog.ErrAmbiguousExecution):
 		return "ambiguous_execution"
+	case transcript.StreamFailureCode(err) == "center_spool_full":
+		return "center_spool_full"
 	case errors.Is(err, transcript.ErrStreamingBackendUnavailable):
 		return "streaming_backend_unavailable"
 	case errors.Is(err, transcript.ErrStreamProtocol):

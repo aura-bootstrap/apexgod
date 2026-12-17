@@ -110,6 +110,28 @@ func TestStreamCatalogAppendPreservesPrefixAndResumeIdentity(t *testing.T) {
 	}
 }
 
+func TestStreamCatalogCapacityFailureCanResumeWithoutSchemaChange(t *testing.T) {
+	store, _ := createStreamStore(t)
+	legacy := StreamAnalysisState{State: StreamStateFailed, StopReason: "streaming_backend_unavailable"}
+	if err := store.UpdateAnalysis(legacy, domain.AnalysisSummary{}); err != nil {
+		t.Fatal(err)
+	}
+	value, err := store.Resume("stream-task", strings.Repeat("a", 64), validStreamExecution())
+	if err != nil || value.CanResumeAnalysis() {
+		t.Fatalf("legacy failure resumed: %+v err=%v", value, err)
+	}
+	if err := store.UpdateAnalysis(StreamAnalysisState{State: StreamStateFailed, StopReason: "center_spool_full"}, value.AnalysisSummary); err != nil {
+		t.Fatal(err)
+	}
+	value, err = store.Load()
+	if err != nil || !value.CanResumeAnalysis() {
+		t.Fatalf("capacity failure cannot resume: %+v err=%v", value, err)
+	}
+	if value.SchemaVersion != StreamSchemaVersion {
+		t.Fatalf("schema changed to %d", value.SchemaVersion)
+	}
+}
+
 func TestStreamCatalogTerminalStatesOnlyResumeOutput(t *testing.T) {
 	for _, state := range []StreamAnalysisState{
 		{State: StreamStateTargetReached, CurrentEpisode: 1, CommittedThroughSec: 30, StopReason: "target_reached"},

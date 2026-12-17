@@ -21,6 +21,9 @@ func TestStreamFailureNativeExceptionAllowlist(t *testing.T) {
 	if err.Error() != "center_result_invalid/native_exception" {
 		t.Fatalf("unsafe diagnostic: %q", err.Error())
 	}
+	if got := StreamFailureCode(NewStreamFailure("center_spool_full", cause)); got != "center_spool_full" {
+		t.Fatalf("capacity code = %q", got)
+	}
 	for _, code := range []string{"native_exception", "center_result_invalid/native_exception private", "center_result_invalid/std::range_error"} {
 		if got := StreamFailureCode(NewStreamFailure(code, cause)); got != "center_stream_protocol_error" {
 			t.Fatalf("unsafe code %q became %q", code, got)

@@ -32,12 +32,15 @@ import (
 // These are transport contract tests, not model inference tests.
 type fakeRuntime struct {
 	submitErr, uploadErr, eventsErr, queryErr, resultErr, cancelErr, downloadErr error
+	submitErrs                                                                   []error
 	downloadResult                                                               []byte
 	state                                                                        integration.RuntimeState
 	code                                                                         string
 	events                                                                       []integration.RuntimeEvent
 	result                                                                       integration.RuntimeResult
 	body                                                                         integration.RuntimeBody
+	bodies                                                                       []integration.RuntimeBody
+	bindings                                                                     []Binding
 	ids                                                                          []string
 	calls                                                                        []string
 	uploaded                                                                     []byte
@@ -76,6 +79,15 @@ func (f *fakeRuntime) Submit(ctx context.Context, id string, b Binding, body int
 	f.calls = append(f.calls, "submit")
 	f.ids = append(f.ids, id)
 	f.body = body
+	f.bodies = append(f.bodies, body)
+	f.bindings = append(f.bindings, b)
+	if len(f.submitErrs) > 0 {
+		err := f.submitErrs[0]
+		f.submitErrs = f.submitErrs[1:]
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.submitErr != nil {
 		return nil, f.submitErr
 	}
@@ -164,6 +176,7 @@ func setup(t *testing.T, scene, component string) (*Client, *fakeRuntime, *[]int
 	if e != nil {
 		t.Fatal(e)
 	}
+	c.wait = func(context.Context, time.Duration) error { return nil }
 	return c, f, &records
 }
 func candidate() scoring.CandidateInput {
@@ -559,6 +572,87 @@ func TestVisionRejectsMissingCorruptMIMEAndOversize(t *testing.T) {
 		}
 	}
 }
+func TestSubmitCapacityFullRetriesSameRequest(t *testing.T) {
+	c, f, records := setup(t, "highlight.score", "llama-runtime")
+	full := &integration.RuntimeHTTPError{Status: 507, Code: "center_spool_full"}
+	f.submitErrs = []error{full, full, nil}
+	var waits []time.Duration
+	c.wait = func(_ context.Context, delay time.Duration) error {
+		waits = append(waits, delay)
+		return nil
+	}
+	if _, err := c.Scorer("highlight.score").ScoreEvents(context.Background(), candidate()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.ids) != 3 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second, 4 * time.Second}) {
+		t.Fatalf("submits=%d waits=%v", len(f.ids), waits)
+	}
+	for index := 1; index < len(f.ids); index++ {
+		if f.ids[index] != f.ids[0] || !reflect.DeepEqual(f.bodies[index], f.bodies[0]) || !reflect.DeepEqual(f.bindings[index], f.bindings[0]) {
+			t.Fatal("capacity retry changed the frozen request")
+		}
+	}
+	if len(*records) != 3 {
+		t.Fatalf("accepted job journal records = %d, want 3", len(*records))
+	}
+}
+
+func TestSubmitCapacityRetryDoesNotRepeatUpload(t *testing.T) {
+	c, f, _ := setup(t, "highlight.transcribe", "whisper-stream")
+	ep, p := prepared(t)
+	f.events = commits()
+	f.result = integration.RuntimeResult{Component: testBinding("highlight.transcribe", "whisper-stream").Component, Stream: cumulativeStream(f.events)}
+	f.submitErrs = []error{&integration.RuntimeHTTPError{Status: 507, Code: "center_spool_full"}, nil}
+	if err := c.StreamingTranscriber(false).TranscribeStream(context.Background(), ep, p, transcript.DefaultStreamOptions(), func(transcript.StreamCommit) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	uploads, submits := 0, 0
+	for _, call := range f.calls {
+		if call == "upload" {
+			uploads++
+		}
+		if call == "submit" {
+			submits++
+		}
+	}
+	if uploads != 1 || submits != 2 {
+		t.Fatalf("uploads=%d submits=%d", uploads, submits)
+	}
+}
+
+func TestSubmitCapacityRetryBudgetAndCancellation(t *testing.T) {
+	t.Run("budget", func(t *testing.T) {
+		c, f, records := setup(t, "highlight.score", "llama-runtime")
+		f.submitErr = &integration.RuntimeHTTPError{Status: 507, Code: "center_spool_full"}
+		var waited time.Duration
+		c.wait = func(_ context.Context, delay time.Duration) error {
+			waited += delay
+			return nil
+		}
+		_, err := c.Scorer("highlight.score").ScoreEvents(context.Background(), candidate())
+		var httpFailure *integration.RuntimeHTTPError
+		if !errors.As(err, &httpFailure) || httpFailure.Code != "center_spool_full" {
+			t.Fatalf("lost capacity error: %v", err)
+		}
+		if waited != maxSubmitCapacityWait || len(f.ids) != 74 || len(*records) != 0 {
+			t.Fatalf("waited=%v submits=%d records=%d", waited, len(f.ids), len(*records))
+		}
+	})
+	t.Run("cancel", func(t *testing.T) {
+		c, f, records := setup(t, "highlight.score", "llama-runtime")
+		f.submitErr = &integration.RuntimeHTTPError{Status: 507, Code: "center_spool_full"}
+		ctx, cancel := context.WithCancel(context.Background())
+		c.wait = func(ctx context.Context, _ time.Duration) error {
+			cancel()
+			return ctx.Err()
+		}
+		_, err := c.Scorer("highlight.score").ScoreEvents(ctx, candidate())
+		if !errors.Is(err, context.Canceled) || len(f.ids) != 1 || len(*records) != 0 {
+			t.Fatalf("err=%v submits=%d records=%d", err, len(f.ids), len(*records))
+		}
+	})
+}
+
 func TestOperationFailuresDoNotReplayOrBlindCancel(t *testing.T) {
 	sentinel := errors.New("transport test failure")
 	for _, stage := range []string{"submit", "events", "query", "result", "failed", "running", "410", "record"} {

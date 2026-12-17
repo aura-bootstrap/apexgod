@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -922,6 +923,83 @@ func TestRunStreamingResumeRunningCountsExistingSelections(t *testing.T) {
 		t.Fatalf("new submission seq = %d, want 2", submitted[0].Seq)
 	}
 	assertNoPlanStreamGoroutineLeak(t, baseline)
+}
+
+func TestRunStreamingCapacityFailurePersistsCodeAndResumesSelections(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h1 := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 1, target: 2, workers: 1})
+	store := h1.store()
+	if _, err := store.Create(h1.taskID, h1.fingerprint, h1.execution); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.AppendSelected(catalog.Selected{
+		EpisodeNumber: 1, SourcePath: h1.episodes[0].VideoPath,
+		StartSec: 200, EndSec: 210, Title: "既有高光", Score: 0.9,
+		Reason: "续跑前已持久化", Tags: []string{"测试"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h1.transcriber.startErrByEp = map[int]error{
+		1: transcript.NewStreamFailure("center_spool_full", errors.New("private response")),
+	}
+	failed, err := h1.run(context.Background())
+	if !errors.Is(err, transcript.ErrStreamingBackendUnavailable) || failed.AnalysisState.State != catalog.StreamStateFailed || failed.AnalysisState.StopReason != "center_spool_full" {
+		t.Fatalf("failed result=%+v err=%v", failed.AnalysisState, err)
+	}
+	if failed.Summary.AnalysisStopReason != "center_spool_full" {
+		t.Fatalf("summary stop reason = %q", failed.Summary.AnalysisStopReason)
+	}
+
+	h2 := newStreamPlanHarnessOnDirs(t, streamPlanHarnessConfig{episodes: 1, target: 2, workers: 1}, h1.root, h1.workDir, h1.outputDir)
+	resumed, err := h2.run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.AnalysisState.State != catalog.StreamStateTargetReached || resumed.SelectedCount != 2 || len(resumed.Catalog.Selected) != 2 {
+		t.Fatalf("resume result=%+v selected=%d", resumed.AnalysisState, resumed.SelectedCount)
+	}
+	if !reflect.DeepEqual(resumed.Catalog.Selected[0], first) {
+		t.Fatalf("existing selection changed: before=%+v after=%+v", first, resumed.Catalog.Selected[0])
+	}
+	submitted := h2.currentQueue().submittedItems()
+	if len(submitted) != 1 || submitted[0].Seq != 2 {
+		t.Fatalf("existing output was resubmitted: %+v", submitted)
+	}
+	assertNoPlanStreamGoroutineLeak(t, baseline)
+}
+
+func TestRunStreamingPermanentFailuresStillFailClosed(t *testing.T) {
+	for _, reason := range []string{"streaming_backend_unavailable", "center_model_incompatible", "analysis_error"} {
+		t.Run(reason, func(t *testing.T) {
+			baseline := runtime.NumGoroutine()
+			h := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 1, workers: 1})
+			store := h.store()
+			if _, err := store.Create(h.taskID, h.fingerprint, h.execution); err != nil {
+				t.Fatal(err)
+			}
+			state := catalog.StreamAnalysisState{State: catalog.StreamStateFailed, StopReason: reason}
+			if err := store.UpdateAnalysis(state, domain.AnalysisSummary{}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := store.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = h.run(context.Background())
+			if !errors.Is(err, catalog.ErrInvalid) {
+				t.Fatalf("permanent failure resumed: %v", err)
+			}
+			after, loadErr := store.Load()
+			if loadErr != nil || !reflect.DeepEqual(after, before) {
+				t.Fatalf("rejected catalog changed: before=%+v after=%+v err=%v", before, after, loadErr)
+			}
+			if h.media.probeCount() != 0 || h.transcriber.callCount() != 0 || h.scorer.requestCount() != 0 {
+				t.Fatalf("permanent failure ran analysis: media=%d transcriber=%d scorer=%d", h.media.probeCount(), h.transcriber.callCount(), h.scorer.requestCount())
+			}
+			assertNoPlanStreamGoroutineLeak(t, baseline)
+		})
+	}
 }
 
 func TestRunStreamingResumeIdentityMismatchFailsClosed(t *testing.T) {

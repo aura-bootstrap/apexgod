@@ -338,6 +338,7 @@ func TestCandidateScoringFailureCodeAllowlist(t *testing.T) {
 		{candidateFailureCodeError("center_llama_load_failed"), "center_llama_load_failed"},
 		{candidateFailureCodeError("center_job_timeout"), "center_job_timeout"},
 		{candidateFailureCodeError("center_job_cancelled"), "center_job_cancelled"},
+		{candidateFailureCodeError("center_spool_full"), "center_spool_full"},
 		{candidateFailureCodeError("private-error-secret https://private.invalid/?token=secret"), scoring.CodeProviderUnavailable},
 		{&scoring.Error{Code: "private-error-secret"}, scoring.CodeProviderUnavailable},
 		{fmt.Errorf("private-error-secret: %w", context.Canceled), scoring.CodeCanceled},

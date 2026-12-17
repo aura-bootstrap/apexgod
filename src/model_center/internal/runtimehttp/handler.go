@@ -557,7 +557,7 @@ func (h *Handler) submit(w http.ResponseWriter, r *http.Request, g integration.S
 		fail(w, 503, "center_closed")
 		return
 	}
-	if count >= 128 {
+	if count >= runtimejobs.DefaultMaxJobs {
 		fail(w, 507, "center_spool_full")
 		return
 	}

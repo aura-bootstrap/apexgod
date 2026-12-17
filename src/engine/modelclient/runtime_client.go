@@ -36,7 +36,8 @@ type RuntimeHTTPError struct {
 	Code   string
 }
 
-func (e *RuntimeHTTPError) Error() string { return e.Code }
+func (e *RuntimeHTTPError) Error() string       { return e.Code }
+func (e *RuntimeHTTPError) FailureCode() string { return e.Code }
 func (e *RuntimeHTTPError) Is(target error) bool {
 	return target == ErrRuntimeEventCursorExpired && e.Status == 410 && e.Code == ErrRuntimeEventCursorExpired.Error()
 }

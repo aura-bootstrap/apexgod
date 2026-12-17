@@ -134,6 +134,20 @@ func waitTerminal(t *testing.T, m *Manager, id string) Snapshot {
 		}
 	}
 }
+func TestDefaultJobCapacityIs512(t *testing.T) {
+	options := Options{}
+	if err := options.defaults(); err != nil {
+		t.Fatal(err)
+	}
+	if options.MaxJobs != 512 || options.MaxRetainedBytes != 512*MaxResultBytes {
+		t.Fatalf("MaxJobs=%d MaxRetainedBytes=%d", options.MaxJobs, options.MaxRetainedBytes)
+	}
+	options.MaxJobs = DefaultMaxJobs + 1
+	if err := options.defaults(); err == nil {
+		t.Fatal("capacity above the hard bound was accepted")
+	}
+}
+
 func TestExpiredUnacknowledgedSuccessReclaimsOriginalRetention(t *testing.T) {
 	c := &fakeClock{now: time.Unix(100, 0)}
 	e := newControlled()

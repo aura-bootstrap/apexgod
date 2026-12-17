@@ -91,7 +91,7 @@ func validStreamFailureCode(code string) bool {
 	case "center_model_incompatible", "center_binding_stale", "center_component_missing", "center_protocol_unsupported",
 		"center_whisper_failed", "center_whisper_window_unstable", "center_llama_load_failed", "center_llama_inference_failed",
 		"center_result_invalid", "center_request_invalid", "center_runtime_busy", "center_executor_failed",
-		"center_job_cancelled", "center_job_timeout", "center_queue_timeout", "center_session_expired", "center_session_denied", "center_closed",
+		"center_job_cancelled", "center_job_timeout", "center_queue_timeout", "center_spool_full", "center_session_expired", "center_session_denied", "center_closed",
 		"center_stream_submit_failed", "center_stream_upload_failed", "center_stream_transport_failed", "center_stream_protocol_error", "center_recovery_failed":
 		return true
 	}

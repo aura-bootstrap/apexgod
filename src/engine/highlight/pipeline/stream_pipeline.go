@@ -1048,6 +1048,9 @@ func (r *streamEpisodeRunner) transcribeEpisode(ctx context.Context, state *stre
 				Complete: true, TerminalReason: "eof",
 			}, warning: fmt.Sprintf("第 %d 集：整段转写回退检查点保存失败", episodeNumber)}}
 	}
+	if transcript.StreamFailureCode(streamErr) == "center_spool_full" {
+		streamErr = errors.Join(transcript.ErrStreamingBackendUnavailable, streamErr)
+	}
 	if errors.Is(streamErr, transcript.ErrStreamingBackendUnavailable) {
 		return streamEpisodeResult{status: streamEpisodeFatal, err: streamErr}
 	}

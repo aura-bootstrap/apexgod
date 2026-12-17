@@ -19,6 +19,7 @@ import (
 
 const MaxBodyBytes = 64 << 10
 const MaxResultBytes = 4 << 20
+const DefaultMaxJobs = 512
 
 type Error struct {
 	Status int
@@ -393,15 +394,15 @@ func (o *Options) defaults() error {
 		o.Retention = 30 * time.Minute
 	}
 	if o.MaxJobs == 0 {
-		o.MaxJobs = 128
+		o.MaxJobs = DefaultMaxJobs
 	}
 	if o.MaxRetainedBytes == 0 {
-		o.MaxRetainedBytes = 128 * MaxResultBytes
+		o.MaxRetainedBytes = DefaultMaxJobs * MaxResultBytes
 	}
 	if o.ScoreSlots == 0 {
 		o.ScoreSlots = 4
 	}
-	if o.RunTimeout < 0 || o.RunTimeout > 30*time.Minute || o.HaarTimeout < 0 || o.HaarTimeout > 10*time.Second || o.Retention < 0 || o.Retention > 30*time.Minute || o.MaxJobs < 1 || o.MaxJobs > 128 || o.MaxRetainedBytes < MaxResultBytes || o.ScoreSlots < 1 || o.ScoreSlots > 4 {
+	if o.RunTimeout < 0 || o.RunTimeout > 30*time.Minute || o.HaarTimeout < 0 || o.HaarTimeout > 10*time.Second || o.Retention < 0 || o.Retention > 30*time.Minute || o.MaxJobs < 1 || o.MaxJobs > DefaultMaxJobs || o.MaxRetainedBytes < MaxResultBytes || o.ScoreSlots < 1 || o.ScoreSlots > 4 {
 		return errors.New("center_options_invalid")
 	}
 	return nil

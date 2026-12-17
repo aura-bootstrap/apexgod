@@ -145,6 +145,7 @@ type Client struct {
 	record                  func(integration.RuntimeSnapshot) error
 	complete                func(integration.RuntimeCompletion) error
 	reject                  func(integration.RuntimeSnapshot, string) error
+	wait                    func(context.Context, time.Duration) error
 	task, session, instance string
 }
 
@@ -168,7 +169,7 @@ func newClient(transport runtimeTransport, grant func() integration.SessionScope
 	if g.SessionID == "" || g.TaskID == "" {
 		return nil, errors.New("center_session_denied")
 	}
-	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, reject: reject, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
+	c := &Client{transport: transport, grant: grant, bindings: make(map[string]Binding), record: record, complete: complete, reject: reject, wait: waitForSubmitRetry, task: g.TaskID, session: g.SessionID, instance: g.InstanceID}
 	for _, b := range bindings {
 		sceneAllowed := b.Binding.Scene == "highlight.transcribe" || b.Binding.Scene == "highlight.score" || b.Binding.Scene == "highlight.vision" || b.Binding.Scene == integration.SceneSubtitleRewrite || b.Binding.Scene == integration.SceneSubtitleRemove
 		if !sceneAllowed || b.Binding.Validate() != nil || b.Component.Validate(b.Binding.Scene) != nil || !g.Allows(g.TaskID, b.Binding) {
@@ -205,13 +206,39 @@ func requestID() (string, error) {
 }
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
 
+const maxSubmitCapacityWait = 35 * time.Minute
+
+func waitForSubmitRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func submitCapacityRetryDelay(attempt int) time.Duration {
+	if attempt >= 4 {
+		return 30 * time.Second
+	}
+	return 2 * time.Second << attempt
+}
+
+func submitCapacityFull(err error) bool {
+	var httpFailure *integration.RuntimeHTTPError
+	return errors.As(err, &httpFailure) && httpFailure.Status == 507 && httpFailure.Code == "center_spool_full"
+}
+
 type streamSubmitError struct{ err error }
 
 func (e *streamSubmitError) Error() string { return e.err.Error() }
 func (e *streamSubmitError) Unwrap() error { return e.err }
 
-// run submits once and resumes its event cursor across bounded reconnects.
-// A disconnected event stream is not cancellation and never causes a replay.
+// run retries only explicit capacity rejections with the same idempotent request,
+// then resumes its event cursor across bounded reconnects. A disconnected event
+// stream is not cancellation and never causes a replay.
 func (c *Client) run(ctx context.Context, b Binding, id string, body integration.RuntimeBody, consume func(integration.RuntimeEvent) (bool, error), validate func(integration.RuntimeResult) error) (integration.RuntimeResult, error) {
 	return c.runJob(ctx, b, id, body, consume, func(_ *job, result integration.RuntimeResult) error {
 		if validate == nil {
@@ -227,9 +254,25 @@ func (c *Client) runJob(ctx context.Context, b Binding, id string, body integrat
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
-	j, e := c.transport.Submit(ctx, id, b, body)
-	if e != nil {
-		return result, &streamSubmitError{err: e}
+	var j *job
+	var e error
+	capacityWait := time.Duration(0)
+	for attempt := 0; ; attempt++ {
+		j, e = c.transport.Submit(ctx, id, b, body)
+		if e == nil {
+			break
+		}
+		if !submitCapacityFull(e) {
+			return result, &streamSubmitError{err: e}
+		}
+		delay := submitCapacityRetryDelay(attempt)
+		if capacityWait+delay > maxSubmitCapacityWait {
+			return result, &streamSubmitError{err: e}
+		}
+		if waitErr := c.wait(ctx, delay); waitErr != nil {
+			return result, &streamSubmitError{err: errors.Join(e, waitErr)}
+		}
+		capacityWait += delay
 	}
 	if j == nil || j.snapshot.TaskID != c.task || j.snapshot.SessionID != c.session || j.snapshot.Binding != b.Binding || j.snapshot.RequestID != id {
 		return result, errResult
