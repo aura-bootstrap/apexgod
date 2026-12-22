@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/subtitlefont"
-	"apexgod-slicer/engine/internal/shared/subtitlerender"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/subtitlefont"
+	"apexgod/engine/internal/shared/subtitlerender"
 )
 
 // libassProbe 与字幕烧录共用 EnsureLibASS 判据，拒绝退回 drawtext 或系统字体。

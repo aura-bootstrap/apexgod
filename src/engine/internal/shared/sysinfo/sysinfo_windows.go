@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"apexgod-slicer/engine/internal/shared/cpucount"
+	"apexgod/engine/internal/shared/cpucount"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )

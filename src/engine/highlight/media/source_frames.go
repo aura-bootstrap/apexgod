@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func sourceSeconds(v float64) string { return strconv.FormatFloat(v, 'f', 9, 64) }

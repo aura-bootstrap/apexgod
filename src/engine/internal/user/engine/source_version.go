@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/compose"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/compose"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/ffmpeg"
 
-	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod/engine/internal/shared/sysinfo"
 )
 
 type sourceVersionFatal struct {

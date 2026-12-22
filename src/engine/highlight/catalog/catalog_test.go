@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func validCatalog(taskID string) Catalog {

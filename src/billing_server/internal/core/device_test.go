@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 func deviceKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {

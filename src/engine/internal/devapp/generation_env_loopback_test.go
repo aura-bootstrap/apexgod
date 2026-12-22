@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/cardkey"
 )
 
 // APEXGOD_GENERATION_URL 是沙盒注入通道,不是绕过回环红线的后门:注入值与本地

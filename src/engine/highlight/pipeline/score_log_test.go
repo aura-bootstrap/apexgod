@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
 )
 
 type scoreLogRecorder struct {

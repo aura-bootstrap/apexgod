@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func titledHighlight(episode int, start, end, score float64, title string) domain.HighlightSegment {

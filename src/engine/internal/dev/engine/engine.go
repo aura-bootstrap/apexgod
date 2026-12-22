@@ -11,17 +11,17 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/autoconc"
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/dev/fingerprint"
-	"apexgod-slicer/engine/internal/dev/master"
-	"apexgod-slicer/engine/internal/dev/scan"
-	"apexgod-slicer/engine/internal/dev/timbre"
-	"apexgod-slicer/engine/internal/shared/build"
-	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod/engine/internal/dev/autoconc"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/fingerprint"
+	"apexgod/engine/internal/dev/master"
+	"apexgod/engine/internal/dev/scan"
+	"apexgod/engine/internal/dev/timbre"
+	"apexgod/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/sysinfo"
 )
 
 // EventType 事件类型。

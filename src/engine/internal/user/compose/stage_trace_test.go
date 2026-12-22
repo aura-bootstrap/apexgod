@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/config/configfixture"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/config/configfixture"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 // 摘要进运行日志(三端可见),必须只报状态与计数:裁剪区间/fps/crf/文案/颜色等

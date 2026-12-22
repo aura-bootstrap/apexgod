@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/user/dedup"
 )
 
 func TestUniqueSubtitleTargetSkipsWholeArtifactGroup(t *testing.T) {

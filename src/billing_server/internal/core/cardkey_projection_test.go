@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 func TestListCardsFullRowAndSecretBoundary(t *testing.T) {

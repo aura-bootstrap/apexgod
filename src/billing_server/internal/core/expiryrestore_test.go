@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 // 造一张「历史解绑抹期」卡:激活→解绑(新代码保留时长)→直接抹 0 模拟旧版遗迹。

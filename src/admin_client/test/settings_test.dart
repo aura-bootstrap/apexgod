@@ -7,11 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('UI 设置写入用户目录配置根', () {
-    const exe = r'C:\Users\test\Programs\ApexgodSlicerAdmin\apexgod-admin-ui.exe';
-    // 配置根约定:USERPROFILE + .apexgod/slicer/admin;APEXGOD_DATA_DIR 优先。
+    const exe = r'C:\Users\test\Programs\ApexgodAdmin\apexgod-admin-ui.exe';
+    // 配置根约定:USERPROFILE + .apexgod/admin;APEXGOD_DATA_DIR 优先。
     expect(
       UiSettings.configRootFromEnv({'USERPROFILE': r'C:\Users\test'}, exe),
-      r'C:\Users\test\.apexgod\slicer\admin',
+      r'C:\Users\test\.apexgod\admin',
     );
     expect(
       UiSettings.configRootFromEnv(

@@ -4,9 +4,9 @@
 # development client. This part is built and receipted but never packaged into
 # an installer.
 #
-# Environment wiring (APEXGOD_SLICER_RUNTIME selects the database profile and
-# the embedded secrets; CARDKEY_ADDR plus the optional APEXGOD_SLICER_DDB_* /
-# APEXGOD_SLICER_SECRETS_* sandbox overrides) belongs to the launch script, not here.
+# Environment wiring (APEXGOD_RUNTIME selects the database profile and
+# the embedded secrets; CARDKEY_ADDR plus the optional APEXGOD_DDB_* /
+# APEXGOD_SECRETS_* sandbox overrides) belongs to the launch script, not here.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Output,

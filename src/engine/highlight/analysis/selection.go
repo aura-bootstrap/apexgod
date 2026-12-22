@@ -3,7 +3,7 @@ package analysis
 import (
 	"sort"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 // SelectGlobal applies score-ordered deduplication and per-episode limits,

@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func noiseAnalysisSamples(count int, amplitude int16, seed uint32) []int16 {

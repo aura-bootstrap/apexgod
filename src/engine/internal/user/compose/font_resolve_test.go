@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 func fontDirWithFonts(t *testing.T) (string, string) {

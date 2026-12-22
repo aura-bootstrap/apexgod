@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/generationapi"
-	"apexgod-slicer/engine/internal/user/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/generationapi"
+	"apexgod/engine/internal/user/v3store"
 )
 
 type fakeGuard struct {

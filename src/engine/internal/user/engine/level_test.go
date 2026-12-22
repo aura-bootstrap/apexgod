@@ -5,7 +5,7 @@ package engine
 import (
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/build"
 )
 
 func TestEmitDebugDroppedInUserFlavor(t *testing.T) {

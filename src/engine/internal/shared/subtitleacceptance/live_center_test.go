@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
 )
 
 type liveSegmentTranscriber struct {

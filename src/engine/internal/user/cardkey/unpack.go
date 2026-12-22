@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 // reactivateProtocolTag 是 reactivateProof 消息体首段的冻结协议版本常量,**非租户项目号**。

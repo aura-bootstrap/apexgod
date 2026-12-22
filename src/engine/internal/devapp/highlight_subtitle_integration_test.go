@@ -16,17 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/highlight/domain"
-	highlightmedia "apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/shared/dataroot"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/highlight/domain"
+	highlightmedia "apexgod/engine/highlight/media"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/ffmpeg"
+	localhighlight "apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/shared/dataroot"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 func installHighlightSubtitleRealAssets(t *testing.T) {

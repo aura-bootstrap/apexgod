@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/modelclient"
 )
 
 var processOwner struct {

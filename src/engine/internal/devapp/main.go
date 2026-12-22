@@ -21,25 +21,25 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/channel"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/deps"
-	"apexgod-slicer/engine/internal/dev/engine"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/store"
-	"apexgod-slicer/engine/internal/dev/timbre"
-	"apexgod-slicer/engine/internal/dev/v3"
-	"apexgod-slicer/engine/internal/dev/v3engine"
-	"apexgod-slicer/engine/internal/dev/v3store"
-	"apexgod-slicer/engine/internal/shared/build"
-	"apexgod-slicer/engine/internal/shared/centerproc"
-	"apexgod-slicer/engine/internal/shared/dataroot"
-	"apexgod-slicer/engine/internal/shared/fusion"
-	"apexgod-slicer/engine/internal/shared/logfile"
-	"apexgod-slicer/engine/internal/shared/pidfile"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/channel"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/engine"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/timbre"
+	"apexgod/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/v3engine"
+	"apexgod/engine/internal/dev/v3store"
+	"apexgod/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/centerproc"
+	"apexgod/engine/internal/shared/dataroot"
+	"apexgod/engine/internal/shared/fusion"
+	"apexgod/engine/internal/shared/logfile"
+	"apexgod/engine/internal/shared/pidfile"
 )
 
 const maxRequestBytes = 1 << 20
@@ -80,7 +80,7 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// 配置/凭据/日志根=~/.apexgod/slicer/dev(APEXGOD_DATA_DIR 可覆盖);
+	// 配置/凭据/日志根=~/.apexgod/dev(APEXGOD_DATA_DIR 可覆盖);
 	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Dev)
 	if cfgRootErr != nil {
@@ -321,7 +321,7 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(assets.FFmpegBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
-		// 传统模式(V2 切片链)底座:配置根=~/.apexgod/slicer/dev,首启模式由 -mode 旗标决定
+		// 传统模式(V2 切片链)底座:配置根=~/.apexgod/dev,首启模式由 -mode 旗标决定
 		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.FFmpegBinDir,
 		fontsDir: strings.TrimSpace(assets.FontsDir),
 		runs:     make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,

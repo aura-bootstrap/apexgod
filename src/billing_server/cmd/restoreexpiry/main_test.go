@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 func seedDamaged(t *testing.T, s *core.Server) (key string, expiresAt int64) {

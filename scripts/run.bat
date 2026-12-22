@@ -28,9 +28,9 @@ if not exist "%ENGINE%" (
 set "LOGDIR=%BIN%\logs"
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 rem PID lives in the channel config root, same rule as the engine's dataroot.ConfigRoot:
-rem APEXGOD_DATA_DIR > ~/.apexgod/slicer/<channel>. The engine also self-registers there
+rem APEXGOD_DATA_DIR > ~/.apexgod/<channel>. The engine also self-registers there
 rem so UI-launched instances are visible to restart checks.
-set "CONFIG_ROOT=%USERPROFILE%\.apexgod\slicer\%CHANNEL%"
+set "CONFIG_ROOT=%USERPROFILE%\.apexgod\%CHANNEL%"
 if defined APEXGOD_DATA_DIR set "CONFIG_ROOT=%APEXGOD_DATA_DIR%"
 if not exist "%CONFIG_ROOT%" mkdir "%CONFIG_ROOT%"
 set "PIDFILE=%CONFIG_ROOT%\engine-%CHANNEL%.pid"

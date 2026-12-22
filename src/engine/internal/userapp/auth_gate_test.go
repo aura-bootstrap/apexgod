@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/build"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/shared/build"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/store"
 )
 
 // 带授权闸门的测试 server:fake billingserver 按脚本应答 verify;exeDir 落一张 cardkey.json。

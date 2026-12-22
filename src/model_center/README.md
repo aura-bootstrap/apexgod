@@ -51,7 +51,7 @@
 └─ docs/                        # 上游同步等说明
 ```
 
-`external/` 按场景存放不属于 Go 业务代码、也不在模型权重库中的构建输入与资源。运行期唯一资源指针为 `assets_manifest.json`：它同时包含五类普通资源和 `root/models` 下的权重条目。读取与写入位置按 `APEXGOD_ASSETS_MANIFEST`、显式 `--state-dir`/`APEXGOD_STATE_DIR`、对应渠道配置根 `~/.apexgod/slicer/<channel>/` 依次确定，不做跨渠道镜像或旧文件回退。
+`external/` 按场景存放不属于 Go 业务代码、也不在模型权重库中的构建输入与资源。运行期唯一资源指针为 `assets_manifest.json`：它同时包含五类普通资源和 `root/models` 下的权重条目。读取与写入位置按 `APEXGOD_ASSETS_MANIFEST`、显式 `--state-dir`/`APEXGOD_STATE_DIR`、对应渠道配置根 `~/.apexgod/<channel>/` 依次确定，不做跨渠道镜像或旧文件回退。
 
 ## 构建
 
@@ -112,7 +112,7 @@ scripts\run.bat 127.0.0.1:18120
 
 启动只读取既有 `assets_manifest.json`；清单缺失或损坏时直接报错，运行脚本不得猜测 assets 目录或自动生成清单。只有安装/迁移维护入口可以枚举资源根并写入清单。清单资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
 
-`scripts\run.bat` 直接读取 `bin\apexgod-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.apexgod/slicer/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `APEXGOD_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`APEXGOD_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
+`scripts\run.bat` 直接读取 `bin\apexgod-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.apexgod/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `APEXGOD_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`APEXGOD_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
 
 停止服务：执行 `scripts\stop.bat`，它会读取 PID 文件并结束中心进程（含 shim 与组件子进程），随后删除全部渠道副本、遗留 PID 文件以及 `shim-*.pid` / `component-*.pid` 副本。
 
@@ -141,7 +141,7 @@ scripts\run.bat 127.0.0.1:18120
 | `--component-root` | 组件根目录；空则使用 `<install-root>\model-center\components`（安装部署用；本地 `bin` 运行不传） |
 | `--component-info`、`--haar-component-info` | 仅输出元数据，不扫描、不加载模型 |
 
-开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`APEXGOD_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`APEXGOD_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `apexgod-model-center.exe --write-assets-manifest "%USERPROFILE%\.apexgod\slicer\assets" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
+开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`APEXGOD_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`APEXGOD_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `apexgod-model-center.exe --write-assets-manifest "%USERPROFILE%\.apexgod\assets" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
 
 ## 内部通信与隔离（HTTP/WS）
 
@@ -166,7 +166,7 @@ go vet ./...
 go test ./...
 ```
 
-仓库不配置 CI workflow；以上检查需在本地执行。仓库守卫另行约定：Go 源码禁止 `apexgod-slicer` 导入、禁止权重/二进制扩展名、禁止大于 100 MiB 的文件。
+仓库不配置 CI workflow；以上检查需在本地执行。仓库守卫另行约定：Go 源码禁止 `apexgod` 导入、禁止权重/二进制扩展名、禁止大于 100 MiB 的文件。
 
 ## 测试
 
@@ -203,7 +203,7 @@ scripts\test.bat -MinFirstPartyCoverage 80 -MinPackageCoverage 50
 
 ## 上游代码同步
 
-`internal/upstream/` 复制自 `apexgod_slicer` 的 `generation_server`（`facehaar` 与 `highlight` 的 8 个子包）。同步规则、来源提交与步骤见 [docs/upstream-sync.md](docs/upstream-sync.md)。迁移基线为 `apexgod_slicer` 提交 `3572089`（2026-11-08）及其工作区在途的模型中心改动，迁移日期 2026-11-10。
+`internal/upstream/` 复制自 `apexgod` 的 `generation_server`（`facehaar` 与 `highlight` 的 8 个子包）。同步规则、来源提交与步骤见 [docs/upstream-sync.md](docs/upstream-sync.md)。迁移基线为 `apexgod` 提交 `3572089`（2026-11-08）及其工作区在途的模型中心改动，迁移日期 2026-11-10。
 
 ## 与主仓库的关系
 

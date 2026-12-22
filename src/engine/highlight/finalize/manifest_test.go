@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
 )
 
 func selectedFixture() []catalog.Selected {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/secret"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/secret"
+	"apexgod/engine/internal/user/store"
 )
 
 type countingHighlightSecretStore struct {

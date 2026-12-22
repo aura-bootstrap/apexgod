@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/deps"
-	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/v3"
 )
 
 func TestDepsEditionAlwaysDevAcrossKeyAndGenerationURL(t *testing.T) {

@@ -63,7 +63,7 @@ func resolveManifestPath(stateDir string, explicit bool, channel string) string 
 		channel = "user"
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "slicer", channel))
+		return assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", channel))
 	}
 	return assetmanifest.DefaultPath(stateDir)
 }
@@ -72,7 +72,7 @@ func resolveManifestPath(stateDir string, explicit bool, channel string) string 
 // are never migrated or inferred by the center runtime.
 func migrateLegacyState(stateDir, dataDir string) {
 	if base, err := os.UserConfigDir(); err == nil {
-		legacyParent := filepath.Join(base, "ApexgodSlicer")
+		legacyParent := filepath.Join(base, "Apexgod")
 		moveDirIfAbsent(filepath.Join(legacyParent, "model-center"), dataDir)
 		moveDirIfAbsent(filepath.Join(legacyParent, "model-center-integration"), filepath.Join(stateDir, "model-center-integration"))
 		_ = os.Remove(legacyParent)

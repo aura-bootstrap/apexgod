@@ -9,15 +9,15 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/episode"
-	"apexgod-slicer/engine/highlight/finalize"
-	"apexgod-slicer/engine/highlight/pipeline"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/highlight/workspace"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/episode"
+	"apexgod/engine/highlight/finalize"
+	"apexgod/engine/highlight/pipeline"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/highlight/workspace"
 )
 
 // ErrNotStreamingExecution reports that RunStreaming received an execution

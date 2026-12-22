@@ -3,7 +3,7 @@
 // splits at scene cuts.
 package events
 
-import "apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+import "apexgod/engine/internal/shared/subtitlecore/imgx"
 
 type Frame struct {
 	Boxes []imgx.Rect

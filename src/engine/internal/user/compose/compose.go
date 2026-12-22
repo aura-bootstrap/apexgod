@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/mediadur"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/shared/textimg"
+	"apexgod/engine/internal/shared/mediadur"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/textimg"
 
-	"apexgod-slicer/engine/internal/user/colorstat"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/colorstat"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }

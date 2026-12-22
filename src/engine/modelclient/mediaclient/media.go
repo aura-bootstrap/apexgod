@@ -15,7 +15,7 @@ import (
 	"os"
 	"strconv"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 type contextReader struct {

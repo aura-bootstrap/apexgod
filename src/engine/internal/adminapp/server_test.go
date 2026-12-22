@@ -288,7 +288,7 @@ func TestConfigConflictReturnsLatestSnapshotWithoutFlutterRecovery(t *testing.T)
 }
 
 func TestResolveUpstreamSandboxGate(t *testing.T) {
-	env := map[string]string{"APEXGOD_SLICER_RUNTIME": "test"}
+	env := map[string]string{"APEXGOD_RUNTIME": "test"}
 	getenv := func(key string) string { return env[key] }
 	got, err := resolveUpstream(getenv)
 	if err != nil || got != "http://127.0.0.1:18090" {

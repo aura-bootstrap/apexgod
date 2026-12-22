@@ -10,11 +10,11 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
 )
 
 func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {

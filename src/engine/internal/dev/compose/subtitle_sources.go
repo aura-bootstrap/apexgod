@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitlefont"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlefont"
+	"apexgod/engine/internal/shared/subtitleproc"
 )
 
 type subtitleSources struct {

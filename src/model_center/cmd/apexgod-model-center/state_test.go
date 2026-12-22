@@ -20,7 +20,7 @@ func TestMigrateLegacyStateMovesOnlyRuntimeData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	legacyParent := filepath.Join(appdata, "ApexgodSlicer")
+	legacyParent := filepath.Join(appdata, "Apexgod")
 	put(filepath.Join(legacyParent, "model-center", "bindings.json"), "data")
 	put(filepath.Join(legacyParent, "model-center-integration", "instance.json"), "integration")
 	stateDir := t.TempDir()
@@ -73,12 +73,12 @@ func TestResolveManifestPathPrecedence(t *testing.T) {
 		t.Fatalf("explicit path=%q want %q", got, want)
 	}
 	for _, channel := range []string{"user", "dev", "admin"} {
-		want := assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "slicer", channel))
+		want := assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", channel))
 		if got := resolveManifestPath(stateDir, false, channel); got != want {
 			t.Fatalf("%s path=%q want %q", channel, got, want)
 		}
 	}
-	if got, want := resolveManifestPath(stateDir, false, ""), assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "slicer", "user")); got != want {
+	if got, want := resolveManifestPath(stateDir, false, ""), assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "user")); got != want {
 		t.Fatalf("shared path=%q want %q", got, want)
 	}
 	t.Setenv("APEXGOD_STATE_DIR", stateDir)

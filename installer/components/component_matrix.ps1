@@ -71,7 +71,7 @@ function Get-ComponentMatrix {
       BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/user_client/build/windows/x64/runner/Release'
       SourceUiName = 'apexgod_ui.exe'
-      DeployedUiName = 'apexgod-slicer-ui.exe'
+      DeployedUiName = 'apexgod-ui.exe'
       InternalFlavor = $false
       RequiresVolumes = $true
       ReleaseSubdir = 'user_client'
@@ -86,7 +86,7 @@ function Get-ComponentMatrix {
       BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/dev_client/build/windows/x64/runner/Release'
       SourceUiName = 'apexgod_ui.exe'
-      DeployedUiName = 'apexgod-slicer-ui.exe'
+      DeployedUiName = 'apexgod-ui.exe'
       InternalFlavor = $true
       RequiresVolumes = $true
       ReleaseSubdir = 'dev_client'

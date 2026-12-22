@@ -1,4 +1,4 @@
-module apexgod-slicer/engine
+module apexgod/engine
 
 go 1.25.0
 
@@ -23,4 +23,4 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 )
 
-replace apexgod-slicer/billingserver => ../billing_server
+replace apexgod/billingserver => ../billing_server

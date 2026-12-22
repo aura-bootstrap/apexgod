@@ -33,8 +33,8 @@ function Get-DevelopmentFlavorLdflags {
   if ([string]::IsNullOrEmpty($Key)) { $Key = $script:DevelopmentBuildKey }
   $encoded = ConvertTo-DevelopmentKeyBase64 -Key $Key
   return @(
-    '-X apexgod-slicer/internal/build.Flavor=internal',
-    "-X apexgod-slicer/internal/build.DevelopmentKey=$encoded"
+    '-X apexgod/internal/build.Flavor=internal',
+    "-X apexgod/internal/build.DevelopmentKey=$encoded"
   )
 }
 

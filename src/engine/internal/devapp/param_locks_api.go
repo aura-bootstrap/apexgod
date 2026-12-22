@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"apexgod-slicer/engine/internal/dev/paramlock"
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/paramlock"
+	"apexgod/engine/internal/dev/store"
 )
 
 // paramLockActor 开发版无账号体系,锁定/解锁的操作者固定为本地。

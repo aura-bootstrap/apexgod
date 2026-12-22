@@ -22,11 +22,11 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
+	integration "apexgod/engine/modelclient"
 )
 
 // These are transport contract tests, not model inference tests.

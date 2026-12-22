@@ -4,7 +4,7 @@
 // 故直接委托。若日后用户版默认也瘦身,须在此固化字面量快照(参照 dev 侧)。
 package configfixture
 
-import "apexgod-slicer/engine/internal/user/config"
+import "apexgod/engine/internal/user/config"
 
 func FullConcurrency() config.ConcurrencyCfg {
 	return config.DefaultConcurrency()

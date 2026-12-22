@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 // centerTaskSessionHost is the single lifecycle call the external center still

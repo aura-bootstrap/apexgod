@@ -139,7 +139,7 @@ func defaultManifestPath() string {
 	}
 	if strings.TrimSpace(os.Getenv("APEXGOD_STATE_DIR")) == "" {
 		if home, err := os.UserHomeDir(); err == nil {
-			return assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "slicer", "user"))
+			return assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "user"))
 		}
 	}
 	return assetmanifest.DefaultPath(defaultStateDir())

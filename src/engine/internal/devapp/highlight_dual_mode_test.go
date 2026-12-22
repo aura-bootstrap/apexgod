@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/pipeline"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/pipeline"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/internal/dev/config/configfixture"
+	localhighlight "apexgod/engine/internal/dev/highlight"
 )
 
 // dualModeAudioTextConfig 把快照钉在中心音频文本批处理链:模拟夹具的转写/音频

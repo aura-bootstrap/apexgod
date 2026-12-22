@@ -8,7 +8,7 @@ import (
 )
 
 func TestWriteCreatesParentAndRecordsPID(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "slicer", "user", "pids", "engine.pid")
+	path := filepath.Join(t.TempDir(), "user", "pids", "engine.pid")
 	if err := Write(path); err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@
 //	go run ./cmd/migratepk            // dry-run(默认):只打印迁移计划与 param_key_enc 基线,不写
 //	go run ./cmd/migratepk --apply    // 实际执行迁移
 //
-// 运行环境:APEXGOD_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
+// 运行环境:APEXGOD_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
 // 迁移源表名是工具入参:TABLE_CARDS/TABLE_AUDIT(默认 dynamo_apexgod_cardkey/_audit)。
 // 幂等:Put 带 attribute_not_exists(pk),重跑时已迁移行触发条件失败即跳过(记为 already)。
 package main
@@ -30,7 +30,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"apexgod-slicer/billingserver/internal/runtime"
+	"apexgod/billingserver/internal/runtime"
 )
 
 const (

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/dev/config"
-	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/dev/config"
+	localhighlight "apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/shared/subtitleproc"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
 )
 
 func removeTestCapability() integration.RuntimeCapability {

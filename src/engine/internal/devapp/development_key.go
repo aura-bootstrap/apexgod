@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/build"
 )
 
 const developmentKeyEnv = "APEXGOD_DEVELOPMENT_KEY"

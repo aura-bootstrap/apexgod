@@ -50,18 +50,18 @@ exit /b %ERRORLEVEL%
 
 rem resolve_pid picks the first existing shared copy (user -> dev -> admin).
 :resolve_pid
-set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
-for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid"
-if exist "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
+set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
+for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\%%C\model_center.pid"
+if exist "%USERPROFILE%\.apexgod\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
 exit /b 0
 
 :clear_pid
 del /q "%PIDFILE%" >nul 2>nul
-if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" >nul 2>nul
-if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\user\pids\model_center.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\%%C\model_center.pid" >nul 2>nul
 if "%PID_SYNC%"=="0" del /q "%STATE_DIR%\model_center.pid" >nul 2>nul
 rem Clear shim/component leftovers in the same final PID directories.
-if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\slicer\user\pids\shim-*.pid" "%USERPROFILE%\.apexgod\slicer\user\pids\component-*.pid" >nul 2>nul
-if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\slicer\%%C\shim-*.pid" "%USERPROFILE%\.apexgod\slicer\%%C\component-*.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\user\pids\shim-*.pid" "%USERPROFILE%\.apexgod\user\pids\component-*.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\%%C\shim-*.pid" "%USERPROFILE%\.apexgod\%%C\component-*.pid" >nul 2>nul
 if "%PID_SYNC%"=="0" del /q "%STATE_DIR%\shim-*.pid" "%STATE_DIR%\component-*.pid" >nul 2>nul
 exit /b 0

@@ -18,7 +18,7 @@ import (
 const (
 	V3ConfigTrack      = "v3"
 	V3ContractVersion  = 2
-	v3ParamAADPrefix   = "apexgod-slicer:param:v3\x00"
+	v3ParamAADPrefix   = "apexgod:param:v3\x00"
 	v3MaxPromptBytes   = 4096
 	v3ParamPackVersion = 3
 

@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/analysis"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/duration"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod/engine/highlight/analysis"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/duration"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/highlight/scoring"
 )
 
 type exportScorerFunc func(context.Context, scoring.CandidateInput) ([]*scoring.RawEvent, error)

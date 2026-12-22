@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/shared/logfile"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/generationapi"
-	"apexgod-slicer/engine/internal/user/v3engine"
-	"apexgod-slicer/engine/internal/user/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/shared/logfile"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/generationapi"
+	"apexgod/engine/internal/user/v3engine"
+	"apexgod/engine/internal/user/v3store"
 )
 
 func TestGenerationStatusProxy(t *testing.T) {
@@ -574,7 +574,7 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	t.Setenv(v3DataRootEnv, dataRoot)
 	t.Setenv(v3DatabaseFileEnv, "custom-v3.sqlite")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_RUNTIME", "test")
 	configPath := filepath.Join(exeDir, "config.json")
 	taskPath := filepath.Join(exeDir, "tasks.db")
 	configBytes := []byte("v2-config-must-not-be-read-or-migrated")
@@ -649,7 +649,7 @@ func TestNewServerDualModeSharesGuardAtConfigRootAndIsolatesV3Store(t *testing.T
 	t.Setenv(v3DataRootEnv, "")
 	t.Setenv(v3DatabaseFileEnv, "")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_RUNTIME", "test")
 
 	s := newServer(exeDir, filepath.Join(configRoot, "config.json"))
 	defer s.v3Store.Close()

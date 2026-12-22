@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/dev/config/configfixture"
 )
 
 func TestRationalChunkFrameGrid(t *testing.T) {

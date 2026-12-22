@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"apexgod-slicer/engine/highlight/domain"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	integration "apexgod/engine/modelclient"
 )
 
 var ErrCenterTimbreInvalid = errors.New("center_timbre_invalid")

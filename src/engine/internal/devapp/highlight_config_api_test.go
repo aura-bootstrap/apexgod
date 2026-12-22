@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/store"
 )
 
 func newHighlightTestServer(t *testing.T) *server {

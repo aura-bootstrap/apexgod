@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/user/config"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/user/config"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
 )
 
 func removeTestCapability() integration.RuntimeCapability {

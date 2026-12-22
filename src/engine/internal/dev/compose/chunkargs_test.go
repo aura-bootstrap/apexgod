@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config/configfixture"
 )
 
 func TestChunkTilingFrameGridAligned(t *testing.T) {

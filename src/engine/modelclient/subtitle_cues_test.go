@@ -6,8 +6,8 @@ import (
 	"math"
 	"testing"
 
-	mc "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	mc "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 type sidecarSourceFunc func(context.Context) ([]mc.SubtitleCue, bool, error)

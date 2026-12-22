@@ -3,7 +3,7 @@ package adminapp
 import (
 	"net/http"
 
-	"apexgod-slicer/engine/internal/shared/sysusage"
+	"apexgod/engine/internal/shared/sysusage"
 )
 
 // handleResourceUsage GET /api/resource-usage — 整机 CPU/GPU/MEM 占用快照,

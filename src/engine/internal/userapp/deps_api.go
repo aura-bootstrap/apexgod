@@ -15,8 +15,8 @@ import (
 	"net/http"
 	"strings"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/deps"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/deps"
 )
 
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {

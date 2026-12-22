@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/store"
-	"apexgod-slicer/engine/internal/dev/v3engine"
-	"apexgod-slicer/engine/internal/dev/v3store"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/v3engine"
+	"apexgod/engine/internal/dev/v3store"
 )
 
 func decodeTaskDraft(r *http.Request) (*v3engine.PortraitVideoDraft, error) {

@@ -38,7 +38,7 @@ try {
   if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
     $assetsRoot = Get-ApexgodManifestRoot
     if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
-      throw 'No assets_manifest.json found under ~/.apexgod/slicer; specify -WeightsRoot.'
+      throw 'No assets_manifest.json found under ~/.apexgod; specify -WeightsRoot.'
     }
     $WeightsRoot = Join-Path $assetsRoot 'models'
   }

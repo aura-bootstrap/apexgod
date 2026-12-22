@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 var (

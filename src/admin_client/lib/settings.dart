@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 import 'theme.dart';
 
 /// UI 本地偏好(主题色),存用户目录配置根 ui_settings.json
-/// (~/.apexgod/slicer/admin,APEXGOD_DATA_DIR 可覆盖),与引擎 dataroot.ConfigRoot 同约定。
+/// (~/.apexgod/admin,APEXGOD_DATA_DIR 可覆盖),与引擎 dataroot.ConfigRoot 同约定。
 class UiSettings {
   @visibleForTesting
   static File? debugFile;
 
-  /// 配置根纯函数: APEXGOD_DATA_DIR > USERPROFILE/HOME + .apexgod/slicer/admin。
+  /// 配置根纯函数: APEXGOD_DATA_DIR > USERPROFILE/HOME + .apexgod/admin。
   /// home 缺失时回落 exe 旁(与引擎解析失败回落 exeDir 一致);env 可注入便于测试。
   @visibleForTesting
   static String configRootFromEnv(Map<String, String> env, String executablePath) {
@@ -23,7 +23,7 @@ class UiSettings {
     if (home == null || home.trim().isEmpty) {
       return File(executablePath).parent.path;
     }
-    return '$home\\.apexgod\\slicer\\admin';
+    return '$home\\.apexgod\\admin';
   }
 
   static String configRootForExecutable(String executablePath) =>

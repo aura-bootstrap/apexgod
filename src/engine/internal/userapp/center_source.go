@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/internal/user/engine"
 )
 
 // validateHighlightSourceIdentity uses the shared size:mtime contract, not a content hash.

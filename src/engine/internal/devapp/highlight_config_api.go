@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/highlight"
 )
 
 type highlightConfigEnvelope struct {

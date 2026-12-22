@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func writeEpisodeFile(t *testing.T, directory, name, content string) string {

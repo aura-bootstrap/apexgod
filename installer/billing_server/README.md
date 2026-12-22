@@ -22,10 +22,10 @@ src/billing_server/internal/runtime/config/runtime/prod/secrets.yaml   # 线上�
 src/billing_server/internal/runtime/config/runtime/test/secrets.yaml   # 本地固定值
 ```
 
-由 `APEXGOD_SLICER_RUNTIME` 选中哪一份就用哪一份;Lambda 函数环境变量只剩 `APEXGOD_SLICER_RUNTIME=prod`,SAM 模板已无机密 Parameter。
+由 `APEXGOD_RUNTIME` 选中哪一份就用哪一份;Lambda 函数环境变量只剩 `APEXGOD_RUNTIME=prod`,SAM 模板已无机密 Parameter。
 
-- **prod 拒绝一切 `APEXGOD_SLICER_*` 覆盖键**(改端点/表名/密钥都会让线上流量或解密能力改道)。
-- **test 可用覆盖键沿用沙盒既有密钥**:`APEXGOD_SLICER_SECRETS_MASTERKEY` / `_SESSIONKEY` / `_ROOTPASSWORD`。沙盒若已用随机密钥落过库,重启必须沿用原值,否则存量卡的 `param_key_enc` 解不开。
+- **prod 拒绝一切 `APEXGOD_*` 覆盖键**(改端点/表名/密钥都会让线上流量或解密能力改道)。
+- **test 可用覆盖键沿用沙盒既有密钥**:`APEXGOD_SECRETS_MASTERKEY` / `_SESSIONKEY` / `_ROOTPASSWORD`。沙盒若已用随机密钥落过库,重启必须沿用原值,否则存量卡的 `param_key_enc` 解不开。
 - 轮换 = 改对应 `secrets.yaml` 后重新部署,后果见下方警告。
 
 > ⚠️ **masterKey 必须保持稳定**:它加密库里所有 `param_key_enc`,改动会导致已激活机器取不到参数(verify-task 返回 SERVER_BUSY),等于全体用户重新激活。**sessionKey 泄露=可伪造会话**,轮换会使全部在线会话失效。**rootPassword 只在 root 行不存在时种入**(EnsureRoot 幂等),改它不影响已有 root 口令;恢复 root = 删账户表 `root` 行后重部署。

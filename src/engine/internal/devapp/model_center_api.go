@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/channel"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/internal/channel"
+	integration "apexgod/engine/modelclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted

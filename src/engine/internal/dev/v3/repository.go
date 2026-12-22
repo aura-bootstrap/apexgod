@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/v3engine"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/v3engine"
 )
 
 const RepositorySchemaVersion = 1

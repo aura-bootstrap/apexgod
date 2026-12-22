@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 func ctx() context.Context { return context.Background() }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	highlightaudio "apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
+	highlightaudio "apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
 )
 
 func audioProjectionUnit(id string, start, end float64) domain.SpeechUnit {

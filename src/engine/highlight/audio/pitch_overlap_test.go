@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestBoundedPitchMedianP90AndContextChange(t *testing.T) {

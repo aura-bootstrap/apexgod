@@ -7,7 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
-	"apexgod-slicer/billingserver/internal/runtime"
+	"apexgod/billingserver/internal/runtime"
 )
 
 // Server 承载内核全部依赖:DynamoDB 客户端(仅迁移/建表工具用)、单表 redimo 存储、profile 密钥、时钟(可注入)。
@@ -25,7 +25,7 @@ type Server struct {
 }
 
 // NewServer 构建 Server:数据库(endpoint/区域/凭据/表名)与三密钥全部取自
-// APEXGOD_SLICER_RUNTIME 选中的内嵌 profile(见 internal/runtime),不读环境变量。
+// APEXGOD_RUNTIME 选中的内嵌 profile(见 internal/runtime),不读环境变量。
 func NewServer(ctx context.Context) (*Server, error) {
 	profile, err := runtime.Load()
 	if err != nil {

@@ -8,8 +8,8 @@ package userapp
 import (
 	"fmt"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 )
 
 // reconcileConfigHistory 磁盘 config.json(本地投影)与最新历史版本内容不一致时,

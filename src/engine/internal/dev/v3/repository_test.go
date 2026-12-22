@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/v3engine"
+	"apexgod/engine/internal/dev/v3engine"
 )
 
 var _ v3engine.DevelopmentCatalog = (*Repository)(nil)

@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/testutil"
 )
 
 // 授权码 pk 恒为 Crockford base32 XXXX-XXXX-XXXX-XXXX(不含 '#'/'_'),

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlightapi"
-	"apexgod-slicer/engine/internal/user/config"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlightapi"
+	"apexgod/engine/internal/user/config"
+	integration "apexgod/engine/modelclient"
 )
 
 func (f *projectionClient) RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error) {
@@ -684,7 +684,7 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 				})
 			}))
 			t.Cleanup(resolve.Close)
-			t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+			t.Setenv("APEXGOD_RUNTIME", "test")
 			if tc.online {
 				t.Setenv("APEXGOD_HIGHLIGHT_API_URL", resolve.URL)
 			} else {

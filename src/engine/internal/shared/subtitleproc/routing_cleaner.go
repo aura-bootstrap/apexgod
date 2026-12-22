@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/internal/shared/subtitlecore/media"
+	"apexgod/engine/modelclient"
 )
 
 // CenterVideoCleaner is implemented by the replaceable app-level center. The

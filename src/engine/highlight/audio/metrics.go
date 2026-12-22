@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 const (

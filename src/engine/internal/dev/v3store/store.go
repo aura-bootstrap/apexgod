@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/generationapi"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/generationapi"
 
 	_ "modernc.org/sqlite"
 )

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/internal/channel"
+	"apexgod/engine/internal/channel"
 )
 
 func setHome(t *testing.T, dir string) {
@@ -22,7 +22,7 @@ func TestConfigRootDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(home, ".apexgod", "slicer", "user")
+	want := filepath.Join(home, ".apexgod", "user")
 	if root != want {
 		t.Fatalf("root=%q want=%q", root, want)
 	}
@@ -237,7 +237,7 @@ func TestMigrateUserReadsV2InstallDirAndHonorsDataRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sandbox-root")
 	t.Setenv(DataDirEnv, root)
 	t.Setenv("LOCALAPPDATA", localAppData)
-	legacy := filepath.Join(localAppData, "Programs", "ApexgodSlicer")
+	legacy := filepath.Join(localAppData, "Programs", "Apexgod")
 	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
 
 	Migrate(channel.User, t.TempDir(), "")
@@ -265,7 +265,7 @@ func TestMigratePreservesApexgodParent(t *testing.T) {
 
 	Migrate(channel.User, exeDir, "")
 
-	root := filepath.Join(legacy, "slicer", "user")
+	root := filepath.Join(legacy, "user")
 	for _, name := range []string{"config.json", "cardkey.json", "assets_manifest.json", "logs/app.log"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			t.Fatalf("未迁入 %s: %v", name, err)
@@ -294,7 +294,7 @@ func TestMigrateAdminAppDataLegacy(t *testing.T) {
 
 	Migrate(channel.Admin, exeDir, "")
 
-	root := filepath.Join(home, ".apexgod", "slicer", "admin")
+	root := filepath.Join(home, ".apexgod", "admin")
 	if _, err := os.Stat(filepath.Join(root, "remember.json")); err != nil {
 		t.Fatalf("remember 未迁入: %v", err)
 	}

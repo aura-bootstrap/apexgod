@@ -42,7 +42,7 @@ type fileRememberStore struct {
 }
 
 func newFileRememberStore(root string, getenv func(string) string) *fileRememberStore {
-	return fileRememberStoreAt(root, strings.EqualFold(strings.TrimSpace(getenv("APEXGOD_SLICER_RUNTIME")), "test"))
+	return fileRememberStoreAt(root, strings.EqualFold(strings.TrimSpace(getenv("APEXGOD_RUNTIME")), "test"))
 }
 
 func fileRememberStoreAt(dir string, testRuntime bool) *fileRememberStore {

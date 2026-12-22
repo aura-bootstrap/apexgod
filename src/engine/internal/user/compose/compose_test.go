@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/config/configfixture"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/config/configfixture"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 func baseParams() *dedup.Params {

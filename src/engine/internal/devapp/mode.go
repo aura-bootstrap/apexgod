@@ -13,8 +13,8 @@ import (
 	"net/http"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/engine"
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/engine"
+	"apexgod/engine/internal/dev/store"
 )
 
 const (

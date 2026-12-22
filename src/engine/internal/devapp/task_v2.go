@@ -19,12 +19,12 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/engine"
-	"apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/paramlock"
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/engine"
+	"apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/paramlock"
+	"apexgod/engine/internal/dev/store"
 )
 
 // taskRunState 隔离每个并发任务的取消、进度与并发上限。

@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/shared/cpucount"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/shared/cpucount"
 )
 
 func physicalCPUThreads() string {

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
 )
 
 // TestLiveCenterBatchWhisperSubtitleCues is an explicit real-center harness.

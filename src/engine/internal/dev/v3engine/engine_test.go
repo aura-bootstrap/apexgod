@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/generationapi"
-	"apexgod-slicer/engine/internal/dev/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/generationapi"
+	"apexgod/engine/internal/dev/v3store"
 )
 
 type offlineNetworkGuard struct {

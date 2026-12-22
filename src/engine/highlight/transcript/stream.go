@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
 )
 
 const (

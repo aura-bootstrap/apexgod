@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/generationapi"
-	"apexgod-slicer/engine/internal/dev/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/generationapi"
+	"apexgod/engine/internal/dev/v3store"
 )
 
 type terminalDeliveryError struct{ err error }

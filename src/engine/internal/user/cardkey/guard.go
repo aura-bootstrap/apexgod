@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 // Guard orchestrates the legacy machine hash, stable device identity, native hardware,
@@ -32,7 +32,7 @@ var ErrDeviceIdentity = errors.New("设备身份无法读取")
 const ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
 const (
-	runtimeEnvironmentVariable = "APEXGOD_SLICER_RUNTIME"
+	runtimeEnvironmentVariable = "APEXGOD_RUNTIME"
 	sandboxURLEnv              = "APEXGOD_CARDKEY_URL"
 	localServerURL             = "http://127.0.0.1:18090"
 )

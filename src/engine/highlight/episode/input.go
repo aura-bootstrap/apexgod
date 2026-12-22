@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 // FromFiles validates an explicit, non-recursive episode input list and applies

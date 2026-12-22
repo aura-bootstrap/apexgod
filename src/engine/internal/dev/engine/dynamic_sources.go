@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod/engine/internal/shared/sysinfo"
 
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 var (

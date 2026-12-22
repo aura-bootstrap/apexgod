@@ -10,8 +10,8 @@ import (
 	"sort"
 	"sync"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/modelclient"
 )
 
 type CenterRewriter struct {

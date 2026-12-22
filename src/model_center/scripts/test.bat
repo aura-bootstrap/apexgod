@@ -294,7 +294,7 @@ echo PASS: run.bat process health (pid %CENTER_PID%, state/report/components)
 if defined SKIP_DEEP goto deep_done
 echo.
 echo === deep model/API verification ===
-set "MANIFEST=%USERPROFILE%\.apexgod\slicer\user\assets_manifest.json"
+set "MANIFEST=%USERPROFILE%\.apexgod\user\assets_manifest.json"
 if defined APEXGOD_STATE_DIR set "MANIFEST=%STATE_DIR%\assets_manifest.json"
 if defined APEXGOD_ASSETS_MANIFEST set "MANIFEST=%APEXGOD_ASSETS_MANIFEST%"
 if defined VERIFY_HASHES (
@@ -340,7 +340,7 @@ if "%PID_SYNC%"=="0" (
     set "PIDFILE=%STATE_DIR%\model_center.pid"
     exit /b 0
 )
-set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
-for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid"
-if exist "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
+set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
+for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\%%C\model_center.pid"
+if exist "%USERPROFILE%\.apexgod\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
 exit /b 0

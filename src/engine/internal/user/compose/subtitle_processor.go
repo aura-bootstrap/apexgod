@@ -3,11 +3,11 @@ package compose
 import (
 	"path/filepath"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/channel"
-	"apexgod-slicer/engine/internal/shared/dataroot"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/channel"
+	"apexgod/engine/internal/shared/dataroot"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 func NewSubtitleProcessor(r *ffmpeg.Runner, workDir string) (*subtitleproc.Processor, error) {

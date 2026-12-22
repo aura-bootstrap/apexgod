@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 type centerSessionFake struct {

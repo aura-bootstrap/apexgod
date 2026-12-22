@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitlefont"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlefont"
 )
 
-const realInstalledAssets = `C:\Users\User\AppData\Local\Programs\ApexGodSlicerDev\assets`
+const realInstalledAssets = `C:\Users\User\AppData\Local\Programs\ApexGodDev\assets`
 
 type realBurnRunner struct {
 	ffmpeg  string

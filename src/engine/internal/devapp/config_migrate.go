@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config"
 )
 
 func (s *server) migrateLocalConfigAtStartup() {

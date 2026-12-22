@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/fusion"
 )
 
 // A session owns the shuffled template bag and keeps each version's selection

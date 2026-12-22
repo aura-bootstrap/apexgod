@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 func TestDiagAPIValidation(t *testing.T) {

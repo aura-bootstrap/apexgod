@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/centerproc"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/internal/shared/centerproc"
+	integration "apexgod/engine/modelclient"
 )
 
 // TestModelCenterOpenRevivesOnTransientFailure 中心探测瞬时失败时,open 经

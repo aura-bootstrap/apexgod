@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/finalize"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/finalize"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
 )
 
 func newDynamicQueueForTest(t *testing.T, ctx context.Context, workDir string, cfg *config.Config, opts SourceOptions, st *fakeSourceStore, ops *fakeSourceOps, capacity int) *DynamicSourceQueue {

@@ -15,7 +15,7 @@ function Get-ApexgodManifestRoot {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist under APEXGOD_DATA_DIR: $path" }
   } else {
     foreach ($channel in @('user', 'dev', 'admin')) {
-      $candidate = Join-Path $env:USERPROFILE ".apexgod\slicer\$channel\$fileName"
+      $candidate = Join-Path $env:USERPROFILE ".apexgod\$channel\$fileName"
       if (Test-Path -LiteralPath $candidate -PathType Leaf) { $path = $candidate; break }
     }
     if ([string]::IsNullOrEmpty($path)) { return $null }

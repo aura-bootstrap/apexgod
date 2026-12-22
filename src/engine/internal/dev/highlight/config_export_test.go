@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestExportDefaultsAndValidation(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/user/store"
 )
 
 func TestHighlightLocalOverrideSubsetMerge(t *testing.T) {

@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/mediadur"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/mediadur"
 )
 
 // Verify the actual Version pipeline with and without its final fusion/bookend mux.

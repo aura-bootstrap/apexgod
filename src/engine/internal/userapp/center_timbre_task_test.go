@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/store"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/store"
+	integration "apexgod/engine/modelclient"
 )
 
 const standardCenterBody = `{"model_execution":"center","src_dir":"episodes","episode_regex":"^(.*)$","target":3}`

@@ -1,6 +1,6 @@
 package highlight
 
-import sharedsecret "apexgod-slicer/engine/highlight/secret"
+import sharedsecret "apexgod/engine/highlight/secret"
 
 // Keep the development backend API stable while the implementation is shared
 // with the user backend. The aliases preserve concrete types and error identity.

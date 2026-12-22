@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	integration "apexgod/engine/modelclient"
 )
 
 func centerConfigFixture(t *testing.T) FrozenCenterExecution {

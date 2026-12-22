@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/centerproc"
-	"apexgod-slicer/engine/internal/shared/sysusage"
+	"apexgod/engine/internal/shared/centerproc"
+	"apexgod/engine/internal/shared/sysusage"
 )
 
 const (
@@ -68,7 +68,7 @@ type server struct {
 }
 
 func resolveUpstream(getenv func(string) string) (string, error) {
-	if !strings.EqualFold(strings.TrimSpace(getenv("APEXGOD_SLICER_RUNTIME")), "test") {
+	if !strings.EqualFold(strings.TrimSpace(getenv("APEXGOD_RUNTIME")), "test") {
 		return productionUpstream, nil
 	}
 	raw := strings.TrimSpace(getenv("APEXGOD_CARDKEY_URL"))

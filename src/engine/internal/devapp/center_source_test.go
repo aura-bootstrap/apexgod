@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/internal/dev/engine"
 )
 
 type sourceEvidenceMedia struct {

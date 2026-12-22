@@ -1,6 +1,6 @@
 package config
 
-import "apexgod-slicer/engine/internal/shared/subtitleproc"
+import "apexgod/engine/internal/shared/subtitleproc"
 
 func (s SubtitleCfg) ProcessorConfig() subtitleproc.Config {
 	return subtitleproc.Config{

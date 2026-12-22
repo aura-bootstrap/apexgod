@@ -1,7 +1,7 @@
-# 本地/沙盒环境:只由 APEXGOD_SLICER_RUNTIME=test 选中,endpoint 必须是回环 HTTP。
+# 本地/沙盒环境:只由 APEXGOD_RUNTIME=test 选中,endpoint 必须是回环 HTTP。
 # 沙盒换端口或换表用前缀化覆盖键,不必新增 profile:
-#   APEXGOD_SLICER_DDB_ENDPOINT_URL=http://127.0.0.1:64022
-#   APEXGOD_SLICER_DDB_TABLE=apexgod-r15
+#   APEXGOD_DDB_ENDPOINT_URL=http://127.0.0.1:64022
+#   APEXGOD_DDB_TABLE=apexgod-r15
 ddb:
   endpoint:
     url: http://127.0.0.1:8000

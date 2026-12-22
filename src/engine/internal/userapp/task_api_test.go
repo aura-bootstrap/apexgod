@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/store"
 )
 
 // 任务 API(创建/列表/详情/最近/删除 + 参数校验),不涉及真跑(需 ffmpeg)。

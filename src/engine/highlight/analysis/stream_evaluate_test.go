@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
 )
 
 func TestStreamEvaluationUsesActualSnapshotThresholds(t *testing.T) {

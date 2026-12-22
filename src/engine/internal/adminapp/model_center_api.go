@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted

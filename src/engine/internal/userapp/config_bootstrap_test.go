@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/user/config"
 )
 
 func bootstrapTestCore() *config.CoreProfile {

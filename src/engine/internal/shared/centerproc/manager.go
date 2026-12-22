@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/modelclient"
 )
 
 // Manager 持有该端中心 Supervisor,按 PID 检查机制重建连接(2026-11-16 拍板):

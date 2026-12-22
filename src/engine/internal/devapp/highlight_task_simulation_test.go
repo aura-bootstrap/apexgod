@@ -16,17 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/finalize"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/engine"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/store"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/finalize"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/engine"
+	"apexgod/engine/internal/dev/ffmpeg"
+	localhighlight "apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/store"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 // 全链仿真只替换四个外部边界:模型中心(HTTP 假中心)、媒体工具链、本地参数库

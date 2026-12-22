@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/deps"
 )
 
 func drain(t *testing.T, ch <-chan deps.Result, timeout time.Duration) []deps.Result {

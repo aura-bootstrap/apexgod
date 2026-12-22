@@ -19,7 +19,7 @@ if (-not (Test-Path -LiteralPath $modelsRoot -PathType Container)) { throw "Inst
 if (-not [string]::IsNullOrEmpty($env:APEXGOD_DATA_DIR)) {
   $configRoot = [IO.Path]::GetFullPath($env:APEXGOD_DATA_DIR)
 } else {
-  $configRoot = Join-Path $env:USERPROFILE ".apexgod\slicer\$Channel"
+  $configRoot = Join-Path $env:USERPROFILE ".apexgod\$Channel"
 }
 $logDir = Join-Path $configRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null

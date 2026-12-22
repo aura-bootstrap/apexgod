@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/secret"
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/secret"
+	"apexgod/engine/internal/user/config"
 )
 
 func putHighlightPatch(s *server, patch string) *httptest.ResponseRecorder {

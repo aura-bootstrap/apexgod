@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/build"
 )
 
 func TestSanitize(t *testing.T) {

@@ -17,14 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/workspace"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/engine"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/mediaclient"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/workspace"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/engine"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/mediaclient"
 )
 
 func mediaJournalFixture(scene string) mediaclient.Receipt {

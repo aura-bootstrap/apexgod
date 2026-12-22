@@ -3,7 +3,7 @@ package repair
 import (
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/mask"
+	"apexgod/engine/internal/shared/subtitlecore/mask"
 )
 
 func TestTemporalMedianDiffusionAndMaskProtection(t *testing.T) {

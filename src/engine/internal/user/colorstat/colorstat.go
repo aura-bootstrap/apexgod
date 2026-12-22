@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"sync"
 
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 // RGB 源平均色(各通道 0..1)。

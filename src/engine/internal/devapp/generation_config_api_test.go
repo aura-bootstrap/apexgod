@@ -13,7 +13,7 @@ import (
 	"os"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/cardkey"
 )
 
 func generationConfigGET(t *testing.T, srv *server) (*httptest.ResponseRecorder, generationConfigEnvelope) {

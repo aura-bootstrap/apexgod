@@ -33,7 +33,7 @@ foreach ($required in @(
     "[string]`$StartupReportRef = 'startup-report.json'",
     'startup_report_ref=$StartupReportRef',
     'model-center\components\model-center',
-    "'-X apexgod-slicer/internal/build.Flavor=internal'",
+    "'-X apexgod/internal/build.Flavor=internal'",
     "startup_test='passed'; metadata_only=",
     "clean_environment='not_verified'",
     'protocol_evidence=$protocolEvidence',

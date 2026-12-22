@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod/engine/internal/dev/engine"
 )
 
 func TestSSEEventLevel(t *testing.T) {

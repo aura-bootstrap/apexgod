@@ -3,7 +3,7 @@ package analysis
 import (
 	"fmt"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 // Options contains every public parameter used by highlight analysis. The zero

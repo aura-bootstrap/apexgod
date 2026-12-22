@@ -9,7 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 // WithCenterTimbre 把 canonical 中心音色契约挂到本地投影上。与两个高光执行域

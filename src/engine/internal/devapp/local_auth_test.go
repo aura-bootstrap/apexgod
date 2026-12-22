@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/v3"
 )
 
 const localAuthTestKey = "3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk="

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 const (

@@ -13,8 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/runtime"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/runtime"
 )
 
 type Report struct {

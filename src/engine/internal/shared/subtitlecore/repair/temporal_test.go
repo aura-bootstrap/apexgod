@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/mask"
-	"apexgod-slicer/engine/internal/shared/subtitlecore/motion"
+	"apexgod/engine/internal/shared/subtitlecore/mask"
+	"apexgod/engine/internal/shared/subtitlecore/motion"
 )
 
 func transH(dx, dy float64) [9]float64 {

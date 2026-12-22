@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod/engine/internal/shared/subtitlecore/imgx"
 )
 
 type Params struct {

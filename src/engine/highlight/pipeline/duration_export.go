@@ -7,11 +7,11 @@ import (
 	"math"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/analysis"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/duration"
-	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod/engine/highlight/analysis"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/duration"
+	"apexgod/engine/highlight/scoring"
 )
 
 func hasExportDurationPlan(o Options) bool {

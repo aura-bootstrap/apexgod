@@ -3,7 +3,7 @@ package detect
 import (
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/mask"
+	"apexgod/engine/internal/shared/subtitlecore/mask"
 )
 
 func TestDefaultsAndValidation(t *testing.T) {

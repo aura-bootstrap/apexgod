@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/user/deps"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/user/deps"
 )
 
 type sseFrame struct {
@@ -90,7 +90,7 @@ func fakeDepsRegistry(t *testing.T, slowID string, slowDelay time.Duration) *dep
 func newDepsTestServer(t *testing.T, reg *deps.Registry) *server {
 	t.Helper()
 	t.Setenv(generationURLEnv, "")
-	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_RUNTIME", "test")
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
 	srv := newServer(root, filepath.Join(root, "config.json"))
@@ -114,7 +114,7 @@ func newDepsTestServer(t *testing.T, reg *deps.Registry) *server {
 
 func TestNewServerWithAssetsUsesFFmpegBinDir(t *testing.T) {
 	t.Setenv(generationURLEnv, "")
-	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_RUNTIME", "test")
 	root := t.TempDir()
 	t.Setenv(v3DataRootEnv, root)
 	assets := assetclient.Assets{Root: root}

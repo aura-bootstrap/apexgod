@@ -11,13 +11,13 @@ import (
 	"errors"
 	"net/http"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlightapi"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/paramlock"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlightapi"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/paramlock"
+	integration "apexgod/engine/modelclient"
 )
 
 type centerCapabilitiesReader func(context.Context) (integration.RuntimeCapabilities, error)

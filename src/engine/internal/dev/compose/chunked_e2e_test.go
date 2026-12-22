@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
-const chunkE2EBin = `W:\github.com\aura-bootstrap\apexgod-slicer\assets\runtime_bins`
+const chunkE2EBin = `W:\github.com\aura-bootstrap\apexgod\assets\runtime_bins`
 
 func chunkE2ERunner(t *testing.T) *ffmpeg.Runner {
 	t.Helper()

@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/store"
 )
 
 var localShape = map[string]any{

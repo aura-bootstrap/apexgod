@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitlefont"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/shared/subtitlerender"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlefont"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/subtitlerender"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/modelclient"
 )
 
 type realSidecar struct {

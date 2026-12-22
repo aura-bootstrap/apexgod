@@ -11,7 +11,7 @@ import (
 	"os"
 	"strconv"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 const maxMP4Bytes = 1 << 30

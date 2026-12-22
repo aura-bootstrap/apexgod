@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 )
 
 // Segment 乱序重组的一段(起点+时长,秒)。

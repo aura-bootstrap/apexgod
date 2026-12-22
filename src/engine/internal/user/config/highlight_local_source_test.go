@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 // writeHighlightArchive 落一份历史档案。archived 可以是当前 HighlightConfig,

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 // modelWAV validates downloaded media, allowing model sample rates/channels to be

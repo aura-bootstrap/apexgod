@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestAnalysisResourceAndTimelineLimits(t *testing.T) {

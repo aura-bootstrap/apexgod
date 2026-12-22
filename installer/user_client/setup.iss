@@ -6,7 +6,7 @@
 #define MyAppVersion "3.14.1"
 #define MyAppBuild "34"
 #define MyAppPublisher "峰神引擎"
-#define MyAppExeName "apexgod-slicer-ui.exe"
+#define MyAppExeName "apexgod-ui.exe"
 #define MyAssetsRoot "{app}\assets"
 #ifndef MyReleaseDir
 #define MyReleaseDir "release\user_client"
@@ -23,7 +23,7 @@ VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到 V3 独立用户目录,与 V2 共存且卸载互不影响
-DefaultDirName={localappdata}\Programs\ApexgodSlicerUser
+DefaultDirName={localappdata}\Programs\ApexgodUser
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -117,7 +117,7 @@ begin
   AssetsRoot := ExpandConstant('{#MyAssetsRoot}');
   ConfigRoot := GetEnv('APEXGOD_DATA_DIR');
   if ConfigRoot = '' then
-    ConfigRoot := GetEnv('USERPROFILE') + '\.apexgod\slicer\user';
+    ConfigRoot := GetEnv('USERPROFILE') + '\.apexgod\user';
   LogPath := ConfigRoot + '\logs\write_install_manifests-user.log';
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AssetsRoot +
     '\migrate_assets_layout.ps1" -AppRoot "' + AppRoot + '" -AssetsRoot "' + AssetsRoot + '" -Channel user';
@@ -130,7 +130,7 @@ begin
     MsgBox('安装清单写入失败(退出码 ' + IntToStr(ResultCode) + ')。模型/资源路径可能不可用,请检查日志: ' + LogPath, mbError, MB_OK);
 end;
 
-// 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.apexgod/slicer/user,
+// 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.apexgod/user,
 // 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。
 [UninstallDelete]
 Type: files; Name: "{app}\v3-data\app.lock"

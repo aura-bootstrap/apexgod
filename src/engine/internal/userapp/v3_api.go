@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/generationapi"
-	"apexgod-slicer/engine/internal/user/v3engine"
-	"apexgod-slicer/engine/internal/user/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/generationapi"
+	"apexgod/engine/internal/user/v3engine"
+	"apexgod/engine/internal/user/v3store"
 )
 
 const (

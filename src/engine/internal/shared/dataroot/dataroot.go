@@ -1,9 +1,9 @@
-// Package dataroot 解析三端本地配置/日志根目录(~/.apexgod/slicer/<channel>),
+// Package dataroot 解析三端本地配置/日志根目录(~/.apexgod/<channel>),
 // 并提供旧落点→新根的启动期 best-effort 迁移。
 //
 // 2026-11-14 拍板:所有配置/凭据/身份/UI 偏好/资产索引/日志迁往用户主目录
-// ~/.apexgod/slicer/<channel>;任务库/工作区/产出仍留 exeDir，共享只读资源位于
-// ~/.apexgod/slicer/assets。配置类不回落 exeDir。沙盒多副本靠 APEXGOD_DATA_DIR per-instance 隔离。
+// ~/.apexgod/<channel>;任务库/工作区/产出仍留 exeDir，共享只读资源位于
+// ~/.apexgod/assets。配置类不回落 exeDir。沙盒多副本靠 APEXGOD_DATA_DIR per-instance 隔离。
 package dataroot
 
 import (
@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"apexgod-slicer/engine/internal/channel"
+	"apexgod/engine/internal/channel"
 )
 
 // DataDirEnv 覆盖整个渠道数据根(沙盒 per-instance 隔离用)。
 const DataDirEnv = "APEXGOD_DATA_DIR"
 
-// ConfigRoot 解析渠道配置根: APEXGOD_DATA_DIR > ~/.apexgod/slicer/<ch>。
+// ConfigRoot 解析渠道配置根: APEXGOD_DATA_DIR > ~/.apexgod/<ch>。
 // 成功时确保目录存在(0700)。调用方在启动期解析一次并缓存。
 func ConfigRoot(ch channel.ID) (string, error) {
 	if override := strings.TrimSpace(os.Getenv(DataDirEnv)); override != "" {
@@ -32,7 +32,7 @@ func ConfigRoot(ch channel.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root := filepath.Join(home, ".apexgod", "slicer", string(ch))
+	root := filepath.Join(home, ".apexgod", string(ch))
 	return root, os.MkdirAll(root, 0o700)
 }
 
@@ -164,7 +164,7 @@ func writeMigrationFile(path string, data []byte) error {
 // Migrate 启动期把旧落点的配置/日志搬进新根(best-effort,逐项忽略错误)。
 // exeDir=安装目录;v3Root=该渠道 V3 数据根(user: exeDir\v3-data,dev: exeDir\v3,admin: "")。
 // 来源:① exeDir/v3Root 当前落点 ② ~/.apexgod 顶层遗留 ③ admin %APPDATA%\ApexgodCardAdmin
-// ④ user %LOCALAPPDATA%\Programs\ApexgodSlicer(V2 独立安装目录,只复制授权双文件)。
+// ④ user %LOCALAPPDATA%\Programs\Apexgod(V2 独立安装目录,只复制授权双文件)。
 // 注意 ~/.apexgod 既是遗留源又是新根父目录——只搬文件,绝不删父目录。
 func Migrate(ch channel.ID, exeDir, v3Root string) {
 	root, err := ConfigRoot(ch)
@@ -217,7 +217,7 @@ func Migrate(ch channel.ID, exeDir, v3Root string) {
 
 	if ch == channel.User {
 		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
-			legacyDir := filepath.Join(local, "Programs", "ApexgodSlicer")
+			legacyDir := filepath.Join(local, "Programs", "Apexgod")
 			_ = migrateV2UserCredentials(root, legacyDir)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/modelclient"
 )
 
 // ResolveBin 只从 assets_manifest.json 解析出的 runtime_bins 定位共享二进制。

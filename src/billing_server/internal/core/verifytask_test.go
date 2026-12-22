@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/testutil"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/testutil"
 )
 
 // call 走 HandleRequest 统一入口(信封序列化/反序列化都真实发生)。

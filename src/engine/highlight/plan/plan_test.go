@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/highlight/pipeline"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/highlight/pipeline"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
 )
 
 type spyScorer struct {

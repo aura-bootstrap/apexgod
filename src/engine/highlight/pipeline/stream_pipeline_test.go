@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/internal/shared/cpucount"
-	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/internal/shared/cpucount"
+	"apexgod/engine/internal/shared/sysinfo"
 )
 
 const (

@@ -1,4 +1,4 @@
-// Package runtime 用单一 APEXGOD_SLICER_RUNTIME 选择运行环境(参照 rocket-nano):
+// Package runtime 用单一 APEXGOD_RUNTIME 选择运行环境(参照 rocket-nano):
 // 内嵌 generic + runtime/<环境> 两层 YAML 深合并,前缀化环境变量只做逐键覆盖。
 // 数据库与三密钥都在内嵌 profile 里(仓库 private),部署期不再注入任何机密环境变量。
 package runtime
@@ -24,9 +24,9 @@ import (
 var assets embed.FS
 
 // EnvironmentVariable 是选择运行环境的唯一入口;空值按 prod 处理(现网 Lambda 未设该变量)。
-const EnvironmentVariable = "APEXGOD_SLICER_RUNTIME"
+const EnvironmentVariable = "APEXGOD_RUNTIME"
 
-const envPrefix = "APEXGOD_SLICER"
+const envPrefix = "APEXGOD"
 
 // Profile 是一份运行环境的完整配置。EndpointURL 为空即走真实 AWS 默认凭证链。
 // 三密钥保留配置原文(base64 或 32 字节原样),解码由 core.DecodeKey 负责。
@@ -46,7 +46,7 @@ type Profile struct {
 // Local 报告是否连本地 DynamoDB(而非线上 AWS)。
 func (p Profile) Local() bool { return p.EndpointURL != "" }
 
-// Load 按 APEXGOD_SLICER_RUNTIME 读取内嵌 profile 并套用前缀化覆盖键。
+// Load 按 APEXGOD_RUNTIME 读取内嵌 profile 并套用前缀化覆盖键。
 func Load() (Profile, error) { return LoadNamed(os.Getenv(EnvironmentVariable)) }
 
 // LoadNamed 与 Load 相同,但环境名由调用方给出(测试与工具复用)。

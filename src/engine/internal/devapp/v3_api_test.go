@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/generationapi"
-	"apexgod-slicer/engine/internal/dev/v3"
-	"apexgod-slicer/engine/internal/dev/v3engine"
-	"apexgod-slicer/engine/internal/dev/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/generationapi"
+	"apexgod/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/v3engine"
+	"apexgod/engine/internal/dev/v3store"
 )
 
 type guardedTransport struct {
@@ -178,7 +178,7 @@ func TestGenerationStatusProxy(t *testing.T) {
 func TestNewGenerationClientRequiresLoopbackEndpoint(t *testing.T) {
 	for _, runtime := range []string{"", "prod", "PROD", "test"} {
 		t.Run("loopback_"+runtime, func(t *testing.T) {
-			t.Setenv("APEXGOD_SLICER_RUNTIME", runtime)
+			t.Setenv("APEXGOD_RUNTIME", runtime)
 			for _, endpoint := range []string{
 				"http://127.0.0.1:18091", "http://localhost:18091", "http://[::1]:18091", "https://127.0.0.1:18091",
 			} {

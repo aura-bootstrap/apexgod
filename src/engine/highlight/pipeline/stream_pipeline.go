@@ -13,15 +13,15 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"apexgod-slicer/engine/highlight/analysis"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/highlight/workspace"
-	"apexgod-slicer/engine/internal/shared/cpucount"
-	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod/engine/highlight/analysis"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/highlight/workspace"
+	"apexgod/engine/internal/shared/cpucount"
+	"apexgod/engine/internal/shared/sysinfo"
 )
 
 // ErrStreamingRouteInvalid reports a task-fatal streaming configuration defect.

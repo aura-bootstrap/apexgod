@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/v3"
 )
 
 func TestDualModeSwitchGatesRoutesInProcess(t *testing.T) {

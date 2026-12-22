@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 var ErrHighlightAmbiguousExecution = errors.New("HIGHLIGHT_AMBIGUOUS_EXECUTION")

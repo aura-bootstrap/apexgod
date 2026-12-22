@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/secret"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/secret"
 )
 
 // HighlightConfigManager 管理版本化高光执行档:唯一落点是同目录 config.json 的

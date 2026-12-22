@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlightapi"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlightapi"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 )
 
 func newHighlightTaskTestServer(t *testing.T) *server {

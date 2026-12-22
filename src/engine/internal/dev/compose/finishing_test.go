@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/shared/fusion"
 )
 
 func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {

@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"apexgod-slicer/engine/contracts"
+	"apexgod/engine/contracts"
 )
 
 const (

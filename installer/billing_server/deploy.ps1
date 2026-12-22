@@ -12,7 +12,7 @@
     -BuildOnly 只编译打包自检,不碰云资源
 
   三密钥(rootPassword/sessionKey/masterKey)内嵌在 src\billing_server\internal\runtime\config\
-  runtime\<环境>\secrets.yaml(仓库 private),由 APEXGOD_SLICER_RUNTIME 选中;部署期不读环境变量、
+  runtime\<环境>\secrets.yaml(仓库 private),由 APEXGOD_RUNTIME 选中;部署期不读环境变量、
   不读 SSM、模板也没有机密 Parameter。轮换=改该文件后重新部署(后果见 README)。
 
 .EXAMPLE
@@ -31,8 +31,8 @@ param(
   [string]$AdminWebOrigin = '*'
 )
 $ErrorActionPreference = 'Stop'
-$runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:APEXGOD_SLICER_RUNTIME)) { 'prod' } else { $env:APEXGOD_SLICER_RUNTIME.Trim().ToLowerInvariant() }
-if ($runtimeEnvironment -notin @('test', 'prod')) { throw "APEXGOD_SLICER_RUNTIME 仅支持 test/prod,实际: $runtimeEnvironment" }
+$runtimeEnvironment = if ([string]::IsNullOrWhiteSpace($env:APEXGOD_RUNTIME)) { 'prod' } else { $env:APEXGOD_RUNTIME.Trim().ToLowerInvariant() }
+if ($runtimeEnvironment -notin @('test', 'prod')) { throw "APEXGOD_RUNTIME 仅支持 test/prod,实际: $runtimeEnvironment" }
 
 # --- 路径解析(脚本在 installer\billing_server\,上溯两级到仓根)---
 $repoRoot     = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -42,10 +42,10 @@ $templatePath = Join-Path $billingServerDir 'deploy\template.yaml'
 $samconfig    = Join-Path $PSScriptRoot 'samconfig.toml'
 
 if ($runtimeEnvironment -eq 'test') {
-  # 选库只认 APEXGOD_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
-  # 换沙盒用 APEXGOD_SLICER_DDB_ENDPOINT_URL / APEXGOD_SLICER_DDB_TABLE 覆盖,
-  # 沿用沙盒既有随机密钥用 APEXGOD_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
-  $env:APEXGOD_SLICER_RUNTIME = 'test'
+  # 选库只认 APEXGOD_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
+  # 换沙盒用 APEXGOD_DDB_ENDPOINT_URL / APEXGOD_DDB_TABLE 覆盖,
+  # 沿用沙盒既有随机密钥用 APEXGOD_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
+  $env:APEXGOD_RUNTIME = 'test'
   if ([string]::IsNullOrWhiteSpace($env:CARDKEY_ADDR)) { $env:CARDKEY_ADDR = '127.0.0.1:18090' }
   Push-Location $billingServerDir
   try {

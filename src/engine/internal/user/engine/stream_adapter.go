@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod/engine/highlight/catalog"
 )
 
 // StreamOutputAdapter adapts a SourceSubmitter (DynamicSourceQueue) to the

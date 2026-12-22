@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	"apexgod-slicer/engine/internal/dev/deps"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/v3"
 )
 
 type sseFrame struct {

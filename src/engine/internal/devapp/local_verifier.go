@@ -10,7 +10,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config"
 )
 
 type localParamsVerifier struct {

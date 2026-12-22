@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
 )
 
 type mockSubmitter struct {

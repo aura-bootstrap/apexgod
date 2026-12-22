@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/highlight"
 )
 
 const devCenterPolicyRef = `{"kind":"highlight_export","version":7,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`

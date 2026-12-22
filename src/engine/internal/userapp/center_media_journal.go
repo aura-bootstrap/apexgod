@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"apexgod-slicer/engine/modelclient/safefs"
+	"apexgod/engine/modelclient/safefs"
 
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/mediaclient"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/mediaclient"
 )
 
 // Snapshots live only in MediaRequests, not in Jobs, so each request counts once.

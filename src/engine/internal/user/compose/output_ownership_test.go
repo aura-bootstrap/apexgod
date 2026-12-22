@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/config/configfixture"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/config/configfixture"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 func TestPublishOutputNoReplace(t *testing.T) {

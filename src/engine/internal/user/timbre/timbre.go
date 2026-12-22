@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 // Report 一次音色处理的结果报告(进启动日志与 SSE)。

@@ -17,9 +17,9 @@ import (
 	"reflect"
 	"testing"
 
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/transcript"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/transcript"
 )
 
 func TestStreamOptionsContractMatchesTranscript(t *testing.T) {

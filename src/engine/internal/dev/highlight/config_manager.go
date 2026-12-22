@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/dev/config"
 )
 
 // ConfigManager 管理版本化高光执行档:唯一落点是同目录 config.json 的 highlight

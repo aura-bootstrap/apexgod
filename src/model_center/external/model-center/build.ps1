@@ -341,7 +341,7 @@ if ($BuildEngines) {
             Copy-Item (Join-Path $Output $file.path) $target
         }
         $flags = ''
-        if ($edition -eq 'dev') { $flags = '-X apexgod-slicer/internal/build.Flavor=internal' }
+        if ($edition -eq 'dev') { $flags = '-X apexgod/internal/build.Flavor=internal' }
         Run $go @('-C', $backend, 'test', '-count=1', './cmd/apexgod-engine')
         Run $go @('-C', $backend, 'vet', './cmd/apexgod-engine')
         Run $go @('-C', $backend, 'build', '-trimpath', '-buildvcs=false', '-ldflags', $flags, '-o', (Join-Path $engineRoot 'apexgod-engine.exe'), './cmd/apexgod-engine')

@@ -24,28 +24,28 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/secret"
-	"apexgod-slicer/engine/internal/channel"
-	"apexgod-slicer/engine/internal/shared/build"
-	"apexgod-slicer/engine/internal/shared/centerproc"
-	"apexgod-slicer/engine/internal/shared/dataroot"
-	"apexgod-slicer/engine/internal/shared/fusion"
-	"apexgod-slicer/engine/internal/shared/logfile"
-	"apexgod-slicer/engine/internal/shared/pidfile"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/compose"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/deps"
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/license"
-	"apexgod-slicer/engine/internal/user/scan"
-	"apexgod-slicer/engine/internal/user/store"
-	"apexgod-slicer/engine/internal/user/timbre"
-	"apexgod-slicer/engine/internal/user/v3engine"
-	"apexgod-slicer/engine/internal/user/v3store"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/secret"
+	"apexgod/engine/internal/channel"
+	"apexgod/engine/internal/shared/build"
+	"apexgod/engine/internal/shared/centerproc"
+	"apexgod/engine/internal/shared/dataroot"
+	"apexgod/engine/internal/shared/fusion"
+	"apexgod/engine/internal/shared/logfile"
+	"apexgod/engine/internal/shared/pidfile"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/compose"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/deps"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/license"
+	"apexgod/engine/internal/user/scan"
+	"apexgod/engine/internal/user/store"
+	"apexgod/engine/internal/user/timbre"
+	"apexgod/engine/internal/user/v3engine"
+	"apexgod/engine/internal/user/v3store"
 )
 
 // appVersion 客户端版本号,由 Flutter 壳经 -app-version 传入。真源是前端 kAppVersion
@@ -79,7 +79,7 @@ func Run() {
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
 	os.Chdir(exeDir) // 相对路径锚定 exe 旁(任务/工作区),便携语义同主程序;清单资源不取 exeDir
-	// 配置/凭据/日志根=~/.apexgod/slicer/user(APEXGOD_DATA_DIR 可覆盖);
+	// 配置/凭据/日志根=~/.apexgod/user(APEXGOD_DATA_DIR 可覆盖);
 	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.User)
 	if cfgRootErr != nil {

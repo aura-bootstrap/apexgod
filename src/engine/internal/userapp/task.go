@@ -17,12 +17,12 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/internal/shared/sysinfo"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/shared/sysinfo"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/store"
 )
 
 type prefetchedVerifier struct {

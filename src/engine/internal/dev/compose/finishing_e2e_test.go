@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config/configfixture"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
 
-	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod/engine/internal/shared/fusion"
 )
 
 func finishTestRunner(t *testing.T) *ffmpeg.Runner {

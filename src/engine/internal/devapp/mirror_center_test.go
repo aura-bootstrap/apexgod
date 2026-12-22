@@ -83,7 +83,7 @@ var centerMirrors = []centerMirror{
 			}},
 		},
 		userOnly:       []string{"server.applyRuntimeHighlightOverrides", "centerTaskPersistsLocalHighlight"},
-		devOnlyImports: []string{`localhighlight "apexgod-slicer/engine/internal/user/highlight"`},
+		devOnlyImports: []string{`localhighlight "apexgod/engine/internal/user/highlight"`},
 	},
 	{
 		file:   "highlight_center_create.go",
@@ -136,8 +136,8 @@ var centerMirrors = []centerMirror{
 		devOnly:  []string{"withClientVer"},
 		userOnly: []string{"highlightExportPolicyResolver", "taskCreateRequest", "decodeTaskCreate", "server.applyLocalHighlightOverlay"},
 		devOnlyImports: []string{
-			`"apexgod-slicer/engine/internal/user/highlight"`,
-			`"apexgod-slicer/engine/internal/user/paramlock"`,
+			`"apexgod/engine/internal/user/highlight"`,
+			`"apexgod/engine/internal/user/paramlock"`,
 		},
 		userOnlyImports: []string{`"bytes"`, `"io"`},
 	},

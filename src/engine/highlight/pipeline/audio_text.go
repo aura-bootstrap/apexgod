@@ -9,11 +9,11 @@ import (
 	"sort"
 	"sync"
 
-	"apexgod-slicer/engine/highlight/analysis"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod/engine/highlight/analysis"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
 )
 
 type audioTextEpisode struct {

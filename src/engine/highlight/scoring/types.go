@@ -3,7 +3,7 @@ package scoring
 import (
 	"context"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 const (

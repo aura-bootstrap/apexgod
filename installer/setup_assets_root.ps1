@@ -18,24 +18,24 @@ $Source = [IO.Path]::GetFullPath($Source)
 if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = Get-ApexgodManifestRoot -Manifest $Manifest
   if ([string]::IsNullOrWhiteSpace($Root)) {
-    $Root = Join-Path $env:USERPROFILE '.apexgod\slicer\assets'
+    $Root = Join-Path $env:USERPROFILE '.apexgod\assets'
   }
 }
 $Root = [IO.Path]::GetFullPath($Root)
 if ([string]::IsNullOrEmpty($Manifest)) {
   $channelByClient = [ordered]@{
-    'ApexgodSlicerUser'     = 'user'
-    'ApexgodSlicerV3'       = 'user'
-    'ApexGodSlicerDev'      = 'dev'
-    'ApexgodSlicerInternal' = 'dev'
-    'ApexGodSlicerAdmin'    = 'admin'
+    'ApexgodUser'     = 'user'
+    'ApexgodV3'       = 'user'
+    'ApexGodDev'      = 'dev'
+    'ApexgodInternal' = 'dev'
+    'ApexGodAdmin'    = 'admin'
     'ApexgodCardAdmin'      = 'admin'
   }
   $manifests = @()
   foreach ($dir in $channelByClient.Keys) {
     $client = Join-Path $env:LOCALAPPDATA "Programs\$dir"
     if (Test-Path -LiteralPath $client -PathType Container) {
-      $configRoot = Join-Path $env:USERPROFILE ".apexgod\slicer\$($channelByClient[$dir])"
+      $configRoot = Join-Path $env:USERPROFILE ".apexgod\$($channelByClient[$dir])"
       $manifests += [pscustomobject]@{
         Path = Join-Path $configRoot 'assets_manifest.json'
         Channel = [string]$channelByClient[$dir]
@@ -46,7 +46,7 @@ if ([string]::IsNullOrEmpty($Manifest)) {
     if (-not [string]::IsNullOrEmpty($env:APEXGOD_DATA_DIR)) {
       $manifests = @([pscustomobject]@{ Path = (Join-Path $env:APEXGOD_DATA_DIR 'assets_manifest.json'); Channel = $Channel })
     } else {
-      $manifests = @([pscustomobject]@{ Path = (Join-Path $env:USERPROFILE '.apexgod\slicer\user\assets_manifest.json'); Channel = 'user' })
+      $manifests = @([pscustomobject]@{ Path = (Join-Path $env:USERPROFILE '.apexgod\user\assets_manifest.json'); Channel = 'user' })
     }
   }
 } else {

@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/build"
 )
 
 // 高光出片队列与普通链共用 executeSourceVersion/Version,本测试锁住"每条成片都

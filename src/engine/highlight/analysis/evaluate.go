@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
 )
 
 const (

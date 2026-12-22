@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/modelclient"
 )
 
 func TestProcessOwnerIDStable(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/quick"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestResolveDialogueRangePaddingAndSourceBounds(t *testing.T) {

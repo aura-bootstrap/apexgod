@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 )
 
 // configBootstrapState marks the exact bootstrap payload last written by the

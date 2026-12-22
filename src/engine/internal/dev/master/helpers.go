@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 func execOutput(ctx context.Context, name string, args ...string) ([]byte, error) {

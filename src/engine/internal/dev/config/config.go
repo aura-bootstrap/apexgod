@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/store"
 )
 
 type Config struct {

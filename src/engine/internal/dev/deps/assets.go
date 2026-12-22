@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"apexgod-slicer/engine/assetclient"
+	"apexgod/engine/assetclient"
 )
 
 // IDAssets 资源清单探针:启动期 LoadDefault 快照 + 检查期五类目录真 stat。

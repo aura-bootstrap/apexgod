@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlecue"
 )
 
 type countingConverter struct {

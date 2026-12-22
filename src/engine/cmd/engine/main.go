@@ -5,10 +5,10 @@ import (
 	"os"
 	"strings"
 
-	"apexgod-slicer/engine/internal/adminapp"
-	"apexgod-slicer/engine/internal/channel"
-	"apexgod-slicer/engine/internal/devapp"
-	"apexgod-slicer/engine/internal/userapp"
+	"apexgod/engine/internal/adminapp"
+	"apexgod/engine/internal/channel"
+	"apexgod/engine/internal/devapp"
+	"apexgod/engine/internal/userapp"
 )
 
 // extractChannel consumes -channel from os.Args so the channel app can parse

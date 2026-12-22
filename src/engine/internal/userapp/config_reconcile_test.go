@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 )
 
 func TestReconcileConfigHistoryHealsCrashWindow(t *testing.T) {

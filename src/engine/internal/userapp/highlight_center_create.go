@@ -8,11 +8,11 @@ import (
 	"io"
 	"net/http"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlightapi"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/config"
-	integration "apexgod-slicer/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlightapi"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/config"
+	integration "apexgod/engine/modelclient"
 )
 
 type highlightExportPolicyResolver func(context.Context, string, json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error)

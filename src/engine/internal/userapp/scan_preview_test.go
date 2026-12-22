@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 func TestScanPreviewHandler(t *testing.T) {

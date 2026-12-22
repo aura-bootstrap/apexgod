@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod/engine/internal/shared/subtitlecore/media"
 )
 
 func bundledBinaries(t *testing.T) (string, string) {

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/highlight/workspace"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/highlight/workspace"
 )
 
 // ProbeClient is implemented by media.FFmpegClient.

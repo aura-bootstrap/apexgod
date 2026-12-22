@@ -12,14 +12,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/user/engine"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/user/engine"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 // highlightSubtitleOfflineCleaner replaces only subtitle detection/repair. Cue

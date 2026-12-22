@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 type centerAPIFake struct {

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 // ---- 机器码 ----

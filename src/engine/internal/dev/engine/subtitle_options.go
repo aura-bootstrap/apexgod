@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/shared/subtitletext"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/subtitletext"
 )
 
 func subtitleProgressContext(ctx context.Context, events chan<- Event, taskID int) context.Context {

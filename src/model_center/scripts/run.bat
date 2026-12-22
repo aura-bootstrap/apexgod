@@ -15,8 +15,8 @@ rem APEXGOD_STATE_DIR keeps every PID in the isolated state dir.
 set "PID_SYNC=1"
 if defined APEXGOD_STATE_DIR set "PID_SYNC=0"
 rem PID roots must exist before Set-Content.
-if "%PID_SYNC%"=="1" for %%C in (user dev admin) do if not exist "%USERPROFILE%\.apexgod\slicer\%%C" mkdir "%USERPROFILE%\.apexgod\slicer\%%C"
-if "%PID_SYNC%"=="1" if not exist "%USERPROFILE%\.apexgod\slicer\user\pids" mkdir "%USERPROFILE%\.apexgod\slicer\user\pids"
+if "%PID_SYNC%"=="1" for %%C in (user dev admin) do if not exist "%USERPROFILE%\.apexgod\%%C" mkdir "%USERPROFILE%\.apexgod\%%C"
+if "%PID_SYNC%"=="1" if not exist "%USERPROFILE%\.apexgod\user\pids" mkdir "%USERPROFILE%\.apexgod\user\pids"
 set "PIDFILE=%STATE_DIR%\model_center.pid"
 if "%PID_SYNC%"=="1" call :resolve_pid
 set "OUTLOG=%LOGDIR%\model_center.out.log"
@@ -48,7 +48,7 @@ exit /b 0
 :start_center
 call :clear_pid
 
-set "MANIFEST=%USERPROFILE%\.apexgod\slicer\user\assets_manifest.json"
+set "MANIFEST=%USERPROFILE%\.apexgod\user\assets_manifest.json"
 if defined APEXGOD_STATE_DIR set "MANIFEST=%STATE_DIR%\assets_manifest.json"
 if defined APEXGOD_ASSETS_MANIFEST set "MANIFEST=%APEXGOD_ASSETS_MANIFEST%"
 if not exist "%MANIFEST%" (
@@ -100,14 +100,14 @@ exit /b %ERRORLEVEL%
 
 rem resolve_pid picks the first existing shared copy (user -> dev -> admin).
 :resolve_pid
-set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
-for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid"
-if exist "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
+set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
+for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\%%C\model_center.pid"
+if exist "%USERPROFILE%\.apexgod\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\user\pids\model_center.pid"
 exit /b 0
 
 :sync_pid
-call :sync_one "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
-for %%C in (dev admin) do call :sync_one "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid"
+call :sync_one "%USERPROFILE%\.apexgod\user\pids\model_center.pid"
+for %%C in (dev admin) do call :sync_one "%USERPROFILE%\.apexgod\%%C\model_center.pid"
 exit /b 0
 
 :sync_one
@@ -117,9 +117,9 @@ exit /b 0
 
 :clear_pid
 del /q "%PIDFILE%" >nul 2>nul
-if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" >nul 2>nul
-if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" >nul 2>nul
-if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\slicer\user\pids\shim-*.pid" "%USERPROFILE%\.apexgod\slicer\user\pids\component-*.pid" >nul 2>nul
-if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\slicer\%%C\shim-*.pid" "%USERPROFILE%\.apexgod\slicer\%%C\component-*.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\user\pids\model_center.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\%%C\model_center.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" del /q "%USERPROFILE%\.apexgod\user\pids\shim-*.pid" "%USERPROFILE%\.apexgod\user\pids\component-*.pid" >nul 2>nul
+if "%PID_SYNC%"=="1" for %%C in (dev admin) do del /q "%USERPROFILE%\.apexgod\%%C\shim-*.pid" "%USERPROFILE%\.apexgod\%%C\component-*.pid" >nul 2>nul
 if "%PID_SYNC%"=="0" del /q "%STATE_DIR%\shim-*.pid" "%STATE_DIR%\component-*.pid" >nul 2>nul
 exit /b 0

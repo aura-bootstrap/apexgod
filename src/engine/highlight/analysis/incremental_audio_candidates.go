@@ -5,8 +5,8 @@ import (
 	"math"
 	"reflect"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/transcript"
 )
 
 // IncrementalAudioCandidates rebuilds only the uncommitted recall prefix with

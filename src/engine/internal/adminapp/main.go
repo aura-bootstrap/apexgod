@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/channel"
-	"apexgod-slicer/engine/internal/shared/centerproc"
-	"apexgod-slicer/engine/internal/shared/dataroot"
-	"apexgod-slicer/engine/internal/shared/pidfile"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/channel"
+	"apexgod/engine/internal/shared/centerproc"
+	"apexgod/engine/internal/shared/dataroot"
+	"apexgod/engine/internal/shared/pidfile"
 )
 
 func Run() {
@@ -41,7 +41,7 @@ func Run() {
 	}
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
-	// 配置根=~/.apexgod/slicer/admin(APEXGOD_DATA_DIR 可覆盖);remember 凭据落此。
+	// 配置根=~/.apexgod/admin(APEXGOD_DATA_DIR 可覆盖);remember 凭据落此。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Admin)
 	if cfgRootErr != nil {
 		fmt.Fprintln(os.Stderr, "配置根解析失败,回落安装目录:", cfgRootErr)

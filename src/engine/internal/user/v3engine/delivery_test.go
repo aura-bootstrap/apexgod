@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/user/v3store"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/user/v3store"
 )
 
 func prepareSucceeded(t *testing.T, engine *Engine, fake *fakeGeneration, job *v3store.Job) {

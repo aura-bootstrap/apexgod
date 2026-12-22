@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 // Analysis 母带一次性扫描产物(R9/R2.B 合并扫描,design §6.3):

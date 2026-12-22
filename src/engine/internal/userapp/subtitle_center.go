@@ -11,17 +11,17 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/shared/subtitletext"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/subtitletext"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
 )
 
 type subtitleCenterPlan struct {

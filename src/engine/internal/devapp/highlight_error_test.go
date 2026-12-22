@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/internal/dev/store"
 )
 
 const highlightSensitiveMessage = "sk-private-key SecretARN=private-arn 提示词与台词 data:image/jpeg;base64,cHJpdmF0ZQ== 模型原始响应"

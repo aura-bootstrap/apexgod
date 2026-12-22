@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/cpucount"
+	"apexgod/engine/internal/shared/cpucount"
 )
 
 const (

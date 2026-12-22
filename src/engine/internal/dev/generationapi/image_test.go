@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
+	"apexgod/engine/contracts"
 )
 
 func testImageBytes() []byte {

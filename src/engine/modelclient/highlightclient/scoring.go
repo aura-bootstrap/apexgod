@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
 )
 
 type scorer struct {

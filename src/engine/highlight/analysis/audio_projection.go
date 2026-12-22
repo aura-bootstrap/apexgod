@@ -6,8 +6,8 @@ import (
 	"math"
 	"sort"
 
-	highlightaudio "apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
+	highlightaudio "apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
 )
 
 const DiagnosticSoundEventDegraded = "HIGHLIGHT_SOUND_EVENT_DEGRADED"

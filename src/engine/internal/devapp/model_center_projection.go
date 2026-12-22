@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/deps"
 )
 
 // readModelCenterDependencies is called once by the request-scoped deps reader.

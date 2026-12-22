@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config/configfixture"
-	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/config/configfixture"
+	"apexgod/engine/internal/user/dedup"
 )
 
 // Opt in with APEXGOD_TEST_FFMPEG_DIR pointing to a sandbox ffmpeg/ffprobe pair.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/sysusage"
+	"apexgod/engine/internal/shared/sysusage"
 )
 
 func TestResourceUsageTracksFFmpegChildMemory(t *testing.T) {

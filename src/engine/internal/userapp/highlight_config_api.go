@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"apexgod-slicer/engine/highlight/secret"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/highlight/secret"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/config"
 )
 
 type highlightServerReader func(context.Context, json.RawMessage) (*config.CoreProfile, error)

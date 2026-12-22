@@ -1,5 +1,5 @@
 # 所有运行环境共用的数据库默认值。runtime/<环境>/database.yaml 只覆盖差异键,
-# 选取环境的唯一入口是 APEXGOD_SLICER_RUNTIME(参照 rocket-nano 的 generic+runtime 两层)。
+# 选取环境的唯一入口是 APEXGOD_RUNTIME(参照 rocket-nano 的 generic+runtime 两层)。
 ddb:
   table: redimo
   endpoint:

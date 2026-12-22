@@ -34,7 +34,7 @@ try {
   if ([string]::IsNullOrWhiteSpace($NativeComponentsRoot)) {
     $assetsRoot = Get-ApexgodManifestRoot
     if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
-      throw 'No assets_manifest.json found under ~/.apexgod/slicer; specify -NativeComponentsRoot.'
+      throw 'No assets_manifest.json found under ~/.apexgod; specify -NativeComponentsRoot.'
     }
     $NativeComponentsRoot = Join-Path $assetsRoot 'runtime_bins\model-center\components'
   }
@@ -48,7 +48,7 @@ try {
   # The official gate only accepts outputs under <center>/build or outside the
   # module, and its relative-path probe misjudges cross-drive paths (TEMP on C:
   # vs the main repository on W:), so build inside the module's ignored build/.
-  $officialOut = Join-Path $centerSource ('build\slicer-' + $Channel + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $officialOut = Join-Path $centerSource ('build\apexgod-' + $Channel + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   Write-Output "Running official center build: $officialScript -> $officialOut"
   Invoke-NativeComponent -FilePath 'powershell.exe' -WorkingDirectory $centerSource -Arguments @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $officialScript,

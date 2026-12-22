@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
-	jsonstore "apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	jsonstore "apexgod/engine/internal/user/store"
 )
 
 func TestGenParamsAudioTimbreColoring(t *testing.T) {

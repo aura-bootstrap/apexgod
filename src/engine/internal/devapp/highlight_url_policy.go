@@ -3,7 +3,7 @@ package devapp
 import (
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/highlight"
 )
 
 func highlightURLSaveAllowed(old, next highlight.Config, key string) bool {

@@ -3,7 +3,7 @@ package analysis
 import (
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func transcriptRows(rows ...[3]interface{}) domain.Transcript {

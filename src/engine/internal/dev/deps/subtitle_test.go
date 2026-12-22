@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/assetclient"
+	"apexgod/engine/assetclient"
 )
 
 type fakeSubtitleRunner struct {

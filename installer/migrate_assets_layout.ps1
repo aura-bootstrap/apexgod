@@ -158,7 +158,7 @@ if ([string]::IsNullOrWhiteSpace($ConfigRoot)) {
   if (-not [string]::IsNullOrEmpty($env:APEXGOD_DATA_DIR)) {
     $ConfigRoot = $env:APEXGOD_DATA_DIR
   } else {
-    $ConfigRoot = Join-Path $env:USERPROFILE ".apexgod\slicer\$Channel"
+    $ConfigRoot = Join-Path $env:USERPROFILE ".apexgod\$Channel"
   }
 }
 $ConfigRoot = Get-FullPath $ConfigRoot

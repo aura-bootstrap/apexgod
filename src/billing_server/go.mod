@@ -1,4 +1,4 @@
-module apexgod-slicer/billingserver
+module apexgod/billingserver
 
 go 1.25
 

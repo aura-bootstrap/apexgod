@@ -13,13 +13,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # 选库只认这一个开关;test profile 默认 http://127.0.0.1:8000,
-# 换端口用 APEXGOD_SLICER_DDB_ENDPOINT_URL 覆盖。
-export APEXGOD_SLICER_RUNTIME=test
+# 换端口用 APEXGOD_DDB_ENDPOINT_URL 覆盖。
+export APEXGOD_RUNTIME=test
 export PYTHONUTF8=1
 # 三密钥(会话签名/主密钥/root 初始密码)取自内嵌 test profile,不再走环境变量。
-# 沙盒要沿用既有 root 口令时设 APEXGOD_SLICER_SECRETS_ROOTPASSWORD,本脚本登录用同一值;
+# 沙盒要沿用既有 root 口令时设 APEXGOD_SECRETS_ROOTPASSWORD,本脚本登录用同一值;
 # 重复运行不覆盖已存在的 root(EnsureRoot 幂等),故须与首跑一致。
-ROOT_PW="${APEXGOD_SLICER_SECRETS_ROOTPASSWORD:-qweasdzx}"
+ROOT_PW="${APEXGOD_SECRETS_ROOTPASSWORD:-qweasdzx}"
 # 端口可覆盖:本脚本自起 devlocal 并写库,验证时须能避开正在跑的沙盒实例。
 BASE="${CARDKEY_BASE_URL:-http://127.0.0.1:18090}"
 ADMIN_PW="Smoke-Admin-123"

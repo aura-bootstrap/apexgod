@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/store"
 )
 
 func newFFTestServer(t *testing.T) *server {

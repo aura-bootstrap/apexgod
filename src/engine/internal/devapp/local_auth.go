@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"os"
 
-	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/cardkey"
 )
 
 // ensureLocalAuth 启动时就地把开发密钥与本机设备身份绑定落盘(T4.04,幂等、零远端)。

@@ -10,14 +10,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-runtime=${APEXGOD_SLICER_RUNTIME:-prod}
+runtime=${APEXGOD_RUNTIME:-prod}
 runtime=${runtime,,}
 case "$runtime" in
   test)
-    # 选库只认 APEXGOD_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
-    # 换沙盒用 APEXGOD_SLICER_DDB_ENDPOINT_URL / APEXGOD_SLICER_DDB_TABLE 覆盖,
-    # 沿用沙盒既有随机密钥用 APEXGOD_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
-    export APEXGOD_SLICER_RUNTIME=test
+    # 选库只认 APEXGOD_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
+    # 换沙盒用 APEXGOD_DDB_ENDPOINT_URL / APEXGOD_DDB_TABLE 覆盖,
+    # 沿用沙盒既有随机密钥用 APEXGOD_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
+    export APEXGOD_RUNTIME=test
     : "${CARDKEY_ADDR:=127.0.0.1:18090}"
     export CARDKEY_ADDR
     go run ./cmd/mktables
@@ -25,7 +25,7 @@ case "$runtime" in
     exec go run ./cmd/devlocal
     ;;
   prod) ;;
-  *) echo "APEXGOD_SLICER_RUNTIME 仅支持 test/prod: $runtime" >&2; exit 2 ;;
+  *) echo "APEXGOD_RUNTIME 仅支持 test/prod: $runtime" >&2; exit 2 ;;
 esac
 
 FN=${CARDKEY_FUNCTION:-apexgod-cardkey}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
+	"apexgod/engine/internal/user/config"
 )
 
 func TestSubtitleTaskUsesConfigWithoutRequestOverlay(t *testing.T) {

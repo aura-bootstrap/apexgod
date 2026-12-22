@@ -14,10 +14,10 @@ import (
 	"net/http"
 	"strings"
 
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/deps"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
-	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/deps"
+	"apexgod/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/v3"
 )
 
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	highlightdomain "apexgod-slicer/engine/modelclient/highlightdomain"
+	highlightdomain "apexgod/engine/modelclient/highlightdomain"
 )
 
 func TestParseSRTStableEvidence(t *testing.T) {

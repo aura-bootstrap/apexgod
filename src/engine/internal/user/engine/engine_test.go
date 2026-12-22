@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 func TestRunPreservesConcurrency(t *testing.T) {

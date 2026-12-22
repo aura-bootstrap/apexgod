@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config"
 )
 
 func (s *server) configReqTarget(t *testing.T, method, target, body string) *httptest.ResponseRecorder {

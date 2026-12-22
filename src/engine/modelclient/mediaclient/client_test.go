@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/safefs"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/safefs"
 )
 
 type fakeTransport struct {

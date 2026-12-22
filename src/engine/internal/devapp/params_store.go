@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"io"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/paramlock"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/paramlock"
 )
 
 func coreFromConfig(c *config.Config) *config.CoreProfile {

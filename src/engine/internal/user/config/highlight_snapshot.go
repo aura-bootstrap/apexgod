@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/user/store"
 )
 
 // MarshalTaskSnapshot 保持普通任务旧投影不变；高光任务额外固化模式、目标

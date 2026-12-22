@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/modelclient"
+	"apexgod/engine/modelclient"
 )
 
 // TestHelperCenter 是真实子进程替身:写 pid(模拟中心 pidland)、按 env 端口监听,

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config"
 )
 
 // seedManagerConfig 把一份高光执行档 JSON 作为 config.json 的 highlight 域落盘

@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/internal/dev/compose"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/dedup"
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/internal/dev/compose"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/dedup"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 func TestSourceVersionOutputOwnership(t *testing.T) {

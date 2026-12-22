@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/scan"
+	"apexgod/engine/internal/dev/scan"
 )
 
 func testEpisodeNumbers(episodes []scan.Episode) []int {

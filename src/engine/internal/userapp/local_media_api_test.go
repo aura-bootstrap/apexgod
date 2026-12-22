@@ -2,8 +2,8 @@ package userapp
 
 import (
 	"encoding/json"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/store"
 	"net/http/httptest"
 	"os"
 	"path/filepath"

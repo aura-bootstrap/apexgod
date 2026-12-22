@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/finalize"
-	"apexgod-slicer/engine/highlight/workspace"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/config/configfixture"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/master"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/finalize"
+	"apexgod/engine/highlight/workspace"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/config/configfixture"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/master"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
 )
 
 func sourceTestConfig() *config.Config {

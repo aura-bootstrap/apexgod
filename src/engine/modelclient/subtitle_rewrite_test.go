@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	mc "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	mc "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 type rewriteReceipts struct {

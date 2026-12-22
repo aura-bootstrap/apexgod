@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 const (

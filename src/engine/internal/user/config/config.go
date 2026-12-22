@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/internal/user/store"
 )
 
 type Config struct {

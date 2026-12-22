@@ -10,7 +10,7 @@ import (
 	"math"
 	"strings"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlecue"
 )
 
 var (

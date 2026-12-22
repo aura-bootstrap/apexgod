@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/cpucount"
+	"apexgod/engine/internal/shared/cpucount"
 )
 
 func TestAudioPrepareRequestNormalizesCPUThreads(t *testing.T) {

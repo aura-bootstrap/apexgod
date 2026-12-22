@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod/engine/highlight/catalog"
 )
 
 func TestStreamManifestConcurrentRegisterRecordAndPlannedTotal(t *testing.T) {

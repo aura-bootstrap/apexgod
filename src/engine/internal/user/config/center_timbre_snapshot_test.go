@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	integration "apexgod-slicer/engine/modelclient"
+	integration "apexgod/engine/modelclient"
 )
 
 func centerTimbreFixture(convert bool) FrozenCenterTimbre {

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/config/configfixture"
-	jsonstore "apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/config/configfixture"
+	jsonstore "apexgod/engine/internal/dev/store"
 )
 
 func TestGenParamsAudioTimbreColoring(t *testing.T) {

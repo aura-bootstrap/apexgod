@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestDefaultConfigAndValidation(t *testing.T) {

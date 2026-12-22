@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/workspace"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/workspace"
 )
 
 const (

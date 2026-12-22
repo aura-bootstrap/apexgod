@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	highlightaudio "apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
+	highlightaudio "apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
 )
 
 func audioProbability(value float64) *float64 { return &value }

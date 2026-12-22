@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/paramlock"
+	"apexgod/engine/internal/dev/paramlock"
 )
 
 const paramLockSchema = `

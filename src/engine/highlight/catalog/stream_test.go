@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/workspace"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/workspace"
 )
 
 func validStreamExecution() Execution {

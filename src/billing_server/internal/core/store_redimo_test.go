@@ -12,13 +12,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go/middleware"
 
-	"apexgod-slicer/billingserver/internal/runtime"
+	"apexgod/billingserver/internal/runtime"
 )
 
 // store_redimo_test.go redimo 单表存储层的独立集成测试基座。
 // 自建 pk(B)+sk(B)、无 GSI/无 LSI、TTL on exp 的 redimo 测试表,跑 store 方法。
 
-// localTestDB 按 APEXGOD_SLICER_RUNTIME 选库(与服务入口同源);非本地环境则 skip。
+// localTestDB 按 APEXGOD_RUNTIME 选库(与服务入口同源);非本地环境则 skip。
 // core 的包内测试不能引 testutil(它反向依赖 core),故在此自建基座。
 func localTestDB(t *testing.T, options ...func(*middleware.Stack) error) *dynamodb.Client {
 	t.Helper()

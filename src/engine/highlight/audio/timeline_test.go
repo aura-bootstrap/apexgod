@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestValidateTimelineTable(t *testing.T) {

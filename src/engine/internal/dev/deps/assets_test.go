@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/dev/deps"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/dev/deps"
 )
 
 // TestAssetsProbe 资源清单探针:清单缺失/目录缺失均 degraded,五类齐备 pass,永不 fail。

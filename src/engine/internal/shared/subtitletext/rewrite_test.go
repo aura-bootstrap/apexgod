@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlecue"
 )
 
 func textCue(id, text string, start, end float64) Cue {

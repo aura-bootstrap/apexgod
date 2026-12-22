@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/autoconc"
+	"apexgod/engine/internal/dev/autoconc"
 )
 
 // 本地自动并发用的编码器档位映射:映射错了会导致软编机器被派高并发

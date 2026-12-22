@@ -17,10 +17,10 @@ import (
 	"runtime"
 	"strings"
 
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
 )
 
 const maxImageBytes = 8 << 20

@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/domain"
+	"apexgod/engine/highlight/domain"
 )
 
 func TestParseTextValid(t *testing.T) {

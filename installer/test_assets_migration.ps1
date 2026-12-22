@@ -22,7 +22,7 @@ function Write-FixtureFile([string]$Path, [string]$Text) {
 function New-Fixture([string]$Root, [bool]$Conflict) {
   $app = Join-Path $Root 'app'
   $legacyAssets = Join-Path $app 'assets'
-  $assets = Join-Path $Root 'home\.apexgod\slicer\assets'
+  $assets = Join-Path $Root 'home\.apexgod\assets'
   $config = Join-Path $Root 'config-user'
   $models = Join-Path $app 'models'
   Write-FixtureFile (Join-Path $models 'whisper-asr\ggml-small.bin') 'synthetic-whisper-weight'

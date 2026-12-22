@@ -7,17 +7,17 @@ import (
 	"fmt"
 	"net/http"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/internal/dev/config"
-	"apexgod-slicer/engine/internal/dev/engine"
-	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
-	"apexgod-slicer/engine/internal/dev/store"
-	"apexgod-slicer/engine/internal/dev/timbre"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/highlightclient"
-	"apexgod-slicer/engine/modelclient/mediaclient"
-	"apexgod-slicer/engine/modelclient/safefs"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/internal/dev/config"
+	"apexgod/engine/internal/dev/engine"
+	localhighlight "apexgod/engine/internal/dev/highlight"
+	"apexgod/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/timbre"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/highlightclient"
+	"apexgod/engine/modelclient/mediaclient"
+	"apexgod/engine/modelclient/safefs"
 )
 
 // freezeCenterTimbre 与用户版逐字同构:只冻结执行开关与绑定身份,参考音频与

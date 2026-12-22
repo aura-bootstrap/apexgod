@@ -1042,7 +1042,7 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
   Assert-True ($setup.Contains('#define MyAppName "挂载生成器(用户版)"')) 'User installer display name drifted.'
   Assert-True ($setup.Contains('AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}')) 'V3 AppId drifted.'
   Assert-True (-not $setup.Contains('AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}')) 'V3 reuses the V2 AppId.'
-  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\ApexgodSlicerUser')) 'V3 install directory is not independent.'
+  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\ApexgodUser')) 'V3 install directory is not independent.'
   Assert-True ($setup.Contains('device_identity.json.v2-migration-backup')) 'Installer can include a V2 identity migration backup.'
   Assert-True ($setup.Contains('*.v2-migration.tmp')) 'Installer can include a partial V2 credential migration.'
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
@@ -1053,13 +1053,13 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
 
 Invoke-Test 'mount generator names preserve internal identities and install directories' {
   $assetsSetup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/setup_assets_root.ps1'))
-  foreach ($dir in @('ApexgodSlicerUser', 'ApexgodSlicerV3', 'ApexGodSlicerDev', 'ApexgodSlicerInternal', 'ApexGodSlicerAdmin', 'ApexgodCardAdmin')) {
+  foreach ($dir in @('ApexgodUser', 'ApexgodV3', 'ApexGodDev', 'ApexgodInternal', 'ApexGodAdmin', 'ApexgodCardAdmin')) {
     Assert-True ($assetsSetup.Contains("'$dir'")) "Asset manifest mapping omits $dir."
   }
   $cases = @(
-    @{ Channel = 'user'; Edition = '用户版'; Exe = 'apexgod-slicer-ui.exe'; InstallDir = 'ApexgodSlicerUser'; Original = 'apexgod_ui.exe' },
-    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'apexgod-slicer-ui.exe'; InstallDir = 'ApexGodSlicerDev'; Original = 'apexgod_ui.exe' },
-    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'apexgod_card_admin.exe'; InstallDir = 'ApexGodSlicerAdmin'; Original = 'apexgod_card_admin.exe' }
+    @{ Channel = 'user'; Edition = '用户版'; Exe = 'apexgod-ui.exe'; InstallDir = 'ApexgodUser'; Original = 'apexgod_ui.exe' },
+    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'apexgod-ui.exe'; InstallDir = 'ApexGodDev'; Original = 'apexgod_ui.exe' },
+    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'apexgod_card_admin.exe'; InstallDir = 'ApexGodAdmin'; Original = 'apexgod_card_admin.exe' }
   )
   foreach ($case in $cases) {
     $channel = $case.Channel
@@ -1125,7 +1125,7 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
 Invoke-Test 'user and dev installers use the unified root layout and clean legacy root locks' {
   foreach ($channel in @('user', 'dev')) {
     $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
-    Assert-True ($setup.Contains('#define MyAppExeName "apexgod-slicer-ui.exe"')) "$channel default executable drifted."
+    Assert-True ($setup.Contains('#define MyAppExeName "apexgod-ui.exe"')) "$channel default executable drifted."
     Assert-True ($setup.Contains('Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon')) "$channel desktop shortcut must open the unified root app."
     Assert-True ($setup.Contains('Type: files; Name: "{app}\app.lock"')) "$channel uninstall must clean the legacy root lock."
     $general = [regex]::Match($setup, '(?m)^Source: "\{#MyReleaseDir\}\\\*"; DestDir: "\{app\}"; Flags: .*recursesubdirs.*$')
@@ -1373,7 +1373,7 @@ Invoke-Test 'model center builds only the in-repository source and records the m
   $text = [IO.File]::ReadAllText((Join-Path $script:ComponentsRoot 'build_model_center.ps1'))
   Assert-True ($text.Contains("`$centerSource = Join-Path `$repo 'src\model_center'")) 'Model center source is not fixed to src/model_center.'
   Assert-True ($text.Contains("Join-Path `$centerSource 'external\model-center\build.ps1'")) 'Official build script is not resolved from the in-repository center.'
-  Assert-True ($text.Contains("Join-Path `$centerSource ('build\slicer-'")) 'Official build output is not resolved below the in-repository center build directory.'
+  Assert-True ($text.Contains("Join-Path `$centerSource ('build\apexgod-'")) 'Official build output is not resolved below the in-repository center build directory.'
   Assert-True ($text.Contains("center_repo = 'src/model_center'")) 'Component evidence must use the stable in-repository source identifier.'
   Assert-True ($text.Contains('center_commit = $sourceCommit')) 'Component evidence must record the main repository HEAD.'
   foreach ($forbidden in @('CenterRepo', 'CenterCommit', 'W:\github.com\aura-bootstrap\apexgod_model_center')) {
@@ -1553,13 +1553,13 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
       Files = 21; Components = 5
       Owned = 'ui,engine,resource_center,model_center,model_weights'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
-      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-slicer-ui.exe'; Internal = 'False'
+      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-ui.exe'; Internal = 'False'
     }
     dev = @{
       Files = 21; Components = 6
       Owned = 'ui,engine,resource_center,model_center,model_weights,dev_server'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
-      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-slicer-ui.exe'; Internal = 'True'
+      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-ui.exe'; Internal = 'True'
     }
     admin = @{
       Files = 4; Components = 2
@@ -1712,7 +1712,7 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
   Assert-True ($text.Contains('manifest_roots.ps1')) 'setup_assets_root.ps1 no longer resolves the existing user-profile manifest.'
-  Assert-True ($text.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'setup_assets_root.ps1 must default to the shared per-user assets directory.'
+  Assert-True ($text.Contains("Join-Path `$env:USERPROFILE '.apexgod\assets'")) 'setup_assets_root.ps1 must default to the shared per-user assets directory.'
   Assert-True (-not $text.Contains('Get-ApexgodManifestRoot -Kind')) 'setup_assets_root.ps1 still uses the retired manifest kind selector.'
   Assert-True ($text.Contains('--write-assets-manifest')) 'setup_assets_root.ps1 must delegate unified manifest generation to the center.'
   Assert-True (-not $text.Contains('--write-model-manifest')) 'setup_assets_root.ps1 still invokes the retired model manifest writer.'
@@ -1721,7 +1721,7 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
 
   $runText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src\model_center\scripts\run.bat'))
   Assert-True ($runText.Contains('assets manifest not found')) 'Model center runtime must fail when the assets manifest is missing.'
-  Assert-True (-not $runText.Contains('.apexgod\slicer\assets')) 'Model center runtime must not bypass the manifest with a hard-coded assets directory.'
+  Assert-True (-not $runText.Contains('.apexgod\assets')) 'Model center runtime must not bypass the manifest with a hard-coded assets directory.'
   Assert-True (-not $runText.Contains('--write-assets-manifest')) 'Model center runtime must not generate a manifest from a guessed assets directory.'
 }
 
@@ -1736,7 +1736,7 @@ Invoke-Test 'manifest root resolver only honors the unified assets manifest and 
   }
   try {
     $profileRoot = Join-Path $temp 'home'
-    $channelDir = Join-Path $profileRoot '.apexgod\slicer\user'
+    $channelDir = Join-Path $profileRoot '.apexgod\user'
     New-Item -ItemType Directory -Force -Path $channelDir | Out-Null
     $channelRoot = Join-Path $temp 'channel-root'
     $channelManifest = Join-Path $channelDir 'assets_manifest.json'
@@ -1820,7 +1820,7 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
     Assert-True (-not $writerText.Contains($forbidden)) "write_install_manifests.ps1 still references '$forbidden'."
   }
   Assert-True ($writerText.Contains("Join-Path `$AppRoot 'assets'")) 'Install writer must default to the selected install-directory assets root.'
-  Assert-True (-not $writerText.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'Install writer still hard-codes the user-profile assets directory.'
+  Assert-True (-not $writerText.Contains("Join-Path `$env:USERPROFILE '.apexgod\assets'")) 'Install writer still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($writerText.Contains("'$category'")) "write_install_manifests.ps1 no longer validates the '$category' category."
   }
@@ -1833,7 +1833,7 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
   }
   Assert-True ($migrationText.Contains('model_manifest.json')) 'The one-time migration must remain able to read the legacy model manifest.'
   Assert-True ($migrationText.Contains("Join-Path `$AppRoot 'assets'")) 'Asset migration must default to the selected install-directory assets root.'
-  Assert-True (-not $migrationText.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'Asset migration still hard-codes the user-profile assets directory.'
+  Assert-True (-not $migrationText.Contains("Join-Path `$env:USERPROFILE '.apexgod\assets'")) 'Asset migration still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($migrationText.Contains("'$category'")) "migrate_assets_layout.ps1 no longer validates the '$category' category."
   }

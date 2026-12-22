@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecore/detect"
-	"apexgod-slicer/engine/internal/shared/subtitlecore/events"
-	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
-	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
-	"apexgod-slicer/engine/internal/shared/subtitlecore/repair"
+	"apexgod/engine/internal/shared/subtitlecore/detect"
+	"apexgod/engine/internal/shared/subtitlecore/events"
+	"apexgod/engine/internal/shared/subtitlecore/imgx"
+	"apexgod/engine/internal/shared/subtitlecore/media"
+	"apexgod/engine/internal/shared/subtitlecore/repair"
 )
 
 const AlgorithmVersion = "traditional-subtitlecore-v1"

@@ -6,11 +6,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"apexgod-slicer/engine/modelclient/safefs"
+	"apexgod/engine/modelclient/safefs"
 
-	"apexgod-slicer/engine/internal/user/v3engine"
-	integration "apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/mediaclient"
+	"apexgod/engine/internal/user/v3engine"
+	integration "apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/mediaclient"
 )
 
 // haar/v1 is the typed image.face contract in integration/runtime_client tests.

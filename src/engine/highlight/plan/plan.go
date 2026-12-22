@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/episode"
-	"apexgod-slicer/engine/highlight/pipeline"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/episode"
+	"apexgod/engine/highlight/pipeline"
 )
 
 // HasOutputStateFunc reports whether output from an earlier version or an

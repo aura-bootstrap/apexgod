@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/internal/shared/sysusage"
+	"apexgod/engine/internal/shared/sysusage"
 )
 
 const requiredMajorVersion = "8"

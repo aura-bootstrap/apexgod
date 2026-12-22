@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/assetclient"
-	"apexgod-slicer/engine/internal/shared/fusion"
-	"apexgod-slicer/engine/internal/shared/textimg"
-	"apexgod-slicer/engine/internal/user/cardkey"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/generationapi"
+	"apexgod/engine/assetclient"
+	"apexgod/engine/internal/shared/fusion"
+	"apexgod/engine/internal/shared/textimg"
+	"apexgod/engine/internal/user/cardkey"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/generationapi"
 )
 
 // Env 生产探针接线句柄,由 cmd/engine 从真实子系统字段填充。

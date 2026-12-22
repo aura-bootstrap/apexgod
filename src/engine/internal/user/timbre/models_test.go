@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/ffmpeg"
 )
 
 // The test binary doubles as FFmpeg/FFprobe; no media tools or weights are needed.

@@ -23,7 +23,7 @@ VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到用户目录(与用户版不同目录,可并存)
-DefaultDirName={localappdata}\Programs\ApexGodSlicerAdmin
+DefaultDirName={localappdata}\Programs\ApexGodAdmin
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -45,7 +45,7 @@ Name: "chinesesimplified"; MessagesFile: "installer\admin_client\ChineseSimplifi
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
 
 [Files]
-; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落用户目录 ~/.apexgod/slicer/admin，不存密码。
+; 管理端服务地址固定线上；会话仅存内存，记住令牌与用户信息落用户目录 ~/.apexgod/admin，不存密码。
 ; 排除运行期残留(记住令牌/UI 偏好/资产索引/日志),避免本机凭据打进安装包污染全体用户。
 ; 配置/凭据/日志在用户目录而非 {app},卸载自动保留=重装继承。
 Source: "{#MyReleaseDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/contracts"
-	"apexgod-slicer/engine/internal/dev/cardkey"
-	"apexgod-slicer/engine/internal/dev/generationapi"
-	"apexgod-slicer/engine/internal/dev/v3"
-	"apexgod-slicer/engine/internal/dev/v3engine"
+	"apexgod/engine/contracts"
+	"apexgod/engine/internal/dev/cardkey"
+	"apexgod/engine/internal/dev/generationapi"
+	"apexgod/engine/internal/dev/v3"
+	"apexgod/engine/internal/dev/v3engine"
 )
 
 const generationURLEnv = "APEXGOD_GENERATION_URL"

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"sync"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/scoring"
-	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/scoring"
+	"apexgod/engine/highlight/transcript"
 )
 
 // Recoverable resolves every operation against the current same-binding session.

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod/engine/internal/dev/store"
 )
 
 func writeTaskManifest(t *testing.T, outDir, taskID string) {

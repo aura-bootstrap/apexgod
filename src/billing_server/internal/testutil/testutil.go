@@ -1,6 +1,6 @@
 // Package testutil DynamoDB Local 容器测试基建:单表 redimo 建表/teardown/固定时钟。
-// 运行环境由 APEXGOD_SLICER_RUNTIME=test 选中,容器地址/表名走 profile 与
-// APEXGOD_SLICER_DDB_* 覆盖键;容器由测试脚本负责拉起(docker run amazon/dynamodb-local)。
+// 运行环境由 APEXGOD_RUNTIME=test 选中,容器地址/表名走 profile 与
+// APEXGOD_DDB_* 覆盖键;容器由测试脚本负责拉起(docker run amazon/dynamodb-local)。
 package testutil
 
 import (
@@ -17,8 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go/middleware"
 
-	"apexgod-slicer/billingserver/internal/core"
-	"apexgod-slicer/billingserver/internal/runtime"
+	"apexgod/billingserver/internal/core"
+	"apexgod/billingserver/internal/runtime"
 )
 
 const TableRedimo = "test_redimo"
@@ -122,7 +122,7 @@ func SeedUser(t *testing.T, s *core.Server, username, pw, role string) {
 		t.Fatal(err)
 	}
 	cli := redimoClient(s)
-	key := "apexgod-slicer:user:" + username
+	key := "apexgod:user:" + username
 	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func SeedParamsHist(t *testing.T, s *core.Server, version int64, payload string,
 		t.Fatal(err)
 	}
 	cli := redimoClient(s)
-	key := "apexgod-slicer:params:hist:" + itoa(version)
+	key := "apexgod:params:hist:" + itoa(version)
 	if _, err := cli.CreateTypeIfAbsent(key, redimo.TypeString, 0, now); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func SeedParamsHist(t *testing.T, s *core.Server, version int64, payload string,
 func StripCardExpiry(t *testing.T, s *core.Server, cardKey string) {
 	t.Helper()
 	cli := redimoClient(s)
-	key := "apexgod-slicer:card:" + cardKey
+	key := "apexgod:card:" + cardKey
 	rv, err := cli.GET(key)
 	if err != nil {
 		t.Fatal(err)

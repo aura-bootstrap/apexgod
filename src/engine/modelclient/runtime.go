@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"apexgod-slicer/engine/modelclient/highlightdomain"
+	"apexgod/engine/modelclient/highlightdomain"
 )
 
 const (

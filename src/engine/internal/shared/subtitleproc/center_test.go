@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/modelclient"
-	"apexgod-slicer/engine/modelclient/modelcentertest"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/modelclient"
+	"apexgod/engine/modelclient/modelcentertest"
 )
 
 type centerPathSidecar struct {

@@ -14,10 +14,10 @@ func TestV2ParamsStorageGoldenBytes(t *testing.T) {
 	st, _ := newTestStoreClocked(t, time.Unix(1700000000, 0))
 	ctx := context.Background()
 
-	if keyParams != "apexgod-slicer:params:current" ||
-		keyParamsHist != "apexgod-slicer:params:hist:" ||
-		keyParamsLockIdx != "apexgod-slicer:params:locks" ||
-		keyParamsLock != "apexgod-slicer:params:lock:" {
+	if keyParams != "apexgod:params:current" ||
+		keyParamsHist != "apexgod:params:hist:" ||
+		keyParamsLockIdx != "apexgod:params:locks" ||
+		keyParamsLock != "apexgod:params:lock:" {
 		t.Fatalf("V2 存储键常量漂移: %q %q %q %q", keyParams, keyParamsHist, keyParamsLockIdx, keyParamsLock)
 	}
 

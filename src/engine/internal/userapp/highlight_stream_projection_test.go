@@ -7,17 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"apexgod-slicer/engine/highlight/audio"
-	"apexgod-slicer/engine/highlight/catalog"
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/episode"
-	"apexgod-slicer/engine/highlight/media"
-	"apexgod-slicer/engine/highlight/pipeline"
-	"apexgod-slicer/engine/highlight/transcript"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/engine"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/store"
+	"apexgod/engine/highlight/audio"
+	"apexgod/engine/highlight/catalog"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/episode"
+	"apexgod/engine/highlight/media"
+	"apexgod/engine/highlight/pipeline"
+	"apexgod/engine/highlight/transcript"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/engine"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/store"
 )
 
 // TestHighlightStreamingExportDoesNotCompleteOverall 锁住流式总进度的按集口径:

@@ -26,7 +26,7 @@ exit /b %ERRORLEVEL%
 set "CHANNEL=%~1"
 set "ROOT=%~dp0.."
 for %%I in ("%ROOT%") do set "ROOT=%%~fI"
-set "CONFIG_ROOT=%USERPROFILE%\.apexgod\slicer\%CHANNEL%"
+set "CONFIG_ROOT=%USERPROFILE%\.apexgod\%CHANNEL%"
 if defined APEXGOD_DATA_DIR set "CONFIG_ROOT=%APEXGOD_DATA_DIR%"
 set "PID_DIR=%CONFIG_ROOT%"
 set "ENGINE_NAME=engine-%CHANNEL%.pid"

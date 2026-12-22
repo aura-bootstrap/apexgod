@@ -9,16 +9,16 @@ import (
 	"sync"
 	"time"
 
-	"apexgod-slicer/engine/highlight/domain"
-	"apexgod-slicer/engine/highlight/workspace"
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
-	"apexgod-slicer/engine/internal/shared/subtitleproc"
-	"apexgod-slicer/engine/internal/user/compose"
-	"apexgod-slicer/engine/internal/user/config"
-	"apexgod-slicer/engine/internal/user/dedup"
-	"apexgod-slicer/engine/internal/user/ffmpeg"
-	"apexgod-slicer/engine/internal/user/master"
-	"apexgod-slicer/engine/internal/user/timbre"
+	"apexgod/engine/highlight/domain"
+	"apexgod/engine/highlight/workspace"
+	"apexgod/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitleproc"
+	"apexgod/engine/internal/user/compose"
+	"apexgod/engine/internal/user/config"
+	"apexgod/engine/internal/user/dedup"
+	"apexgod/engine/internal/user/ffmpeg"
+	"apexgod/engine/internal/user/master"
+	"apexgod/engine/internal/user/timbre"
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。

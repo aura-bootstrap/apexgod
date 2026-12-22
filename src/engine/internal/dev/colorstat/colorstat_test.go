@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod/engine/internal/dev/ffmpeg"
 )
 
 func TestCompensation(t *testing.T) {

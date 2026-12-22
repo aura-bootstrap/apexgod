@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sync"
 
-	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod/engine/internal/shared/subtitlecue"
 	"github.com/liuzl/gocc"
 )
 
