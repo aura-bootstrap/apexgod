@@ -171,8 +171,8 @@ function Assert-ReleaseSource {
   )
 
   Assert-V3Version -Version $Version
-  if ($Branch -cne 'r3') {
-    throw "V3 release requires branch r3; current branch is '$Branch'."
+  if ($Branch -cne 'r4') {
+    throw "V3 release requires branch r4; current branch is '$Branch'."
   }
   foreach ($line in $StatusLines) {
     if (-not [string]::IsNullOrWhiteSpace([string]$line)) {

@@ -804,27 +804,27 @@ Invoke-Test 'invalid V3 versions and builds are rejected' {
   }
 }
 
-Invoke-Test 'source gate requires r3 and a clean worktree' {
+Invoke-Test 'source gate requires r4 and a clean worktree' {
   Assert-Throws {
     Assert-ReleaseSource -Version '3.0.0' -Branch 'r2' -Head $script:TestCommit
-  } 'requires branch r3'
+  } 'requires branch r4'
   Assert-Throws {
-    Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -StatusLines @('?? src/untracked_component/') -Head $script:TestCommit
+    Assert-ReleaseSource -Version '3.0.0' -Branch 'r4' -StatusLines @('?? src/untracked_component/') -Head $script:TestCommit
   } 'clean source worktree'
 }
 
 Invoke-Test 'first V3 release needs no tag and later versions use formal tags only' {
-  Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -Head $script:TestCommit -Tags @()
-  Assert-ReleaseSource -Version '3.10.0' -Branch 'r3' -Head $script:TestCommit -Tags @('v2.14.4', 'v3.9.9', 'v3.10.0-beta', 'not-a-tag')
+  Assert-ReleaseSource -Version '3.0.0' -Branch 'r4' -Head $script:TestCommit -Tags @()
+  Assert-ReleaseSource -Version '3.10.0' -Branch 'r4' -Head $script:TestCommit -Tags @('v2.14.4', 'v3.9.9', 'v3.10.0-beta', 'not-a-tag')
   Assert-Equal 'v3.9.9' (Get-LatestFormalV3Tag -Tags @('v3.2.0', 'v3.9.9', 'v3.10.0-beta')) 'Formal tag selection.'
 }
 
 Invoke-Test 'same-version and downgrade releases are rejected' {
   Assert-Throws {
-    Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -Head $script:TestCommit -Tags @('v3.0.0')
+    Assert-ReleaseSource -Version '3.0.0' -Branch 'r4' -Head $script:TestCommit -Tags @('v3.0.0')
   } 'must be higher'
   Assert-Throws {
-    Assert-ReleaseSource -Version '3.0.0' -Branch 'r3' -Head $script:TestCommit -Tags @('v3.0.1')
+    Assert-ReleaseSource -Version '3.0.0' -Branch 'r4' -Head $script:TestCommit -Tags @('v3.0.1')
   } 'must be higher'
 }
 
