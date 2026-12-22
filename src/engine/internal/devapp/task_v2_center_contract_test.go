@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/highlight"
 )
 
 const devCenterPolicyRef = `{"kind":"highlight_export","version":7,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`

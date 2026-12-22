@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/store"
 )
 
 // legacyHighlightSnapshot 复刻删除前的执行档字节:whisper 路径、scoring 与

@@ -14,8 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 const (

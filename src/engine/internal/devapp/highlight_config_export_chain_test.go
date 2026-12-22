@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/dev/highlight"
 )
 
 func putHighlightConfigForTest(t *testing.T, s *server, patch string) *httptest.ResponseRecorder {

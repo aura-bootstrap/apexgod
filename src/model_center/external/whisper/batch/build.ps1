@@ -41,7 +41,7 @@ $loaderInput = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\vulkan-loa
 if ($vulkan) {
     if ($VulkanSdk -notmatch '^[A-Za-z]:[\\/]') { throw 'VulkanSdk must be absolute' }
     $VulkanSdk = [IO.Path]::GetFullPath($VulkanSdk).TrimEnd('\','/')
-    $loader = Resolve-FengshenVulkanLoader $VulkanLoader
+    $loader = Resolve-ApexgodVulkanLoader $VulkanLoader
     $loaderDll = $loader.Dll
     $loaderLib = $loader.Lib
     $loaderLicense = $loader.License
@@ -115,14 +115,14 @@ if ($dlls.Count -eq 0) { throw 'No PE imports parsed; dependency audit inconclus
 if ($vulkan -and $dlls -notcontains 'vulkan-1.dll') { throw 'Vulkan build has no bundled loader dependency' }
 $metadata = Native $exe @('--component-info') (Join-Path $delivery 'metadata-smoke.json')
 $info = ($metadata -join "`n") | ConvertFrom-Json
-if ($info.schema -ne 1 -or $info.component_id -cne 'whisper-batch' -or $info.version -cne $version -or $info.os -cne 'windows' -or $info.arch -cne 'amd64' -or $info.packaging -cne 'native' -or $info.protocol -cne 'fengshen.whispercpp.batch/v1' -or @($info.protocols).Count -ne 1 -or $info.protocols[0] -cne 'fengshen.whispercpp.batch/v1' -or $info.native -isnot [bool] -or -not $info.native -or $info.source_commit -cne $sourceCommit -or $info.vad_supported -isnot [bool] -or -not $info.vad_supported -or $info.inference -cne 'not_tested' -or ($vulkan -and ($info.PSObject.Properties.Name -notcontains 'gpu_backend' -or $info.gpu_backend -cne 'vulkan'))) { throw 'Native batch metadata mismatch' }
+if ($info.schema -ne 1 -or $info.component_id -cne 'whisper-batch' -or $info.version -cne $version -or $info.os -cne 'windows' -or $info.arch -cne 'amd64' -or $info.packaging -cne 'native' -or $info.protocol -cne 'apexgod.whispercpp.batch/v1' -or @($info.protocols).Count -ne 1 -or $info.protocols[0] -cne 'apexgod.whispercpp.batch/v1' -or $info.native -isnot [bool] -or -not $info.native -or $info.source_commit -cne $sourceCommit -or $info.vad_supported -isnot [bool] -or -not $info.vad_supported -or $info.inference -cne 'not_tested' -or ($vulkan -and ($info.PSObject.Properties.Name -notcontains 'gpu_backend' -or $info.gpu_backend -cne 'vulkan'))) { throw 'Native batch metadata mismatch' }
 $evidence = [ordered]@{schema=1; component_id='whisper-batch'; binary_source='source-build'; source_commit=$sourceCommit; platform=$(if ($vulkan) { 'windows-amd64-vulkan' } else { 'windows-amd64-cpu' }); crt='static /MT'; gpu_backend=$(if ($vulkan) { 'vulkan' } else { 'none' }); system_dlls=$dlls; build_inputs=$inputs; metadata_arguments=@('--component-info'); vad_supported=$true; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
 if ($vulkan) {
     $evidence['bundled_runtime'] = @([ordered]@{path='vulkan-1.dll'; sha256=(Hash $loaderDll); binary_source='source-build'; source_commit=$loader.Commit; sdk_version=$loader.SdkVersion; license='Apache-2.0'; fallback='cpu'})
 }
 JsonFile $evidence (Join-Path $delivery 'build-evidence.json')
 $files = @(Get-ChildItem -LiteralPath $delivery -File -Recurse | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($delivery.Length+1).Replace('\','/'); bytes=$_.Length.ToString([Globalization.CultureInfo]::InvariantCulture); sha256=(Hash $_.FullName)} })
-JsonFile ([ordered]@{schema=1; component_id='whisper-batch'; version=$version; os='windows'; arch='amd64'; entry_type='executable'; entry='whisper-batch.exe'; packaging='native'; protocols=@('fengshen.whispercpp.batch/v1'); files=$files; runtime_dependencies=@(); model_refs=@('whisper-asr','whisper-vad'); driver_requirements=$driverRequirements; build_inputs=$inputs; startup_report_ref='startup-report.json'}) (Join-Path $delivery 'manifest.json')
+JsonFile ([ordered]@{schema=1; component_id='whisper-batch'; version=$version; os='windows'; arch='amd64'; entry_type='executable'; entry='whisper-batch.exe'; packaging='native'; protocols=@('apexgod.whispercpp.batch/v1'); files=$files; runtime_dependencies=@(); model_refs=@('whisper-asr','whisper-vad'); driver_requirements=$driverRequirements; build_inputs=$inputs; startup_report_ref='startup-report.json'}) (Join-Path $delivery 'manifest.json')
 JsonFile ([ordered]@{schema=1; component_id='whisper-batch'; version=$version; manifest_sha256=(Hash (Join-Path $delivery 'manifest.json')); startup_test='passed'; metadata_only=@{arguments=@('--component-info'); exit_code=0; checked_at=[DateTime]::UtcNow.ToString('o'); no_model_load=$true; no_network=$true; no_compilation=$true}; clean_environment='not_verified'; protocol_evidence='declared_not_tested'; inference='not_tested'}) (Join-Path $delivery 'startup-report.json')
 JsonFile @{schema=1; files=@(@{path='manifest.json'; sha256=(Hash (Join-Path $delivery 'manifest.json'))}, @{path='startup-report.json'; sha256=(Hash (Join-Path $delivery 'startup-report.json'))})} (Join-Path $build 'delivery-index.json')
 Write-Output "Native source delivery: $delivery"

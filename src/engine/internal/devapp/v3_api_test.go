@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/generationapi"
-	"fengshen-slicer/engine/internal/dev/v3"
-	"fengshen-slicer/engine/internal/dev/v3engine"
-	"fengshen-slicer/engine/internal/dev/v3store"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/generationapi"
+	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod-slicer/engine/internal/dev/v3engine"
+	"apexgod-slicer/engine/internal/dev/v3store"
 )
 
 type guardedTransport struct {
@@ -74,7 +74,7 @@ func localRequest(t *testing.T, client *http.Client, method, url, token string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Header.Set("X-Fengshen-Token", token)
+	request.Header.Set("X-Apexgod-Token", token)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestGenerationStatusProxy(t *testing.T) {
 func TestNewGenerationClientRequiresLoopbackEndpoint(t *testing.T) {
 	for _, runtime := range []string{"", "prod", "PROD", "test"} {
 		t.Run("loopback_"+runtime, func(t *testing.T) {
-			t.Setenv("FENGSHEN_SLICER_RUNTIME", runtime)
+			t.Setenv("APEXGOD_SLICER_RUNTIME", runtime)
 			for _, endpoint := range []string{
 				"http://127.0.0.1:18091", "http://localhost:18091", "http://[::1]:18091", "https://127.0.0.1:18091",
 			} {
@@ -219,7 +219,7 @@ func TestNewGenerationClientBlocksNonLoopbackSecondaryURLs(t *testing.T) {
 }
 
 func TestResolveGenerationEndpointPriority(t *testing.T) {
-	// 本地 generation-config.json 的 provider.endpoint 优先于 FENGSHEN_GENERATION_URL 注入。
+	// 本地 generation-config.json 的 provider.endpoint 优先于 APEXGOD_GENERATION_URL 注入。
 	root := t.TempDir()
 	srv := &server{dataRoot: root}
 
@@ -301,7 +301,7 @@ func TestLocalEndpointDrivesConnectedEngineAndFaceDetect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", localAuthTestKey)
+	t.Setenv("APEXGOD_DEVELOPMENT_KEY", localAuthTestKey)
 	t.Setenv(generationURLEnv, "") // 端点须来自本地配置,非环境注入
 	srv, err := newServer(root, dataRoot, v3.Toolchain{})
 	if err != nil {

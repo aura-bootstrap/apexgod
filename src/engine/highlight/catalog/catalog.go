@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const (

@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/models.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_user_client/theme.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/config_page.dart';
+import 'package:apexgod_user_client/theme.dart';
 
 /// 高光页 = 管理版高光配置 UI 的可编辑子集:两个分区(导出时长策略/质量与选取)
 /// 经通用 config 工作区渲染,分区控件与管理版逐字同构。候选窗口上下限由成片

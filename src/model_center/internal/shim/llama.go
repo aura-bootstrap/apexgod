@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/cpucount"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/cpucount"
 )
 
 const (

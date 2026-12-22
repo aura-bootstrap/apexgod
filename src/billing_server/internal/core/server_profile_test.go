@@ -8,7 +8,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 // clearProfileOverrides 清掉沙盒覆盖键,让断言落在内嵌 profile 的默认值上。
@@ -16,25 +16,25 @@ import (
 func clearProfileOverrides(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"FENGSHEN_SLICER_DDB_TABLE",
-		"FENGSHEN_SLICER_DDB_ENDPOINT_URL",
-		"FENGSHEN_SLICER_SECRETS_MASTERKEY",
-		"FENGSHEN_SLICER_SECRETS_SESSIONKEY",
-		"FENGSHEN_SLICER_SECRETS_ROOTPASSWORD",
+		"APEXGOD_SLICER_DDB_TABLE",
+		"APEXGOD_SLICER_DDB_ENDPOINT_URL",
+		"APEXGOD_SLICER_SECRETS_MASTERKEY",
+		"APEXGOD_SLICER_SECRETS_SESSIONKEY",
+		"APEXGOD_SLICER_SECRETS_ROOTPASSWORD",
 	} {
 		t.Setenv(key, "")
 	}
 }
 
 func TestNewServerUsesRuntimeProfile(t *testing.T) {
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
-	t.Setenv("FENGSHEN_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:18000")
-	t.Setenv("FENGSHEN_SLICER_DDB_TABLE", "fengshen-profile-test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:18000")
+	t.Setenv("APEXGOD_SLICER_DDB_TABLE", "apexgod-profile-test")
 	s, err := NewServer(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.TableRedimo != "fengshen-profile-test" {
+	if s.TableRedimo != "apexgod-profile-test" {
 		t.Fatalf("表名未取自 profile 覆盖键: %q", s.TableRedimo)
 	}
 	options := s.DB.Options()
@@ -56,7 +56,7 @@ func TestNewServerUsesRuntimeProfile(t *testing.T) {
 // 三密钥只能来自内嵌 profile:解出的字节与 root 初始密码逐字段对齐。
 func TestNewServerTakesKeysFromProfile(t *testing.T) {
 	clearProfileOverrides(t)
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 	profile, err := runtime.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestNewServerTakesKeysFromProfile(t *testing.T) {
 }
 
 func TestNewServerRejectsUnknownRuntime(t *testing.T) {
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "staging")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "staging")
 	if _, err := NewServer(context.Background()); err == nil || !strings.Contains(err.Error(), "仅支持 prod/test") {
 		t.Fatalf("未知运行环境未被拒绝: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestNewServerRejectsUnknownRuntime(t *testing.T) {
 // 旧的环境变量(选库三项 + 机密三项)必须彻底失效,否则会出现「设了就以为换了库/换了密钥」的误判。
 func TestNewServerIgnoresLegacyEnvironmentVariables(t *testing.T) {
 	clearProfileOverrides(t)
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 	t.Setenv("DDB_ENDPOINT", "http://127.0.0.1:19999")
 	t.Setenv("TABLE_REDIMO", "legacy-table")
 	t.Setenv("AWS_REGION", "eu-west-1")

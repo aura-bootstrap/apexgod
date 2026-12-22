@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
 )
 
 const MaxBodyBytes = 64 << 10

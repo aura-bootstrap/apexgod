@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/build"
+	"apexgod-slicer/engine/internal/shared/build"
 )
 
-const developmentKeyEnv = "FENGSHEN_DEVELOPMENT_KEY"
+const developmentKeyEnv = "APEXGOD_DEVELOPMENT_KEY"
 
 // loadDevelopmentKey resolves the dev entitlement without embedding it in the
 // shared binary: environment override, then development.key at the config root,

@@ -344,10 +344,10 @@ func TestWhisperStreamNeedsExactDeclaration(t *testing.T) {
 		want      string
 	}{
 		{"absent", nil, "missing_required_declaration"},
-		{"protocol_only", []string{"fengshen.whispercpp.stream/v1"}, "missing_required_declaration"},
-		{"flag_only", []string{"--fengshen-stream-v1"}, "missing_required_declaration"},
-		{"batch_protocol", []string{"fengshen.whispercpp.batch/v1", "--fengshen-stream-v1"}, "missing_required_declaration"},
-		{"complete", []string{"fengshen.whispercpp.stream/v1", "--fengshen-stream-v1"}, "declared_not_tested"},
+		{"protocol_only", []string{"apexgod.whispercpp.stream/v1"}, "missing_required_declaration"},
+		{"flag_only", []string{"--apexgod-stream-v1"}, "missing_required_declaration"},
+		{"batch_protocol", []string{"apexgod.whispercpp.batch/v1", "--apexgod-stream-v1"}, "missing_required_declaration"},
+		{"complete", []string{"apexgod.whispercpp.stream/v1", "--apexgod-stream-v1"}, "declared_not_tested"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m.Protocols = tc.protocols

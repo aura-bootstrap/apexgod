@@ -3,7 +3,7 @@ package analysis
 import (
 	"sort"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 // SelectGlobal applies score-ordered deduplication and per-episode limits,

@@ -21,10 +21,10 @@ import (
 
 // 键族前缀(keyNS 项目命名空间隔离多项目共表;各键族互不相交;卡号本体 Crockford base32
 // 含 "-",不含 ":",天然不撞前缀)。
-const keyNS = "fengshen-slicer:"
+const keyNS = "apexgod-slicer:"
 
 const (
-	keyCard       = keyNS + "card:"          // fengshen-slicer:card:<KEY>  整张授权码 JSON(String+meta,可枚举)
+	keyCard       = keyNS + "card:"          // apexgod-slicer:card:<KEY>  整张授权码 JSON(String+meta,可枚举)
 	keyParams     = keyNS + "params:current" // 参数当前态单例 {version,payload}
 	keyBatchSeq   = keyNS + "batch:seq"      // 批次计数器(N)
 	keyNonce      = keyNS + "nonce:"         // nonce:<n>         meta-only,存在即已烧,TTL 7200s

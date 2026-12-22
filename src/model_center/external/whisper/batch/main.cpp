@@ -1,7 +1,7 @@
 // Independent full-audio batch entry; reuse the production UTF-8/timeline reducer.
 #pragma push_macro("main")
 #undef main
-#define main fengshen_stream_entry_not_called
+#define main apexgod_stream_entry_not_called
 #include "../stream/main.cpp"
 #pragma pop_macro("main")
 #include <filesystem>
@@ -125,7 +125,7 @@ static void batch_write(const std::string & name,const std::string & bytes) {
 #endif
 }
 static J batch_info() {
-    J info={{"schema",1},{"component_id","whisper-batch"},{"version",batch_version},{"os","windows"},{"arch","amd64"},{"native",true},{"packaging","native"},{"protocol","fengshen.whispercpp.batch/v1"},{"protocols",J::array({"fengshen.whispercpp.batch/v1"})},{"source_commit","4979e04f5dcaccb36057e059bbaed8a2f5288315"},{"vad_supported",true},{"inference","not_tested"}};
+    J info={{"schema",1},{"component_id","whisper-batch"},{"version",batch_version},{"os","windows"},{"arch","amd64"},{"native",true},{"packaging","native"},{"protocol","apexgod.whispercpp.batch/v1"},{"protocols",J::array({"apexgod.whispercpp.batch/v1"})},{"source_commit","4979e04f5dcaccb36057e059bbaed8a2f5288315"},{"vad_supported",true},{"inference","not_tested"}};
 #ifdef WHISPER_BATCH_VULKAN
     info["gpu_backend"]="vulkan";
 #endif

@@ -22,15 +22,15 @@ src/billing_server/internal/runtime/config/runtime/prod/secrets.yaml   # 线上�
 src/billing_server/internal/runtime/config/runtime/test/secrets.yaml   # 本地固定值
 ```
 
-由 `FENGSHEN_SLICER_RUNTIME` 选中哪一份就用哪一份;Lambda 函数环境变量只剩 `FENGSHEN_SLICER_RUNTIME=prod`,SAM 模板已无机密 Parameter。
+由 `APEXGOD_SLICER_RUNTIME` 选中哪一份就用哪一份;Lambda 函数环境变量只剩 `APEXGOD_SLICER_RUNTIME=prod`,SAM 模板已无机密 Parameter。
 
-- **prod 拒绝一切 `FENGSHEN_SLICER_*` 覆盖键**(改端点/表名/密钥都会让线上流量或解密能力改道)。
-- **test 可用覆盖键沿用沙盒既有密钥**:`FENGSHEN_SLICER_SECRETS_MASTERKEY` / `_SESSIONKEY` / `_ROOTPASSWORD`。沙盒若已用随机密钥落过库,重启必须沿用原值,否则存量卡的 `param_key_enc` 解不开。
+- **prod 拒绝一切 `APEXGOD_SLICER_*` 覆盖键**(改端点/表名/密钥都会让线上流量或解密能力改道)。
+- **test 可用覆盖键沿用沙盒既有密钥**:`APEXGOD_SLICER_SECRETS_MASTERKEY` / `_SESSIONKEY` / `_ROOTPASSWORD`。沙盒若已用随机密钥落过库,重启必须沿用原值,否则存量卡的 `param_key_enc` 解不开。
 - 轮换 = 改对应 `secrets.yaml` 后重新部署,后果见下方警告。
 
 > ⚠️ **masterKey 必须保持稳定**:它加密库里所有 `param_key_enc`,改动会导致已激活机器取不到参数(verify-task 返回 SERVER_BUSY),等于全体用户重新激活。**sessionKey 泄露=可伪造会话**,轮换会使全部在线会话失效。**rootPassword 只在 root 行不存在时种入**(EnsureRoot 幂等),改它不影响已有 root 口令;恢复 root = 删账户表 `root` 行后重部署。
 
-部署凭证 IAM 需求:不再需要 `ssm:GetParameter` / `ssm:PutParameter`。历史 SSM 参数 `/fengshen-cardkey/*` 与本目录遗留 `deploy.env` 都已无人读取,可另行清理。
+部署凭证 IAM 需求:不再需要 `ssm:GetParameter` / `ssm:PutParameter`。历史 SSM 参数 `/apexgod-cardkey/*` 与本目录遗留 `deploy.env` 都已无人读取,可另行清理。
 
 ## 用法
 
@@ -46,7 +46,7 @@ powershell -File installer\billing_server\deploy.ps1
 powershell -File installer\billing_server\deploy.ps1 -BuildOnly
 ```
 
-常用参数:`-Region`(默认 ap-east-1)、`-Profile`(默认 default)、`-StackName` / `-FunctionName`(默认 fengshen-cardkey)、`-AdminWebOrigin`(CORS 源,默认 `*`)。
+常用参数:`-Region`(默认 ap-east-1)、`-Profile`(默认 default)、`-StackName` / `-FunctionName`(默认 apexgod-cardkey)、`-AdminWebOrigin`(CORS 源,默认 `*`)。
 
 首次成功后脚本会打印 **Function URL 入口(FunctionUrl)**。管理端登录页只需 **用户名 + 密码**(服务地址由环境变量/默认决定,不再手填);`root` 由 profile 的 `secrets.rootPassword` 幂等种入。
 首次流程:用 `root` + 初始密码登录 → 在「账号管理」创建 `admin` 账号 → 各管理员用 `admin` 账号登录管业务(root 只管账号,admin 只管业务)。首次登录后请尽快改 root 密码。

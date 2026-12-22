@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 )
 
 // Only child processes with this private flag act as media commands.

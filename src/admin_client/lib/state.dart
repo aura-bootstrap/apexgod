@@ -140,7 +140,7 @@ class AdminState extends ChangeNotifier {
       final request = http.Request('POST', Uri.parse('$baseUrl/api/deps/check'))
         ..body = jsonEncode({'mode': 'traditional'});
       if (_localToken.isNotEmpty) {
-        request.headers['X-Fengshen-Token'] = _localToken;
+        request.headers['X-Apexgod-Token'] = _localToken;
       }
       final response = await client.send(request);
       if (response.statusCode != 200) {

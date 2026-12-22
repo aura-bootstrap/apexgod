@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
 )
 
 func put(t *testing.T, p string, b []byte) {
@@ -36,9 +36,9 @@ func deliveryFixture(t *testing.T) (string, string) {
 		t.Fatal(e)
 	}
 	binary := []byte("fixture, never executed")
-	put(t, filepath.Join(dir, "fengshen-model-center.exe"), binary)
+	put(t, filepath.Join(dir, "apexgod-model-center.exe"), binary)
 	put(t, filepath.Join(root, filepath.FromSlash(centerPath)), binary)
-	m := components.Manifest{Schema: 1, ComponentID: "model-center", Version: "1", OS: "windows", Arch: "amd64", EntryType: "executable", Entry: "fengshen-model-center.exe", Packaging: "go", StartupReportRef: "startup-report.json"}
+	m := components.Manifest{Schema: 1, ComponentID: "model-center", Version: "1", OS: "windows", Arch: "amd64", EntryType: "executable", Entry: "apexgod-model-center.exe", Packaging: "go", StartupReportRef: "startup-report.json"}
 	if e := generate(context.Background(), dir, m); e != nil {
 		t.Fatal(e)
 	}
@@ -86,7 +86,7 @@ func TestWhisperBatchDeliveryContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"whisper\\stream\\main.cpp", "batch_test.cpp", "@('--component-info')", "fengshen.whispercpp.batch/v1", "4979e04-batch-v3", "-or -not $info.vad_supported", "vad_supported=$true", "model_refs=@('whisper-asr','whisper-vad')", "clean_environment='not_verified'", "inference='not_tested'", "Unclosed non-system DLL dependency"} {
+	for _, required := range []string{"whisper\\stream\\main.cpp", "batch_test.cpp", "@('--component-info')", "apexgod.whispercpp.batch/v1", "4979e04-batch-v3", "-or -not $info.vad_supported", "vad_supported=$true", "model_refs=@('whisper-asr','whisper-vad')", "clean_environment='not_verified'", "inference='not_tested'", "Unclosed non-system DLL dependency"} {
 		if !strings.Contains(string(body), required) {
 			t.Fatalf("missing real batch delivery gate: %s", required)
 		}
@@ -176,7 +176,7 @@ func TestDeliveryRejectsIncompleteOrInvalidArtifacts(t *testing.T) {
 				b, _ := os.ReadFile(report)
 				put(t, report, []byte(strings.Replace(string(b), `"inference":"not_tested"`, `"inference":"passed"`, 1)))
 			case "component-mismatch":
-				put(t, filepath.Join(dir, "fengshen-model-center.exe"), []byte("modified"))
+				put(t, filepath.Join(dir, "apexgod-model-center.exe"), []byte("modified"))
 			case "center-mismatch":
 				put(t, filepath.Join(root, filepath.FromSlash(centerPath)), []byte("modified"))
 			case "missing-report-ref":

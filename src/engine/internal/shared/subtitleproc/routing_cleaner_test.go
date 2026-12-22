@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
 )
 
 type countingCleaner struct{ calls int }

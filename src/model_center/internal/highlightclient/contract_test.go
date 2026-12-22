@@ -17,9 +17,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/transcript"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
 )
 
 func TestStreamOptionsContractMatchesTranscript(t *testing.T) {

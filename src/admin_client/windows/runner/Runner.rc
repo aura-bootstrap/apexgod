@@ -89,12 +89,12 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.fengshen" "\0"
+            VALUE "CompanyName", "com.apexgod" "\0"
             VALUE "FileDescription", "挂载生成器(管理版)" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "fengshen_admin_client" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.fengshen. All rights reserved." "\0"
-            VALUE "OriginalFilename", "fengshen_card_admin.exe" "\0"
+            VALUE "InternalName", "apexgod_admin_client" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.apexgod. All rights reserved." "\0"
+            VALUE "OriginalFilename", "apexgod_card_admin.exe" "\0"
             VALUE "ProductName", "挂载生成器(管理版)" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

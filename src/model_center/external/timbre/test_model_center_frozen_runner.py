@@ -42,8 +42,8 @@ class EntryTests(unittest.TestCase):
                 self.fail('metadata imported ' + name)
             return original(name, *args, **kwargs)
 
-        for identity, protocol in (('demucs-runner', 'fengshen.demucs.cli/v1'),
-                                   ('seedvc-runner', 'fengshen.seedvc.cli/v1')):
+        for identity, protocol in (('demucs-runner', 'apexgod.demucs.cli/v1'),
+                                   ('seedvc-runner', 'apexgod.seedvc.cli/v1')):
             for frozen in (False, True):
                 with self.subTest(identity=identity, frozen=frozen), contextlib.ExitStack() as stack:
                     stack.enter_context(patch.object(sys, 'frozen', frozen, create=True))

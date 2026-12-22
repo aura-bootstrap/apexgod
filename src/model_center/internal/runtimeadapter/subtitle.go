@@ -12,12 +12,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 var errSubtitleRemoveFailed = errors.New("subtitle_remove_failed")

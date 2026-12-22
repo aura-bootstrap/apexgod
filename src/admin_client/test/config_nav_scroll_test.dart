@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/config_workspace.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/widgets/config_workspace.dart';
 
 void main() {
   Future<void> pumpWorkspace(WidgetTester tester) async {

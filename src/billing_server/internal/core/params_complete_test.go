@@ -10,8 +10,8 @@ import (
 
 	redimo "github.com/aura-studio/redimo/v2"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 // paramsDoc 解析 GET /admin/params 的响应体(即库内 payload 全文)。
@@ -223,7 +223,7 @@ func TestFullParamsReplaceAndRollbackIgnoreCurrent(t *testing.T) {
 		"dsp_coloring": map[string]any{"reverb_probability": 0.4},
 	}
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(65, mustJSON(t, legacyCurrent))); err != nil {
+	if _, err := cli.SET("apexgod-slicer:params:current", core.MarshalStoredParams(65, mustJSON(t, legacyCurrent))); err != nil {
 		t.Fatal(err)
 	}
 

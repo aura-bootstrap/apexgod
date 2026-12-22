@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const (

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/work_mode_capsule.dart';
-import 'package:fengshen_dev_client/work_mode.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/widgets/work_mode_capsule.dart';
+import 'package:apexgod_dev_client/work_mode.dart';
 
 Widget harness({
   required WorkMode current,

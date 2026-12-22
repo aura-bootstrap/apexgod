@@ -1,4 +1,4 @@
-# 正式环境:只由 FENGSHEN_SLICER_RUNTIME=prod 选中。
+# 正式环境:只由 APEXGOD_SLICER_RUNTIME=prod 选中。
 # endpoint 与凭据一律留空 = 走 Lambda 执行角色的 IAM 凭证与 AWS_REGION,
 # 表名沿用 generic 的 redimo(与 deploy/template.yaml 的 TableName 一致)。
 # 三密钥见同目录 secrets.yaml;prod 拒绝一切前缀化覆盖键。

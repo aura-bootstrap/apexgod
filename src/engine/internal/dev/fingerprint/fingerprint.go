@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/scan"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/scan"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // Opts 重叠检测参数（对应 config.OverlapDetectionCfg）。

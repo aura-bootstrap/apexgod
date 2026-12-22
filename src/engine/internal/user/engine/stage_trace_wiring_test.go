@@ -8,20 +8,20 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/build"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/build"
 )
 
 // 高光出片队列与普通链共用 executeSourceVersion/Version,本测试锁住"每条成片都
 // 产出逐域流程核对"这一契约:摘要必须进事件流(info),明细必须经 debug 通道送达。
 // 队列换成简化出片实现或摘掉 WithStageDebug 接线都会在此失败。
 func TestSourceVersionEmitsStageTrace(t *testing.T) {
-	bin := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	bin := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if bin == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for offline stage trace contract")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for offline stage trace contract")
 	}
 	oldFlavor := build.Flavor
 	build.Flavor = "internal"

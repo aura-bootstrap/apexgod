@@ -35,26 +35,26 @@ Future<void> main() async {
   );
   final themeColor = await UiSettings.loadThemeColor();
   final workMode = await UiSettings.loadWorkMode();
-  runApp(FengshenApp(
+  runApp(ApexgodApp(
     initialThemeColor: themeColor,
     initialWorkMode: workMode,
   ));
 }
 
-class FengshenApp extends StatefulWidget {
+class ApexgodApp extends StatefulWidget {
   final ThemeColor initialThemeColor;
   final WorkMode initialWorkMode;
-  const FengshenApp({
+  const ApexgodApp({
     super.key,
     this.initialThemeColor = ThemeColor.blue,
     required this.initialWorkMode,
   });
 
   @override
-  State<FengshenApp> createState() => _FengshenAppState();
+  State<ApexgodApp> createState() => _ApexgodAppState();
 }
 
-class _FengshenAppState extends State<FengshenApp> {
+class _ApexgodAppState extends State<ApexgodApp> {
   late ThemeColor _themeColor;
 
   @override

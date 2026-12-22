@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentclient"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/transcript"
 	"github.com/coder/websocket"
 )
 
@@ -153,16 +153,16 @@ func TestWhisperCommitOffsetAndConservativeWatermark(t *testing.T) {
 }
 
 func TestWhisperWireStrict(t *testing.T) {
-	good := `{"protocol":"fengshen.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"committed_through_sec":2,"items":[]}` + "\n"
+	good := `{"protocol":"apexgod.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"committed_through_sec":2,"items":[]}` + "\n"
 	msg, err := whisperReadMessage(bytes.NewBufferString(good), "hypothesis", "request", 2, 1)
 	if err != nil || *msg.Through != 2 {
 		t.Fatalf("good: %+v %v", msg, err)
 	}
 	for _, bad := range []string{
-		`{"protocol":"fengshen.whispercpp.stream/v1","type":"ready","request_id":"request","episode_number":3,"revision":0}` + "\n",
-		`{"protocol":"fengshen.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"committed_through_sec":2,"items":[],"path":"evil"}` + "\n",
+		`{"protocol":"apexgod.whispercpp.stream/v1","type":"ready","request_id":"request","episode_number":3,"revision":0}` + "\n",
+		`{"protocol":"apexgod.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"committed_through_sec":2,"items":[],"path":"evil"}` + "\n",
 		good[:len(good)-1],
-		`{"protocol":"fengshen.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"revision":1,"items":[]}` + "\n",
+		`{"protocol":"apexgod.whispercpp.stream/v1","type":"hypothesis","request_id":"request","episode_number":2,"revision":1,"revision":1,"items":[]}` + "\n",
 	} {
 		if _, err := whisperReadMessage(bytes.NewBufferString(bad), "hypothesis", "request", 2, 1); err == nil {
 			t.Fatalf("accepted %s", bad)
@@ -239,7 +239,7 @@ func TestWhisperNativeErrorSafeDiagnostic(t *testing.T) {
 }
 
 func TestWhisperNativeErrorRejectsUnsafeFrames(t *testing.T) {
-	good := `{"protocol":"fengshen.whispercpp.stream/v1","type":"error","request_id":"request","episode_number":2,"revision":1,"error_code":"window_unstable"}`
+	good := `{"protocol":"apexgod.whispercpp.stream/v1","type":"error","request_id":"request","episode_number":2,"revision":1,"error_code":"window_unstable"}`
 	for name, frame := range map[string]string{
 		"unknown-code":            strings.Replace(good, "window_unstable", "unknown_failure", 1),
 		"code-path":               strings.Replace(good, "window_unstable", "W:/private/model.bin", 1),
@@ -250,7 +250,7 @@ func TestWhisperNativeErrorRejectsUnsafeFrames(t *testing.T) {
 		"empty-code":              strings.Replace(good, "window_unstable", "", 1),
 		"null-code":               strings.Replace(good, `"window_unstable"`, "null", 1),
 		"numeric-code":            strings.Replace(good, `"window_unstable"`, "123", 1),
-		"wrong-protocol":          strings.Replace(good, "fengshen.whispercpp.stream/v1", "other/v1", 1),
+		"wrong-protocol":          strings.Replace(good, "apexgod.whispercpp.stream/v1", "other/v1", 1),
 		"wrong-request":           strings.Replace(good, `"request"`, `"other"`, 1),
 		"wrong-episode":           strings.Replace(good, `"episode_number":2`, `"episode_number":3`, 1),
 		"wrong-revision":          strings.Replace(good, `"revision":1`, `"revision":2`, 1),
@@ -266,7 +266,7 @@ func TestWhisperNativeErrorRejectsUnsafeFrames(t *testing.T) {
 		"non-error-type":          strings.Replace(good, `"type":"error"`, `"type":"hypothesis"`, 1),
 		"trailing-json":           good + `{}`,
 		"invalid-utf8":            strings.Replace(good, "window_unstable", "\xff", 1),
-		"native-missing-identity": `{"protocol":"fengshen.whispercpp.stream/v1","type":"error","request_id":"request","error_code":"window_unstable"}`,
+		"native-missing-identity": `{"protocol":"apexgod.whispercpp.stream/v1","type":"error","request_id":"request","error_code":"window_unstable"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			msg, err := whisperReadMessage(strings.NewReader(frame+"\n"), "hypothesis", "request", 2, 1)

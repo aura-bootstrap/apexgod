@@ -6,12 +6,12 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/ai/app_state.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/models.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/modes/ai/widgets/param_field.dart';
-import 'package:fengshen_user_client/modes/ai/widgets/task_wizard_dialog.dart';
+import 'package:apexgod_user_client/modes/ai/app_state.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/models.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/modes/ai/widgets/param_field.dart';
+import 'package:apexgod_user_client/modes/ai/widgets/task_wizard_dialog.dart';
 
 class _MemoryImage extends XFile {
   final Uint8List bytes;

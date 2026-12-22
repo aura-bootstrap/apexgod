@@ -5,10 +5,10 @@ import (
 	"os"
 	"strings"
 
-	"fengshen-slicer/engine/internal/adminapp"
-	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/devapp"
-	"fengshen-slicer/engine/internal/userapp"
+	"apexgod-slicer/engine/internal/adminapp"
+	"apexgod-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/devapp"
+	"apexgod-slicer/engine/internal/userapp"
 )
 
 // extractChannel consumes -channel from os.Args so the channel app can parse

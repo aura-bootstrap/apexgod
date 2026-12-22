@@ -4,7 +4,7 @@ package userapp
 // 对该模式清单里的每项依赖各起一个 goroutine 单趟并发真跑探针,结果随完成逐项以
 // SSE(event: dep-result,载荷 {id,status,detail})增量回传,全部完成后发终止
 // event: done。路由挂在 unifiedRoutes(不包 traditionalOnly):两模式都可达;
-// 鉴权走 routes() 的本地令牌统一门禁(X-Fengshen-Token / Bearer),与其他端点同约定。
+// 鉴权走 routes() 的本地令牌统一门禁(X-Apexgod-Token / Bearer),与其他端点同约定。
 //
 // 用户版引擎恒为 EditionUser:cardkey/generation/facedetect 走真实远端往返(与出片链
 // 同一 Guard/API 实例),不做开发版本地能力项替换(spec 需求 5「开发版全本地」仅限开发版)。
@@ -15,8 +15,8 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/deps"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/deps"
 )
 
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {

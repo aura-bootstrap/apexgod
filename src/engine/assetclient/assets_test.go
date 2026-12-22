@@ -162,11 +162,11 @@ func TestLoadDoesNotFallbackToLegacyTemplateDirectories(t *testing.T) {
 }
 
 func TestLoadInstalledManifest(t *testing.T) {
-	if os.Getenv("FENGSHEN_ASSETS_LIVE") != "1" {
-		t.Skip("set FENGSHEN_ASSETS_LIVE=1 after installer/setup_assets_root.ps1")
+	if os.Getenv("APEXGOD_ASSETS_LIVE") != "1" {
+		t.Skip("set APEXGOD_ASSETS_LIVE=1 after installer/setup_assets_root.ps1")
 	}
 	if os.Getenv(ManifestEnv) == "" {
-		t.Skip("set FENGSHEN_ASSETS_MANIFEST to the installed manifest path")
+		t.Skip("set APEXGOD_ASSETS_MANIFEST to the installed manifest path")
 	}
 	assets, err := LoadDefault("")
 	if err != nil {

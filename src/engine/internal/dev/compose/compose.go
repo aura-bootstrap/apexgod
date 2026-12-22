@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/mediadur"
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/shared/textimg"
+	"apexgod-slicer/engine/internal/shared/mediadur"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/shared/textimg"
 
-	"fengshen-slicer/engine/internal/dev/colorstat"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/colorstat"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 )
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }

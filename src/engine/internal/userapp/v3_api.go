@@ -14,18 +14,18 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/generationapi"
-	"fengshen-slicer/engine/internal/user/v3engine"
-	"fengshen-slicer/engine/internal/user/v3store"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/generationapi"
+	"apexgod-slicer/engine/internal/user/v3engine"
+	"apexgod-slicer/engine/internal/user/v3store"
 )
 
 const (
-	v3DataRootEnv     = "FENGSHEN_V3_DATA_ROOT"
-	v3DatabaseFileEnv = "FENGSHEN_V3_DB_FILENAME"
-	generationURLEnv  = "FENGSHEN_GENERATION_URL"
+	v3DataRootEnv     = "APEXGOD_V3_DATA_ROOT"
+	v3DatabaseFileEnv = "APEXGOD_V3_DB_FILENAME"
+	generationURLEnv  = "APEXGOD_GENERATION_URL"
 )
 
 type localVideoConverter struct{ runner *ffmpeg.Runner }

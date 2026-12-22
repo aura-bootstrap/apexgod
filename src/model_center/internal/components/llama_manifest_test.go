@@ -26,7 +26,7 @@ func TestLlamaManifestAdmission(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("expected one llama-runtime item, got %d", count)
 	}
-	m := Manifest{Schema: 1, ComponentID: "llama-runtime", Version: "b12182-fengshen1-cpu", OS: "windows", Arch: "amd64", EntryType: "executable", Entry: "llama-runtime.exe", Packaging: "native", Protocols: []string{"llama.cpp.server.http/b12182"}, Files: []File{{Path: "llama-runtime.exe", Bytes: "1", SHA256: strings.Repeat("a", 64)}}, StartupReportRef: "startup-report.json"}
+	m := Manifest{Schema: 1, ComponentID: "llama-runtime", Version: "b12182-apexgod1-cpu", OS: "windows", Arch: "amd64", EntryType: "executable", Entry: "llama-runtime.exe", Packaging: "native", Protocols: []string{"llama.cpp.server.http/b12182"}, Files: []File{{Path: "llama-runtime.exe", Bytes: "1", SHA256: strings.Repeat("a", 64)}}, StartupReportRef: "startup-report.json"}
 	if err := Validate(m); err != nil {
 		t.Fatal(err)
 	}

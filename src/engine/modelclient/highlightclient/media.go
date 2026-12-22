@@ -17,10 +17,10 @@ import (
 	"runtime"
 	"strings"
 
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 const maxImageBytes = 8 << 20

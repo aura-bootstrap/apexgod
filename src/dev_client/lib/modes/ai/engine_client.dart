@@ -103,7 +103,7 @@ class EngineClient {
   }
 
   Map<String, String> get _headers => {
-        'X-Fengshen-Token': _token,
+        'X-Apexgod-Token': _token,
         'Content-Type': 'application/json',
       };
 
@@ -351,7 +351,7 @@ class EngineClient {
   Stream<EngineEvent> events() async* {
     final request = http.Request('GET', _uri('/events'));
     request.followRedirects = false;
-    request.headers['X-Fengshen-Token'] = _token;
+    request.headers['X-Apexgod-Token'] = _token;
     final streamed = await _eventsHttp.send(request);
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
       throw _responseError(await http.Response.fromStream(streamed));

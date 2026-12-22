@@ -6,11 +6,11 @@ import (
 	"math"
 	"path/filepath"
 
-	"fengshen-slicer/engine/highlight/analysis"
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/analysis"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 func reviewLocalVisionCandidate(ctx context.Context, currentEpisode domain.Episode, episodeDir string, candidate analysis.AudioCandidate, candidateIndex int, options Options, dependencies Dependencies, visualOnly bool) ([]*scoring.RawEvent, bool) {

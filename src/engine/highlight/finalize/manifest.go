@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 // 历史成片清单的 schema 号:旧执行档已不可续跑,但既有清单字节必须继续可读、

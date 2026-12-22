@@ -17,9 +17,9 @@ import (
 	"reflect"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/transcript"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/transcript"
 )
 
 func TestStreamOptionsContractMatchesTranscript(t *testing.T) {

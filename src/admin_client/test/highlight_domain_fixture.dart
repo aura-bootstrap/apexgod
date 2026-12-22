@@ -1,4 +1,4 @@
-import 'package:fengshen_admin_client/highlight_params.dart';
+import 'package:apexgod_admin_client/highlight_params.dart';
 
 /// 与服务端 params_defaults.json 的 highlight 域等价的测试夹具：
 /// 分析指标取投影默认表并按 UI 卡片分组嵌套，成片时长取线上默认档。

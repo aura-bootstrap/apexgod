@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/deps"
+	"apexgod-slicer/engine/internal/user/deps"
 )
 
 func drain(t *testing.T, ch <-chan deps.Result, timeout time.Duration) []deps.Result {

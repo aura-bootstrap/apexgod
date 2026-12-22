@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	deviceTranscriptDomain = "fengshen-device-v1"
-	deviceMigrateDomain    = "fengshen-device-migrate-v1"
+	deviceTranscriptDomain = "apexgod-device-v1"
+	deviceMigrateDomain    = "apexgod-device-migrate-v1"
 )
 
 func appendTranscriptField(dst []byte, value string) []byte {

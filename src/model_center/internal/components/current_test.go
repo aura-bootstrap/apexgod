@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 func TestCachedCurrentMetadataOnly(t *testing.T) {

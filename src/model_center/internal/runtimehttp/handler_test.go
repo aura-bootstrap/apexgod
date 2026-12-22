@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
 )
 
 type testAuth struct {

@@ -1,6 +1,6 @@
-import 'package:fengshen_dev_client/highlight_diagnostics.dart';
-import 'package:fengshen_dev_client/modes/ai/models.dart';
-import 'package:fengshen_dev_client/modes/traditional/models.dart' as trad;
+import 'package:apexgod_dev_client/highlight_diagnostics.dart';
+import 'package:apexgod_dev_client/modes/ai/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart' as trad;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

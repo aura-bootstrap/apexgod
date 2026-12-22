@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/modes/traditional/widgets/param_field.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/modes/traditional/widgets/param_field.dart';
 
 /// 前段裁剪组双向滑条与管理版同构:整数取整回写 + 上限可随输入扩展超出预设滑程。
 void main() {

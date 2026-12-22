@@ -3,8 +3,8 @@ package autoconc
 import (
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/shared/sysinfo"
 )
 
 // 本文件的首要职责:守护「开发版本地指派」与「服务端 AssignConcurrency」的一致性。

@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // Episode 一集素材。

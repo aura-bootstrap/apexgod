@@ -18,11 +18,11 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/diag"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/scan"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/diag"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/scan"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // migrateOutNamePrefix 命名模板迁移:剥除 out_name 里的 {prefix} 占位并落盘。

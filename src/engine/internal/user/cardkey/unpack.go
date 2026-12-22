@@ -11,13 +11,13 @@ import (
 	"fmt"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 // reactivateProtocolTag 是 reactivateProof 消息体首段的冻结协议版本常量,**非租户项目号**。
 // 去 project 重构(remove-project-concept)刻意保留此字节,使已激活客户端的重激活证明
 // 迁移前后逐字节不变(须与 billingserver crypto.go 同名常量一致);不得以"清理 project"为名修改。
-const reactivateProtocolTag = "fengshen"
+const reactivateProtocolTag = "apexgod"
 
 // ParamAAD 参数包 AAD = card_key ‖ task_nonce ‖ param_version(与 billingserver 同式)。
 func ParamAAD(cardKey, taskNonce string, paramVersion int64) string {
@@ -60,7 +60,7 @@ func UnpackCoreProfile(paramKey []byte, p *ParamPack, cardKey, taskNonce string,
 
 // ---- 同机幂等重激活:持有证明 + 新 key 解封(与 billingserver crypto.go 同式互逆) ----
 
-// reactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|fengshen|card|machine|ts|nonce")。
+// reactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|apexgod|card|machine|ts|nonce")。
 // 只有持有当前 param_key 的本机才能算出;服务端用存储 key 重算比对。
 func reactivateProof(paramKey []byte, cardKey, machineHash string, ts int64, nonce string) string {
 	mac := hmac.New(sha256.New, paramKey)

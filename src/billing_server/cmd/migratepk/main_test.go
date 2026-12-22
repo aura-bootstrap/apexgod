@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 // 授权码 pk 恒为 Crockford base32 XXXX-XXXX-XXXX-XXXX(不含 '#'/'_'),
@@ -40,25 +40,25 @@ func sha256hex(s string) string {
 
 // ---------- 纯函数单测(无需 DDB)----------
 
-func TestStripFengshen(t *testing.T) {
+func TestStripApexgod(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"fengshen#" + keyA, keyA},
-		{"fengshen#__params__", "__params__"},
-		{"fengshen#bound", "bound"},
+		{"apexgod#" + keyA, keyA},
+		{"apexgod#__params__", "__params__"},
+		{"apexgod#bound", "bound"},
 		{keyA, keyA},                         // 无前缀原样
-		{"__admin__#root", "__admin__#root"}, // 非 fengshen# 前缀不动
-		{"fengshen#nonce#n1", "nonce#n1"},    // 只剥一层(nonce 行实际不进此分支)
+		{"__admin__#root", "__admin__#root"}, // 非 apexgod# 前缀不动
+		{"apexgod#nonce#n1", "nonce#n1"},    // 只剥一层(nonce 行实际不进此分支)
 	}
 	for _, c := range cases {
-		got := stripFengshen(mkS(c.in))
+		got := stripApexgod(mkS(c.in))
 		gs, ok := got.(*types.AttributeValueMemberS)
 		if !ok || gs.Value != c.want {
-			t.Errorf("stripFengshen(%q)=%v, want %q", c.in, got, c.want)
+			t.Errorf("stripApexgod(%q)=%v, want %q", c.in, got, c.want)
 		}
 	}
 	// 非 S 类型原样返回(不误伤 gsi1sk 等 N 属性)
-	if n := mkN("123"); stripFengshen(n) != n {
-		t.Error("stripFengshen 应原样返回非 S 属性")
+	if n := mkN("123"); stripApexgod(n) != n {
+		t.Error("stripApexgod 应原样返回非 S 属性")
 	}
 }
 
@@ -76,16 +76,16 @@ func TestPkOf(t *testing.T) {
 
 func TestCollectParamKeyHashes(t *testing.T) {
 	items := []map[string]types.AttributeValue{
-		{"pk": mkS("fengshen#" + keyA), "param_key_enc": mkS(pkeA)}, // 迁移前:带前缀
+		{"pk": mkS("apexgod#" + keyA), "param_key_enc": mkS(pkeA)}, // 迁移前:带前缀
 		{"pk": mkS(keyB), "param_key_enc": mkS(pkeB)},               // 迁移后:裸 pk
-		{"pk": mkS("fengshen#nonce#n")},                             // 无 param_key_enc → 跳过
+		{"pk": mkS("apexgod#nonce#n")},                             // 无 param_key_enc → 跳过
 		{"pk": mkS("__params__"), "version": mkN("7")},              // 无 param_key_enc → 跳过
 	}
 	m := collectParamKeyHashes(items)
 	if len(m) != 2 {
 		t.Fatalf("collectParamKeyHashes len=%d want 2", len(m))
 	}
-	// key 统一剥前缀:fengshen#keyA 归一到 keyA,使迁移前后可按同一 key 比对
+	// key 统一剥前缀:apexgod#keyA 归一到 keyA,使迁移前后可按同一 key 比对
 	if m[keyA] != sha256hex(pkeA) {
 		t.Errorf("keyA 哈希失配: got %q want %q", m[keyA], sha256hex(pkeA))
 	}
@@ -94,17 +94,17 @@ func TestCollectParamKeyHashes(t *testing.T) {
 	}
 }
 
-func TestCountResidualFengshen(t *testing.T) {
+func TestCountResidualApexgod(t *testing.T) {
 	items := []map[string]types.AttributeValue{
-		{"pk": mkS("fengshen#" + keyA)},    // 计入
-		{"pk": mkS("fengshen#__params__")}, // 计入
-		{"pk": mkS("fengshen#nonce#n")},    // 排除(nonce,TTL 自然过期)
+		{"pk": mkS("apexgod#" + keyA)},    // 计入
+		{"pk": mkS("apexgod#__params__")}, // 计入
+		{"pk": mkS("apexgod#nonce#n")},    // 排除(nonce,TTL 自然过期)
 		{"pk": mkS(keyB)},                  // 排除(裸)
 		{"pk": mkS("rl#x")},                // 排除
 		{"pk": mkS("__admin__#root")},      // 排除
 	}
-	if got := countResidualFengshen(items); got != 2 {
-		t.Errorf("countResidualFengshen=%d want 2", got)
+	if got := countResidualApexgod(items); got != 2 {
+		t.Errorf("countResidualApexgod=%d want 2", got)
 	}
 }
 
@@ -128,11 +128,11 @@ func TestHashesEqual(t *testing.T) {
 }
 
 func TestCloneItemIsolation(t *testing.T) {
-	orig := map[string]types.AttributeValue{"pk": mkS("fengshen#" + keyA), "status": mkS("bound")}
+	orig := map[string]types.AttributeValue{"pk": mkS("apexgod#" + keyA), "status": mkS("bound")}
 	c := cloneItem(orig)
 	c["pk"] = mkS(keyA) // 改副本 pk
 	delete(c, "status") // 删副本键
-	if pkOf(orig) != "fengshen#"+keyA {
+	if pkOf(orig) != "apexgod#"+keyA {
 		t.Error("cloneItem 改副本 pk 污染了原 item")
 	}
 	if _, ok := orig["status"]; !ok {
@@ -245,14 +245,14 @@ func scanByPK(t *testing.T, db *dynamodb.Client, table string) map[string]map[st
 func seedCards(t *testing.T, db *dynamodb.Client, table string) {
 	act := func(key, pke, batch string) map[string]types.AttributeValue {
 		return map[string]types.AttributeValue{
-			"pk": mkS("fengshen#" + key), "status": mkS("bound"),
+			"pk": mkS("apexgod#" + key), "status": mkS("bound"),
 			"machine_hash": mkS("mh-" + key), "gen": mkN("1"), "valid_days": mkN("30"),
 			"activated_at": mkN("1700000000"), "expires_at": mkN("1800000000"),
 			"batch": mkS(batch), "created_at": mkN("1690000000"),
 			"param_key_enc": mkS(pke), "verify_count": mkN("5"),
 			"first_verify_at": mkN("1700000100"), "last_verify_at": mkN("1700000200"),
 			"unbind_count": mkN("0"),
-			"gsi1pk":       mkS("fengshen#bound"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("fengshen#" + batch),
+			"gsi1pk":       mkS("apexgod#bound"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("apexgod#" + batch),
 			"legacy_note": mkS("keepme-" + key), // 未知属性:验证 raw-map 迁移不丢字段
 		}
 	}
@@ -261,18 +261,18 @@ func seedCards(t *testing.T, db *dynamodb.Client, table string) {
 	putItem(t, db, table, act(keyC, pkeC, "BATCH2"))
 	// 未激活卡(无 param_key_enc)
 	putItem(t, db, table, map[string]types.AttributeValue{
-		"pk": mkS("fengshen#" + keyD), "status": mkS("inactive"),
+		"pk": mkS("apexgod#" + keyD), "status": mkS("inactive"),
 		"gen": mkN("0"), "valid_days": mkN("30"), "batch": mkS("BATCH2"),
 		"created_at": mkN("1690000000"), "verify_count": mkN("0"), "unbind_count": mkN("0"),
-		"gsi1pk": mkS("fengshen#inactive"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("fengshen#BATCH2"),
+		"gsi1pk": mkS("apexgod#inactive"), "gsi1sk": mkN("1690000000"), "gsi2pk": mkS("apexgod#BATCH2"),
 	})
 	// 参数库行
 	putItem(t, db, table, map[string]types.AttributeValue{
-		"pk": mkS("fengshen#__params__"), "version": mkN("7"), "payload": mkS(`{"concat":1}`),
+		"pk": mkS("apexgod#__params__"), "version": mkN("7"), "payload": mkS(`{"concat":1}`),
 	})
 	// nonce 行(有 TTL → 跳过,任其自然过期)
 	putItem(t, db, table, map[string]types.AttributeValue{
-		"pk": mkS("fengshen#nonce#n1"), "ttl": mkN("9999999999"),
+		"pk": mkS("apexgod#nonce#n1"), "ttl": mkN("9999999999"),
 	})
 	// 限频行(rl# → 本就无前缀,不动)
 	putItem(t, db, table, map[string]types.AttributeValue{
@@ -301,10 +301,10 @@ func seedAuditRow(t *testing.T, db *dynamodb.Client, table, pk, actor, action, p
 }
 
 func seedAudit(t *testing.T, db *dynamodb.Client, table string) {
-	// 业务审计(fengshen#<pk>,带 project=fengshen 列)
-	seedAuditRow(t, db, table, "fengshen#"+keyA, "root", "generate", "fengshen")
-	seedAuditRow(t, db, table, "fengshen#__params__", "root", "params_update", "fengshen")
-	seedAuditRow(t, db, table, "fengshen#*", "root", "generate", "fengshen")
+	// 业务审计(apexgod#<pk>,带 project=apexgod 列)
+	seedAuditRow(t, db, table, "apexgod#"+keyA, "root", "generate", "apexgod")
+	seedAuditRow(t, db, table, "apexgod#__params__", "root", "params_update", "apexgod")
+	seedAuditRow(t, db, table, "apexgod#*", "root", "generate", "apexgod")
 	// 账号审计(__admin__#root,pk 不变;按 T11 spec 跳过,残留 project 列无害)
 	seedAuditRow(t, db, table, "__admin__#root", "root", "admin_create", "__admin__")
 }
@@ -345,8 +345,8 @@ func TestMigrateIntegration(t *testing.T) {
 	if repDry.CardSkipRL != 1 {
 		t.Errorf("dry CardSkipRL=%d want 1", repDry.CardSkipRL)
 	}
-	if repDry.ResidualFengshen != 5 {
-		t.Errorf("dry ResidualFengshen(待迁移)=%d want 5", repDry.ResidualFengshen)
+	if repDry.ResidualApexgod != 5 {
+		t.Errorf("dry ResidualApexgod(待迁移)=%d want 5", repDry.ResidualApexgod)
 	}
 	if repDry.AuditCopied != 3 {
 		t.Errorf("dry AuditCopied=%d want 3", repDry.AuditCopied)
@@ -361,7 +361,7 @@ func TestMigrateIntegration(t *testing.T) {
 	}
 	// dry-run 未落任何写:旧行全在、无扁平行、残留未删
 	pksDry := scanByPK(t, db, cards)
-	for _, old := range []string{"fengshen#" + keyA, "fengshen#__params__", "fengshen#nonce#n1",
+	for _, old := range []string{"apexgod#" + keyA, "apexgod#__params__", "apexgod#nonce#n1",
 		"rl#" + keyA + "#1.2.3.4", "smk490435#r1", "smk490435#r2"} {
 		if _, ok := pksDry[old]; !ok {
 			t.Errorf("dry-run 后旧行 %q 不应消失", old)
@@ -380,8 +380,8 @@ func TestMigrateIntegration(t *testing.T) {
 	if !rep.ParamKeyHashOK {
 		t.Error("apply 后 ParamKeyHashOK=false(param_key_enc 迁移前后 SHA256 应一致)")
 	}
-	if rep.ResidualFengshen != 0 {
-		t.Errorf("apply 后 ResidualFengshen=%d want 0", rep.ResidualFengshen)
+	if rep.ResidualApexgod != 0 {
+		t.Errorf("apply 后 ResidualApexgod=%d want 0", rep.ResidualApexgod)
 	}
 	if rep.ActivatedCards != 3 {
 		t.Errorf("apply ActivatedCards=%d want 3", rep.ActivatedCards)
@@ -414,8 +414,8 @@ func TestMigrateIntegration(t *testing.T) {
 	if s := strAttr(gotA, "legacy_note"); s != "keepme-"+keyA {
 		t.Errorf("keyA legacy_note=%q(未知属性应经 raw-map 保留)", s)
 	}
-	if getItem(t, db, cards, "fengshen#"+keyA) != nil {
-		t.Error("apply 后旧行 fengshen#keyA 应已删除")
+	if getItem(t, db, cards, "apexgod#"+keyA) != nil {
+		t.Error("apply 后旧行 apexgod#keyA 应已删除")
 	}
 	// 独立复核 3 张激活卡 param_key_enc 的 SHA256
 	for _, kc := range []struct{ key, pke string }{{keyA, pkeA}, {keyB, pkeB}, {keyC, pkeC}} {
@@ -433,11 +433,11 @@ func TestMigrateIntegration(t *testing.T) {
 	} else if strAttr(p, "payload") != `{"concat":1}` {
 		t.Errorf("__params__ payload 未保留: %q", strAttr(p, "payload"))
 	}
-	if getItem(t, db, cards, "fengshen#__params__") != nil {
-		t.Error("apply 后旧 fengshen#__params__ 应已删除")
+	if getItem(t, db, cards, "apexgod#__params__") != nil {
+		t.Error("apply 后旧 apexgod#__params__ 应已删除")
 	}
 	// nonce/rl 跳过、残留删除
-	if getItem(t, db, cards, "fengshen#nonce#n1") == nil {
+	if getItem(t, db, cards, "apexgod#nonce#n1") == nil {
 		t.Error("nonce 行应跳过(保留待 TTL 过期)")
 	}
 	if getItem(t, db, cards, "rl#"+keyA+"#1.2.3.4") == nil {
@@ -479,8 +479,8 @@ func TestMigrateIntegration(t *testing.T) {
 			t.Errorf("审计扁平副本 %q 不应含 project 列", pk)
 		}
 	}
-	// 旧 fengshen# 业务行保留(append-only,不删)
-	for _, pk := range []string{"fengshen#" + keyA, "fengshen#__params__", "fengshen#*"} {
+	// 旧 apexgod# 业务行保留(append-only,不删)
+	for _, pk := range []string{"apexgod#" + keyA, "apexgod#__params__", "apexgod#*"} {
 		rows := byPK[pk]
 		if len(rows) == 0 {
 			t.Errorf("旧审计行 %q 应保留(不删)", pk)
@@ -490,7 +490,7 @@ func TestMigrateIntegration(t *testing.T) {
 			t.Errorf("旧审计行 %q 应仍带原 project 列(未被触碰)", pk)
 		}
 	}
-	// 账号审计行 pk 不变、被跳过(spec:T11 只处理 fengshen# 行)
+	// 账号审计行 pk 不变、被跳过(spec:T11 只处理 apexgod# 行)
 	if rows := byPK["__admin__#root"]; len(rows) != 1 {
 		t.Errorf("__admin__#root 账号审计行数=%d want 1(跳过不动)", len(rows))
 	}
@@ -501,8 +501,8 @@ func TestMigrateIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("幂等重跑 migrate: %v", err)
 	}
-	if !repRe.ParamKeyHashOK || repRe.ResidualFengshen != 0 {
-		t.Errorf("重跑后 ParamKeyHashOK=%v ResidualFengshen=%d(want true/0)", repRe.ParamKeyHashOK, repRe.ResidualFengshen)
+	if !repRe.ParamKeyHashOK || repRe.ResidualApexgod != 0 {
+		t.Errorf("重跑后 ParamKeyHashOK=%v ResidualApexgod=%d(want true/0)", repRe.ParamKeyHashOK, repRe.ResidualApexgod)
 	}
 	if repRe.CardMigrated != 0 {
 		t.Errorf("重跑 CardMigrated=%d want 0(卡行已扁平 → 跳过)", repRe.CardMigrated)

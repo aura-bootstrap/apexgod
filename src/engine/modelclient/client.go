@@ -25,7 +25,7 @@ import (
 const DefaultBaseURL = "http://127.0.0.1:18120"
 
 // BaseURLEnv overrides the address for tests and for a non-default listen port.
-const BaseURLEnv = "FENGSHEN_MODEL_CENTER_URL"
+const BaseURLEnv = "APEXGOD_MODEL_CENTER_URL"
 
 // ChannelPort 按端独立中心的监听端口:客户端共用二进制但进程不共用,各端独立端口。
 // admin 本轮仍连 run.bat 独立实例(18120),迁移后同构。

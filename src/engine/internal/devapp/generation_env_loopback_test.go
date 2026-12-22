@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/cardkey"
 )
 
-// FENGSHEN_GENERATION_URL 是沙盒注入通道,不是绕过回环红线的后门:注入值与本地
+// APEXGOD_GENERATION_URL 是沙盒注入通道,不是绕过回环红线的后门:注入值与本地
 // generation-config.json 的 provider.endpoint 走同一个 newGenerationClient 门禁。
 func TestGenerationURLEnvInjectionEnforcesLoopback(t *testing.T) {
 	remote := []string{

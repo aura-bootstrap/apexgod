@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/fusion"
 )
 
 // A session owns the shuffled template bag and keeps each version's selection
@@ -426,7 +426,7 @@ func (p *finishPlan) apply(ctx context.Context, r *ffmpeg.Runner, params *dedup.
 		}
 		return nil
 	}
-	file, err := os.CreateTemp(filepath.Dir(bodyPath), ".fengshen-finish-*.mp4")
+	file, err := os.CreateTemp(filepath.Dir(bodyPath), ".apexgod-finish-*.mp4")
 	if err != nil {
 		return err
 	}

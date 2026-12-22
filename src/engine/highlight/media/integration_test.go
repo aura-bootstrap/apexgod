@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/media"
 )
 
 func TestFFmpegIntegration(t *testing.T) {

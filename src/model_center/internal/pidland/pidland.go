@@ -27,7 +27,7 @@ func New(stateDir string, explicit bool, channel string) *Registry {
 	}
 	roots := make([]string, 0, 3)
 	for _, ch := range []string{"user", "dev", "admin"} {
-		root := filepath.Join(home, ".fengshen", "slicer", ch)
+		root := filepath.Join(home, ".apexgod", "slicer", ch)
 		roots = append(roots, channelPIDRoot(root, ch))
 	}
 	return &Registry{roots: roots}

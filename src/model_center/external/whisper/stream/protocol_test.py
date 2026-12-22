@@ -9,7 +9,7 @@ import threading
 import time
 import wave
 
-P = 'fengshen.whispercpp.stream/v1'
+P = 'apexgod.whispercpp.stream/v1'
 OPTIONS = dict(window_sec=5, step_sec=.5, stable_rounds=2,
                timestamp_tolerance_sec=.2, finalize_delay_sec=2)
 
@@ -52,21 +52,21 @@ def main():
                   ['--vad', '--vad-model', 'a', '--vad-model', 'b'],
                   ['--threads', '0'], ['--threads', '257'], ['--threads', '-1'],
                   ['--threads', '1', '--threads', '2']]:
-        q, errors = run(a.exe, ['--fengshen-stream-v1', '--model', 'absent.bin', *flags], b'')
+        q, errors = run(a.exe, ['--apexgod-stream-v1', '--model', 'absent.bin', *flags], b'')
         assert q.returncode != 0 and errors[-1]['error_code'] == 'arguments'
     start = msg('start', duration_sec=1, format='s16le/16000/1', options=OPTIONS)
     invalid = [b'\n', b'{}\n', b'{bad}\n', b'x' * (1048576 + 1) + b'\n',
                (json.dumps(dict(start, unknown=True))+'\n').encode(),
                (json.dumps(dict(start, options=dict(OPTIONS, window_sec=121)))+'\n').encode(),
                (json.dumps(msg('audio', revision=1))+'\n').encode(),
-               b'{"protocol":"fengshen.whispercpp.stream/v1","type":"start","type":"audio","request_id":"native-test"}\n']
+               b'{"protocol":"apexgod.whispercpp.stream/v1","type":"start","type":"audio","request_id":"native-test"}\n']
     for data in invalid:
-        p, lines = run(a.exe, ['--fengshen-stream-v1', '--model', 'absent.bin'], data)
+        p, lines = run(a.exe, ['--apexgod-stream-v1', '--model', 'absent.bin'], data)
         assert p.returncode != 0 and lines and lines[-1]['type'] == 'error', (data[:100], p, lines)
         assert not any(x['type'] in ('ready', 'final') for x in lines)
-    p, lines = run(a.exe, ['--fengshen-stream-v1', '--model', 'absent.bin'], b'')
+    p, lines = run(a.exe, ['--apexgod-stream-v1', '--model', 'absent.bin'], b'')
     assert p.returncode != 0 and not any(x['type'] == 'final' for x in lines)
-    p, _ = run(a.exe, ['--fengshen-stream-v1', '--shell', 'anything'], b'')
+    p, _ = run(a.exe, ['--apexgod-stream-v1', '--shell', 'anything'], b'')
     assert p.returncode != 0
     print('PASS metadata + malformed/unknown/oversized/options/order/duplicate/EOF/argv rejection')
     if not a.model:
@@ -76,7 +76,7 @@ def main():
         assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 16000)
         pcm = w.readframes(w.getnframes())
     duration = len(pcm)/32000
-    cmd = [a.exe, '--fengshen-stream-v1', '--model', a.model, '--threads', '4']
+    cmd = [a.exe, '--apexgod-stream-v1', '--model', a.model, '--threads', '4']
     if a.vad_model:
         cmd.extend(['--vad', '--vad-model', a.vad_model])
         # Real VAD must produce an empty hypothesis for silent raw audio.

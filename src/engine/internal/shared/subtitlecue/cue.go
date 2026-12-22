@@ -7,7 +7,7 @@ import (
 	"math"
 	"strings"
 
-	highlightdomain "fengshen-slicer/engine/modelclient/highlightdomain"
+	highlightdomain "apexgod-slicer/engine/modelclient/highlightdomain"
 )
 
 // Origin identifies the auditable source of a cue's original text.

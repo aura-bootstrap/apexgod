@@ -3,13 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/highlight_params.dart';
-import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
-import 'package:fengshen_admin_client/pages/highlight_export_section.dart';
-import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/theme.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/highlight_params.dart';
+import 'package:apexgod_admin_client/pages/highlight_config_section.dart';
+import 'package:apexgod_admin_client/pages/highlight_export_section.dart';
+import 'package:apexgod_admin_client/params_store.dart';
+import 'package:apexgod_admin_client/theme.dart';
 
 import 'highlight_audio_text_config_test.dart'
     show HighlightParamsApi, highlightLoggedState;

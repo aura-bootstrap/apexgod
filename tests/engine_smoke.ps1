@@ -38,7 +38,7 @@ function Start-Engine([string]$channel, [string]$extra = '') {
 
 function Get-Status($engine, [string]$path) {
   try {
-    $response = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}{1}" -f $engine.Port, $path) -Headers @{ 'X-Fengshen-Token' = $engine.Token } -UseBasicParsing -TimeoutSec 10
+    $response = Invoke-WebRequest -Uri ("http://127.0.0.1:{0}{1}" -f $engine.Port, $path) -Headers @{ 'X-Apexgod-Token' = $engine.Token } -UseBasicParsing -TimeoutSec 10
     return [int]$response.StatusCode
   } catch {
     if ($null -ne $_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }

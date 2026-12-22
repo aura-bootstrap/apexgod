@@ -12,8 +12,8 @@ import (
 
 	redimo "github.com/aura-studio/redimo/v2"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 // 三份合法七域 payload 以 target_duration_sec 区分，用来证明锁定路由命中历史快照，
@@ -385,10 +385,10 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
 
 	legacyRaw := mustJSON(t, legacyModelSchemaPayload(900))
-	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(1, legacyRaw)); err != nil {
+	if _, err := cli.SET("apexgod-slicer:params:current", core.MarshalStoredParams(1, legacyRaw)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.SET("fengshen-slicer:params:hist:1",
+	if _, err := cli.SET("apexgod-slicer:params:hist:1",
 		core.MarshalStoredParamsHist(1, legacyRaw, s.Now().Unix(), "legacy-admin")); err != nil {
 		t.Fatal(err)
 	}
@@ -399,10 +399,10 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	}
 
 	removedRaw := mustJSON(t, removedModelSchemaPayload(1200))
-	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(2, removedRaw)); err != nil {
+	if _, err := cli.SET("apexgod-slicer:params:current", core.MarshalStoredParams(2, removedRaw)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.SET("fengshen-slicer:params:hist:2",
+	if _, err := cli.SET("apexgod-slicer:params:hist:2",
 		core.MarshalStoredParamsHist(2, removedRaw, s.Now().Unix(), "admin")); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestParamLockFreezesRemovedModelFieldsForOldClients(t *testing.T) {
 	if lock2.ID != 2 {
 		t.Fatalf("锁 ID 应续号: %+v", lock2)
 	}
-	if _, err := cli.DEL("fengshen-slicer:params:lock:2"); err != nil {
+	if _, err := cli.DEL("apexgod-slicer:params:lock:2"); err != nil {
 		t.Fatal(err)
 	}
 	row, err := s.GetParamsForClient(ctx(), "3.13.0")

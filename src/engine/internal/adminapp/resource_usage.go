@@ -3,7 +3,7 @@ package adminapp
 import (
 	"net/http"
 
-	"fengshen-slicer/engine/internal/shared/sysusage"
+	"apexgod-slicer/engine/internal/shared/sysusage"
 )
 
 // handleResourceUsage GET /api/resource-usage — 整机 CPU/GPU/MEM 占用快照,

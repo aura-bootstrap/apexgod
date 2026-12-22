@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
 )
 
 func TestSubtitleCompositionPlanFullAndWindow(t *testing.T) {

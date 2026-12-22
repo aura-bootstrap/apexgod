@@ -4,10 +4,10 @@ import (
 	"context"
 	"math"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/duration"
-	"fengshen-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/duration"
+	"apexgod-slicer/engine/highlight/media"
 )
 
 func cutSourceVersion(e *domain.SourceCutEvidence) string {

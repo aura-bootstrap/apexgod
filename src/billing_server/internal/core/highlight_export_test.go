@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go/middleware"
@@ -37,7 +37,7 @@ func TestHighlightExportFailedCommitLeavesNoHistoryAndCanRetry(t *testing.T) {
 			rejected := false
 			switch p := in.Parameters.(type) {
 			case *dynamodb.UpdateItemInput:
-				if key, ok := p.Key["pk"].(*types.AttributeValueMemberB); ok && string(key.Value) == "fengshen-slicer:params:current" {
+				if key, ok := p.Key["pk"].(*types.AttributeValueMemberB); ok && string(key.Value) == "apexgod-slicer:params:current" {
 					rejected = true
 				}
 			case *dynamodb.TransactWriteItemsInput:

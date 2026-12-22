@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/store"
 )
 
 func writeTaskManifest(t *testing.T, outDir, taskID string) {

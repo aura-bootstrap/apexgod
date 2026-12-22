@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/pidland"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/pidland"
 )
 
 type fakePIDChild struct{ pid uint32 }

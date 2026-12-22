@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/domain"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 // HighlightLocalCfg 是旧版本地媒体设置的兼容读取结构。新任务不再以它为真值源；

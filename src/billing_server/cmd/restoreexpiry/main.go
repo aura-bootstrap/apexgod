@@ -5,9 +5,9 @@
 //
 // 默认 dry-run 只报告不写库;-apply 实际订正(可配 -key 只追缴单卡)。
 //
-//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry            # 只读核查
-//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply     # 全部订正
-//	FENGSHEN_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply -key XXXX-...  # 单卡追缴
+//	APEXGOD_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry            # 只读核查
+//	APEXGOD_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply     # 全部订正
+//	APEXGOD_SLICER_RUNTIME=prod go run ./cmd/restoreexpiry -apply -key XXXX-...  # 单卡追缴
 package main
 
 import (
@@ -24,8 +24,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 type report struct {

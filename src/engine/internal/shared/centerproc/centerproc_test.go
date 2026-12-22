@@ -12,7 +12,7 @@ func TestResolveBinSharedLayout(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(dir, "fengshen-model-center.exe")
+	exe := filepath.Join(dir, "apexgod-model-center.exe")
 	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestResolveBinNeverFallsBackToExeDir(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "fengshen-model-center.exe"), []byte("legacy"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "apexgod-model-center.exe"), []byte("legacy"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ResolveBin(""); err == nil {

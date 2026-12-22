@@ -10,11 +10,11 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/engine"
 )
 
 func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {

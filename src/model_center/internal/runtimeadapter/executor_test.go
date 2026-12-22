@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/scoring"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/bindings"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/scoring"
 )
 
 // This executable is a lifecycle/protocol fixture, never real model inference.
@@ -48,7 +48,7 @@ func llamaCacheExecutor(t *testing.T) (*Executor, runtimejobs.Request, *Resolved
 		t.Fatal(err)
 	}
 	sum := sha256Hex(data)
-	component := integration.ExecutionComponentRef{ID: "llama-runtime", Version: "b12182-fengshen1-cpu", Protocol: "llama.cpp.server.http/b12182"}
+	component := integration.ExecutionComponentRef{ID: "llama-runtime", Version: "b12182-apexgod1-cpu", Protocol: "llama.cpp.server.http/b12182"}
 	candidate := scoring.ContractCandidate()
 	for i := range candidate.EligibleUnits {
 		candidate.EligibleUnits[i].Words = []domain.TranscriptWord{}

@@ -21,7 +21,7 @@ func capabilityFixture(t *testing.T, includeVAD bool) (*Client, func()) {
 		Bindings: map[string]BindingView{
 			"highlight.transcribe": {
 				Ref:         ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 1, SHA256: strings.Repeat("a", 64)},
-				Component:   ExecutionComponentRef{ID: "whisper-stream", Version: "4979e04-stream-v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "fengshen.whispercpp.stream/v1"},
+				Component:   ExecutionComponentRef{ID: "whisper-stream", Version: "4979e04-stream-v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "apexgod.whispercpp.stream/v1"},
 				InventoryID: "inventory1",
 				Files:       transcribeFiles,
 				Device:      "cpu",

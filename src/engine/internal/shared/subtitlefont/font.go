@@ -18,8 +18,8 @@ import (
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/internal/shared/textimg"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/internal/shared/textimg"
 )
 
 type Asset struct {

@@ -1,4 +1,4 @@
-function Resolve-FengshenVulkanLoader([string]$Directory) {
+function Resolve-ApexgodVulkanLoader([string]$Directory) {
     if ($Directory -notmatch '^[A-Za-z]:[\\/]') { throw 'VulkanLoader must be an absolute source-build runtime directory' }
     $root = [IO.Path]::GetFullPath($Directory).TrimEnd('\','/')
     $evidencePath = Join-Path $root 'build-evidence.json'

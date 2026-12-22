@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_user_client/responsive.dart';
+import 'package:apexgod_user_client/responsive.dart';
 
 void main() {
   test('内容区在窗口与全屏均使用可用宽度', () {

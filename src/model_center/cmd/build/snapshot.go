@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 // Include the complete non-Go asset tree, so added inputs also invalidate locks.
@@ -74,7 +74,7 @@ func snapshot(ctx context.Context, repo, output string, engines, check bool) err
 	for _, mod := range modules {
 		args := []string{"-C", filepath.Join(repo, mod), "list", "-deps", "-test", "-json", "./..."}
 		if mod != "." {
-			args[len(args)-1] = "./cmd/fengshen-engine"
+			args[len(args)-1] = "./cmd/apexgod-engine"
 		}
 		cmd := exec.CommandContext(ctx, goexe, args...)
 		cmd.Stderr = os.Stderr

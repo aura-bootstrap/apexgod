@@ -9,8 +9,8 @@ package autoconc
 import (
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/shared/sysinfo"
 )
 
 // 实测编码器档位取值(与 ffmpeg 回退链 nvenc → h264_mf → libx264 对应;

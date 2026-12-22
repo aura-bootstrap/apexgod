@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/highlight"
 )
 
 type highlightConfigEnvelope struct {

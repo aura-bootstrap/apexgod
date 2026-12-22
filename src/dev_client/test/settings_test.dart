@@ -1,22 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fengshen_dev_client/settings.dart';
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/work_mode.dart';
+import 'package:apexgod_dev_client/settings.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/work_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('UI 设置写入用户目录配置根', () {
-    const exe = r'C:\Users\test\Programs\FengshenSlicerDev\fengshen-dev-ui.exe';
-    // 配置根约定:USERPROFILE + .fengshen/slicer/dev;FENGSHEN_DATA_DIR 优先。
+    const exe = r'C:\Users\test\Programs\ApexgodSlicerDev\apexgod-dev-ui.exe';
+    // 配置根约定:USERPROFILE + .apexgod/slicer/dev;APEXGOD_DATA_DIR 优先。
     expect(
       UiSettings.configRootFromEnv({'USERPROFILE': r'C:\Users\test'}, exe),
-      r'C:\Users\test\.fengshen\slicer\dev',
+      r'C:\Users\test\.apexgod\slicer\dev',
     );
     expect(
       UiSettings.configRootFromEnv(
-        {'FENGSHEN_DATA_DIR': r'D:\sandbox\cfg', 'USERPROFILE': r'C:\Users\test'},
+        {'APEXGOD_DATA_DIR': r'D:\sandbox\cfg', 'USERPROFILE': r'C:\Users\test'},
         exe,
       ),
       r'D:\sandbox\cfg',
@@ -33,7 +33,7 @@ void main() {
     late File file;
 
     setUp(() async {
-      temp = await Directory.systemTemp.createTemp('fengshen-dev-settings-');
+      temp = await Directory.systemTemp.createTemp('apexgod-dev-settings-');
       file = File('${temp.path}/ui_settings.json');
       UiSettings.debugFile = file;
     });

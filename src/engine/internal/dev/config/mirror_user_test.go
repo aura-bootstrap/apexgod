@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	userconfig "fengshen-slicer/engine/internal/user/config"
+	userconfig "apexgod-slicer/engine/internal/user/config"
 )
 
 // coreFields 是两渠道必须同构的秘方/可见域(highlight 为用户版独有,刻意排除)。

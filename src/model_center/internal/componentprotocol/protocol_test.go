@@ -24,13 +24,13 @@ func TestStrictJSONRejects(t *testing.T) {
 
 func TestDecodeStream(t *testing.T) {
 	model := quote(filepath.Join(t.TempDir(), "m.bin"))
-	base := `{"protocol":"fengshen.stream.ws/v1","type":"start","request_id":"r1","episode_number":1,"duration_sec":1.5,"format":"s16le/16000/1","models":{"whisper-asr":` + model + `}}`
+	base := `{"protocol":"apexgod.stream.ws/v1","type":"start","request_id":"r1","episode_number":1,"duration_sec":1.5,"format":"s16le/16000/1","models":{"whisper-asr":` + model + `}}`
 	if _, err := DecodeStream([]byte(base)); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
 		strings.Replace(base, `"type":"start"`, `"type":"audio"`, 1),
-		strings.Replace(base, `fengshen.stream.ws/v1`, `other`, 1),
+		strings.Replace(base, `apexgod.stream.ws/v1`, `other`, 1),
 		strings.Replace(base, `"duration_sec":1.5`, `"duration_sec":0`, 1),
 		strings.Replace(base, `"models":{`, `"models":{"extra":"x",`, 1),
 		strings.Replace(base, `"models":{`, `"extra":1,"models":{`, 1),
@@ -39,7 +39,7 @@ func TestDecodeStream(t *testing.T) {
 			t.Fatalf("accepted invalid stream message: %s", raw)
 		}
 	}
-	audio := `{"protocol":"fengshen.stream.ws/v1","type":"audio","request_id":"r1","episode_number":1,"revision":1,"start_sec":0,"end_sec":2,"sample_count":32000,"pcm":"AAAA"}`
+	audio := `{"protocol":"apexgod.stream.ws/v1","type":"audio","request_id":"r1","episode_number":1,"revision":1,"start_sec":0,"end_sec":2,"sample_count":32000,"pcm":"AAAA"}`
 	if _, err := DecodeStream([]byte(audio)); err != nil {
 		t.Fatal(err)
 	}
@@ -48,13 +48,13 @@ func TestDecodeStream(t *testing.T) {
 func TestDecodeJobRequest(t *testing.T) {
 	audio := filepath.Join(t.TempDir(), "a.wav")
 	model := filepath.Join(t.TempDir(), "m.bin")
-	ok := `{"protocol":"fengshen.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":` + quote(audio) + `},"models":{"whisper-asr":[` + quote(model) + `]},"options":{"vad":false}}`
+	ok := `{"protocol":"apexgod.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":` + quote(audio) + `},"models":{"whisper-asr":[` + quote(model) + `]},"options":{"vad":false}}`
 	req, err := DecodeJobRequest([]byte(ok))
 	if err != nil || req.Kind != "whisper-batch" {
 		t.Fatalf("%v %+v", err, req)
 	}
 	bad := []string{
-		strings.Replace(ok, `fengshen.batch.http/v1`, `fengshen.stream.ws/v1`, 1),
+		strings.Replace(ok, `apexgod.batch.http/v1`, `apexgod.stream.ws/v1`, 1),
 		strings.Replace(ok, `whisper-batch`, `demucs`, 1),
 		strings.Replace(ok, quote(audio), `"relative.wav"`, 1),
 		strings.Replace(ok, `"vad":false`, `"vad":false,"extra":1`, 1),

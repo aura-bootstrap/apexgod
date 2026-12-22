@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/workspace"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/workspace"
 )
 
 // ProbeClient is implemented by media.FFmpegClient.

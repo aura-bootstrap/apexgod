@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	highlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/mediaclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	highlight "apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/store"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/mediaclient"
 )
 
 const devStandardCenterBody = `{"model_execution":"center","src_dir":"episodes","episode_regex":"^(.*)$","target":3}`

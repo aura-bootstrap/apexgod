@@ -8,7 +8,7 @@ import (
 	"math"
 	"sort"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
 )
 
 // Bar is one detected backdrop bar in band coordinates.

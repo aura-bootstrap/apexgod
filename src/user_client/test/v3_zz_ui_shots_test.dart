@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/ai/app_shell.dart';
-import 'package:fengshen_user_client/modes/ai/app_state.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/pages/run_page.dart';
-import 'package:fengshen_user_client/modes/ai/pages/tasks_page.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/work_mode.dart';
+import 'package:apexgod_user_client/modes/ai/app_shell.dart';
+import 'package:apexgod_user_client/modes/ai/app_state.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/pages/run_page.dart';
+import 'package:apexgod_user_client/modes/ai/pages/tasks_page.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/work_mode.dart';
 
 /// 用户版整壳(标题栏+侧栏+授权卡+状态栏)+ 任务页 / 运行页 smoke 回归。
 Future<void> _loadCjkFont() async {

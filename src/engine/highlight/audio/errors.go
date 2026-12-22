@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const DiagnosticCode = "HIGHLIGHT_AUDIO_ANALYSIS_FAILED"

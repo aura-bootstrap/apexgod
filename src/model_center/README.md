@@ -8,15 +8,15 @@
 - 权重与执行组件分开：源码、开发 venv 不等于已交付；组件清单只做声明与完整性证据，不安装、不构建、不执行推理。
 - 12 个稳定本地权重目录项（含双口径识别与分片组成规则）。
 - 无 Web 界面；管理操作走同机回环 JSON API（扫描、校验、组件证据），无令牌、无会话鉴权。
-- 内外隔离：对外只有中心 API；内部执行器经 `fengshen-shim` 以回环 HTTP/WS 访问，无令牌，仅保留严格限额与进程边界。三端集成、运行时与绑定接口直接可用，不再做权限校验。
+- 内外隔离：对外只有中心 API；内部执行器经 `apexgod-shim` 以回环 HTTP/WS 访问，无令牌，仅保留严格限额与进程边界。三端集成、运行时与绑定接口直接可用，不再做权限校验。
 
 ## 目录结构
 
 ```text
 .
 ├─ cmd/
-│  ├─ fengshen-model-center/    # 中心主程序（package main，无 Web 界面）
-│  ├─ fengshen-shim/            # 执行器适配进程（whisper-stream/whisper-batch/timbre/haar/llama）
+│  ├─ apexgod-model-center/    # 中心主程序（package main，无 Web 界面）
+│  ├─ apexgod-shim/            # 执行器适配进程（whisper-stream/whisper-batch/timbre/haar/llama）
 │  └─ build/                    # manifest/delivery/verify-lock 生成器
 ├─ external/                    # 非 Go 代码与资源（模型权重不在此仓库）
 │  ├─ model-center/             # 中心构建、契约测试与运行时 HTTP 脚本
@@ -51,15 +51,15 @@
 └─ docs/                        # 上游同步等说明
 ```
 
-`external/` 按场景存放不属于 Go 业务代码、也不在模型权重库中的构建输入与资源。运行期唯一资源指针为 `assets_manifest.json`：它同时包含五类普通资源和 `root/models` 下的权重条目。读取与写入位置按 `FENGSHEN_ASSETS_MANIFEST`、显式 `--state-dir`/`FENGSHEN_STATE_DIR`、对应渠道配置根 `~/.fengshen/slicer/<channel>/` 依次确定，不做跨渠道镜像或旧文件回退。
+`external/` 按场景存放不属于 Go 业务代码、也不在模型权重库中的构建输入与资源。运行期唯一资源指针为 `assets_manifest.json`：它同时包含五类普通资源和 `root/models` 下的权重条目。读取与写入位置按 `APEXGOD_ASSETS_MANIFEST`、显式 `--state-dir`/`APEXGOD_STATE_DIR`、对应渠道配置根 `~/.apexgod/slicer/<channel>/` 依次确定，不做跨渠道镜像或旧文件回退。
 
 ## 构建
 
 要求：Windows x64、Go 1.25+（`go.mod` 已固定语言版本）。唯一第三方依赖是 HTTP/WS 所需的 `github.com/coder/websocket`，由 `go.mod`/`go.sum` 锁定；首次构建前执行 `go mod download`（或配置 GOPROXY），仓库不包含 `vendor/`。
 
 ```powershell
-go build -o fengshen-model-center.exe ./cmd/fengshen-model-center
-go build -o fengshen-shim.exe ./cmd/fengshen-shim
+go build -o apexgod-model-center.exe ./cmd/apexgod-model-center
+go build -o apexgod-shim.exe ./cmd/apexgod-shim
 ```
 
 构建工具（清单/交付/信任）：
@@ -83,7 +83,7 @@ go run ./cmd/build -mode manifest -root <目录> -template <模板>
 9. 安装到 bin（全部或单个部分）
 0. 退出
 
-所有构建产物只写入 `build\<选项>-<时间戳>\`，`build/` 已加入 `.gitignore`。原生构建前可在菜单 7 设置 Whisper 依赖目录与 llama 源码归档；冻结还需要 Python 输入目录与输入锁文件。也可通过 `FENGSHEN_WHISPER_DEPS`、`FENGSHEN_LLAMA_SOURCE_ARCHIVE`、`FENGSHEN_FREEZE_INPUTS`、`FENGSHEN_FREEZE_INPUT_LOCK` 预置。直接执行单个菜单项可用 `scripts\build.bat 2` 预选菜单项 2。
+所有构建产物只写入 `build\<选项>-<时间戳>\`，`build/` 已加入 `.gitignore`。原生构建前可在菜单 7 设置 Whisper 依赖目录与 llama 源码归档；冻结还需要 Python 输入目录与输入锁文件。也可通过 `APEXGOD_WHISPER_DEPS`、`APEXGOD_LLAMA_SOURCE_ARCHIVE`、`APEXGOD_FREEZE_INPUTS`、`APEXGOD_FREEZE_INPUT_LOCK` 预置。直接执行单个菜单项可用 `scripts\build.bat 2` 预选菜单项 2。
 
 安装与构建分离：菜单 9 可取 `build\` 下各部分最近一次完整构建，把成品平铺复制到 `bin\`，同名文件直接覆盖，不创建 `components\`、`model-center\` 等层级。也可直接执行 `scripts\install.bat [all|center|whisper-batch|whisper-stream|llama-runtime|timbre]`，或追加构建目录参数只安装指定产物，例如 `scripts\install.bat center build\center-20261110-171830-755`。
 
@@ -93,8 +93,8 @@ go run ./cmd/build -mode manifest -root <目录> -template <模板>
 
 ```text
 bin\
-├─ fengshen-model-center.exe
-├─ fengshen-shim.exe
+├─ apexgod-model-center.exe
+├─ apexgod-shim.exe
 ├─ whisper-batch.exe
 ├─ whisper-stream.exe
 ├─ llama-runtime.exe
@@ -112,7 +112,7 @@ scripts\run.bat 127.0.0.1:18120
 
 启动只读取既有 `assets_manifest.json`；清单缺失或损坏时直接报错，运行脚本不得猜测 assets 目录或自动生成清单。只有安装/迁移维护入口可以枚举资源根并写入清单。清单资源根必须包含 `voices`、`fonts`、`runtime_bins`（媒体工具位于其 `ffmpeg` 子目录）、`templates/template_fusion_assets`、`templates/template_fusion_metadata`；user/dev 还必须在 `models` 下有可识别权重，admin 允许只含普通资源。
 
-`scripts\run.bat` 直接读取 `bin\fengshen-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.fengshen/slicer/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `FENGSHEN_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`FENGSHEN_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
+`scripts\run.bat` 直接读取 `bin\apexgod-model-center.exe`，在后台启动并登记共享模式中心 PID：user 使用 `~/.apexgod/slicer/user/pids/model_center.pid`，dev/admin 保持各自配置根；显式 `APEXGOD_STATE_DIR`（沙盒隔离）时 PID 落状态目录。中心进程启动时也会自注册同一 PID（脚本与进程双写同值），退出时清账。运行期拉起的每个 shim 会话登记 `shim-<mode>-<pid>.pid`、shim 再拉起的组件子进程登记 `component-<mode>-<pid>.pid`，落点与中心 PID 同口径，会话关闭即删；强杀留下的陈旧副本由 stop.bat 清理，读取方须自行判活。输出写入状态目录 `logs\model_center.out.log` / `model_center.err.log`。状态目录安装态为客户端安装根（`bin\model-center` 上两级），开发态为模块根，`APEXGOD_STATE_DIR` 可覆盖。重复执行会检测已在运行的实例并直接返回。启动脚本不复制进 `bin\`。
 
 停止服务：执行 `scripts\stop.bat`，它会读取 PID 文件并结束中心进程（含 shim 与组件子进程），随后删除全部渠道副本、遗留 PID 文件以及 `shim-*.pid` / `component-*.pid` 副本。
 
@@ -123,7 +123,7 @@ scripts\run.bat 127.0.0.1:18120
 ## 运行
 
 ```powershell
-.\fengshen-model-center.exe --root <开发根或安装根> --data <绑定数据目录> --listen 127.0.0.1:18120
+.\apexgod-model-center.exe --root <开发根或安装根> --data <绑定数据目录> --listen 127.0.0.1:18120
 ```
 
 常用参数：
@@ -132,7 +132,7 @@ scripts\run.bat 127.0.0.1:18120
 |---|---|
 | `--root` | 项目根或受控安装根；模型文件路径全部来自统一资源清单的 weight 条目 |
 | `--root-kind` | `development`（默认）或 `installed` |
-| `--state-dir` | 状态目录（日志、运行数据）；默认安装态为客户端安装根、开发态为模块根，`FENGSHEN_STATE_DIR` 可覆盖；显式指定时统一清单也落这里（隔离模式） |
+| `--state-dir` | 状态目录（日志、运行数据）；默认安装态为客户端安装根、开发态为模块根，`APEXGOD_STATE_DIR` 可覆盖；显式指定时统一清单也落这里（隔离模式） |
 | `--channel` | 按端独立进程渠道（`user`/`dev`/`admin`）；user PID 落 `--state-dir/pids` 且无后缀，dev/admin 保持原命名与落点 |
 | `--data` | 绑定存储目录，默认 `<状态目录>\model-center` |
 | `--listen` | 仅本机回环监听地址，默认 `127.0.0.1:18120` |
@@ -141,12 +141,12 @@ scripts\run.bat 127.0.0.1:18120
 | `--component-root` | 组件根目录；空则使用 `<install-root>\model-center\components`（安装部署用；本地 `bin` 运行不传） |
 | `--component-info`、`--haar-component-info` | 仅输出元数据，不扫描、不加载模型 |
 
-开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`FENGSHEN_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`FENGSHEN_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `fengshen-model-center.exe --write-assets-manifest "%USERPROFILE%\.fengshen\slicer\assets" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
+开发态与安装态共用 `assets_manifest.json`（`schema=1`、绝对 `root`、双角色 `entries`）：普通资源使用 `asset_id`/`role=asset`，权重使用 `model_id`/`role=weight`，所有条目必须位于 `root` 内且权重必须位于 `root/models`。`APEXGOD_ASSETS_MANIFEST` 是唯一清单读写覆盖；否则使用显式 `--state-dir`/`APEXGOD_STATE_DIR`，再否则使用 `--channel` 对应配置根。可执行 `apexgod-model-center.exe --write-assets-manifest "%USERPROFILE%\.apexgod\slicer\assets" --state-dir "D:\sandbox" --channel user` 原子生成并重新加载校验。中心只按 weight 条目盘点与绑定，不使用目录回退，也不使用 `registrations.json` 或 `resource-layout.json`。
 
 ## 内部通信与隔离（HTTP/WS）
 
 ```
-引擎/管理端 ─HTTP→ 模型中心 ─HTTP/WS→ fengshen-shim ─旧协议→ 执行器
+引擎/管理端 ─HTTP→ 模型中心 ─HTTP/WS→ apexgod-shim ─旧协议→ 执行器
                               ├─ whisper-stream（WS，NDJSON 语义）
                               ├─ whisper-batch（HTTP 异步作业）
                               ├─ timbre demucs/seedvc（HTTP 异步作业）
@@ -166,7 +166,7 @@ go vet ./...
 go test ./...
 ```
 
-仓库不配置 CI workflow；以上检查需在本地执行。仓库守卫另行约定：Go 源码禁止 `fengshen-slicer` 导入、禁止权重/二进制扩展名、禁止大于 100 MiB 的文件。
+仓库不配置 CI workflow；以上检查需在本地执行。仓库守卫另行约定：Go 源码禁止 `apexgod-slicer` 导入、禁止权重/二进制扩展名、禁止大于 100 MiB 的文件。
 
 ## 测试
 
@@ -195,7 +195,7 @@ scripts\test.bat -MinFirstPartyCoverage 80 -MinPackageCoverage 50
 
 `external/` 下的脚本用于生成受控组件与交付清单，要求 MSVC x64、CMake、Ninja 及锁定的上游归档：
 
-- `external/model-center/build.ps1`：构建中心与 `fengshen-shim.exe`、生成清单/交付、可选冻结 Demucs/Seed-VC、可选构建原生组件
+- `external/model-center/build.ps1`：构建中心与 `apexgod-shim.exe`、生成清单/交付、可选冻结 Demucs/Seed-VC、可选构建原生组件
 - `external/whisper/batch/build.ps1`、`external/whisper/stream/build.ps1`、`external/llama/runtime/build.ps1`：原生组件
 - `external/model-center/build_test.ps1`：本地回归
 
@@ -203,7 +203,7 @@ scripts\test.bat -MinFirstPartyCoverage 80 -MinPackageCoverage 50
 
 ## 上游代码同步
 
-`internal/upstream/` 复制自 `fengshen_slicer` 的 `generation_server`（`facehaar` 与 `highlight` 的 8 个子包）。同步规则、来源提交与步骤见 [docs/upstream-sync.md](docs/upstream-sync.md)。迁移基线为 `fengshen_slicer` 提交 `3572089`（2026-11-08）及其工作区在途的模型中心改动，迁移日期 2026-11-10。
+`internal/upstream/` 复制自 `apexgod_slicer` 的 `generation_server`（`facehaar` 与 `highlight` 的 8 个子包）。同步规则、来源提交与步骤见 [docs/upstream-sync.md](docs/upstream-sync.md)。迁移基线为 `apexgod_slicer` 提交 `3572089`（2026-11-08）及其工作区在途的模型中心改动，迁移日期 2026-11-10。
 
 ## 与主仓库的关系
 

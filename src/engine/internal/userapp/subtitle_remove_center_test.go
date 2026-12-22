@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/user/config"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/highlightclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/user/config"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/highlightclient"
 )
 
 func removeTestCapability() integration.RuntimeCapability {

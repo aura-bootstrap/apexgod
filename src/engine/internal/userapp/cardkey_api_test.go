@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/cardkey"
 )
 
 func TestCardKeyMask(t *testing.T) {

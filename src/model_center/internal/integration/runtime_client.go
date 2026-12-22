@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/mp4validate"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/mp4validate"
 )
 
 const runtimeBodyLimit = 64 << 10
@@ -1388,7 +1388,7 @@ func (c *RuntimeClient) DownloadVideo(ctx context.Context, s *RuntimeSessionHand
 	if response.Header.Get("Content-Type") != "video/mp4" || response.ContentLength != size || len(response.Header.Values("X-Content-SHA256")) != 1 || response.Header.Get("X-Content-SHA256") != result.Video.SHA256 {
 		return errRuntimeInvalid
 	}
-	tmp, err := os.CreateTemp("", "fengshen-subtitle-video-*")
+	tmp, err := os.CreateTemp("", "apexgod-subtitle-video-*")
 	if err != nil {
 		return errors.New("center_transport_failed")
 	}

@@ -54,7 +54,7 @@ function Assert-Throws {
 }
 
 function New-FixtureRoot {
-  $path = Join-Path ([IO.Path]::GetTempPath()) ('fengshen-subtitle-delivery-tests/' + [guid]::NewGuid().ToString('N'))
+  $path = Join-Path ([IO.Path]::GetTempPath()) ('apexgod-subtitle-delivery-tests/' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $path -Force | Out-Null
   $script:FixtureRoots += $path
   return $path
@@ -253,7 +253,7 @@ Invoke-Test 'installer payload excludes subtitle caches reports and task videos'
 
 Invoke-Test 'upgrade deletion stays narrow and preserves current subtitle resources' {
   $allowed = @(
-    '{app}\fengshen-engine.exe', '{app}\model-center',
+    '{app}\apexgod-engine.exe', '{app}\model-center',
     '{app}\assets\runtime_bins\model-center\components\model-center',
     '{app}\assets\runtime_bins\model-center\components\haar-consumer',
     '{app}\assets\runtime_bins\model-center\components\whisper-batch',

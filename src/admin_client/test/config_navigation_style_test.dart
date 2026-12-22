@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/pages/config_form_page.dart';
-import 'package:fengshen_admin_client/theme.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/pages/config_form_page.dart';
+import 'package:apexgod_admin_client/theme.dart';
 
 void main() {
   test('传统配置每个子栏目都有独立语义图标', () {

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/modes/ai/app_state.dart';
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/modes/ai/widgets/ffmpeg_help_dialog.dart';
+import 'package:apexgod_dev_client/modes/ai/app_state.dart';
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/modes/ai/widgets/ffmpeg_help_dialog.dart';
 
 class _FakeClient extends EngineClient {
   int recheckCalls = 0;

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/user/dedup"
 )
 
 func subtitleCompositionPlan(p *dedup.Params, seq int, masterPath string) (subtitlecue.CompositionPlan, error) {

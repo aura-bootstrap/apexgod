@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
 )
 
 func bundledBinaries(t *testing.T) (string, string) {
@@ -30,8 +30,8 @@ func bundledBinaries(t *testing.T) (string, string) {
 			t.Fatalf("required real media dependency %s: %v", path, err)
 		}
 	}
-	t.Setenv("FENGSHEN_FFMPEG", ffmpeg)
-	t.Setenv("FENGSHEN_FFPROBE", ffprobe)
+	t.Setenv("APEXGOD_FFMPEG", ffmpeg)
+	t.Setenv("APEXGOD_FFPROBE", ffprobe)
 	return ffmpeg, ffprobe
 }
 

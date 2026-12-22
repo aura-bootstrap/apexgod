@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 // adminCall 模拟管理端请求;token 为空则不带 Authorization 头。

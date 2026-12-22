@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/episode"
-	"fengshen-slicer/engine/highlight/pipeline"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/episode"
+	"apexgod-slicer/engine/highlight/pipeline"
 )
 
 // HasOutputStateFunc reports whether output from an earlier version or an

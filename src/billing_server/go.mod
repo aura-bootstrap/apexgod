@@ -1,4 +1,4 @@
-module fengshen-slicer/billingserver
+module apexgod-slicer/billingserver
 
 go 1.25
 

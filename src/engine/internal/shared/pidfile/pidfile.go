@@ -1,4 +1,4 @@
-// Package pidfile 把服务进程 PID 落渠道配置根(~/.fengshen/slicer/<channel>),
+// Package pidfile 把服务进程 PID 落渠道配置根(~/.apexgod/slicer/<channel>),
 // 供停止脚本与重启检查读取。UI 直接拉起的引擎不经启动脚本,故由进程自己登记。
 package pidfile
 

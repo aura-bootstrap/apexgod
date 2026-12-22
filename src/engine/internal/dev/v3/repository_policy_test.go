@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/cardkey"
 )
 
 // tightenedPolicy 收紧后的本地生成策略：仅 768P、时长 5..10、仅 9:16、

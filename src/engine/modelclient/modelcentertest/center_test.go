@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
-	"fengshen-slicer/engine/highlight/transcript"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/highlightclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/transcript"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/highlightclient"
 )
 
 // 这些用例验证假中心与真实 runtime 传输契约同构:握手、上传、提交、SSE、查询、

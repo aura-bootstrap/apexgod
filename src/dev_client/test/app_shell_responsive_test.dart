@@ -3,18 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/deps_check.dart';
-import 'package:fengshen_dev_client/modes/ai/app_shell.dart' as ai;
-import 'package:fengshen_dev_client/modes/ai/app_state.dart' as ai_state;
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart' as ai_engine;
-import 'package:fengshen_dev_client/modes/traditional/app_shell.dart'
+import 'package:apexgod_dev_client/deps_check.dart';
+import 'package:apexgod_dev_client/modes/ai/app_shell.dart' as ai;
+import 'package:apexgod_dev_client/modes/ai/app_state.dart' as ai_state;
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart' as ai_engine;
+import 'package:apexgod_dev_client/modes/traditional/app_shell.dart'
     as traditional;
-import 'package:fengshen_dev_client/modes/traditional/app_state.dart'
+import 'package:apexgod_dev_client/modes/traditional/app_state.dart'
     as traditional_state;
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart'
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart'
     as traditional_engine;
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/work_mode.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/work_mode.dart';
 
 Future<void> exerciseResponsiveShell(
   WidgetTester tester,

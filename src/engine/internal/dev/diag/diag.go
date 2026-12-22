@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/fingerprint"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/fingerprint"
 )
 
 const (

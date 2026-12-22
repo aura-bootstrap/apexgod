@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 type subtitleSources struct {

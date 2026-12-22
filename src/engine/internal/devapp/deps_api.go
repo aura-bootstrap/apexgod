@@ -4,7 +4,7 @@ package devapp
 // 对该模式清单里的每项依赖各起一个 goroutine 单趟并发真跑探针,结果随完成逐项以
 // SSE(event: dep-result,载荷 {id,status,detail})增量回传,全部完成后发终止
 // event: done。路由挂在 unifiedRoutes(不包 traditionalOnly):两模式都可达;
-// 鉴权走 routes() 的本地令牌统一门禁(X-Fengshen-Token / Bearer),与其他端点同约定。
+// 鉴权走 routes() 的本地令牌统一门禁(X-Apexgod-Token / Bearer),与其他端点同约定。
 
 import (
 	"context"
@@ -14,10 +14,10 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/deps"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/v3"
+	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/deps"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/v3"
 )
 
 func (s *server) handleDepsCheck(w http.ResponseWriter, r *http.Request) {

@@ -8,8 +8,8 @@ import (
 	"math"
 	"regexp"
 
-	"fengshen-slicer/engine/highlight/domain"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 const (

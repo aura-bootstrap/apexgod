@@ -6,11 +6,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"fengshen-slicer/engine/modelclient/safefs"
+	"apexgod-slicer/engine/modelclient/safefs"
 
-	"fengshen-slicer/engine/internal/user/v3engine"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/mediaclient"
+	"apexgod-slicer/engine/internal/user/v3engine"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/mediaclient"
 )
 
 // haar/v1 is the typed image.face contract in integration/runtime_client tests.
@@ -66,7 +66,7 @@ func runFacePreflight(ctx context.Context, request v3engine.FacePreflightRequest
 	if !centerReceiptID.MatchString(request.RequestID) {
 		return "", errors.New("center_job_receipt_invalid")
 	}
-	parent := filepath.Join(os.TempDir(), "fengshen-face-attempts")
+	parent := filepath.Join(os.TempDir(), "apexgod-face-attempts")
 	if err := safefs.SecureDir(parent); err != nil {
 		return "", err
 	}

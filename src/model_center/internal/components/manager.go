@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 type Evidence struct {
@@ -181,8 +181,8 @@ func (m *Manager) inspect(s *safefs.Scope, id, version string) (Evidence, Manife
 	if id == "whisper-stream" {
 		protocol, flag := false, false
 		for _, p := range manifest.Protocols {
-			protocol = protocol || p == "fengshen.whispercpp.stream/v1"
-			flag = flag || p == "--fengshen-stream-v1"
+			protocol = protocol || p == "apexgod.whispercpp.stream/v1"
+			flag = flag || p == "--apexgod-stream-v1"
 		}
 		if !protocol || !flag {
 			e.ProtocolEvidence = "missing_required_declaration"

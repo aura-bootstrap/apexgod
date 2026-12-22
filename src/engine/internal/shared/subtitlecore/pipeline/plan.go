@@ -8,11 +8,11 @@ import (
 	"sort"
 	"sync"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/detect"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/events"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/mask"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/detect"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/events"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/mask"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
 )
 
 type Band struct {

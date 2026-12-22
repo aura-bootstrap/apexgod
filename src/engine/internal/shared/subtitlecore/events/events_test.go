@@ -3,7 +3,7 @@ package events
 import (
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
 )
 
 func r(x, y, w, h int) imgx.Rect { return imgx.Rect{X: x, Y: y, W: w, H: h} }

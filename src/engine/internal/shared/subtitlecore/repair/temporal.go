@@ -10,11 +10,11 @@ import (
 	"sort"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/alpha"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/mask"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/motion"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/alpha"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/mask"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/motion"
 )
 
 // debugBand writes band frames to $DESUB_DBG frames lo..hi as PNGs (quality

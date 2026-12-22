@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/shared/logfile"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/generationapi"
-	"fengshen-slicer/engine/internal/user/v3engine"
-	"fengshen-slicer/engine/internal/user/v3store"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/shared/logfile"
+	"apexgod-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/generationapi"
+	"apexgod-slicer/engine/internal/user/v3engine"
+	"apexgod-slicer/engine/internal/user/v3store"
 )
 
 func TestGenerationStatusProxy(t *testing.T) {
@@ -303,7 +303,7 @@ func localRequest(t *testing.T, client *http.Client, method, url, token string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Header.Set("X-Fengshen-Token", token)
+	request.Header.Set("X-Apexgod-Token", token)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -331,7 +331,7 @@ func TestProductionHTTPTokenV3TaskAndSSEContracts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	eventRequest, _ := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/events", nil)
-	eventRequest.Header.Set("X-Fengshen-Token", "local-http-token")
+	eventRequest.Header.Set("X-Apexgod-Token", "local-http-token")
 	events, err := client.Do(eventRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +574,7 @@ func TestNewServerUsesInjectedIndependentV3StoreAndLeavesV2FilesUntouched(t *tes
 	t.Setenv(v3DataRootEnv, dataRoot)
 	t.Setenv(v3DatabaseFileEnv, "custom-v3.sqlite")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 	configPath := filepath.Join(exeDir, "config.json")
 	taskPath := filepath.Join(exeDir, "tasks.db")
 	configBytes := []byte("v2-config-must-not-be-read-or-migrated")
@@ -649,7 +649,7 @@ func TestNewServerDualModeSharesGuardAtConfigRootAndIsolatesV3Store(t *testing.T
 	t.Setenv(v3DataRootEnv, "")
 	t.Setenv(v3DatabaseFileEnv, "")
 	t.Setenv(generationURLEnv, fake.server.URL)
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 
 	s := newServer(exeDir, filepath.Join(configRoot, "config.json"))
 	defer s.v3Store.Close()

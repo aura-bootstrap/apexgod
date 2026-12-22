@@ -19,7 +19,7 @@ import (
 )
 
 func TestMediaProcessTreeHelper(t *testing.T) {
-	mode := os.Getenv("FENGSHEN_MEDIA_HELPER")
+	mode := os.Getenv("APEXGOD_MEDIA_HELPER")
 	if mode == "" {
 		return
 	}
@@ -28,7 +28,7 @@ func TestMediaProcessTreeHelper(t *testing.T) {
 		os.Exit(0)
 	}
 	child := exec.Command(os.Args[0], "-test.run=^TestMediaProcessTreeHelper$")
-	child.Env = append(os.Environ(), "FENGSHEN_MEDIA_HELPER=grandchild")
+	child.Env = append(os.Environ(), "APEXGOD_MEDIA_HELPER=grandchild")
 	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if err := child.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -57,7 +57,7 @@ func TestRealContextKillsWindowsProcessTree(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := command(ctx, os.Args[0], "-test.run=^TestMediaProcessTreeHelper$")
-	cmd.Env = append(os.Environ(), "FENGSHEN_MEDIA_HELPER=child")
+	cmd.Env = append(os.Environ(), "APEXGOD_MEDIA_HELPER=child")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

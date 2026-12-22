@@ -10,7 +10,7 @@
    ```
 
    模板只剩一个 stack 参数:`AdminWebOrigin`(管理端 Web 托管源;未定先 `*`,上线后收紧)。
-   运行环境由函数环境变量 `FENGSHEN_SLICER_RUNTIME=prod` 选中,表名与三密钥全部内嵌在
+   运行环境由函数环境变量 `APEXGOD_SLICER_RUNTIME=prod` 选中,表名与三密钥全部内嵌在
    `internal/runtime/config/runtime/prod/*.yaml`(仓库 private),部署期不再注入机密:
    - `secrets.rootPassword`:超级管理员 root 初始密码(部署期幂等种入;首次登录后请改密)
    - `secrets.sessionKey`:会话令牌 HMAC 签名密钥,泄露=可伪造会话,轮换会使全部会话失效
@@ -33,19 +33,19 @@
 - `secrets.sessionKey` 轮换:改 `config/runtime/prod/secrets.yaml` → 重新部署 → **全部在线会话立即失效**(需重新登录)。疑似泄露时轮换。
 - `secrets.rootPassword` 仅**首次**种入 root 时生效(root 已存在则幂等忽略)。root 改密走管理端「修改密码」;恢复 root = 删账户表 `root` 行后重部署。
 - ⚠️ `secrets.masterKey` 轮换后,**存量授权码的 param_key_enc 全部解不开**(verify-task 返回 SERVER_BUSY)。轮换=全部用户重新激活。非泄露事故不要轮换。
-- prod 拒绝一切 `FENGSHEN_SLICER_*` 覆盖键,密钥只能改文件;test profile 才允许 `FENGSHEN_SLICER_SECRETS_*` 覆盖(沙盒沿用既有随机密钥)。
+- prod 拒绝一切 `APEXGOD_SLICER_*` 覆盖键,密钥只能改文件;test profile 才允许 `APEXGOD_SLICER_SECRETS_*` 覆盖(沙盒沿用既有随机密钥)。
 
 ## 回滚
 
 `dist/function.zip` 每次发布覆盖;回滚 = 把上一个可用 zip 重传:
 
 ```bash
-aws lambda update-function-code --function-name fengshen-cardkey --zip-file fileb://<旧zip> --publish
+aws lambda update-function-code --function-name apexgod-cardkey --zip-file fileb://<旧zip> --publish
 ```
 
 建议每次发布留档:`cp dist/function.zip dist/function.$(date +%Y%m%d%H%M%S).zip`。
 
 ## 表与数据
 
-- 三表由模板创建(`dynamo_fengshen_cardkey` + `_audit` + `dynamo_fengshen_admin_user`),按需计费;授权码表 TTL 属性 `ttl`(限频/nonce 行自动清理)。
+- 三表由模板创建(`dynamo_apexgod_cardkey` + `_audit` + `dynamo_apexgod_admin_user`),按需计费;授权码表 TTL 属性 `ttl`(限频/nonce 行自动清理)。
 - 授权码行本身不写 TTL(生命周期由 expires_at 惰性判定,见 design)。

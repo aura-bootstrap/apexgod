@@ -5,15 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/highlight_params.dart';
-import 'package:fengshen_admin_client/main.dart';
-import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
-import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/config_workspace.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/highlight_params.dart';
+import 'package:apexgod_admin_client/main.dart';
+import 'package:apexgod_admin_client/pages/highlight_config_section.dart';
+import 'package:apexgod_admin_client/params_store.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/widgets/config_workspace.dart';
 
 import 'highlight_domain_fixture.dart';
 

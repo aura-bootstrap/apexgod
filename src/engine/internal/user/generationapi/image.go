@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"fengshen-slicer/engine/contracts"
+	"apexgod-slicer/engine/contracts"
 )
 
 type ImageUploadParams struct {

@@ -69,7 +69,7 @@ func TestNativeStreamMetadataArgumentIsComponentSpecific(t *testing.T) {
 
 // Explicit opt-in checks real build output without executing or loading a model.
 func TestNativeStreamDelivery(t *testing.T) {
-	root := os.Getenv("FENGSHEN_STREAM_COMPONENTS_TEST_ROOT")
+	root := os.Getenv("APEXGOD_STREAM_COMPONENTS_TEST_ROOT")
 	if root == "" {
 		t.Skip("explicit native delivery root not provided")
 	}

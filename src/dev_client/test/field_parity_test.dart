@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_dev_client/modes/ai/models.dart' as ai;
+import 'package:apexgod_dev_client/modes/ai/models.dart' as ai;
 
 /// 字段表镜像守护:admin 保留完整字幕参数，dev/user 只展示共同九叶。
 /// 平衡括号解析双端 Dart 声明(options 跨行不漏),固化子集不变量与分组归属。

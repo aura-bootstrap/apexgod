@@ -39,8 +39,8 @@ func WithBinaries(ctx context.Context, binaries Binaries) context.Context {
 	return context.WithValue(ctx, binariesKey{}, binaries)
 }
 
-func FFmpeg() string  { return binary("FENGSHEN_FFMPEG", "DESUB_FFMPEG", "ffmpeg") }
-func FFprobe() string { return binary("FENGSHEN_FFPROBE", "DESUB_FFPROBE", "ffprobe") }
+func FFmpeg() string  { return binary("APEXGOD_FFMPEG", "DESUB_FFMPEG", "ffmpeg") }
+func FFprobe() string { return binary("APEXGOD_FFPROBE", "DESUB_FFPROBE", "ffprobe") }
 
 func FFmpegFor(ctx context.Context) string {
 	if binaries, ok := ctx.Value(binariesKey{}).(Binaries); ok && binaries.FFmpeg != "" {

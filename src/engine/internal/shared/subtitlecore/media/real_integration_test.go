@@ -25,8 +25,8 @@ func requireBundledMedia(t *testing.T) {
 			t.Fatalf("required binary %s: %v", p, err)
 		}
 	}
-	t.Setenv("FENGSHEN_FFMPEG", ffmpeg)
-	t.Setenv("FENGSHEN_FFPROBE", probe)
+	t.Setenv("APEXGOD_FFMPEG", ffmpeg)
+	t.Setenv("APEXGOD_FFPROBE", probe)
 }
 
 func TestRealProbeSceneDecodeAndCancellation(t *testing.T) {

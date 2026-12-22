@@ -176,7 +176,7 @@ class ParamsSnapshot {
   const ParamsSnapshot(this.version, this.payload);
 }
 
-/// 参数历史索引条目(服务端 dynamo_fengshen_params_hist;版本管理列表用)。
+/// 参数历史索引条目(服务端 dynamo_apexgod_params_hist;版本管理列表用)。
 class ParamHistEntry {
   final int version;
   final int savedAt;
@@ -313,7 +313,7 @@ class AdminApi {
     try {
       final request = http.Request('GET', _u('/api/resource-usage'));
       request.followRedirects = false;
-      request.headers['X-Fengshen-Token'] = localToken;
+      request.headers['X-Apexgod-Token'] = localToken;
       final response = await http.Response.fromStream(await client.send(request))
           .timeout(const Duration(seconds: 5));
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -333,7 +333,7 @@ class AdminApi {
     try {
       final request = http.Request(method, _u('/api/model-center/$action'));
       request.followRedirects = false;
-      request.headers['X-Fengshen-Token'] = localToken;
+      request.headers['X-Apexgod-Token'] = localToken;
       if (method == 'POST') {
         request.headers['Content-Type'] = 'application/json';
         request.body = '{}';
@@ -382,7 +382,7 @@ class AdminApi {
         req.headers['Authorization'] = 'Bearer $session';
       }
       if (localToken.isNotEmpty) {
-        req.headers['X-Fengshen-Token'] = localToken;
+        req.headers['X-Apexgod-Token'] = localToken;
       }
       if (body != null) {
         req.headers['Content-Type'] = 'application/json';

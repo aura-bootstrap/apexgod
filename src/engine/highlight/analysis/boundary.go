@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func ResolveDialogueRange(units, allowed []domain.SpeechUnit, startID, endID string, duration float64) (float64, float64, error) {

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/secret"
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/secret"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 func putHighlightPatch(s *server, patch string) *httptest.ResponseRecorder {

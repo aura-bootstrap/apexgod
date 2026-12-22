@@ -6,13 +6,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/modes/traditional/app_shell.dart';
-import 'package:fengshen_dev_client/work_mode.dart';
-import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
-import 'package:fengshen_dev_client/modes/traditional/pages/versions_page.dart';
-import 'package:fengshen_dev_client/theme.dart';
+import 'package:apexgod_dev_client/modes/traditional/app_shell.dart';
+import 'package:apexgod_dev_client/work_mode.dart';
+import 'package:apexgod_dev_client/modes/traditional/app_state.dart';
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/pages/versions_page.dart';
+import 'package:apexgod_dev_client/theme.dart';
 
 /// 假引擎:内存 config + 配置历史(版本管理页单看/对比/回滚/失败重试用例)。
 class _FakeClient extends EngineClient {

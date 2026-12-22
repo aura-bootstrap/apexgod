@@ -1,7 +1,7 @@
 // Package assetclient resolves the per-user static assets installed by
 // installer/setup_assets_root.ps1. The manifest sits in the user-dir config root
-// (~/.fengshen/slicer/<channel>); the shared payload lives at
-// ~/.fengshen/slicer/assets so all channels share one copy.
+// (~/.apexgod/slicer/<channel>); the shared payload lives at
+// ~/.apexgod/slicer/assets so all channels share one copy.
 package assetclient
 
 import (
@@ -15,7 +15,7 @@ import (
 )
 
 // ManifestEnv overrides the manifest path for tests and sandboxes.
-const ManifestEnv = "FENGSHEN_ASSETS_MANIFEST"
+const ManifestEnv = "APEXGOD_ASSETS_MANIFEST"
 
 var required = []string{"voices", "fonts", "template_fusion_metadata", "template_fusion_assets", "runtime_bins"}
 

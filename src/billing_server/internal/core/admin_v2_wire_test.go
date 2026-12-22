@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 // V2 管理线协议收敛:track 选轨与 highlight-secret 子路由全部移除后,

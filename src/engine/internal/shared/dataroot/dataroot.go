@@ -1,9 +1,9 @@
-// Package dataroot 解析三端本地配置/日志根目录(~/.fengshen/slicer/<channel>),
+// Package dataroot 解析三端本地配置/日志根目录(~/.apexgod/slicer/<channel>),
 // 并提供旧落点→新根的启动期 best-effort 迁移。
 //
 // 2026-11-14 拍板:所有配置/凭据/身份/UI 偏好/资产索引/日志迁往用户主目录
-// ~/.fengshen/slicer/<channel>;任务库/工作区/产出仍留 exeDir，共享只读资源位于
-// ~/.fengshen/slicer/assets。配置类不回落 exeDir。沙盒多副本靠 FENGSHEN_DATA_DIR per-instance 隔离。
+// ~/.apexgod/slicer/<channel>;任务库/工作区/产出仍留 exeDir，共享只读资源位于
+// ~/.apexgod/slicer/assets。配置类不回落 exeDir。沙盒多副本靠 APEXGOD_DATA_DIR per-instance 隔离。
 package dataroot
 
 import (
@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/channel"
 )
 
 // DataDirEnv 覆盖整个渠道数据根(沙盒 per-instance 隔离用)。
-const DataDirEnv = "FENGSHEN_DATA_DIR"
+const DataDirEnv = "APEXGOD_DATA_DIR"
 
-// ConfigRoot 解析渠道配置根: FENGSHEN_DATA_DIR > ~/.fengshen/slicer/<ch>。
+// ConfigRoot 解析渠道配置根: APEXGOD_DATA_DIR > ~/.apexgod/slicer/<ch>。
 // 成功时确保目录存在(0700)。调用方在启动期解析一次并缓存。
 func ConfigRoot(ch channel.ID) (string, error) {
 	if override := strings.TrimSpace(os.Getenv(DataDirEnv)); override != "" {
@@ -32,7 +32,7 @@ func ConfigRoot(ch channel.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root := filepath.Join(home, ".fengshen", "slicer", string(ch))
+	root := filepath.Join(home, ".apexgod", "slicer", string(ch))
 	return root, os.MkdirAll(root, 0o700)
 }
 
@@ -163,9 +163,9 @@ func writeMigrationFile(path string, data []byte) error {
 
 // Migrate 启动期把旧落点的配置/日志搬进新根(best-effort,逐项忽略错误)。
 // exeDir=安装目录;v3Root=该渠道 V3 数据根(user: exeDir\v3-data,dev: exeDir\v3,admin: "")。
-// 来源:① exeDir/v3Root 当前落点 ② ~/.fengshen 顶层遗留 ③ admin %APPDATA%\FengshenCardAdmin
-// ④ user %LOCALAPPDATA%\Programs\FengshenSlicer(V2 独立安装目录,只复制授权双文件)。
-// 注意 ~/.fengshen 既是遗留源又是新根父目录——只搬文件,绝不删父目录。
+// 来源:① exeDir/v3Root 当前落点 ② ~/.apexgod 顶层遗留 ③ admin %APPDATA%\ApexgodCardAdmin
+// ④ user %LOCALAPPDATA%\Programs\ApexgodSlicer(V2 独立安装目录,只复制授权双文件)。
+// 注意 ~/.apexgod 既是遗留源又是新根父目录——只搬文件,绝不删父目录。
 func Migrate(ch channel.ID, exeDir, v3Root string) {
 	root, err := ConfigRoot(ch)
 	if err != nil {
@@ -209,27 +209,27 @@ func Migrate(ch channel.ID, exeDir, v3Root string) {
 		}
 	}
 
-	// ② ~/.fengshen 顶层遗留(pre-11-13):仅 assets_manifest.json 属配置;不删父目录。
+	// ② ~/.apexgod 顶层遗留(pre-11-13):仅 assets_manifest.json 属配置;不删父目录。
 	if home, err := os.UserHomeDir(); err == nil {
-		legacy := filepath.Join(home, ".fengshen")
+		legacy := filepath.Join(home, ".apexgod")
 		move(filepath.Join(legacy, "assets_manifest.json"), "assets_manifest.json")
 	}
 
 	if ch == channel.User {
 		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
-			legacyDir := filepath.Join(local, "Programs", "FengshenSlicer")
+			legacyDir := filepath.Join(local, "Programs", "ApexgodSlicer")
 			_ = migrateV2UserCredentials(root, legacyDir)
 		}
 	}
 
-	// ③ admin %APPDATA%\FengshenCardAdmin 遗留 remember。
+	// ③ admin %APPDATA%\ApexgodCardAdmin 遗留 remember。
 	if ch == channel.Admin {
 		if base, err := os.UserConfigDir(); err == nil {
-			legacyDir := filepath.Join(base, "FengshenCardAdmin")
+			legacyDir := filepath.Join(base, "ApexgodCardAdmin")
 			for _, name := range []string{"remember.json", "remember-sandbox.json"} {
 				move(filepath.Join(legacyDir, name), name)
 			}
-			_ = os.Remove(legacyDir) // 仅删空遗留目录,非 ~/.fengshen
+			_ = os.Remove(legacyDir) // 仅删空遗留目录,非 ~/.apexgod
 		}
 	}
 }

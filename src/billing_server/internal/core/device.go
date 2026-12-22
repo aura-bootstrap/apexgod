@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	deviceDomain        = "fengshen-device-v1"
-	deviceMigrateDomain = "fengshen-device-migrate-v1"
+	deviceDomain        = "apexgod-device-v1"
+	deviceMigrateDomain = "apexgod-device-migrate-v1"
 )
 
 var hardwareTypeAllowed = map[string]bool{

@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/facehaar"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/facehaar"
 )
 
 // face sends the bound image to the Haar shim over loopback HTTP. The center no

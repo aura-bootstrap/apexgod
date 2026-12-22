@@ -29,14 +29,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/scoring"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/bindings"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/scoring"
 )
 
 func sha256Hex(data []byte) string {
@@ -190,7 +190,7 @@ func TestLlamaPlanRejectsUnknownProtocolBeforeBinary(t *testing.T) {
 			declared  []string
 		}{
 			{"", []string{"llama.cpp.server.http/b12182"}},
-			{"fengshen.llama/v1", []string{"fengshen.llama/v1"}},
+			{"apexgod.llama/v1", []string{"apexgod.llama/v1"}},
 			{"unknown/v1", []string{"unknown/v1", "llama.cpp.server.http/b12182"}},
 			{"llama.cpp.server.http/b12182", nil},
 			{"llama.cpp.server.http/b12182", []string{"unknown/v1"}},
@@ -234,7 +234,7 @@ func TestLlamaAVX2Registers(t *testing.T) {
 
 func TestLlamaPlanCPURejectsBeforeBinary(t *testing.T) {
 	_, _, r, _ := llamaCacheExecutor(t)
-	for _, version := range []string{"b12182-fengshen2-cpu-avx2", "b12182-fengshen3-vulkan", "b12182-fengshen2-cpu", "unknown"} {
+	for _, version := range []string{"b12182-apexgod2-cpu-avx2", "b12182-apexgod3-vulkan", "b12182-apexgod2-cpu", "unknown"} {
 		r.Manifest.Version = version
 		r.Binding.Component.Version = version
 		calls := 0
@@ -242,21 +242,21 @@ func TestLlamaPlanCPURejectsBeforeBinary(t *testing.T) {
 		if !errors.Is(err, errLlamaBinding) || b != (runtimeprocess.VerifiedBinary{}) || args != nil {
 			t.Fatalf("version %q not rejected before binary: %v", version, err)
 		}
-		if (calls == 1) != (version == "b12182-fengshen2-cpu-avx2" || version == "b12182-fengshen3-vulkan") {
+		if (calls == 1) != (version == "b12182-apexgod2-cpu-avx2" || version == "b12182-apexgod3-vulkan") {
 			t.Fatalf("unexpected CPU probe count %d for %s", calls, version)
 		}
 	}
-	r.Manifest.Version = "b12182-fengshen2-cpu-avx2"
+	r.Manifest.Version = "b12182-apexgod2-cpu-avx2"
 	r.Binding.Component.Version = r.Manifest.Version
 	if _, args, err := llamaPlanWithCPU(*r, false, func() bool { return true }); err != nil || len(args) == 0 {
 		t.Fatalf("explicit AVX2 profile rejected: %v", err)
 	}
-	r.Manifest.Version = "b12182-fengshen1-cpu"
+	r.Manifest.Version = "b12182-apexgod1-cpu"
 	r.Binding.Component.Version = r.Manifest.Version
 	if _, _, err := llamaPlanWithCPU(*r, false, func() bool { t.Fatal("baseline probed AVX2"); return false }); err != nil {
 		t.Fatal(err)
 	}
-	r.Manifest.Version = "b12182-fengshen3-vulkan"
+	r.Manifest.Version = "b12182-apexgod3-vulkan"
 	r.Binding.Component.Version = r.Manifest.Version
 	r.Binding.Device = "vulkan"
 	if _, args, err := llamaPlanWithCPU(*r, false, func() bool { return true }); err != nil || len(args) == 0 {
@@ -276,15 +276,15 @@ func TestLlamaHostCPUProbe(t *testing.T) {
 }
 
 func TestLlamaVersionGate(t *testing.T) {
-	for _, version := range []string{"b12182-fengshen1-cpu", "b12182-fengshen2-cpu-avx2", "b12182-fengshen3-vulkan", "", "b12182-fengshen2-cpu", "b12182-fengshen2-cpu-avx2-extra"} {
+	for _, version := range []string{"b12182-apexgod1-cpu", "b12182-apexgod2-cpu-avx2", "b12182-apexgod3-vulkan", "", "b12182-apexgod2-cpu", "b12182-apexgod2-cpu-avx2-extra"} {
 		for _, supported := range []bool{false, true} {
-			want := version == "b12182-fengshen1-cpu" || (version == "b12182-fengshen2-cpu-avx2" || version == "b12182-fengshen3-vulkan") && supported
+			want := version == "b12182-apexgod1-cpu" || (version == "b12182-apexgod2-cpu-avx2" || version == "b12182-apexgod3-vulkan") && supported
 			if got := llamaVersionCompatible(version, supported); got != want {
 				t.Fatalf("version=%q supported=%v got=%v", version, supported, got)
 			}
 		}
 	}
-	for version, device := range map[string]string{"b12182-fengshen1-cpu": "cpu", "b12182-fengshen2-cpu-avx2": "cpu", "b12182-fengshen3-vulkan": "vulkan", "unknown": ""} {
+	for version, device := range map[string]string{"b12182-apexgod1-cpu": "cpu", "b12182-apexgod2-cpu-avx2": "cpu", "b12182-apexgod3-vulkan": "vulkan", "unknown": ""} {
 		if got := llamaVersionDevice(version); got != device {
 			t.Fatalf("version=%q device=%q want=%q", version, got, device)
 		}
@@ -447,7 +447,7 @@ func TestLlamaVisionExactPairPlan(t *testing.T) {
 				case "invalid-manifest":
 					r.Manifest.Arch = "unknown"
 				case "avx2-unavailable":
-					r.Manifest.Version = "b12182-fengshen2-cpu-avx2"
+					r.Manifest.Version = "b12182-apexgod2-cpu-avx2"
 					r.Binding.Component.Version = r.Manifest.Version
 				}
 				r.Models = []ModelFile{{ModelID: "local-vision", Path: model}, {ModelID: "local-vision", Path: projector}}
@@ -487,7 +487,7 @@ func TestLlamaVisionExactPairPlan(t *testing.T) {
 }
 
 func TestLlamaDeliveredManifestExplicit(t *testing.T) {
-	root := os.Getenv("FENGSHEN_LLAMA_COMPONENT_TEST_ROOT")
+	root := os.Getenv("APEXGOD_LLAMA_COMPONENT_TEST_ROOT")
 	if root == "" {
 		t.Skip("explicit delivered-component test; no weights or inference implied")
 	}
@@ -936,12 +936,12 @@ func TestLlamaOwnedVisionRequestsBoundedGrammar(t *testing.T) {
 }
 
 func TestLlamaHarnessIndependentOptIns(t *testing.T) {
-	t.Setenv("FENGSHEN_LLAMA_REAL_COMPONENT_ROOT", "")
-	t.Setenv("FENGSHEN_LLAMA_REAL_INFERENCE", "1")
-	t.Setenv("FENGSHEN_LLAMA_REAL_DIAGNOSTIC", "0")
+	t.Setenv("APEXGOD_LLAMA_REAL_COMPONENT_ROOT", "")
+	t.Setenv("APEXGOD_LLAMA_REAL_INFERENCE", "1")
+	t.Setenv("APEXGOD_LLAMA_REAL_DIAGNOSTIC", "0")
 	t.Run("diagnostic-disabled", TestLlamaRealBoundedDiagnostic)
-	t.Setenv("FENGSHEN_LLAMA_REAL_INFERENCE", "0")
-	t.Setenv("FENGSHEN_LLAMA_REAL_DIAGNOSTIC", "1")
+	t.Setenv("APEXGOD_LLAMA_REAL_INFERENCE", "0")
+	t.Setenv("APEXGOD_LLAMA_REAL_DIAGNOSTIC", "1")
 	t.Run("scoring-disabled", TestLlamaRealInference)
 }
 
@@ -1348,14 +1348,14 @@ func (w *llamaDiagnosticNativeWriter) Write(p []byte) (int, error) {
 
 // This independent opt-in never executes or passes the real scoring contract.
 func TestLlamaRealBoundedDiagnostic(t *testing.T) {
-	if os.Getenv("FENGSHEN_LLAMA_REAL_DIAGNOSTIC") != "1" {
+	if os.Getenv("APEXGOD_LLAMA_REAL_DIAGNOSTIC") != "1" {
 		t.Skip("explicit independent real diagnostic opt-in required")
 	}
 	// Reserve 30s of the eight-minute ceiling for owned cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), llamaDiagnosticTotalBudget-30*time.Second)
 	defer cancel()
 	root, manifest, component := llamaRealComponent(t)
-	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.score", filepath.SplitList(os.Getenv("FENGSHEN_LLAMA_REAL_TEXT_MODEL")))
+	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.score", filepath.SplitList(os.Getenv("APEXGOD_LLAMA_REAL_TEXT_MODEL")))
 	binary, args, err := llamaPlan(resolved, false)
 	if err != nil {
 		t.Fatal("category=plan_invalid")
@@ -1430,13 +1430,13 @@ func llamaDiscriminatingExperiments(args []string, request scoring.TextRequest) 
 
 // This opt-in is independent of both scoring and the original 0/64 diagnostic.
 func TestLlamaRealDiscriminatingDiagnostic(t *testing.T) {
-	if os.Getenv("FENGSHEN_LLAMA_REAL_DISCRIMINATING_DIAGNOSTIC") != "1" {
+	if os.Getenv("APEXGOD_LLAMA_REAL_DISCRIMINATING_DIAGNOSTIC") != "1" {
 		t.Skip("explicit independent discriminating diagnostic opt-in required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), llamaDiagnosticTotalBudget-30*time.Second)
 	defer cancel()
 	root, manifest, component := llamaRealComponent(t)
-	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.score", filepath.SplitList(os.Getenv("FENGSHEN_LLAMA_REAL_TEXT_MODEL")))
+	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.score", filepath.SplitList(os.Getenv("APEXGOD_LLAMA_REAL_TEXT_MODEL")))
 	binary, args, err := llamaPlan(resolved, false)
 	if err != nil {
 		t.Fatal("category=plan_invalid")
@@ -1924,11 +1924,11 @@ func TestLlamaDiscriminatingPhasesOffline(t *testing.T) {
 }
 
 func TestLlamaDiscriminatingIndependentOptInOffline(t *testing.T) {
-	t.Setenv("FENGSHEN_LLAMA_REAL_COMPONENT_ROOT", "")
-	t.Setenv("FENGSHEN_LLAMA_REAL_INFERENCE", "1")
-	t.Setenv("FENGSHEN_LLAMA_REAL_DIAGNOSTIC", "1")
+	t.Setenv("APEXGOD_LLAMA_REAL_COMPONENT_ROOT", "")
+	t.Setenv("APEXGOD_LLAMA_REAL_INFERENCE", "1")
+	t.Setenv("APEXGOD_LLAMA_REAL_DIAGNOSTIC", "1")
 	for _, value := range []string{"", "0", "true"} {
-		t.Setenv("FENGSHEN_LLAMA_REAL_DISCRIMINATING_DIAGNOSTIC", value)
+		t.Setenv("APEXGOD_LLAMA_REAL_DISCRIMINATING_DIAGNOSTIC", value)
 		t.Run("disabled-"+value, TestLlamaRealDiscriminatingDiagnostic)
 	}
 }
@@ -2044,7 +2044,7 @@ func llamaRealCandidate() scoring.CandidateInput {
 
 func llamaRealComponent(t *testing.T) (string, components.Manifest, integration.ExecutionComponentRef) {
 	t.Helper()
-	root := os.Getenv("FENGSHEN_LLAMA_REAL_COMPONENT_ROOT")
+	root := os.Getenv("APEXGOD_LLAMA_REAL_COMPONENT_ROOT")
 	if !filepath.IsAbs(root) {
 		t.Fatal("category=component_root_invalid")
 	}
@@ -2468,16 +2468,16 @@ func llamaVisionForward(ctx context.Context, client *http.Client, base, key stri
 
 // Independent opt-in: original image, candidate, grammar and ctx4096, one scoring call.
 func TestLlamaRealVisionDiagnostic(t *testing.T) {
-	if os.Getenv("FENGSHEN_LLAMA_REAL_VISION_DIAGNOSTIC") != "1" {
+	if os.Getenv("APEXGOD_LLAMA_REAL_VISION_DIAGNOSTIC") != "1" {
 		t.Skip("explicit independent vision diagnostic opt-in required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), llamaRealTotalBudget-30*time.Second)
 	defer cancel()
 	root, manifest, component := llamaRealComponent(t)
-	if manifest.Version != "b12182-fengshen2-cpu-avx2" {
+	if manifest.Version != "b12182-apexgod2-cpu-avx2" {
 		t.Fatal("category=component_profile_invalid")
 	}
-	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.vision", []string{os.Getenv("FENGSHEN_LLAMA_REAL_VISION_MODEL"), os.Getenv("FENGSHEN_LLAMA_REAL_PROJECTOR")})
+	resolved := llamaRealResolved(t, ctx, root, manifest, component, "highlight.vision", []string{os.Getenv("APEXGOD_LLAMA_REAL_VISION_MODEL"), os.Getenv("APEXGOD_LLAMA_REAL_PROJECTOR")})
 	// Content identity is not evidence of model capability. Keep pins until cleanup.
 	for i, model := range resolved.Models {
 		pin, err := runtimeprocess.PinFile(model.Path)
@@ -2527,12 +2527,12 @@ func TestLlamaRealVisionDiagnostic(t *testing.T) {
 		t.Fatal("category=asset_store_failed")
 	}
 	defer store.Close()
-	picture, err := os.Open(os.Getenv("FENGSHEN_LLAMA_REAL_IMAGE"))
+	picture, err := os.Open(os.Getenv("APEXGOD_LLAMA_REAL_IMAGE"))
 	if err != nil {
 		t.Fatal("category=image_open_failed")
 	}
 	defer picture.Close()
-	if !filepath.IsAbs(os.Getenv("FENGSHEN_LLAMA_REAL_IMAGE")) {
+	if !filepath.IsAbs(os.Getenv("APEXGOD_LLAMA_REAL_IMAGE")) {
 		t.Fatal("category=image_path_invalid")
 	}
 	st, err := picture.Stat()
@@ -2857,16 +2857,16 @@ func TestLlamaVisionScoringFlowOffline(t *testing.T) {
 }
 
 func TestLlamaVisionIndependentOptInOffline(t *testing.T) {
-	t.Setenv("FENGSHEN_LLAMA_REAL_COMPONENT_ROOT", "")
-	t.Setenv("FENGSHEN_LLAMA_REAL_INFERENCE", "1")
+	t.Setenv("APEXGOD_LLAMA_REAL_COMPONENT_ROOT", "")
+	t.Setenv("APEXGOD_LLAMA_REAL_INFERENCE", "1")
 	for _, value := range []string{"", "0", "true"} {
-		t.Setenv("FENGSHEN_LLAMA_REAL_VISION_DIAGNOSTIC", value)
+		t.Setenv("APEXGOD_LLAMA_REAL_VISION_DIAGNOSTIC", value)
 		t.Run("disabled-"+value, TestLlamaRealVisionDiagnostic)
 	}
 }
 
 func TestLlamaRealInference(t *testing.T) {
-	if os.Getenv("FENGSHEN_LLAMA_REAL_INFERENCE") != "1" {
+	if os.Getenv("APEXGOD_LLAMA_REAL_INFERENCE") != "1" {
 		t.Skip("explicit real inference opt-in required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), llamaRealTotalBudget-30*time.Second)
@@ -2875,12 +2875,12 @@ func TestLlamaRealInference(t *testing.T) {
 	for _, scene := range []string{"highlight.score", "highlight.vision"} {
 		t.Run(scene, func(t *testing.T) {
 			vision := scene == "highlight.vision"
-			paths := filepath.SplitList(os.Getenv("FENGSHEN_LLAMA_REAL_TEXT_MODEL"))
+			paths := filepath.SplitList(os.Getenv("APEXGOD_LLAMA_REAL_TEXT_MODEL"))
 			if len(paths) == 0 && !vision {
 				t.Fatal("explicit absolute text model paths required")
 			}
 			if vision {
-				paths = []string{os.Getenv("FENGSHEN_LLAMA_REAL_VISION_MODEL"), os.Getenv("FENGSHEN_LLAMA_REAL_PROJECTOR")}
+				paths = []string{os.Getenv("APEXGOD_LLAMA_REAL_VISION_MODEL"), os.Getenv("APEXGOD_LLAMA_REAL_PROJECTOR")}
 			}
 			resolved := llamaRealResolved(t, ctx, root, m, component, scene, paths)
 			ref := resolved.Binding.Ref
@@ -2904,7 +2904,7 @@ func TestLlamaRealInference(t *testing.T) {
 			defer store.Close()
 			req := runtimejobs.Request{TaskID: candidate.TaskID, RequestID: candidate.RequestID, SessionID: "real-llama-session", Binding: ref, Body: runtimejobs.Body{Component: component, Score: &input}}
 			if vision {
-				imagePath := os.Getenv("FENGSHEN_LLAMA_REAL_IMAGE")
+				imagePath := os.Getenv("APEXGOD_LLAMA_REAL_IMAGE")
 				if !filepath.IsAbs(imagePath) {
 					t.Fatal("explicit absolute image path required")
 				}

@@ -29,7 +29,7 @@
 #include <shellapi.h>
 #endif
 using J = nlohmann::json;
-static constexpr const char * protocol = "fengshen.whispercpp.stream/v1";
+static constexpr const char * protocol = "apexgod.whispercpp.stream/v1";
 static constexpr size_t max_line = 1u << 20;
 static constexpr int rate = 16000;
 static std::atomic<bool> cancelled{false};
@@ -505,7 +505,7 @@ int main(int argc, char ** argv) {
                   {"max_message_bytes",max_line},{"max_duration_sec",7200}});
             std::_Exit(0);
         }
-        require(argc>=4 && std::string(argv[1])=="--fengshen-stream-v1", "arguments");
+        require(argc>=4 && std::string(argv[1])=="--apexgod-stream-v1", "arguments");
         std::string model, vad_model; int threads=0; bool have_threads=false, use_vad=false;
         for (int i=2; i<argc; ++i) {
             std::string a=argv[i];

@@ -8,20 +8,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/diff.dart';
-import 'package:fengshen_admin_client/main.dart';
-import 'package:fengshen_admin_client/pages/config_form_page.dart';
-import 'package:fengshen_admin_client/pages/versions_page.dart';
-import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/token_store.dart';
-import 'package:fengshen_admin_client/util.dart';
-import 'package:fengshen_admin_client/window_frame.dart';
-import 'package:fengshen_admin_client/widgets/page_banner.dart';
-import 'package:fengshen_admin_client/widgets/param_field.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/diff.dart';
+import 'package:apexgod_admin_client/main.dart';
+import 'package:apexgod_admin_client/pages/config_form_page.dart';
+import 'package:apexgod_admin_client/pages/versions_page.dart';
+import 'package:apexgod_admin_client/params_store.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/token_store.dart';
+import 'package:apexgod_admin_client/util.dart';
+import 'package:apexgod_admin_client/window_frame.dart';
+import 'package:apexgod_admin_client/widgets/page_banner.dart';
+import 'package:apexgod_admin_client/widgets/param_field.dart';
 
 Map<String, dynamic> _sixDomainConfig({
   int targetDuration = 900,

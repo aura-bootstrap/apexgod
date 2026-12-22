@@ -5,13 +5,13 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/modelclient/highlightdomain"
+	"apexgod-slicer/engine/modelclient/highlightdomain"
 )
 
 const (
 	DemucsCLIProtocol      = domain.CenterDemucsCLIProtocol
 	SeedVCCLIProtocol      = domain.CenterSeedVCCLIProtocol
-	RuntimeProtocol        = "fengshen.model-center.runtime/v1"
+	RuntimeProtocol        = "apexgod.model-center.runtime/v1"
 	SceneSubtitleRemove    = "subtitle.remove"
 	SubtitleRemoveProtocol = "subtitle_remove/v1"
 

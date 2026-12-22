@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/transcript"
 	"github.com/coder/websocket"
 )
 
 const (
-	streamArgument    = "--fengshen-stream-v1"
+	streamArgument    = "--apexgod-stream-v1"
 	maxStreamEpisodes = 4
 )
 

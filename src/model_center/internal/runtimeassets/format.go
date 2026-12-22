@@ -11,7 +11,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/mp4validate"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/mp4validate"
 )
 
 // inspect validates the complete file before it can become visible. WAV accepts

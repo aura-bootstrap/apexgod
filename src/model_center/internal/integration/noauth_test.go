@@ -40,7 +40,7 @@ func fakeCenter(t *testing.T, extra ...func(*http.ServeMux)) (*Client, Descripto
 		t.Fatal(err)
 	}
 	root, data := t.TempDir(), t.TempDir()
-	exe := filepath.Join(root, "model-center", "fengshen-model-center.exe")
+	exe := filepath.Join(root, "model-center", "apexgod-model-center.exe")
 	if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,9 @@ import (
 
 func controlledIntegrationTools(t *testing.T) Toolchain {
 	t.Helper()
-	ffmpeg, ffprobe := os.Getenv("FENGSHEN_V3_FFMPEG"), os.Getenv("FENGSHEN_V3_FFPROBE")
+	ffmpeg, ffprobe := os.Getenv("APEXGOD_V3_FFMPEG"), os.Getenv("APEXGOD_V3_FFPROBE")
 	if (ffmpeg == "") != (ffprobe == "") {
-		t.Fatal("both FENGSHEN_V3_FFMPEG and FENGSHEN_V3_FFPROBE must be explicitly injected together")
+		t.Fatal("both APEXGOD_V3_FFMPEG and APEXGOD_V3_FFPROBE must be explicitly injected together")
 	}
 	tools, err := ResolveToolchain("", Toolchain{FFmpegPath: ffmpeg, FFprobePath: ffprobe})
 	if err != nil {

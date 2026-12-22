@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/app_state.dart';
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
 
 Map<String, dynamic> _domains({int target = 900}) => <String, dynamic>{
       'master': <String, dynamic>{
@@ -507,7 +507,7 @@ void main() {
       expect(await client.putConfig(cfg, baseVersion: 3), 4);
       expect(seen.method, 'PUT');
       expect(seen.url.toString(), 'http://127.0.0.1:18100/api/config?base_version=3');
-      expect(seen.headers['X-Fengshen-Token'], 'local-token');
+      expect(seen.headers['X-Apexgod-Token'], 'local-token');
       expect((seen as http.Request).body, jsonEncode(cfg));
     });
 

@@ -7,14 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/run_page.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/models.dart';
-import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
-import 'package:fengshen_user_client/theme.dart';
+import 'package:apexgod_user_client/cardkey.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/tasks_page.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/run_page.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
+import 'package:apexgod_user_client/theme.dart';
 
 Map<String, dynamic> policyJson({int min = 3, int max = 60, int def = 60, int version = 1}) {
   final policy = <String, dynamic>{'schema': 1, 'export_duration_seconds': <String, dynamic>{'min': min, 'max': max, 'default': def}};
@@ -34,7 +34,7 @@ class Fixture {
   bool conflict = false;
   late final EngineClient client = EngineClient(httpClient: MockClient((r) async {
     requests.add(r);
-    expect(r.headers['X-Fengshen-Token'], 'test-token');
+    expect(r.headers['X-Apexgod-Token'], 'test-token');
     switch (r.url.path) {
       case '/api/cardkey/reconcile': return jsonResponse({'active': true, 'status': 'active'});
       case '/api/scan/files': return jsonResponse({'files': [

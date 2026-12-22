@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/store"
 )
 
 // Segment 乱序重组的一段(起点+时长,秒)。

@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/highlight_diagnostics.dart';
-import 'package:fengshen_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/modes/traditional/highlight_diagnostics.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
 
 Map<String, dynamic> _policyJson({int version = 1}) {
   final policy = <String, dynamic>{
@@ -37,7 +37,7 @@ class _Fixture {
   _Fixture() {
     client = EngineClient(httpClient: MockClient((request) async {
       requests.add(request);
-      expect(request.headers['X-Fengshen-Token'], 'local-test-token');
+      expect(request.headers['X-Apexgod-Token'], 'local-test-token');
       final path = request.url.path;
       if (request.method == 'GET' && path == '/api/highlight-export-policy') {
         return _json(policy, policyFailure ?? 200);

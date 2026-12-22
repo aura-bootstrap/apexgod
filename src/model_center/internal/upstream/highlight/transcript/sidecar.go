@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/subtitle"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/subtitle"
 )
 
 func LoadSidecar(episode domain.Episode) (domain.Transcript, bool) {

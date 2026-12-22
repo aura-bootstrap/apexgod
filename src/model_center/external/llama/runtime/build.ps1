@@ -38,7 +38,7 @@ $spirvLicense = $null
 if ($vulkan) {
     if ($VulkanSdk -notmatch '^[A-Za-z]:[\\/]') { throw 'VulkanSdk must be absolute' }
     $VulkanSdk = [IO.Path]::GetFullPath($VulkanSdk).TrimEnd('\','/')
-    $loader = Resolve-FengshenVulkanLoader $VulkanLoader
+    $loader = Resolve-ApexgodVulkanLoader $VulkanLoader
     $loaderDll = $loader.Dll
     $loaderLib = $loader.Lib
     $loaderLicense = $loader.License

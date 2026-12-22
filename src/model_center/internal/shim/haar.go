@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/facehaar"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/facehaar"
 )
 
 func (s *Server) classify(w http.ResponseWriter, r *http.Request) {

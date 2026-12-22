@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/transcript"
 	"github.com/coder/websocket"
 )
 
@@ -64,7 +64,7 @@ func TestJobLifecycle(t *testing.T) {
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 
-	body := fmt.Sprintf(`{"protocol":"fengshen.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":%q},"models":{"whisper-asr":[%q],"whisper-vad":[%q]},"options":{"vad":true}}`, audio, model, vad)
+	body := fmt.Sprintf(`{"protocol":"apexgod.batch.http/v1","kind":"whisper-batch","request_id":"r1","input":{"audio_path":%q},"models":{"whisper-asr":[%q],"whisper-vad":[%q]},"options":{"vad":true}}`, audio, model, vad)
 	req, _ := http.NewRequest("POST", ts.URL+"/v1/jobs", strings.NewReader(body))
 	req.Header = authHeader()
 	req.Header.Set("Content-Type", "application/json")
@@ -140,21 +140,21 @@ func TestStreamBridge(t *testing.T) {
 	}
 	defer c.Close(websocket.StatusNormalClosure, "")
 	model := filepath.Join(t.TempDir(), "m.bin")
-	startMsg := fmt.Sprintf(`{"protocol":"fengshen.stream.ws/v1","type":"start","request_id":"r1","episode_number":1,"duration_sec":2,"format":"s16le/16000/1","models":{"whisper-asr":%q}}`, model)
+	startMsg := fmt.Sprintf(`{"protocol":"apexgod.stream.ws/v1","type":"start","request_id":"r1","episode_number":1,"duration_sec":2,"format":"s16le/16000/1","models":{"whisper-asr":%q}}`, model)
 	if err := c.Write(ctx, websocket.MessageText, []byte(startMsg)); err != nil {
 		t.Fatal(err)
 	}
 	if typ, data, err := c.Read(ctx); err != nil || typ != websocket.MessageText || !bytes.Contains(data, []byte(`"type":"ready"`)) {
 		t.Fatalf("ready: %v %s", err, data)
 	}
-	audio := `{"protocol":"fengshen.stream.ws/v1","type":"audio","request_id":"r1","episode_number":1,"revision":1,"start_sec":0,"end_sec":2,"sample_count":32000,"pcm":"AAAA"}`
+	audio := `{"protocol":"apexgod.stream.ws/v1","type":"audio","request_id":"r1","episode_number":1,"revision":1,"start_sec":0,"end_sec":2,"sample_count":32000,"pcm":"AAAA"}`
 	if err := c.Write(ctx, websocket.MessageText, []byte(audio)); err != nil {
 		t.Fatal(err)
 	}
 	if _, data, err := c.Read(ctx); err != nil || !bytes.Contains(data, []byte(`"type":"hypothesis"`)) {
 		t.Fatalf("hypothesis: %v %s", err, data)
 	}
-	final := `{"protocol":"fengshen.stream.ws/v1","type":"finalize","request_id":"r1","episode_number":1,"revision":2,"committed_through_sec":2}`
+	final := `{"protocol":"apexgod.stream.ws/v1","type":"finalize","request_id":"r1","episode_number":1,"revision":2,"committed_through_sec":2}`
 	if err := c.Write(ctx, websocket.MessageText, []byte(final)); err != nil {
 		t.Fatal(err)
 	}
@@ -304,9 +304,9 @@ func fakeExe(t *testing.T) string {
 
 func haarXML(t *testing.T, name string) string {
 	t.Helper()
-	dir := os.Getenv("FENGSHEN_HAAR_TEST_DIR")
+	dir := os.Getenv("APEXGOD_HAAR_TEST_DIR")
 	if dir == "" {
-		t.Skip("set FENGSHEN_HAAR_TEST_DIR to a directory containing the Haar XMLs")
+		t.Skip("set APEXGOD_HAAR_TEST_DIR to a directory containing the Haar XMLs")
 	}
 	p, err := filepath.Abs(filepath.Join(dir, name))
 	if err != nil {
@@ -354,7 +354,7 @@ func TestLlamaShimStartProxyStop(t *testing.T) {
 	if err := os.WriteFile(model, []byte("gguf"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"protocol":"fengshen.llama.http/v1","model":%q}`, model)
+	body := fmt.Sprintf(`{"protocol":"apexgod.llama.http/v1","model":%q}`, model)
 	req, _ := http.NewRequest("POST", ts.URL+"/v1/llama/start", strings.NewReader(body))
 	req.Header = authHeader()
 	req.Header.Set("Content-Type", "application/json")
@@ -476,7 +476,7 @@ func TestLlamaShimCPUFallback(t *testing.T) {
 	if err := os.WriteFile(model, []byte("gguf"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"protocol":"fengshen.llama.http/v1","model":%q}`, model)
+	body := fmt.Sprintf(`{"protocol":"apexgod.llama.http/v1","model":%q}`, model)
 	req, _ := http.NewRequest("POST", ts.URL+"/v1/llama/start", strings.NewReader(body))
 	req.Header = authHeader()
 	req.Header.Set("Content-Type", "application/json")

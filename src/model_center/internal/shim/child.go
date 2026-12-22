@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/pidland"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/pidland"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
 )
 
 type Limits struct {

@@ -16,10 +16,10 @@ $assetsRoot = [IO.Path]::GetFullPath($AssetsRoot)
 $modelsRoot = Join-Path $assetsRoot 'models'
 if (-not (Test-Path -LiteralPath $assetsRoot -PathType Container)) { throw "Installed assets root is missing: $assetsRoot" }
 if (-not (Test-Path -LiteralPath $modelsRoot -PathType Container)) { throw "Installed models root is missing: $modelsRoot" }
-if (-not [string]::IsNullOrEmpty($env:FENGSHEN_DATA_DIR)) {
-  $configRoot = [IO.Path]::GetFullPath($env:FENGSHEN_DATA_DIR)
+if (-not [string]::IsNullOrEmpty($env:APEXGOD_DATA_DIR)) {
+  $configRoot = [IO.Path]::GetFullPath($env:APEXGOD_DATA_DIR)
 } else {
-  $configRoot = Join-Path $env:USERPROFILE ".fengshen\slicer\$Channel"
+  $configRoot = Join-Path $env:USERPROFILE ".apexgod\slicer\$Channel"
 }
 $logDir = Join-Path $configRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -30,13 +30,13 @@ function Write-Log([string]$Message) {
   [IO.File]::AppendAllText($logPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }
 
-$centerExe = Join-Path $assetsRoot 'runtime_bins\model-center\fengshen-model-center.exe'
+$centerExe = Join-Path $assetsRoot 'runtime_bins\model-center\apexgod-model-center.exe'
 if (-not (Test-Path -LiteralPath $centerExe -PathType Leaf)) { throw "Packaged center binary is missing: $centerExe" }
 $manifestPath = Join-Path $configRoot 'assets_manifest.json'
-$previousOverride = $env:FENGSHEN_ASSETS_MANIFEST
+$previousOverride = $env:APEXGOD_ASSETS_MANIFEST
 try {
   Write-Log "app=$AppRoot assets=$assetsRoot models=$modelsRoot channel=$Channel"
-  $env:FENGSHEN_ASSETS_MANIFEST = $manifestPath
+  $env:APEXGOD_ASSETS_MANIFEST = $manifestPath
   $previousErrorAction = $ErrorActionPreference
   try {
     $ErrorActionPreference = 'Continue'
@@ -48,7 +48,7 @@ try {
   foreach ($line in @($output)) { Write-Log "center: $line" }
   if ($exitCode -ne 0) { throw "center --write-assets-manifest failed with exit code $exitCode" }
 } finally {
-  $env:FENGSHEN_ASSETS_MANIFEST = $previousOverride
+  $env:APEXGOD_ASSETS_MANIFEST = $previousOverride
 }
 
 $document = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json

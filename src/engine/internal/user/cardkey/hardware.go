@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-const hardwareHashDomain = "fengshen-hw-v1"
+const hardwareHashDomain = "apexgod-hw-v1"
 
 const (
 	HardwareSMBIOSUUID      = "smbios_uuid"

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/modes/traditional/widgets/license_card.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/cardkey.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/modes/traditional/widgets/license_card.dart';
 
 class _FakeClient extends EngineClient {
   CardkeyStatus activateResponse = CardkeyStatus.inactive;

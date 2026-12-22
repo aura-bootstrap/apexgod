@@ -70,8 +70,8 @@ function Get-ComponentMatrix {
       FrontendDir = Join-Path $repo 'src/user_client'
       BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/user_client/build/windows/x64/runner/Release'
-      SourceUiName = 'fengshen_ui.exe'
-      DeployedUiName = 'fengshen-slicer-ui.exe'
+      SourceUiName = 'apexgod_ui.exe'
+      DeployedUiName = 'apexgod-slicer-ui.exe'
       InternalFlavor = $false
       RequiresVolumes = $true
       ReleaseSubdir = 'user_client'
@@ -85,8 +85,8 @@ function Get-ComponentMatrix {
       FrontendDir = Join-Path $repo 'src/dev_client'
       BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/dev_client/build/windows/x64/runner/Release'
-      SourceUiName = 'fengshen_ui.exe'
-      DeployedUiName = 'fengshen-slicer-ui.exe'
+      SourceUiName = 'apexgod_ui.exe'
+      DeployedUiName = 'apexgod-slicer-ui.exe'
       InternalFlavor = $true
       RequiresVolumes = $true
       ReleaseSubdir = 'dev_client'
@@ -100,8 +100,8 @@ function Get-ComponentMatrix {
       FrontendDir = Join-Path $repo 'src/admin_client'
       BackendDir = Join-Path $repo 'src/engine'
       FlutterReleaseDir = Join-Path $repo 'src/admin_client/build/windows/x64/runner/Release'
-      SourceUiName = 'fengshen_card_admin.exe'
-      DeployedUiName = 'fengshen_card_admin.exe'
+      SourceUiName = 'apexgod_card_admin.exe'
+      DeployedUiName = 'apexgod_card_admin.exe'
       InternalFlavor = $false
       RequiresVolumes = $false
       ReleaseSubdir = 'admin_client'

@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	StreamWSv1   = "fengshen.stream.ws/v1"
-	BatchHTTPv1  = "fengshen.batch.http/v1"
-	TimbreHTTPv1 = "fengshen.timbre.http/v1"
-	HaarHTTPv1   = "fengshen.haar.http/v1"
-	LlamaHTTPv1  = "fengshen.llama.http/v1"
+	StreamWSv1   = "apexgod.stream.ws/v1"
+	BatchHTTPv1  = "apexgod.batch.http/v1"
+	TimbreHTTPv1 = "apexgod.timbre.http/v1"
+	HaarHTTPv1   = "apexgod.haar.http/v1"
+	LlamaHTTPv1  = "apexgod.llama.http/v1"
 
 	MaxControlJSON  = 64 << 10
 	MaxWSFrame      = 1 << 20

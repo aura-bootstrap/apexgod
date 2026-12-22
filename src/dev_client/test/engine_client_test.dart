@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
-import 'package:fengshen_dev_client/modes/ai/models.dart';
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart';
+import 'package:apexgod_dev_client/modes/ai/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -22,7 +22,7 @@ void main() {
     final mock = MockClient((request) async {
       expect(request.url.scheme, 'http');
       expect(request.url.host, '127.0.0.1');
-      expect(request.headers['X-Fengshen-Token'], 'local-test-token');
+      expect(request.headers['X-Apexgod-Token'], 'local-test-token');
       expect(request.followRedirects, isFalse);
       final route = '${request.method} ${request.url.path}';
       requests.add(route);
@@ -119,7 +119,7 @@ void main() {
       'generation': v3GenerationJson(),
     };
     final mock = MockClient((request) async {
-      expect(request.headers['X-Fengshen-Token'], 'template-token');
+      expect(request.headers['X-Apexgod-Token'], 'template-token');
       expect(request.followRedirects, isFalse);
       final route = '${request.method} ${request.url.path}';
       requests.add(route);
@@ -281,7 +281,7 @@ void main() {
   test('SSE job envelopes decode the job field as a TaskInfo', () async {
     final events = MockClient((request) async {
       expect(request.url.path, '/events');
-      expect(request.headers['X-Fengshen-Token'], 'event-token');
+      expect(request.headers['X-Apexgod-Token'], 'event-token');
       expect(request.followRedirects, isFalse);
       final event = {
         'type': 'job',
@@ -366,7 +366,7 @@ void main() {
     });
     final source = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     source.listen((request) async {
-      expect(request.headers.value('X-Fengshen-Token'), 'local-test-token');
+      expect(request.headers.value('X-Apexgod-Token'), 'local-test-token');
       request.response.statusCode = HttpStatus.found;
       request.response.headers.add(
         HttpHeaders.locationHeader,

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/shim"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentclient"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/shim"
 )
 
 // newShimTestExecutor wires the real shim handlers in-process while launching the

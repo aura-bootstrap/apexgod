@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/subtitle"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/subtitle"
 )
 
 func LoadSidecar(episode domain.Episode) (domain.Transcript, bool) {

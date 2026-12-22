@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlightapi"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/highlight"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlightapi"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/highlight"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func saveCenterPolicyConfig(t *testing.T, s *server, export *highlight.ExportConfig) highlight.Config {

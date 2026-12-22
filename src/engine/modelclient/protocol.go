@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	Protocol = "fengshen.model-center.integration/v1"
-	Product  = "fengshen-model-center"
+	Protocol = "apexgod.model-center.integration/v1"
+	Product  = "apexgod-model-center"
 	// Routes served by the externally run center (scripts/run.bat). The
 	// /api/integration/* prefix only exists when the center is launched with
 	// --integration-data, which run.bat does not pass.
@@ -32,7 +32,7 @@ const (
 var ErrUnsupported = errors.New("center_platform_unsupported: 当前平台不支持中心集成")
 
 // Config is trusted engine configuration, never HTTP/user form input.
-// InstallRoot contains model-center/fengshen-model-center.exe,
+// InstallRoot contains model-center/apexgod-model-center.exe,
 // model-center/delivery.json and resource-layout.json.
 // DataDir must be a separate private integration directory, NOT registry data.
 // Root is passed to the center as -root; RootKind is development or installed.

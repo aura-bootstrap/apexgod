@@ -7,13 +7,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"fengshen-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/cardkey"
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/v3engine"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/mediaclient"
+	"apexgod-slicer/engine/internal/user/v3engine"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/mediaclient"
 )
 
 func faceCapabilityFixture() integration.RuntimeCapabilities {

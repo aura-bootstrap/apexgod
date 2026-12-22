@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 // Analysis 母带一次性扫描产物(R9/R2.B 合并扫描,design §6.3):

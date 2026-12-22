@@ -7,14 +7,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/models.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/run_page.dart';
-import 'package:fengshen_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
-import 'package:fengshen_user_client/theme.dart';
+import 'package:apexgod_user_client/cardkey.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/config_page.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/run_page.dart';
+import 'package:apexgod_user_client/modes/traditional/widgets/task_wizard_dialog.dart';
+import 'package:apexgod_user_client/theme.dart';
 
 /// 字幕重制真实窗口验收入口。
 ///

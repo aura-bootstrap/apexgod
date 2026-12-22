@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/events"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/repair"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/events"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/repair"
 )
 
 func TestComputeBandOddNormalizedGeometry(t *testing.T) {

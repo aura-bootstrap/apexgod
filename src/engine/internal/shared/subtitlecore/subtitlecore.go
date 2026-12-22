@@ -5,7 +5,7 @@ package subtitlecore
 import (
 	"context"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/pipeline"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/pipeline"
 )
 
 const AlgorithmVersion = pipeline.AlgorithmVersion

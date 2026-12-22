@@ -5,14 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/modes/traditional/app_shell.dart';
-import 'package:fengshen_dev_client/work_mode.dart';
-import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
-import 'package:fengshen_dev_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_dev_client/modes/traditional/widgets/param_field.dart';
-import 'package:fengshen_dev_client/theme.dart';
+import 'package:apexgod_dev_client/modes/traditional/app_shell.dart';
+import 'package:apexgod_dev_client/work_mode.dart';
+import 'package:apexgod_dev_client/modes/traditional/app_state.dart';
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/pages/config_page.dart';
+import 'package:apexgod_dev_client/modes/traditional/widgets/param_field.dart';
+import 'package:apexgod_dev_client/theme.dart';
 
 /// 假引擎:内存 config + putConfig 记录(config-zone-dual-view T9)。
 class _FakeClient extends EngineClient {

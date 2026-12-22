@@ -151,13 +151,13 @@ function Metadata-Smoke([string]$Id, [string]$Directory, [string]$Entry, [string
 $centerDir = Join-Path $Output 'model-center\components\model-center'
 New-Item -ItemType Directory -Path $centerDir -Force | Out-Null
 Assert-Inputs
-Run $go @('-C', $module, 'build', '-trimpath', '-ldflags', "-X main.buildVersion=$Version", '-o', (Join-Path $centerDir 'fengshen-model-center.exe'), './cmd/fengshen-model-center')
-Run $go @('-C', $module, 'build', '-trimpath', '-o', (Join-Path $centerDir 'fengshen-shim.exe'), './cmd/fengshen-shim')
-Copy-Item (Join-Path $centerDir 'fengshen-shim.exe') (Join-Path $Output 'model-center/fengshen-shim.exe')
+Run $go @('-C', $module, 'build', '-trimpath', '-ldflags', "-X main.buildVersion=$Version", '-o', (Join-Path $centerDir 'apexgod-model-center.exe'), './cmd/apexgod-model-center')
+Run $go @('-C', $module, 'build', '-trimpath', '-o', (Join-Path $centerDir 'apexgod-shim.exe'), './cmd/apexgod-shim')
+Copy-Item (Join-Path $centerDir 'apexgod-shim.exe') (Join-Path $Output 'model-center/apexgod-shim.exe')
 $centerBuildInputs = @(@{name='Go'; version=$goVersion; sha256=(Get-FileHash $go -Algorithm SHA256).Hash.ToLower(); license='BSD-3-Clause'})
-Metadata-Smoke 'model-center' $centerDir 'fengshen-model-center.exe' 'go' -Protocols @('fengshen.stream.ws/v1','fengshen.batch.http/v1','fengshen.timbre.http/v1','fengshen.haar.http/v1','fengshen.llama.http/v1') -BuildInputs $centerBuildInputs
-Copy-Item (Join-Path $centerDir 'fengshen-model-center.exe') (Join-Path $Output 'model-center\fengshen-model-center.exe')
-Copy-Item (Join-Path $centerDir 'fengshen-shim.exe') (Join-Path $Output 'model-center/fengshen-shim.exe')
+Metadata-Smoke 'model-center' $centerDir 'apexgod-model-center.exe' 'go' -Protocols @('apexgod.stream.ws/v1','apexgod.batch.http/v1','apexgod.timbre.http/v1','apexgod.haar.http/v1','apexgod.llama.http/v1') -BuildInputs $centerBuildInputs
+Copy-Item (Join-Path $centerDir 'apexgod-model-center.exe') (Join-Path $Output 'model-center\apexgod-model-center.exe')
+Copy-Item (Join-Path $centerDir 'apexgod-shim.exe') (Join-Path $Output 'model-center/apexgod-shim.exe')
 $results += @{component_id='model-center'; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'; reason='Version/platform-checked --component-info only; host isolation and inference were not tested.'}
 $lockData = $null
 if ($Inputs -and $InputLock) {
@@ -241,7 +241,7 @@ for name, signatures, weights in (
             Run $python @('-I','-B','-c',$demucsBags,$Inputs,$InputLock,$dir,'verify')
         }
         $pins = @($lockData.inputs | ForEach-Object {@{name=$_.path; version=$_.version; sha256=$_.sha256; license=$_.license}})
-        $protocol = if ($id -eq 'demucs-runner') { 'fengshen.demucs.cli/v1' } else { 'fengshen.seedvc.cli/v1' }
+        $protocol = if ($id -eq 'demucs-runner') { 'apexgod.demucs.cli/v1' } else { 'apexgod.seedvc.cli/v1' }
         $modelRefs = if ($id -eq 'demucs-runner') { @('demucs','demucs-ft') } else { @('seed-vc','seed-whisper','campplus','bigvgan') }
         Metadata-Smoke $id $dir ($id + '.exe') 'pyinstaller-onedir' -Protocols @($protocol) -BuildInputs $pins -ModelRefs $modelRefs
         $results += @{component_id=$id; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
@@ -309,20 +309,20 @@ foreach ($id in @('whisper-batch','whisper-stream','llama-runtime','vsr-runner')
 Assert-Inputs
 $haarDir = Join-Path $Output 'model-center\components\haar-consumer'
 New-Item -ItemType Directory -Path $haarDir -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $centerDir 'fengshen-model-center.exe') -Destination (Join-Path $haarDir 'fengshen-model-center.exe')
-if ((Get-FileHash (Join-Path $haarDir 'fengshen-model-center.exe') -Algorithm SHA256).Hash -cne (Get-FileHash (Join-Path $centerDir 'fengshen-model-center.exe') -Algorithm SHA256).Hash) { throw 'Embedded Haar copy differs from the built center.' }
-Metadata-Smoke 'haar-consumer' $haarDir 'fengshen-model-center.exe' 'go' '--haar-component-info' @('haar/v1') -BuildInputs $centerBuildInputs -ModelRefs @('haar-frontal','haar-profile')
+Copy-Item -LiteralPath (Join-Path $centerDir 'apexgod-model-center.exe') -Destination (Join-Path $haarDir 'apexgod-model-center.exe')
+if ((Get-FileHash (Join-Path $haarDir 'apexgod-model-center.exe') -Algorithm SHA256).Hash -cne (Get-FileHash (Join-Path $centerDir 'apexgod-model-center.exe') -Algorithm SHA256).Hash) { throw 'Embedded Haar copy differs from the built center.' }
+Metadata-Smoke 'haar-consumer' $haarDir 'apexgod-model-center.exe' 'go' '--haar-component-info' @('haar/v1') -BuildInputs $centerBuildInputs -ModelRefs @('haar-frontal','haar-profile')
 $results += @{component_id='haar-consumer'; build='built'; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'; reason='Shared facehaar is embedded in the same-byte center copy; --haar-component-info checked version/platform/go and declared haar/v1 only. No separate algorithm, clean-environment or inference success claimed.'}
 
 # Revalidate sources after compilation; refuse evidence for a moving source tree.
 Assert-Inputs
 JsonFile (Join-Path $Output 'build-results.json') $results
 Run $go @('-C', $module, 'run', './cmd/build', '-mode', 'delivery', '-root', $Output)
-$exe = Join-Path $Output 'model-center\fengshen-model-center.exe'
+$exe = Join-Path $Output 'model-center\apexgod-model-center.exe'
 $manifest = Join-Path $centerDir 'manifest.json'
 $centerSHA = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 $deliverySHA = (Get-FileHash (Join-Path $Output 'model-center\delivery.json') -Algorithm SHA256).Hash.ToLower()
-JsonFile (Join-Path $Output 'engine-build-inputs.json') @{schema=1; executable_relative='model-center/fengshen-model-center.exe'; executable_sha256=$centerSHA; manifest_sha256=(Get-FileHash $manifest -Algorithm SHA256).Hash.ToLower(); delivery_sha256=$deliverySHA; inference='not_tested'}
+JsonFile (Join-Path $Output 'engine-build-inputs.json') @{schema=1; executable_relative='model-center/apexgod-model-center.exe'; executable_sha256=$centerSHA; manifest_sha256=(Get-FileHash $manifest -Algorithm SHA256).Hash.ToLower(); delivery_sha256=$deliverySHA; inference='not_tested'}
 if ($BuildEngines) {
     $engineResults = @()
     foreach ($edition in @('admin','dev','user')) {
@@ -341,15 +341,15 @@ if ($BuildEngines) {
             Copy-Item (Join-Path $Output $file.path) $target
         }
         $flags = ''
-        if ($edition -eq 'dev') { $flags = '-X fengshen-slicer/internal/build.Flavor=internal' }
-        Run $go @('-C', $backend, 'test', '-count=1', './cmd/fengshen-engine')
-        Run $go @('-C', $backend, 'vet', './cmd/fengshen-engine')
-        Run $go @('-C', $backend, 'build', '-trimpath', '-buildvcs=false', '-ldflags', $flags, '-o', (Join-Path $engineRoot 'fengshen-engine.exe'), './cmd/fengshen-engine')
+        if ($edition -eq 'dev') { $flags = '-X apexgod-slicer/internal/build.Flavor=internal' }
+        Run $go @('-C', $backend, 'test', '-count=1', './cmd/apexgod-engine')
+        Run $go @('-C', $backend, 'vet', './cmd/apexgod-engine')
+        Run $go @('-C', $backend, 'build', '-trimpath', '-buildvcs=false', '-ldflags', $flags, '-o', (Join-Path $engineRoot 'apexgod-engine.exe'), './cmd/apexgod-engine')
         Assert-Inputs
         Run $go @('-C', $module, 'run', './cmd/build', '-mode', 'delivery', '-root', $engineRoot)
         $copiedSHA = (Get-FileHash (Join-Path $engineRoot 'model-center\delivery.json') -Algorithm SHA256).Hash.ToLower()
         if ($copiedSHA -cne $deliverySHA) { throw 'Copied engine resource delivery digest mismatch.' }
-        $engineResults += @{edition=$edition; build='built'; test='passed'; vet='passed'; executable_sha256=(Get-FileHash (Join-Path $engineRoot 'fengshen-engine.exe') -Algorithm SHA256).Hash.ToLower(); center_sha256=$centerSHA; delivery_sha256=$deliverySHA; startup_test='not_tested'; inference='not_tested'}
+        $engineResults += @{edition=$edition; build='built'; test='passed'; vet='passed'; executable_sha256=(Get-FileHash (Join-Path $engineRoot 'apexgod-engine.exe') -Algorithm SHA256).Hash.ToLower(); center_sha256=$centerSHA; delivery_sha256=$deliverySHA; startup_test='not_tested'; inference='not_tested'}
         JsonFile (Join-Path $Output 'engine-build-results.json') $engineResults
     }
 }

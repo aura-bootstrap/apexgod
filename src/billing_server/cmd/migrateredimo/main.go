@@ -10,9 +10,9 @@
 //	go run ./cmd/migrateredimo            // dry-run(默认):只打印迁移计划与哈希基线,不写
 //	go run ./cmd/migrateredimo --apply    // 实际执行迁移 + 自校验
 //
-// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod),
+// 运行环境:APEXGOD_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod),
 // 目标单表名取自该环境的 profile。旧四表名是迁移工具入参:
-// TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST(默认 dynamo_fengshen_*)。
+// TABLE_CARDS/TABLE_AUDIT/TABLE_USERS/TABLE_PARAMS_HIST(默认 dynamo_apexgod_*)。
 // 幂等:卡/账户以存在性闸跳过(计 already),审计/历史同字节覆盖,重跑安全。
 // nonce/rl 行不迁(有 TTL,任其自然过期)。
 package main
@@ -38,8 +38,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 // 旧表辅助行 pk(授权码表内的单例行与临时行)。
@@ -50,14 +50,14 @@ const (
 	oldRLPrefix    = "rl#"
 )
 
-// 新表键前缀(与 core/store_redimo.go 一致,含 fengshen-slicer: 项目命名空间;迁移工具不反向依赖未导出常量,刻意显式重复)。
+// 新表键前缀(与 core/store_redimo.go 一致,含 apexgod-slicer: 项目命名空间;迁移工具不反向依赖未导出常量,刻意显式重复)。
 const (
-	keyCard       = "fengshen-slicer:card:"
-	keyParams     = "fengshen-slicer:params:current"
-	keyBatchSeq   = "fengshen-slicer:batch:seq"
-	keyUser       = "fengshen-slicer:user:"
-	keyAudit      = "fengshen-slicer:audit:"
-	keyParamsHist = "fengshen-slicer:params:hist:"
+	keyCard       = "apexgod-slicer:card:"
+	keyParams     = "apexgod-slicer:params:current"
+	keyBatchSeq   = "apexgod-slicer:batch:seq"
+	keyUser       = "apexgod-slicer:user:"
+	keyAudit      = "apexgod-slicer:audit:"
+	keyParamsHist = "apexgod-slicer:params:hist:"
 )
 
 // Report 迁移统计与自校验结果(main 打印、测试断言用)。
@@ -96,10 +96,10 @@ func main() {
 		log.Fatalf("加载运行环境 %s: %v", runtime.EnvironmentVariable, err)
 	}
 	names := tableNames{
-		cards:  envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
-		audit:  envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit"),
-		users:  envOr("TABLE_USERS", "dynamo_fengshen_admin_user"),
-		hist:   envOr("TABLE_PARAMS_HIST", "dynamo_fengshen_params_hist"),
+		cards:  envOr("TABLE_CARDS", "dynamo_apexgod_cardkey"),
+		audit:  envOr("TABLE_AUDIT", "dynamo_apexgod_cardkey_audit"),
+		users:  envOr("TABLE_USERS", "dynamo_apexgod_admin_user"),
+		hist:   envOr("TABLE_PARAMS_HIST", "dynamo_apexgod_params_hist"),
 		redimo: profile.Table,
 	}
 	mode := "DRY-RUN(只打印计划,不写)"

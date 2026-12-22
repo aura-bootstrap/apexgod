@@ -8,17 +8,17 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/user/timbre"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/highlightclient"
-	"fengshen-slicer/engine/modelclient/mediaclient"
-	"fengshen-slicer/engine/modelclient/safefs"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/timbre"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod-slicer/engine/modelclient/mediaclient"
+	"apexgod-slicer/engine/modelclient/safefs"
 )
 
 func taskOverlayEnabled(cfg *config.Config) bool {

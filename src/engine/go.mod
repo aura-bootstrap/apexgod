@@ -1,4 +1,4 @@
-module fengshen-slicer/engine
+module apexgod-slicer/engine
 
 go 1.25.0
 
@@ -23,4 +23,4 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 )
 
-replace fengshen-slicer/billingserver => ../billing_server
+replace apexgod-slicer/billingserver => ../billing_server

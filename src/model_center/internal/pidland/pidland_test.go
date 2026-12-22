@@ -21,9 +21,9 @@ func TestNormalRootsUseUserPidsAndPreserveOtherChannels(t *testing.T) {
 	t.Setenv("HOME", home)
 	r := New(t.TempDir(), false, "")
 	want := []string{
-		filepath.Join(home, ".fengshen", "slicer", "user", "pids"),
-		filepath.Join(home, ".fengshen", "slicer", "dev"),
-		filepath.Join(home, ".fengshen", "slicer", "admin"),
+		filepath.Join(home, ".apexgod", "slicer", "user", "pids"),
+		filepath.Join(home, ".apexgod", "slicer", "dev"),
+		filepath.Join(home, ".apexgod", "slicer", "admin"),
 	}
 	got := r.Roots()
 	if len(got) != len(want) {

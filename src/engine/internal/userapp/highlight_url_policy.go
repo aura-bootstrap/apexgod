@@ -3,7 +3,7 @@ package userapp
 import (
 	"strings"
 
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 func highlightURLSaveAllowed(old, next config.HighlightConfig, key string) bool {

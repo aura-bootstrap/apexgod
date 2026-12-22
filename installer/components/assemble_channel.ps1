@@ -417,7 +417,7 @@ try {
     if (($placed + $reused) -ne $declared) {
       throw "Model center accounted for $($placed + $reused) artifact(s) but declares $declared."
     }
-    $centerExe = Join-Path $ReleaseDir 'assets\runtime_bins\model-center\fengshen-model-center.exe'
+    $centerExe = Join-Path $ReleaseDir 'assets\runtime_bins\model-center\apexgod-model-center.exe'
     if (-not (Test-Path -LiteralPath $centerExe -PathType Leaf)) {
       throw "Assembled release is missing the packaged center binary: $centerExe"
     }

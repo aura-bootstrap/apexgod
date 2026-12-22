@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/themed_logo.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/widgets/themed_logo.dart';
 
 void main() {
   testWidgets('Logo 跟随三种主题色且保留白色双峰', (tester) async {

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/scan"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/scan"
 )
 
 func ffpath(p string) string { return strings.ReplaceAll(p, `\`, `/`) }

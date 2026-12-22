@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
 )
 
 func faceTestRequest() runtimejobs.Request {
@@ -66,12 +66,12 @@ func TestFaceRejectBindingAndCancellation(t *testing.T) {
 // Real model inference is opt-in. A profile sample requires a separate explicit
 // input with externally reviewed provenance; a mirrored derivative is not a second real sample.
 func TestFaceRealSharedHaar(t *testing.T) {
-	if os.Getenv("FENGSHEN_TEST_REAL_HAAR") != "1" {
-		t.Skip("set FENGSHEN_TEST_REAL_HAAR=1 for actual bound XML/JPEG inference")
+	if os.Getenv("APEXGOD_TEST_REAL_HAAR") != "1" {
+		t.Skip("set APEXGOD_TEST_REAL_HAAR=1 for actual bound XML/JPEG inference")
 	}
-	fixture := os.Getenv("FENGSHEN_HAAR_TEST_DIR")
+	fixture := os.Getenv("APEXGOD_HAAR_TEST_DIR")
 	if fixture == "" {
-		t.Skip("set FENGSHEN_HAAR_TEST_DIR to a directory containing the Haar XMLs")
+		t.Skip("set APEXGOD_HAAR_TEST_DIR to a directory containing the Haar XMLs")
 	}
 	root, err := filepath.Abs(fixture)
 	if err != nil {
@@ -118,9 +118,9 @@ func TestFaceRealSharedHaar(t *testing.T) {
 	t.Run("real_messi5_frontal", func(t *testing.T) { run(t, picture, runtimejobs.Frontal) })
 	t.Run("generated_blank_no_face", func(t *testing.T) { run(t, blank.Bytes(), runtimejobs.NoFace) })
 	t.Run("real_profile", func(t *testing.T) {
-		path := os.Getenv("FENGSHEN_TEST_REAL_HAAR_PROFILE_JPEG")
+		path := os.Getenv("APEXGOD_TEST_REAL_HAAR_PROFILE_JPEG")
 		if path == "" {
-			t.Skip("profile NOT RUN: set FENGSHEN_TEST_REAL_HAAR_PROFILE_JPEG to an absolute genuine profile JPEG; review source/timestamp/SHA, no synthetic images")
+			t.Skip("profile NOT RUN: set APEXGOD_TEST_REAL_HAAR_PROFILE_JPEG to an absolute genuine profile JPEG; review source/timestamp/SHA, no synthetic images")
 		}
 		data, err := faceProfileJPEG(path)
 		if err != nil {
@@ -189,8 +189,8 @@ func faceProfileMirror(data []byte) ([]byte, error) {
 }
 
 func TestFaceRealSharedHaarDefaultDoesNotResolveProfile(t *testing.T) {
-	t.Setenv("FENGSHEN_TEST_REAL_HAAR", "0")
-	t.Setenv("FENGSHEN_TEST_REAL_HAAR_PROFILE_JPEG", "invalid-relative-input.jpg")
+	t.Setenv("APEXGOD_TEST_REAL_HAAR", "0")
+	t.Setenv("APEXGOD_TEST_REAL_HAAR_PROFILE_JPEG", "invalid-relative-input.jpg")
 	if !t.Run("disabled_before_input_or_model_load", TestFaceRealSharedHaar) {
 		t.Fatal("disabled real Haar test touched profile input or models")
 	}

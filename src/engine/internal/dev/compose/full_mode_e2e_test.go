@@ -12,16 +12,16 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/dedup"
 )
 
-// Opt in with FENGSHEN_TEST_FFMPEG_DIR pointing to a sandbox ffmpeg/ffprobe pair.
+// Opt in with APEXGOD_TEST_FFMPEG_DIR pointing to a sandbox ffmpeg/ffprobe pair.
 // Inputs, outputs and logs stay in t.TempDir, so this test never touches real media.
 func TestFullModeEndToEnd(t *testing.T) {
-	binDir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	binDir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR to run isolated media regression")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR to run isolated media regression")
 	}
 	ffmpegPath := filepath.Join(binDir, "ffmpeg.exe")
 	ffprobePath := filepath.Join(binDir, "ffprobe.exe")

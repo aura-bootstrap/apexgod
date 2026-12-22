@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/pipeline"
-	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/pipeline"
+	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
 )
 
 // dualModeAudioTextConfig 把快照钉在中心音频文本批处理链:模拟夹具的转写/音频

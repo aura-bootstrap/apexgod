@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:fengshen_admin_client/api.dart';
+import 'package:apexgod_admin_client/api.dart';
 
 void main() {
   test('center uses local token and raw Status, never admin envelope or upstream session', () async {
@@ -11,7 +11,7 @@ void main() {
     final api = AdminApi('http://127.0.0.1:9999', 'upstream-secret', localToken: 'local',
       clientFactory: () => MockClient((request) async {
         calls.add('${request.method} ${request.url.path}');
-        expect(request.headers['X-Fengshen-Token'], 'local');
+        expect(request.headers['X-Apexgod-Token'], 'local');
         expect(request.headers.containsKey('Authorization'), isFalse);
         expect(request.followRedirects, isFalse);
         return http.Response(jsonEncode({'health_state': 'healthy', 'url': 'http://[::1]:12345/'}), 200);

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 type legacyAnalyzerFunc func(context.Context, PreparedAudio) (AudioAnalysis, error)

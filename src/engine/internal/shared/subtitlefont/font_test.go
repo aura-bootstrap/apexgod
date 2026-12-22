@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/textimg"
+	"apexgod-slicer/engine/internal/shared/textimg"
 )
 
 const testSystemFont = `C:\Windows\Fonts\msyh.ttc`

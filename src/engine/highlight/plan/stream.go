@@ -9,15 +9,15 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/episode"
-	"fengshen-slicer/engine/highlight/finalize"
-	"fengshen-slicer/engine/highlight/pipeline"
-	"fengshen-slicer/engine/highlight/scoring"
-	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/highlight/workspace"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/episode"
+	"apexgod-slicer/engine/highlight/finalize"
+	"apexgod-slicer/engine/highlight/pipeline"
+	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod-slicer/engine/highlight/workspace"
 )
 
 // ErrNotStreamingExecution reports that RunStreaming received an execution

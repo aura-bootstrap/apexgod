@@ -22,11 +22,11 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
-	"fengshen-slicer/engine/highlight/transcript"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/transcript"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 // These are transport contract tests, not model inference tests.

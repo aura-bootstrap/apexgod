@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 // TestMain 兼任模型媒体伪 ffprobe:被复制成同名 exe 召唤时按夹具应答。

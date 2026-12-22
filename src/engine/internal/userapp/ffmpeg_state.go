@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 // ffmpeg 状态机阶段(/api/ffmpeg/status 的 phase 字段)。

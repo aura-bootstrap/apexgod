@@ -178,22 +178,22 @@ if defined SKIP_PROCESS goto process_done
 
 echo.
 echo === installed bin binaries ===
-if not exist "%ROOT%\bin\fengshen-model-center.exe" (
-    echo [error] missing bin\fengshen-model-center.exe; run scripts\install.bat center first
+if not exist "%ROOT%\bin\apexgod-model-center.exe" (
+    echo [error] missing bin\apexgod-model-center.exe; run scripts\install.bat center first
     popd
     exit /b 1
 )
-if not exist "%ROOT%\bin\fengshen-shim.exe" (
-    echo [error] missing bin\fengshen-shim.exe; run scripts\install.bat center first
+if not exist "%ROOT%\bin\apexgod-shim.exe" (
+    echo [error] missing bin\apexgod-shim.exe; run scripts\install.bat center first
     popd
     exit /b 1
 )
 
 set "STATE_DIR=%ROOT%"
-if exist "%ROOT%\..\..\fengshen-engine.exe" for %%I in ("%ROOT%\..\..") do set "STATE_DIR=%%~fI"
-if defined FENGSHEN_STATE_DIR set "STATE_DIR=%FENGSHEN_STATE_DIR%"
+if exist "%ROOT%\..\..\apexgod-engine.exe" for %%I in ("%ROOT%\..\..") do set "STATE_DIR=%%~fI"
+if defined APEXGOD_STATE_DIR set "STATE_DIR=%APEXGOD_STATE_DIR%"
 set "PID_SYNC=1"
-if defined FENGSHEN_STATE_DIR set "PID_SYNC=0"
+if defined APEXGOD_STATE_DIR set "PID_SYNC=0"
 call :resolve_pid
 set "BASE=http://127.0.0.1:18120"
 set "STATE_FILE=%WORK%\state.json"
@@ -294,9 +294,9 @@ echo PASS: run.bat process health (pid %CENTER_PID%, state/report/components)
 if defined SKIP_DEEP goto deep_done
 echo.
 echo === deep model/API verification ===
-set "MANIFEST=%USERPROFILE%\.fengshen\slicer\user\assets_manifest.json"
-if defined FENGSHEN_STATE_DIR set "MANIFEST=%STATE_DIR%\assets_manifest.json"
-if defined FENGSHEN_ASSETS_MANIFEST set "MANIFEST=%FENGSHEN_ASSETS_MANIFEST%"
+set "MANIFEST=%USERPROFILE%\.apexgod\slicer\user\assets_manifest.json"
+if defined APEXGOD_STATE_DIR set "MANIFEST=%STATE_DIR%\assets_manifest.json"
+if defined APEXGOD_ASSETS_MANIFEST set "MANIFEST=%APEXGOD_ASSETS_MANIFEST%"
 if defined VERIFY_HASHES (
     go run ./tests/livecheck -base "%BASE%" -manifest "%MANIFEST%" -verify-hashes
 ) else (
@@ -331,7 +331,7 @@ set /a "%~2=TINT*10+TFRAC"
 exit /b 0
 
 :pid_alive
-tasklist /FI "PID eq %~1" /FI "IMAGENAME eq fengshen-model-center.exe" /NH 2>nul | findstr /i "fengshen-model-center.exe" >nul
+tasklist /FI "PID eq %~1" /FI "IMAGENAME eq apexgod-model-center.exe" /NH 2>nul | findstr /i "apexgod-model-center.exe" >nul
 exit /b %ERRORLEVEL%
 
 rem resolve_pid mirrors run.bat: user\pids, dev/admin roots, or isolated state dir.
@@ -340,7 +340,7 @@ if "%PID_SYNC%"=="0" (
     set "PIDFILE=%STATE_DIR%\model_center.pid"
     exit /b 0
 )
-set "PIDFILE=%USERPROFILE%\.fengshen\slicer\user\pids\model_center.pid"
-for %%C in (admin dev) do if exist "%USERPROFILE%\.fengshen\slicer\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.fengshen\slicer\%%C\model_center.pid"
-if exist "%USERPROFILE%\.fengshen\slicer\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.fengshen\slicer\user\pids\model_center.pid"
+set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
+for %%C in (admin dev) do if exist "%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\%%C\model_center.pid"
+if exist "%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid" set "PIDFILE=%USERPROFILE%\.apexgod\slicer\user\pids\model_center.pid"
 exit /b 0

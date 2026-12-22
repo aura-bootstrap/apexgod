@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 func deviceKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
@@ -106,7 +106,7 @@ func TestDeviceProtocolCanonicalizationAndBinding(t *testing.T) {
 		t.Fatal("Ed25519 transcript 动作/任务隔离失败")
 	}
 	mig, _ := core.DeviceMigrationTranscript("AAAA-BBBB-CCCC-DDDD", mhA, id, fps, 123, "n", base64.StdEncoding.EncodeToString(pub))
-	if string(mig) == string(tr1) || !strings.Contains(string(mig), "fengshen-device-migrate-v1") {
+	if string(mig) == string(tr1) || !strings.Contains(string(mig), "apexgod-device-migrate-v1") {
 		t.Fatal("迁移 HMAC 必须使用独立域")
 	}
 }

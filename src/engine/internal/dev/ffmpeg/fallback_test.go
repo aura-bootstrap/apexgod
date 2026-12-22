@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/cpucount"
+	"apexgod-slicer/engine/internal/shared/cpucount"
 )
 
 type recCall struct {

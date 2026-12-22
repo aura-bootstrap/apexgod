@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/master"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/master"
 )
 
 // AC5.4:音色处理产物必须能被 ValidateMaster 覆盖——时长守恒 + 音/视频流时长差 <0.1s。

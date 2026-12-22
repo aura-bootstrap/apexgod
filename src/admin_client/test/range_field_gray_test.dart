@@ -3,12 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/pages/config_form_page.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/param_field.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/pages/config_form_page.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/widgets/param_field.dart';
 
 /// 去重页「色温温度」RangeField 灰块(ErrorWidget)回归 fuzz:
 /// 值形态 / 焦点竞态 / 远端接管 / 回流 / 卸载 全组合下不得抛异常或装 ErrorWidget。

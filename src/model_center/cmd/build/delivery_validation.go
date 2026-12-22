@@ -10,11 +10,11 @@ import (
 	"path"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
-const centerPath = "model-center/fengshen-model-center.exe"
+const centerPath = "model-center/apexgod-model-center.exe"
 const componentPath = "model-center/components"
 
 // Parse only the bounded bytes whose digest is actually bound in delivery.
@@ -98,7 +98,7 @@ func validateDelivery(ctx context.Context, s *safefs.Scope, d Delivery) error {
 				return fmt.Errorf("component file digest mismatch: %s", got.Path)
 			}
 			if m.ComponentID == "model-center" && want.Path == m.Entry {
-				if centerFound || m.Entry != "fengshen-model-center.exe" || m.EntryType != "executable" || m.Packaging != "go" || m.OS != "windows" || m.Arch != "amd64" || got.SHA256 != exe.SHA256 || got.Bytes != exe.Bytes {
+				if centerFound || m.Entry != "apexgod-model-center.exe" || m.EntryType != "executable" || m.Packaging != "go" || m.OS != "windows" || m.Arch != "amd64" || got.SHA256 != exe.SHA256 || got.Bytes != exe.Bytes {
 					return fmt.Errorf("center manifest/executable mismatch")
 				}
 				centerFound = true

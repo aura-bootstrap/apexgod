@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentclient"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
 )
 
 type shimSession struct {

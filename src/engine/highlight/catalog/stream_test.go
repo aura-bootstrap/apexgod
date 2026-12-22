@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/workspace"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/workspace"
 )
 
 func validStreamExecution() Execution {

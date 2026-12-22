@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/user/generationapi"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/user/generationapi"
 )
 
 func TestFacePreflightRejectsBeforePersistence(t *testing.T) {

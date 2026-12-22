@@ -15,20 +15,20 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/highlightclient"
-	"fengshen-slicer/engine/modelclient/modelcentertest"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	highlightmedia "apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/shared/dataroot"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/highlightclient"
+	"apexgod-slicer/engine/modelclient/modelcentertest"
 )
 
 const (
@@ -116,9 +116,9 @@ type realHighlightSubtitleFailure struct {
 }
 
 func TestHighlightSubtitleRealProductionQueueIntegration(t *testing.T) {
-	binDir := strings.TrimSpace(os.Getenv("FENGSHEN_TEST_FFMPEG_DIR"))
+	binDir := strings.TrimSpace(os.Getenv("APEXGOD_TEST_FFMPEG_DIR"))
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR to run real highlight subtitle production")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR to run real highlight subtitle production")
 	}
 	runner := ffmpeg.NewRunner(binDir)
 	for _, path := range []string{runner.FFmpeg, runner.FFprobe} {

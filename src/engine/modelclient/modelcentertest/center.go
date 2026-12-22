@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 // Request 是一次已准入的提交。Body 已通过客户端严格解码,与冻结字节一致。

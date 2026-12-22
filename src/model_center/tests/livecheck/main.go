@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/assetmanifest"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/assetmanifest"
 )
 
 type client struct {
@@ -124,7 +124,7 @@ func main() {
 }
 
 func defaultStateDir() string {
-	if env := strings.TrimSpace(os.Getenv("FENGSHEN_STATE_DIR")); env != "" {
+	if env := strings.TrimSpace(os.Getenv("APEXGOD_STATE_DIR")); env != "" {
 		return env
 	}
 	if exe, err := os.Executable(); err == nil {
@@ -134,12 +134,12 @@ func defaultStateDir() string {
 }
 
 func defaultManifestPath() string {
-	if env := strings.TrimSpace(os.Getenv("FENGSHEN_ASSETS_MANIFEST")); env != "" {
+	if env := strings.TrimSpace(os.Getenv("APEXGOD_ASSETS_MANIFEST")); env != "" {
 		return env
 	}
-	if strings.TrimSpace(os.Getenv("FENGSHEN_STATE_DIR")) == "" {
+	if strings.TrimSpace(os.Getenv("APEXGOD_STATE_DIR")) == "" {
 		if home, err := os.UserHomeDir(); err == nil {
-			return assetmanifest.DefaultPath(filepath.Join(home, ".fengshen", "slicer", "user"))
+			return assetmanifest.DefaultPath(filepath.Join(home, ".apexgod", "slicer", "user"))
 		}
 	}
 	return assetmanifest.DefaultPath(defaultStateDir())
@@ -147,7 +147,7 @@ func defaultManifestPath() string {
 
 func run() error {
 	base := flag.String("base", "http://127.0.0.1:18120", "center base URL")
-	manifestPath := flag.String("manifest", "", "unified assets manifest path (default: FENGSHEN_ASSETS_MANIFEST, user config root, or explicit state dir)")
+	manifestPath := flag.String("manifest", "", "unified assets manifest path (default: APEXGOD_ASSETS_MANIFEST, user config root, or explicit state dir)")
 	verifyHashes := flag.Bool("verify-hashes", false, "read and SHA-256 verify every model file")
 	hashModel := flag.String("hash-model", "", "only verify hashes for this model")
 	timeout := flag.Duration("timeout", 30*time.Minute, "operation timeout")

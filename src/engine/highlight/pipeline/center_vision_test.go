@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/analysis"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/analysis"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 func TestCenterVisionReviewFailurePolicy(t *testing.T) {

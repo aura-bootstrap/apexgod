@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/safefs"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/safefs"
 )
 
 func TestFaceRequiresExpectedImageSHA(t *testing.T) {

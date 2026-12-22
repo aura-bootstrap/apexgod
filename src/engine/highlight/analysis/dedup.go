@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func SelectNonduplicateHighlights(highlights []domain.HighlightSegment, maxPerEpisode int) ([]domain.HighlightSegment, int, int) {

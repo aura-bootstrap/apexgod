@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/sysusage"
+	"apexgod-slicer/engine/internal/shared/sysusage"
 )
 
 func TestResourceUsageTracksFFmpegChildMemory(t *testing.T) {
@@ -22,7 +22,7 @@ func TestResourceUsageTracksFFmpegChildMemory(t *testing.T) {
 	helper := filepath.Join(t.TempDir(), "ffmpeg.exe")
 	copyTestExecutable(t, exe, helper)
 	cmd := exec.Command(helper, "-test.run=TestResourceUsageHelperProcess")
-	cmd.Env = append(os.Environ(), "FENGSHEN_RESOURCE_HELPER=1")
+	cmd.Env = append(os.Environ(), "APEXGOD_RESOURCE_HELPER=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +45,13 @@ func TestResourceUsageTracksFFmpegChildMemory(t *testing.T) {
 }
 
 func TestResourceUsageHelperProcess(t *testing.T) {
-	if os.Getenv("FENGSHEN_RESOURCE_HELPER") != "1" {
+	if os.Getenv("APEXGOD_RESOURCE_HELPER") != "1" {
 		return
 	}
-	if spawn := os.Getenv("FENGSHEN_RESOURCE_SPAWN"); spawn != "" {
+	if spawn := os.Getenv("APEXGOD_RESOURCE_SPAWN"); spawn != "" {
 		env := []string{}
 		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "FENGSHEN_RESOURCE_SPAWN=") {
+			if !strings.HasPrefix(e, "APEXGOD_RESOURCE_SPAWN=") {
 				env = append(env, e)
 			}
 		}
@@ -81,7 +81,7 @@ func TestResourceUsageTracksGrandchildProcess(t *testing.T) {
 	}
 	copyTestExecutable(t, exe, child)
 	cmd := exec.Command(parent, "-test.run=TestResourceUsageHelperProcess")
-	cmd.Env = append(os.Environ(), "FENGSHEN_RESOURCE_HELPER=1", "FENGSHEN_RESOURCE_SPAWN="+child)
+	cmd.Env = append(os.Environ(), "APEXGOD_RESOURCE_HELPER=1", "APEXGOD_RESOURCE_SPAWN="+child)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

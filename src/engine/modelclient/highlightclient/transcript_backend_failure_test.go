@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/transcript"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/transcript"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func TestStreamingBackendJobFailureIsFatal(t *testing.T) {

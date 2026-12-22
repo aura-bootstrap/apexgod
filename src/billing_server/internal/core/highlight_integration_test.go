@@ -10,8 +10,8 @@ import (
 
 	redimo "github.com/aura-studio/redimo/v2"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 
@@ -22,10 +22,10 @@ func seedHighlightParamsVersion(t *testing.T, s *core.Server, cfg core.Highlight
 	domain := mustHighlightDomain(t, cfg)
 	payload := mustJSON(t, map[string]any{"highlight": domain})
 	cli := redimo.NewClient(s.DB).Table(s.TableRedimo).StronglyConsistent()
-	if _, err := cli.SET("fengshen-slicer:params:current", core.MarshalStoredParams(version, payload)); err != nil {
+	if _, err := cli.SET("apexgod-slicer:params:current", core.MarshalStoredParams(version, payload)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.SET("fengshen-slicer:params:hist:"+strconv.FormatInt(version, 10),
+	if _, err := cli.SET("apexgod-slicer:params:hist:"+strconv.FormatInt(version, 10),
 		core.MarshalStoredParamsHist(version, payload, s.Now().Unix(), "legacy-cloud")); err != nil {
 		t.Fatal(err)
 	}

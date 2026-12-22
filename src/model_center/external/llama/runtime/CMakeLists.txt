@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
-project(fengshen_llama_delivery LANGUAGES C CXX)
+project(apexgod_llama_delivery LANGUAGES C CXX)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "This locked delivery requires MSVC x64")
 endif()

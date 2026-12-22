@@ -11,8 +11,8 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // WithHighlightExecution 把高光执行快照挂到本地投影上。

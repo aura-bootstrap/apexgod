@@ -12,7 +12,7 @@ import (
 )
 
 // var 而非 const:测试以测试二进制镜像名替换,复用真实判活/端口链路。
-var centerImageName = "fengshen-model-center.exe"
+var centerImageName = "apexgod-model-center.exe"
 
 // processAlive 判活:退出码 STILL_ACTIVE 才算活,OpenProcess 失败视为死。
 func processAlive(pid int) bool {

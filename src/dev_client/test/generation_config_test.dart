@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
-import 'package:fengshen_dev_client/modes/ai/widgets/generation_config_sections.dart';
-import 'package:fengshen_dev_client/modes/ai/widgets/generation_config_store.dart';
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/config_workspace.dart';
-import 'package:fengshen_dev_client/widgets/save_state_text.dart';
-import 'package:fengshen_dev_client/widgets/top_toast.dart';
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart';
+import 'package:apexgod_dev_client/modes/ai/widgets/generation_config_sections.dart';
+import 'package:apexgod_dev_client/modes/ai/widgets/generation_config_store.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/widgets/config_workspace.dart';
+import 'package:apexgod_dev_client/widgets/save_state_text.dart';
+import 'package:apexgod_dev_client/widgets/top_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

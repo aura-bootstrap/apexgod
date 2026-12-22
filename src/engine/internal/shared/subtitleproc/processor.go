@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
-	"fengshen-slicer/engine/internal/shared/subtitlerender"
-	"fengshen-slicer/engine/internal/shared/subtitletext"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitlerender"
+	"apexgod-slicer/engine/internal/shared/subtitletext"
 )
 
 type Mode string

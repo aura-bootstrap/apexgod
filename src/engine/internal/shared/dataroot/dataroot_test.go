@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/channel"
 )
 
 func setHome(t *testing.T, dir string) {
@@ -22,7 +22,7 @@ func TestConfigRootDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(home, ".fengshen", "slicer", "user")
+	want := filepath.Join(home, ".apexgod", "slicer", "user")
 	if root != want {
 		t.Fatalf("root=%q want=%q", root, want)
 	}
@@ -237,7 +237,7 @@ func TestMigrateUserReadsV2InstallDirAndHonorsDataRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sandbox-root")
 	t.Setenv(DataDirEnv, root)
 	t.Setenv("LOCALAPPDATA", localAppData)
-	legacy := filepath.Join(localAppData, "Programs", "FengshenSlicer")
+	legacy := filepath.Join(localAppData, "Programs", "ApexgodSlicer")
 	writeV2CredentialPair(t, legacy, "v2-key", "v2-identity")
 
 	Migrate(channel.User, t.TempDir(), "")
@@ -248,7 +248,7 @@ func TestMigrateUserReadsV2InstallDirAndHonorsDataRoot(t *testing.T) {
 	assertFileContent(t, filepath.Join(legacy, "device_identity.json"), "v2-identity")
 }
 
-func TestMigratePreservesFengshenParent(t *testing.T) {
+func TestMigratePreservesApexgodParent(t *testing.T) {
 	home := t.TempDir()
 	setHome(t, home)
 	t.Setenv(DataDirEnv, "")
@@ -258,8 +258,8 @@ func TestMigratePreservesFengshenParent(t *testing.T) {
 	os.WriteFile(filepath.Join(exeDir, "cardkey.json"), []byte("{}"), 0o600)
 	os.MkdirAll(filepath.Join(exeDir, "logs"), 0o700)
 	os.WriteFile(filepath.Join(exeDir, "logs", "app.log"), []byte("x"), 0o600)
-	// ~/.fengshen 顶层遗留
-	legacy := filepath.Join(home, ".fengshen")
+	// ~/.apexgod 顶层遗留
+	legacy := filepath.Join(home, ".apexgod")
 	os.MkdirAll(legacy, 0o700)
 	os.WriteFile(filepath.Join(legacy, "assets_manifest.json"), []byte("{}"), 0o600)
 
@@ -271,9 +271,9 @@ func TestMigratePreservesFengshenParent(t *testing.T) {
 			t.Fatalf("未迁入 %s: %v", name, err)
 		}
 	}
-	// 父目录 ~/.fengshen 必须保留(装着新根)
+	// 父目录 ~/.apexgod 必须保留(装着新根)
 	if st, err := os.Stat(legacy); err != nil || !st.IsDir() {
-		t.Fatalf("~/.fengshen 父目录被误删: %v", err)
+		t.Fatalf("~/.apexgod 父目录被误删: %v", err)
 	}
 	// exeDir 源已清除
 	if _, err := os.Stat(filepath.Join(exeDir, "config.json")); !os.IsNotExist(err) {
@@ -287,14 +287,14 @@ func TestMigrateAdminAppDataLegacy(t *testing.T) {
 	appdata := filepath.Join(home, "AppData", "Roaming")
 	t.Setenv("APPDATA", appdata)
 	t.Setenv(DataDirEnv, "")
-	legacyDir := filepath.Join(appdata, "FengshenCardAdmin")
+	legacyDir := filepath.Join(appdata, "ApexgodCardAdmin")
 	os.MkdirAll(legacyDir, 0o700)
 	os.WriteFile(filepath.Join(legacyDir, "remember.json"), []byte(`{"token":"t"}`), 0o600)
 	exeDir := t.TempDir()
 
 	Migrate(channel.Admin, exeDir, "")
 
-	root := filepath.Join(home, ".fengshen", "slicer", "admin")
+	root := filepath.Join(home, ".apexgod", "slicer", "admin")
 	if _, err := os.Stat(filepath.Join(root, "remember.json")); err != nil {
 		t.Fatalf("remember 未迁入: %v", err)
 	}

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_user_client/modes/ai/app_shell.dart';
-import 'package:fengshen_user_client/cardkey.dart';
-import 'package:fengshen_user_client/modes/ai/models.dart';
+import 'package:apexgod_user_client/modes/ai/app_shell.dart';
+import 'package:apexgod_user_client/cardkey.dart';
+import 'package:apexgod_user_client/modes/ai/models.dart';
 
 void main() {
   test('V3 客户端配置按路径只读投影', () {

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_admin_client/deps_check.dart';
+import 'package:apexgod_admin_client/deps_check.dart';
 
 void main() {
   test('admin deps keep engine, three evidence projections and session', () {

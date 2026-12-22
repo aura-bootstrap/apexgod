@@ -41,7 +41,7 @@ $loaderInput = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\vulkan-loa
 if ($vulkan) {
     if ($VulkanSdk -notmatch '^[A-Za-z]:[\\/]') { throw 'VulkanSdk must be absolute' }
     $VulkanSdk = [IO.Path]::GetFullPath($VulkanSdk).TrimEnd('\','/')
-    $loader = Resolve-FengshenVulkanLoader $VulkanLoader
+    $loader = Resolve-ApexgodVulkanLoader $VulkanLoader
     $loaderDll = $loader.Dll
     $loaderLib = $loader.Lib
     $loaderLicense = $loader.License
@@ -116,14 +116,14 @@ if ($vulkan -and $dlls -notcontains 'vulkan-1.dll') { throw 'Vulkan build has no
 # The native entry implements --metadata, not --component-info. Retain the real argv.
 $metadata = Native $exe @('--metadata') (Join-Path $delivery 'metadata-smoke.json')
 $info = ($metadata -join "`n") | ConvertFrom-Json
-if ($info.component -cne 'whisper-stream' -or $info.protocol -cne 'fengshen.whispercpp.stream/v1' -or $info.native -isnot [bool] -or -not $info.native -or $info.source_commit -cne $sourceCommit -or $info.vad_supported -isnot [bool] -or -not $info.vad_supported -or ($vulkan -and ($info.PSObject.Properties.Name -notcontains 'gpu_backend' -or $info.gpu_backend -cne 'vulkan'))) { throw 'Native metadata identity/protocol/VAD/GPU mismatch' }
+if ($info.component -cne 'whisper-stream' -or $info.protocol -cne 'apexgod.whispercpp.stream/v1' -or $info.native -isnot [bool] -or -not $info.native -or $info.source_commit -cne $sourceCommit -or $info.vad_supported -isnot [bool] -or -not $info.vad_supported -or ($vulkan -and ($info.PSObject.Properties.Name -notcontains 'gpu_backend' -or $info.gpu_backend -cne 'vulkan'))) { throw 'Native metadata identity/protocol/VAD/GPU mismatch' }
 $evidence = [ordered]@{schema=1; component_id='whisper-stream'; binary_source='source-build'; source_commit=$sourceCommit; platform=$(if ($vulkan) { 'windows-amd64-vulkan' } else { 'windows-amd64-cpu' }); crt='static /MT'; gpu_backend=$(if ($vulkan) { 'vulkan' } else { 'none' }); system_dlls=$dlls; build_inputs=$inputs; metadata_arguments=@('--metadata'); vad_supported=$true; startup_test='passed'; clean_environment='not_verified'; inference='not_tested'}
 if ($vulkan) {
     $evidence['bundled_runtime'] = @([ordered]@{path='vulkan-1.dll'; sha256=(Hash $loaderDll); binary_source='source-build'; source_commit=$loader.Commit; sdk_version=$loader.SdkVersion; license='Apache-2.0'; fallback='cpu-max-threads'})
 }
 JsonFile $evidence (Join-Path $delivery 'build-evidence.json')
 $files = @(Get-ChildItem -LiteralPath $delivery -File -Recurse | Sort-Object FullName | ForEach-Object { [ordered]@{path=$_.FullName.Substring($delivery.Length+1).Replace('\','/'); bytes=$_.Length.ToString([Globalization.CultureInfo]::InvariantCulture); sha256=(Hash $_.FullName)} })
-JsonFile ([ordered]@{schema=1; component_id='whisper-stream'; version=$version; os='windows'; arch='amd64'; entry_type='executable'; entry='whisper-stream.exe'; packaging='native'; protocols=@('fengshen.whispercpp.stream/v1','--fengshen-stream-v1'); files=$files; runtime_dependencies=@(); model_refs=@('whisper-asr','whisper-vad'); driver_requirements=$driverRequirements; build_inputs=$inputs; startup_report_ref='startup-report.json'}) (Join-Path $delivery 'manifest.json')
+JsonFile ([ordered]@{schema=1; component_id='whisper-stream'; version=$version; os='windows'; arch='amd64'; entry_type='executable'; entry='whisper-stream.exe'; packaging='native'; protocols=@('apexgod.whispercpp.stream/v1','--apexgod-stream-v1'); files=$files; runtime_dependencies=@(); model_refs=@('whisper-asr','whisper-vad'); driver_requirements=$driverRequirements; build_inputs=$inputs; startup_report_ref='startup-report.json'}) (Join-Path $delivery 'manifest.json')
 JsonFile ([ordered]@{schema=1; component_id='whisper-stream'; version=$version; manifest_sha256=(Hash (Join-Path $delivery 'manifest.json')); startup_test='passed'; metadata_only=@{arguments=@('--metadata'); exit_code=0; checked_at=[DateTime]::UtcNow.ToString('o'); no_model_load=$true; no_network=$true; no_compilation=$true}; clean_environment='not_verified'; protocol_evidence='declared_not_tested'; inference='not_tested'}) (Join-Path $delivery 'startup-report.json')
 # Report hashes are bound outside Manifest.Files, avoiding manifest/report cycles.
 JsonFile @{schema=1; files=@(@{path='manifest.json'; sha256=(Hash (Join-Path $delivery 'manifest.json'))}, @{path='startup-report.json'; sha256=(Hash (Join-Path $delivery 'startup-report.json'))})} (Join-Path $build 'delivery-index.json')

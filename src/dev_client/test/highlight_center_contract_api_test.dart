@@ -4,8 +4,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
 
 Map<String, dynamic> policyJson({int min = 3, int max = 60, int def = 60, int version = 7}) {
   final policy = <String, dynamic>{
@@ -34,7 +34,7 @@ void main() {
       final client = EngineClient(httpClient: MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.toString(), 'http://127.0.0.1:18100/api/tasks');
-        expect(request.headers['X-Fengshen-Token'], 'local-token');
+        expect(request.headers['X-Apexgod-Token'], 'local-token');
         expect(request.body,
             '{"name":"","src_dir":"episodes","episode_regex":"","episode_files":[],"master_file":"","out_dir":"","target":0,"run_now":false${mode == 'highlight' ? ',"task_mode":"highlight"' : ''}}');
         return jsonResponse({'task': {'id': 42, 'status': 'created'}}, 201);

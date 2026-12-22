@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/ai/app_state.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/pages/tasks_page.dart';
-import 'package:fengshen_user_client/theme.dart';
+import 'package:apexgod_user_client/modes/ai/app_state.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/pages/tasks_page.dart';
+import 'package:apexgod_user_client/theme.dart';
 
 import 'v3_tasks_page_test.dart' show demoTask;
 

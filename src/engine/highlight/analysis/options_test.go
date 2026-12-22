@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func TestDefaultOptionsAndZeroValueCompatibility(t *testing.T) {

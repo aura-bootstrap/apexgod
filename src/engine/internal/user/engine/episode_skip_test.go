@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/scan"
+	"apexgod-slicer/engine/internal/user/scan"
 )
 
 func testEpisodeNumbers(episodes []scan.Episode) []int {

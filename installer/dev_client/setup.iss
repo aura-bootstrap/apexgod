@@ -6,7 +6,7 @@
 #define MyAppVersion "3.14.1"
 #define MyAppBuild "34"
 #define MyAppPublisher "峰神引擎"
-#define MyAppExeName "fengshen-slicer-ui.exe"
+#define MyAppExeName "apexgod-slicer-ui.exe"
 #define MyAssetsRoot "{app}\assets"
 #ifndef MyReleaseDir
 #define MyReleaseDir "release\dev_client"
@@ -24,7 +24,7 @@ VersionInfoVersion={#MyAppVersion}.{#MyAppBuild}
 VersionInfoProductVersion={#MyAppVersion}.{#MyAppBuild}
 AppPublisher={#MyAppPublisher}
 ; 免管理员:装到用户目录(与用户版不同目录,可并存)
-DefaultDirName={localappdata}\Programs\FengShenSlicerDev
+DefaultDirName={localappdata}\Programs\ApexGodSlicerDev
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -74,7 +74,7 @@ Source: "{#MyReleaseDir}\assets\models\*"; DestDir: "{#MyAssetsRoot}\models"; Fl
 ; 否则升级用户会一直留着几十 MB 的死二进制。sidecar 只在带音色负载的旧包里存在。
 [InstallDelete]
 ; 引擎可执行文件已更名为 engine.exe，升级时删除旧名，避免同时存在两个引擎。
-Type: files; Name: "{app}\fengshen-engine.exe"
+Type: files; Name: "{app}\apexgod-engine.exe"
 Type: filesandordirs; Name: "{app}\model-center"
 Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\model-center"
 Type: filesandordirs; Name: "{app}\assets\runtime_bins\model-center\components\haar-consumer"
@@ -116,9 +116,9 @@ begin
     Exit;
   AppRoot := ExpandConstant('{app}');
   AssetsRoot := ExpandConstant('{#MyAssetsRoot}');
-  ConfigRoot := GetEnv('FENGSHEN_DATA_DIR');
+  ConfigRoot := GetEnv('APEXGOD_DATA_DIR');
   if ConfigRoot = '' then
-    ConfigRoot := GetEnv('USERPROFILE') + '\.fengshen\slicer\dev';
+    ConfigRoot := GetEnv('USERPROFILE') + '\.apexgod\slicer\dev';
   LogPath := ConfigRoot + '\logs\write_install_manifests-dev.log';
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + AssetsRoot +
     '\migrate_assets_layout.ps1" -AppRoot "' + AppRoot + '" -AssetsRoot "' + AssetsRoot + '" -Channel dev';
@@ -131,7 +131,7 @@ begin
     MsgBox('安装清单写入失败(退出码 ' + IntToStr(ResultCode) + ')。模型/资源路径可能不可用,请检查日志: ' + LogPath, mbError, MB_OK);
 end;
 
-// 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.fengshen/slicer/dev,
+// 卸载只清 exeDir 运行期锁;配置/凭据/日志已迁往用户目录 ~/.apexgod/slicer/dev,
 // 不在 {app} 下,卸载自动保留=重装继承(身份/激活态/偏好不丢)。
 [UninstallDelete]
 Type: files; Name: "{app}\v3\app.lock"

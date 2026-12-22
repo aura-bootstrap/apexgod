@@ -97,11 +97,11 @@ exit /b 0
 
 :try_center
 set "CENTER_DIR=%CANDIDATE%\model-center"
-if not exist "%CENTER_DIR%\fengshen-model-center.exe" exit /b 0
-if not exist "%CENTER_DIR%\fengshen-shim.exe" exit /b 0
+if not exist "%CENTER_DIR%\apexgod-model-center.exe" exit /b 0
+if not exist "%CENTER_DIR%\apexgod-shim.exe" exit /b 0
 call :prepare_bin
-call :copy_one "%CENTER_DIR%\fengshen-model-center.exe" "fengshen-model-center.exe"
-call :copy_one "%CENTER_DIR%\fengshen-shim.exe" "fengshen-shim.exe"
+call :copy_one "%CENTER_DIR%\apexgod-model-center.exe" "apexgod-model-center.exe"
+call :copy_one "%CENTER_DIR%\apexgod-shim.exe" "apexgod-shim.exe"
 set "FOUND=1"
 exit /b 0
 

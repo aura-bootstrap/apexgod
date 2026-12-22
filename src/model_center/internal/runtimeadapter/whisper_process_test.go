@@ -18,19 +18,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/transcript"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/transcript"
 )
 
 // The contract helper is this Go test executable, not an ASR implementation.
 // Only the supervisor launches it; normal tests never enter this branch.
 func init() {
-	if len(os.Args) < 2 || (os.Args[1] != "--fengshen-stream-v1" && os.Args[1] != "-m") {
+	if len(os.Args) < 2 || (os.Args[1] != "--apexgod-stream-v1" && os.Args[1] != "-m") {
 		return
 	}
 	if os.Args[1] == "-m" {
@@ -211,7 +211,7 @@ func whisperTestResolved(t *testing.T, exe string, stream bool) (Resolved, runti
 	protocols := []string{domain.CenterWhisperBatchProtocol}
 	if stream {
 		id = "whisper-stream"
-		protocols = []string{"fengshen.whispercpp.stream/v1"}
+		protocols = []string{"apexgod.whispercpp.stream/v1"}
 	}
 	component := integration.ExecutionComponentRef{ID: id, Version: "contract-v1", Protocol: protocols[0]}
 	req := runtimejobs.Request{TaskID: "task", SessionID: "session", Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 1, SHA256: strings.Repeat("a", 64)}, Body: runtimejobs.Body{Component: component, Transcribe: &runtimejobs.TranscribeInput{EpisodeNumber: 4, Stream: stream, OffsetMS: 10000}}}
@@ -782,10 +782,10 @@ func TestWhisperRealInferenceHarness(t *testing.T) {
 			if vad {
 				model, vadModel = "vad-on-real.bin", filepath.Join(dir, "trusted-vad.bin")
 			}
-			t.Setenv("FENGSHEN_WHISPER_REAL_MANIFEST", manifestPath)
-			t.Setenv("FENGSHEN_WHISPER_REAL_MODEL", filepath.Join(dir, model))
-			t.Setenv("FENGSHEN_WHISPER_REAL_WAV", wavPath)
-			t.Setenv("FENGSHEN_WHISPER_REAL_VAD_MODEL", vadModel)
+			t.Setenv("APEXGOD_WHISPER_REAL_MANIFEST", manifestPath)
+			t.Setenv("APEXGOD_WHISPER_REAL_MODEL", filepath.Join(dir, model))
+			t.Setenv("APEXGOD_WHISPER_REAL_WAV", wavPath)
+			t.Setenv("APEXGOD_WHISPER_REAL_VAD_MODEL", vadModel)
 			TestWhisperRealInference(t)
 		})
 	}
@@ -794,11 +794,11 @@ func TestWhisperRealInferenceHarness(t *testing.T) {
 // Explicit real inference requires an independently supplied delivered manifest,
 // its component directory, local model and prepared WAV. No path is assumed trusted.
 func TestWhisperRealInference(t *testing.T) {
-	manifestPath := os.Getenv("FENGSHEN_WHISPER_REAL_MANIFEST")
+	manifestPath := os.Getenv("APEXGOD_WHISPER_REAL_MANIFEST")
 	if manifestPath == "" {
 		t.Skip("explicit real manifest/model/WAV not supplied")
 	}
-	model, wavPath := os.Getenv("FENGSHEN_WHISPER_REAL_MODEL"), os.Getenv("FENGSHEN_WHISPER_REAL_WAV")
+	model, wavPath := os.Getenv("APEXGOD_WHISPER_REAL_MODEL"), os.Getenv("APEXGOD_WHISPER_REAL_WAV")
 	if model == "" || wavPath == "" {
 		t.Fatal("real model and WAV required")
 	}
@@ -818,7 +818,7 @@ func TestWhisperRealInference(t *testing.T) {
 		protocol = domain.CenterWhisperStreamProtocol
 	}
 	digest := sha256.Sum256(data)
-	vadModel := os.Getenv("FENGSHEN_WHISPER_REAL_VAD_MODEL")
+	vadModel := os.Getenv("APEXGOD_WHISPER_REAL_VAD_MODEL")
 	if vadModel != "" {
 		vadModel = filepath.Clean(vadModel)
 	}

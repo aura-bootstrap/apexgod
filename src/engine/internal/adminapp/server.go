@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/centerproc"
-	"fengshen-slicer/engine/internal/shared/sysusage"
+	"apexgod-slicer/engine/internal/shared/centerproc"
+	"apexgod-slicer/engine/internal/shared/sysusage"
 )
 
 const (
@@ -68,10 +68,10 @@ type server struct {
 }
 
 func resolveUpstream(getenv func(string) string) (string, error) {
-	if !strings.EqualFold(strings.TrimSpace(getenv("FENGSHEN_SLICER_RUNTIME")), "test") {
+	if !strings.EqualFold(strings.TrimSpace(getenv("APEXGOD_SLICER_RUNTIME")), "test") {
 		return productionUpstream, nil
 	}
-	raw := strings.TrimSpace(getenv("FENGSHEN_CARDKEY_URL"))
+	raw := strings.TrimSpace(getenv("APEXGOD_CARDKEY_URL"))
 	if raw == "" {
 		raw = "http://127.0.0.1:18090"
 	}
@@ -119,7 +119,7 @@ func (s *server) routes() http.Handler {
 
 func (s *server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		provided := r.Header.Get("X-Fengshen-Token")
+		provided := r.Header.Get("X-Apexgod-Token")
 		if subtle.ConstantTimeCompare([]byte(provided), []byte(s.localToken)) != 1 {
 			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "本地引擎握手无效")
 			return

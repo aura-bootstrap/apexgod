@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func centerExecutionFixture(t *testing.T) FrozenCenterExecution {
@@ -25,7 +25,7 @@ func centerExecutionFixture(t *testing.T) FrozenCenterExecution {
 		Analysis: DefaultHighlightStreamAnalysis(DefaultHighlightCore().HighlightAnalysisCfg),
 		Media:    CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3},
 		Bindings: []CenterExecutionBinding{
-			{Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: integration.ExecutionComponentRef{ID: "whisper-stream", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "fengshen.whispercpp.stream/v1"}},
+			{Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: integration.ExecutionComponentRef{ID: "whisper-stream", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "apexgod.whispercpp.stream/v1"}},
 			{Binding: integration.ExecutionBindingRef{Scene: "highlight.score", Revision: 3, SHA256: strings.Repeat("ef", 32)}, Component: integration.ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "llama.cpp.server.http/b12182"}},
 		},
 		Export: domain.FrozenExport{DurationSec: 60, Policy: policy, PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 4, SHA256: hash}},
@@ -302,7 +302,7 @@ func TestCenterExecutionRejectsIncompleteOrMixedIdentity(t *testing.T) {
 	s = centerExecutionFixture(t)
 	s.AnalysisChain = "audio_text_v1"
 	s.Bindings[0].Component.ID = "whisper-batch"
-	s.Bindings[0].Component.Protocol = "fengshen.whispercpp.batch/v1"
+	s.Bindings[0].Component.Protocol = "apexgod.whispercpp.batch/v1"
 	if err := s.Validate(); err != nil {
 		t.Fatalf("batch identity rejected: %v", err)
 	}

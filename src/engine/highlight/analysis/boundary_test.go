@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/quick"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func TestResolveDialogueRangePaddingAndSourceBounds(t *testing.T) {

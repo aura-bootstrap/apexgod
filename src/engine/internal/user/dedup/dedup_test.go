@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/config"
-	jsonstore "fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/config"
+	jsonstore "apexgod-slicer/engine/internal/user/store"
 )
 
 func TestGenParamsAudioTimbreColoring(t *testing.T) {
@@ -371,7 +371,7 @@ func TestGenParamsGopMeta(t *testing.T) {
 	if !MetaKnown(on.MetaEncoder) {
 		t.Fatalf("encoder 串必须命中伪装档案池: %q", on.MetaEncoder)
 	}
-	if strings.Contains(strings.ToLower(on.MetaEncoder), "fengshen") || strings.Contains(strings.ToLower(MetaComment(on.MetaEncoder)), "fengshen") {
+	if strings.Contains(strings.ToLower(on.MetaEncoder), "apexgod") || strings.Contains(strings.ToLower(MetaComment(on.MetaEncoder)), "apexgod") {
 		t.Fatal("元数据不得含工具特征串")
 	}
 	if _, err := time.Parse("2006-01-02T15:04:05.000000Z", on.MetaCreation); err != nil {

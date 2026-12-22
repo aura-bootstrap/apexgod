@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 )
 
 // Report 一次音色处理的结果报告(进启动日志与 SSE)。

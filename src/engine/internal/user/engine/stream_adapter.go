@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"fengshen-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/catalog"
 )
 
 // StreamOutputAdapter adapts a SourceSubmitter (DynamicSourceQueue) to the

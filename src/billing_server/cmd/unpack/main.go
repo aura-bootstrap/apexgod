@@ -11,7 +11,7 @@ import (
 	"os"
 	"strconv"
 
-	"fengshen-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/core"
 )
 
 func main() {

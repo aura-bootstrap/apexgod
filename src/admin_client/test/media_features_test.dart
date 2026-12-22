@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/pages/config_form_page.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/theme.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/pages/config_form_page.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/theme.dart';
 
 class _API extends AdminApi {
   _API():super('','');

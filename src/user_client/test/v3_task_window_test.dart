@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/ai/app_state.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/models.dart';
+import 'package:apexgod_user_client/modes/ai/app_state.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/models.dart';
 
 /// 假引擎：150 个字符串 ID 任务，严格按 sequence 游标分页。
 class FakeClient extends EngineClient {

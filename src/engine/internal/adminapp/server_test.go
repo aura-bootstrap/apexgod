@@ -38,7 +38,7 @@ func localRequest(t *testing.T, s *server, local *httptest.Server, method, path,
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("X-Fengshen-Token", s.localToken)
+	req.Header.Set("X-Apexgod-Token", s.localToken)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -197,7 +197,7 @@ func TestSessionLoginAndEngineSideRenewal(t *testing.T) {
 	if res.StatusCode != http.StatusOK || businessCalls != 2 || renewCalls != 1 {
 		t.Fatalf("status=%d business=%d renew=%d", res.StatusCode, businessCalls, renewCalls)
 	}
-	if res.Header.Get("X-Fengshen-Session") != "" || res.Header.Get("X-Fengshen-Remember") != "" {
+	if res.Header.Get("X-Apexgod-Session") != "" || res.Header.Get("X-Apexgod-Remember") != "" {
 		t.Fatalf("renewal leaked headers = %#v", res.Header)
 	}
 	remember, _ := s.rememberStore.Load()
@@ -288,13 +288,13 @@ func TestConfigConflictReturnsLatestSnapshotWithoutFlutterRecovery(t *testing.T)
 }
 
 func TestResolveUpstreamSandboxGate(t *testing.T) {
-	env := map[string]string{"FENGSHEN_SLICER_RUNTIME": "test"}
+	env := map[string]string{"APEXGOD_SLICER_RUNTIME": "test"}
 	getenv := func(key string) string { return env[key] }
 	got, err := resolveUpstream(getenv)
 	if err != nil || got != "http://127.0.0.1:18090" {
 		t.Fatalf("default sandbox = %q, %v", got, err)
 	}
-	env["FENGSHEN_CARDKEY_URL"] = "https://example.invalid"
+	env["APEXGOD_CARDKEY_URL"] = "https://example.invalid"
 	if _, err := resolveUpstream(getenv); err == nil {
 		t.Fatal("non-loopback sandbox upstream was accepted")
 	}

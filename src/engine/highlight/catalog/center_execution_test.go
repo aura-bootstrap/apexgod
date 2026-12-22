@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func bareCenterExecution(chain domain.AnalysisChain) Execution {

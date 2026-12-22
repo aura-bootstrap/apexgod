@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // newChainTestServer 就绪态执行链夹具:ffmpeg ready + 本地授权已绑 + 任务库可用。

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func TestStreamFailureNativeExceptionAllowlist(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
 )
 
 // ErrDependencyMissing is the stable machine-readable libass/FFmpeg failure.

@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/models.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/models.dart';
 
 Map<String, dynamic> jobJson({
   String id = 'job-local_A',

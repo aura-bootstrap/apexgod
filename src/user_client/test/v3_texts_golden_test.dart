@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/widgets/top_toast.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/widgets/top_toast.dart';
 
 void main() {
   testWidgets('顶部提示框滑出(浅色卡片)', (t) async {

@@ -3,7 +3,7 @@ package scoring
 import (
 	"encoding/json"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 // ContractCandidate is the shared text/protocol fixture used by service,

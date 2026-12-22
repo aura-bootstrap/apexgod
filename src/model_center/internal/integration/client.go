@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 type processIdentity struct {
@@ -30,7 +30,7 @@ func DefaultConfig() Config {
 	exe, _ := os.Executable()
 	root := filepath.Dir(exe)
 	state := filepath.Dir(root)
-	if _, err := os.Stat(filepath.Join(state, "..", "..", "fengshen-engine.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(state, "..", "..", "apexgod-engine.exe")); err == nil {
 		state = filepath.Clean(filepath.Join(state, "..", ".."))
 	}
 	return Config{InstallRoot: root, Root: root, RootKind: "installed", DataDir: filepath.Join(state, "model-center-integration")}
@@ -97,7 +97,7 @@ func directoryIdentities(c Config) (string, string, error) {
 	return ai, bi, e
 }
 func (c *Client) exe() string {
-	return filepath.Join(c.cfg.InstallRoot, "model-center", "fengshen-model-center.exe")
+	return filepath.Join(c.cfg.InstallRoot, "model-center", "apexgod-model-center.exe")
 }
 func metadata(path string) (string, int64, int64, error) {
 	if e := platformCheckPath(path); e != nil {

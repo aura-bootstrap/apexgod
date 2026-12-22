@@ -1,4 +1,4 @@
-module github.com/aura-bootstrap/fengshen_model_center
+module github.com/aura-bootstrap/apexgod_model_center
 
 go 1.25.0
 

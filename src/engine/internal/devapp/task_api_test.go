@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 // 任务 API(创建/列表/详情/最近/删除 + 参数校验),不涉及真跑(需 ffmpeg)。

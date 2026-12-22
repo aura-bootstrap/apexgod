@@ -20,15 +20,15 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	highlightmedia "apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 )
 
 func TestHighlightSourceConfigDisablesTraditionalEditing(t *testing.T) {

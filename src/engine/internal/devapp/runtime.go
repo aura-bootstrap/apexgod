@@ -12,17 +12,17 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/generationapi"
-	"fengshen-slicer/engine/internal/dev/v3"
-	"fengshen-slicer/engine/internal/dev/v3engine"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/generationapi"
+	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod-slicer/engine/internal/dev/v3engine"
 )
 
-const generationURLEnv = "FENGSHEN_GENERATION_URL"
+const generationURLEnv = "APEXGOD_GENERATION_URL"
 
 // resolveGenerationEndpoint 解析本地生成服务端点,优先级:数据根 generation-config.json 的
-// provider.endpoint(开发者就地配置的本地生成服务/devlocal)> FENGSHEN_GENERATION_URL(沙盒注入)> 空。
+// provider.endpoint(开发者就地配置的本地生成服务/devlocal)> APEXGOD_GENERATION_URL(沙盒注入)> 空。
 // 端点在启动时一次性解析,不做运行期热切换:v3engine.Engine.API 被多 goroutine 无锁读取
 // (delivery/engine 多处),换端点会数据竞争;生成参数经 LocalV3Guard 每次 FetchV3 重读即时生效,
 // 端点改向则需重启引擎(spec 需求 5「开发版全本地」/ T4.10)。

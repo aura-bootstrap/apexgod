@@ -12,9 +12,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/paramlock"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/paramlock"
 )
 
 // paramsPayload 完整七域 payload,用 target_duration_sec 区分不同版本便于断言取到了哪一份。

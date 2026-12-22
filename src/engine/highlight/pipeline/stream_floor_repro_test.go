@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 // 复现任务61现象：某集候选1全部事件导出拒绝、候选2音频特征无效时，

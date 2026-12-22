@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 type ProgressFunc func(message string, percent int)

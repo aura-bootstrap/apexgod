@@ -13,8 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/testutil"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/testutil"
 )
 
 func testDB(t *testing.T) *dynamodb.Client {
@@ -52,7 +52,7 @@ func createTestTable(t *testing.T, db *dynamodb.Client) string {
 func seedLegacyCard(t *testing.T, db *dynamodb.Client, table string, card *core.Card) {
 	t.Helper()
 	client := redimo.NewClient(db).Table(table).StronglyConsistent()
-	key := "fengshen-slicer:card:" + card.PK
+	key := "apexgod-slicer:card:" + card.PK
 	if _, err := client.CreateTypeIfAbsent(key, redimo.TypeString, 0, time.Now().Unix()); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestBackfillRetriesConcurrentSnapshotChange(t *testing.T) {
 		_, err := db.UpdateItem(context.Background(), &dynamodb.UpdateItemInput{
 			TableName: aws.String(table),
 			Key: map[string]types.AttributeValue{
-				"pk": &types.AttributeValueMemberB{Value: []byte("fengshen-slicer:card:" + key)},
+				"pk": &types.AttributeValueMemberB{Value: []byte("apexgod-slicer:card:" + key)},
 				"sk": &types.AttributeValueMemberB{Value: []byte{0x00}},
 			},
 			UpdateExpression:         aws.String("SET #val = :val"),

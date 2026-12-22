@@ -12,12 +12,12 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 const (
-	StreamProtocolVersion        = "fengshen.whispercpp.stream/v1"
-	StreamProtocolArgument       = "--fengshen-stream-v1"
+	StreamProtocolVersion        = "apexgod.whispercpp.stream/v1"
+	StreamProtocolArgument       = "--apexgod-stream-v1"
 	DefaultMaxStreamMessageBytes = 1 << 20
 	maxAllowedStreamMessageBytes = 16 << 20
 	defaultStreamPCMChunkSamples = 32_000

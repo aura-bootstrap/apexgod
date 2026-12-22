@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/paramlock"
+	"apexgod-slicer/engine/internal/dev/paramlock"
 )
 
 func newLockTestServer(t *testing.T) *server {

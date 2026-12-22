@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 func audioTextProbability(value float64) *float64 { return &value }

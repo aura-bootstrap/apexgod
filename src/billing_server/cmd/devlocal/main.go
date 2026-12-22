@@ -1,5 +1,5 @@
-// devlocal 本地 HTTP 入口:复用 HandleRequest,数据库由 FENGSHEN_SLICER_RUNTIME=test
-// 选中的内嵌 profile 决定(沙盒换端口/表名用 FENGSHEN_SLICER_DDB_* 覆盖键),
+// devlocal 本地 HTTP 入口:复用 HandleRequest,数据库由 APEXGOD_SLICER_RUNTIME=test
+// 选中的内嵌 profile 决定(沙盒换端口/表名用 APEXGOD_SLICER_DDB_* 覆盖键),
 // 监听 CARDKEY_ADDR(默认 127.0.0.1:18090)。
 package main
 
@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/billingserver/internal/core"
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/runtime"
 	"github.com/aws/aws-sdk-go-v2/aws"
 )
 

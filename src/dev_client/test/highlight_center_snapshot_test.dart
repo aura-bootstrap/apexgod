@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/modes/traditional/models.dart';
+import 'package:apexgod_dev_client/modes/traditional/models.dart';
 
 Map<String, dynamic> policyJson(
     {int min = 3, int max = 60, int def = 60, int version = 1}) {

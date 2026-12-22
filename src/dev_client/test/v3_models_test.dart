@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:fengshen_dev_client/modes/ai/models.dart';
+import 'package:apexgod_dev_client/modes/ai/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'v3_fixtures.dart';

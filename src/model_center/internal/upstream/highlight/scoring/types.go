@@ -3,7 +3,7 @@ package scoring
 import (
 	"context"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 // CandidateInput is the complete structured scoring boundary. Local media and

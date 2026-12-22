@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 const audioTextSystemPrompt = "你是短剧音频文本高光审核器。仅依据台词、语句时间和结构化音频特征审核，只返回严格 JSON，不要包含 Markdown、解释或额外文本。"

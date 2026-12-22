@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/cpucount"
+	"apexgod-slicer/engine/internal/shared/cpucount"
 )
 
 type fakePreparer struct {

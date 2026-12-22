@@ -6,8 +6,8 @@
 
 ```text
 E:/projects/
-├─ fengshen-slicer/                         # 代码仓库
-└─ fengshen-slicer-assets/template_fusion/   # 独立素材目录
+├─ apexgod-slicer/                         # 代码仓库
+└─ apexgod-slicer-assets/template_fusion/   # 独立素材目录
    ├─ mode1/                               # 纯净无噪点，55 个 PNG
    └─ mode2/                               # 带中间噪点，94 个 PNG
 ```
@@ -16,10 +16,10 @@ E:/projects/
 
 ## 构建
 
-用户版和开发版共用根目录 `cmake/TemplateFusionResources.cmake`，默认读取仓库旁的 `fengshen-slicer-assets/template_fusion`，不固定盘符。其他目录通过当前构建终端的环境变量指定：
+用户版和开发版共用根目录 `cmake/TemplateFusionResources.cmake`，默认读取仓库旁的 `apexgod-slicer-assets/template_fusion`，不固定盘符。其他目录通过当前构建终端的环境变量指定：
 
 ```powershell
-$env:FENGSHEN_FUSION_RESOURCE_DIR = 'D:\素材库\template_fusion'
+$env:APEXGOD_FUSION_RESOURCE_DIR = 'D:\素材库\template_fusion'
 # 在 src/user_client 或 src/dev_client 包根目录中执行构建。
 flutter build windows --release
 ```

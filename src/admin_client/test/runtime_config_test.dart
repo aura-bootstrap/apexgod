@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/runtime_config.dart';
-import 'package:fengshen_admin_client/state.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/runtime_config.dart';
+import 'package:apexgod_admin_client/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -35,7 +35,7 @@ void main() {
       'local-handle',
       localToken: 'local-secret',
       clientFactory: () => MockClient((request) async {
-        expect(request.headers['x-fengshen-token'], 'local-secret');
+        expect(request.headers['x-apexgod-token'], 'local-secret');
         expect(request.url.host, '127.0.0.1');
         return http.Response(
           '{"ok":true,"message":"{\\"username\\":\\"root\\",\\"role\\":\\"root\\"}"}',

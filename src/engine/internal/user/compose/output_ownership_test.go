@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/config/configfixture"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/config/configfixture"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 func TestPublishOutputNoReplace(t *testing.T) {
@@ -53,9 +53,9 @@ func TestPublishOutputNoReplace(t *testing.T) {
 }
 
 func TestVersionOutputOwnership(t *testing.T) {
-	binDir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	binDir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for offline media contract")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for offline media contract")
 	}
 	ctx := ffmpeg.WithThreadConfig(context.Background(), ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
 	r := ffmpeg.NewRunner(binDir)

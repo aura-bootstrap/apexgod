@@ -4,7 +4,7 @@ endif()
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 set(input "${WORK}/start.json")
-file(WRITE "${input}" "{\"protocol\":\"fengshen.whispercpp.stream/v1\",\"type\":\"start\",\"request_id\":\"unicode-argv\",\"episode_number\":1,\"duration_sec\":1,\"format\":\"s16le/16000/1\",\"options\":{}}\n")
+file(WRITE "${input}" "{\"protocol\":\"apexgod.whispercpp.stream/v1\",\"type\":\"start\",\"request_id\":\"unicode-argv\",\"episode_number\":1,\"duration_sec\":1,\"format\":\"s16le/16000/1\",\"options\":{}}\n")
 foreach(case IN ITEMS ascii chinese non_bmp)
   if(case STREQUAL "ascii")
     set(directory "${WORK}/ascii model")
@@ -15,7 +15,7 @@ foreach(case IN ITEMS ascii chinese non_bmp)
   endif()
   file(MAKE_DIRECTORY "${directory}")
   execute_process(
-    COMMAND "${EXE}" --fengshen-stream-v1 --model "${directory}/missing.bin" --threads 1
+    COMMAND "${EXE}" --apexgod-stream-v1 --model "${directory}/missing.bin" --threads 1
     INPUT_FILE "${input}"
     OUTPUT_VARIABLE output
     ERROR_VARIABLE error

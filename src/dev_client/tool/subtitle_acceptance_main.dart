@@ -8,19 +8,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import 'package:fengshen_dev_client/modes/ai/ai_root.dart';
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart' as ai_api;
-import 'package:fengshen_dev_client/modes/ai/models.dart' as ai_models;
-import 'package:fengshen_dev_client/modes/traditional/app_state.dart' as traditional_state;
-import 'package:fengshen_dev_client/modes/traditional/engine_client.dart' as traditional_api;
-import 'package:fengshen_dev_client/modes/traditional/models.dart' as traditional_models;
-import 'package:fengshen_dev_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_dev_client/modes/traditional/pages/run_page.dart' as traditional_run;
-import 'package:fengshen_dev_client/modes/traditional/pages/versions_page.dart' as traditional_versions;
-import 'package:fengshen_dev_client/modes/traditional/widgets/task_wizard_dialog.dart'
+import 'package:apexgod_dev_client/modes/ai/ai_root.dart';
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart' as ai_api;
+import 'package:apexgod_dev_client/modes/ai/models.dart' as ai_models;
+import 'package:apexgod_dev_client/modes/traditional/app_state.dart' as traditional_state;
+import 'package:apexgod_dev_client/modes/traditional/engine_client.dart' as traditional_api;
+import 'package:apexgod_dev_client/modes/traditional/models.dart' as traditional_models;
+import 'package:apexgod_dev_client/modes/traditional/pages/config_page.dart';
+import 'package:apexgod_dev_client/modes/traditional/pages/run_page.dart' as traditional_run;
+import 'package:apexgod_dev_client/modes/traditional/pages/versions_page.dart' as traditional_versions;
+import 'package:apexgod_dev_client/modes/traditional/widgets/task_wizard_dialog.dart'
     as traditional_wizard;
-import 'package:fengshen_dev_client/theme.dart';
-import 'package:fengshen_dev_client/widgets/save_state_text.dart';
+import 'package:apexgod_dev_client/theme.dart';
+import 'package:apexgod_dev_client/widgets/save_state_text.dart';
 
 const _longFontFile =
     'Subtitle Remaster Acceptance Extremely Long Font Name 2026.otf';

@@ -239,16 +239,16 @@ func TestReactivateProof(t *testing.T) {
 	}
 }
 
-// TestReactivateProofFrozenProtocolTag 去 project 重构后,proof 消息体首段必须仍是字面量 "fengshen"
+// TestReactivateProofFrozenProtocolTag 去 project 重构后,proof 消息体首段必须仍是字面量 "apexgod"
 // (冻结协议常量 reactivateProtocolTag,AC-4):此处独立重算期望值再断言,构成"冻结"守卫——
 // 任何人改动该常量都会使已激活客户端的重激活证明失配,此测试即失败。它失败 = 正在破坏线上兼容,应立即停止。
 func TestReactivateProofFrozenProtocolTag(t *testing.T) {
 	pk := []byte("0123456789abcdef0123456789abcdef") // 固定 32 字节,可复现
 	card, machine, ts, nonce := "AAAA-BBBB-CCCC-DDDD", strings.Repeat("ab", 32), int64(1700000000), "fixednonce"
 	mac := hmac.New(sha256.New, pk)
-	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", "fengshen", card, machine, ts, nonce)
+	fmt.Fprintf(mac, "reactivate|%s|%s|%s|%d|%s", "apexgod", card, machine, ts, nonce)
 	want := hex.EncodeToString(mac.Sum(nil))
 	if got := ReactivateProof(pk, card, machine, ts, nonce); got != want {
-		t.Fatalf("冻结协议被破坏:reactivateProtocolTag 不再是 \"fengshen\"?\n got=%s\nwant=%s", got, want)
+		t.Fatalf("冻结协议被破坏:reactivateProtocolTag 不再是 \"apexgod\"?\n got=%s\nwant=%s", got, want)
 	}
 }

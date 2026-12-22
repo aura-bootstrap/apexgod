@@ -3,7 +3,7 @@ package compose
 import (
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config/configfixture"
+	"apexgod-slicer/engine/internal/user/config/configfixture"
 )
 
 func TestFullModeCPUAndGPUReadToEOF(t *testing.T) {

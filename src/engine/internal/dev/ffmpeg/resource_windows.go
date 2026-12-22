@@ -2,7 +2,7 @@
 
 package ffmpeg
 
-import "fengshen-slicer/engine/internal/shared/sysusage"
+import "apexgod-slicer/engine/internal/shared/sysusage"
 
 // ResourceUsage 为整机平均值;采样实现见 shared/sysusage(三端状态栏共用)。
 type ResourceUsage = sysusage.Usage

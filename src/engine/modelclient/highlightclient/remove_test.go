@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func testMP4() []byte {

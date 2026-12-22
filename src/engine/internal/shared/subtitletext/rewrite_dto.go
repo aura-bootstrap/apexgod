@@ -10,7 +10,7 @@ import (
 	"math"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
 )
 
 var (

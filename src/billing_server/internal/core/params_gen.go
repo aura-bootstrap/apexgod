@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// params_gen.go 峰神切片器参数生成(原 internal/project/fengshen.go 塌缩为 core 包级函数)。
+// params_gen.go 峰神切片器参数生成(原 internal/project/apexgod.go 塌缩为 core 包级函数)。
 // 去 project 重构(remove-project-concept):本管理器与数据库为峰神单项目专用,插件注册表
 // Strategy 只有一个 entry,故塌缩为直接调用——ValidateTaskInfo/GenerateParams/narrowRanges。
 // task_info schema(design D 节):{ band: bool(必填), target: int 1..9999(必填,对齐向导门禁),

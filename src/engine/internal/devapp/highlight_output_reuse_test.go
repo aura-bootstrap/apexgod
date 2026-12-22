@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 func writeTaskManifest(t *testing.T, outDir, taskID string) {

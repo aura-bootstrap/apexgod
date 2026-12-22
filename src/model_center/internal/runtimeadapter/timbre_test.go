@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/bindings"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
 )
 
 // Synthetic PCM is a transport/contract fixture, not model inference evidence.
@@ -353,8 +353,8 @@ func TestTimbreConversionOutputContract(t *testing.T) {
 
 func TestTimbreFixedCLIProtocolGate(t *testing.T) {
 	for _, tc := range []struct{ scene, id, protocol, other string }{
-		{"timbre.separate", "demucs-runner", "fengshen.demucs.cli/v1", "fengshen.seedvc.cli/v1"},
-		{"timbre.convert", "seedvc-runner", "fengshen.seedvc.cli/v1", "fengshen.demucs.cli/v1"},
+		{"timbre.separate", "demucs-runner", "apexgod.demucs.cli/v1", "apexgod.seedvc.cli/v1"},
+		{"timbre.convert", "seedvc-runner", "apexgod.seedvc.cli/v1", "apexgod.demucs.cli/v1"},
 	} {
 		t.Run(tc.scene, func(t *testing.T) {
 			for _, mutation := range []string{"valid", "request empty", "request unknown", "request old", "request case", "request whitespace", "request cross", "binding empty", "binding unknown", "binding cross", "both unknown", "binding id", "binding version", "binding hash", "manifest nil", "manifest empty", "manifest unknown", "manifest old", "manifest case", "manifest whitespace", "manifest cross", "manifest unrelated first"} {

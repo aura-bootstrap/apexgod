@@ -5,14 +5,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 const (
 	DemucsCLIProtocol      = domain.CenterDemucsCLIProtocol
 	SeedVCCLIProtocol      = domain.CenterSeedVCCLIProtocol
 	SubtitleRemoveProtocol = "subtitle_remove/v1"
-	RuntimeProtocol        = "fengshen.model-center.runtime/v1"
+	RuntimeProtocol        = "apexgod.model-center.runtime/v1"
 
 	// Session and task headers are non-secret routing identifiers, not credentials.
 	RuntimeSessionHeader    = "X-Model-Center-Session-ID"

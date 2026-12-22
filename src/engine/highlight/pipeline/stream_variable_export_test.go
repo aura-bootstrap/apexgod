@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func TestAnalyzeStreamingVariableExportReviewsWithCompleteEpisodePrefix(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 
-	"fengshen-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/core"
 )
 
 var srv *core.Server

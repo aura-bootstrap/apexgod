@@ -36,9 +36,9 @@ try {
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_weights')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
   if ([string]::IsNullOrWhiteSpace($WeightsRoot)) {
-    $assetsRoot = Get-FengshenManifestRoot
+    $assetsRoot = Get-ApexgodManifestRoot
     if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
-      throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -WeightsRoot.'
+      throw 'No assets_manifest.json found under ~/.apexgod/slicer; specify -WeightsRoot.'
     }
     $WeightsRoot = Join-Path $assetsRoot 'models'
   }

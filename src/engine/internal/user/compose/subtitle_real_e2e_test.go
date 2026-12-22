@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 type realSubtitleCleaner struct {
@@ -58,9 +58,9 @@ func (r *cancelingBurnRunner) Run(ctx context.Context, args []string, logPath st
 }
 
 func TestSubtitleComposeRealFFmpegModes(t *testing.T) {
-	binDir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	binDir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR to run real subtitle compose")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR to run real subtitle compose")
 	}
 	r := ffmpeg.NewRunner(binDir)
 	for _, path := range []string{r.FFmpeg, r.FFprobe} {

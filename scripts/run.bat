@@ -28,19 +28,19 @@ if not exist "%ENGINE%" (
 set "LOGDIR=%BIN%\logs"
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 rem PID lives in the channel config root, same rule as the engine's dataroot.ConfigRoot:
-rem FENGSHEN_DATA_DIR > ~/.fengshen/slicer/<channel>. The engine also self-registers there
+rem APEXGOD_DATA_DIR > ~/.apexgod/slicer/<channel>. The engine also self-registers there
 rem so UI-launched instances are visible to restart checks.
-set "CONFIG_ROOT=%USERPROFILE%\.fengshen\slicer\%CHANNEL%"
-if defined FENGSHEN_DATA_DIR set "CONFIG_ROOT=%FENGSHEN_DATA_DIR%"
+set "CONFIG_ROOT=%USERPROFILE%\.apexgod\slicer\%CHANNEL%"
+if defined APEXGOD_DATA_DIR set "CONFIG_ROOT=%APEXGOD_DATA_DIR%"
 if not exist "%CONFIG_ROOT%" mkdir "%CONFIG_ROOT%"
 set "PIDFILE=%CONFIG_ROOT%\engine-%CHANNEL%.pid"
 set "OUTLOG=%LOGDIR%\engine-%CHANNEL%.out.log"
 set "ERRLOG=%LOGDIR%\engine-%CHANNEL%.err.log"
 
-rem Migrate legacy launcher state: pid from bin\ and ~/.fengshen top level, logs from
-rem ~/.fengshen top level. ~/.fengshen is the config-root parent: NEVER remove it.
+rem Migrate legacy launcher state: pid from bin\ and ~/.apexgod top level, logs from
+rem ~/.apexgod top level. ~/.apexgod is the config-root parent: NEVER remove it.
 rem Launcher logs stay in bin\logs; config/logs themselves are resolved by the engine.
-set "LEGACY=%USERPROFILE%\.fengshen"
+set "LEGACY=%USERPROFILE%\.apexgod"
 call :migrate "%BIN%\engine-%CHANNEL%.pid" "%PIDFILE%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.pid" "%PIDFILE%"
 call :migrate "%LEGACY%\engine-%CHANNEL%.out.log" "%OUTLOG%"
@@ -63,12 +63,12 @@ if /i "%CHANNEL%"=="dev" (
     )
 )
 
-set "FENGSHEN_ENGINE=%ENGINE%"
-set "FENGSHEN_CHANNEL=%CHANNEL%"
-set "FENGSHEN_OUTLOG=%OUTLOG%"
-set "FENGSHEN_ERRLOG=%ERRLOG%"
-set "FENGSHEN_PIDFILE=%PIDFILE%"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $p = Start-Process -FilePath $env:FENGSHEN_ENGINE -ArgumentList @('-channel', $env:FENGSHEN_CHANNEL, '-serve', '-port', '0', '-standalone') -WorkingDirectory (Split-Path -Parent $env:FENGSHEN_ENGINE) -WindowStyle Hidden -RedirectStandardOutput $env:FENGSHEN_OUTLOG -RedirectStandardError $env:FENGSHEN_ERRLOG -PassThru; Set-Content -LiteralPath $env:FENGSHEN_PIDFILE -Value $p.Id -Encoding ascii" >nul 2>nul
+set "APEXGOD_ENGINE=%ENGINE%"
+set "APEXGOD_CHANNEL=%CHANNEL%"
+set "APEXGOD_OUTLOG=%OUTLOG%"
+set "APEXGOD_ERRLOG=%ERRLOG%"
+set "APEXGOD_PIDFILE=%PIDFILE%"
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $p = Start-Process -FilePath $env:APEXGOD_ENGINE -ArgumentList @('-channel', $env:APEXGOD_CHANNEL, '-serve', '-port', '0', '-standalone') -WorkingDirectory (Split-Path -Parent $env:APEXGOD_ENGINE) -WindowStyle Hidden -RedirectStandardOutput $env:APEXGOD_OUTLOG -RedirectStandardError $env:APEXGOD_ERRLOG -PassThru; Set-Content -LiteralPath $env:APEXGOD_PIDFILE -Value $p.Id -Encoding ascii" >nul 2>nul
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"
 if not defined ENGINE_PID (

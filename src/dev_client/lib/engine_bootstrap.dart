@@ -36,7 +36,7 @@ class EngineBootstrap {
       mode: ProcessStartMode.normal,
       workingDirectory: File(engineExe).parent.absolute.path,
       // 把 UI 解析的配置根钉给引擎,消除 Dart/Go 双实现漂移(UI 在握手前已读 UiSettings)。
-      environment: {'FENGSHEN_DATA_DIR': UiSettings.configRootForExecutable(engineExe)},
+      environment: {'APEXGOD_DATA_DIR': UiSettings.configRootForExecutable(engineExe)},
     );
     final completer = Completer<void>();
     var port = '';
@@ -77,7 +77,7 @@ class EngineBootstrap {
   }
 
   Map<String, String> get _headers => {
-        'X-Fengshen-Token': _token,
+        'X-Apexgod-Token': _token,
         'Content-Type': 'application/json',
       };
 

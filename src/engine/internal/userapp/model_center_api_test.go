@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	integration "fengshen-slicer/engine/modelclient"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 type centerAPIFake struct {
@@ -172,7 +172,7 @@ func TestModelCenterAPILocalAuthentication(t *testing.T) {
 			t.Fatal(path, w.Code)
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("X-Fengshen-Token", "local-center-token")
+		r.Header.Set("X-Apexgod-Token", "local-center-token")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != 200 {

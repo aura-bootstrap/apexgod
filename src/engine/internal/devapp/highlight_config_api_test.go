@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/store"
 )
 
 func newHighlightTestServer(t *testing.T) *server {

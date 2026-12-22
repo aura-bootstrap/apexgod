@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func metricTestFrames(t *testing.T, amplitudes ...int16) []PCMFrame {

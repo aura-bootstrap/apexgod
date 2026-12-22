@@ -34,8 +34,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/dedup"
 )
 
 // parseBarColor 色带颜色 → 0..1 的 RGB。支持 0xRRGGBB/#RRGGBB 与常见英文色名。

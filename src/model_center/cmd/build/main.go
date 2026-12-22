@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 type LockedInput struct {
@@ -318,7 +318,7 @@ func delivery(ctx context.Context, root string) error {
 		if rel == "model-center/delivery.json" {
 			return nil
 		}
-		if filepath.Base(rel) != "manifest.json" && filepath.Base(rel) != "startup-report.json" && rel != "model-center/fengshen-model-center.exe" && rel != "model-center/fengshen-shim.exe" && rel != "source-inputs.lock.json" && rel != "external-inputs.lock.json" && rel != "compiler-inputs.lock.json" && rel != "dependency-inputs.lock.json" && rel != "toolchain.json" && rel != "build-results.json" {
+		if filepath.Base(rel) != "manifest.json" && filepath.Base(rel) != "startup-report.json" && rel != "model-center/apexgod-model-center.exe" && rel != "model-center/apexgod-shim.exe" && rel != "source-inputs.lock.json" && rel != "external-inputs.lock.json" && rel != "compiler-inputs.lock.json" && rel != "dependency-inputs.lock.json" && rel != "toolchain.json" && rel != "build-results.json" {
 			return nil
 		}
 		f, e := hash(ctx, s, a.Relative)

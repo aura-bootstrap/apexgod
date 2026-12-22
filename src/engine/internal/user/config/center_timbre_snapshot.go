@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"fengshen-slicer/engine/highlight/domain"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 var ErrCenterTimbreInvalid = errors.New("center_timbre_invalid")

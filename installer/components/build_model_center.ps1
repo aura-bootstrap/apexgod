@@ -32,9 +32,9 @@ try {
   Assert-ChannelSupportsComponents -Channel $Channel -Components @('model_center')
   $sourceCommit = Get-ComponentSourceCommit -Root $repo
   if ([string]::IsNullOrWhiteSpace($NativeComponentsRoot)) {
-    $assetsRoot = Get-FengshenManifestRoot
+    $assetsRoot = Get-ApexgodManifestRoot
     if ([string]::IsNullOrWhiteSpace($assetsRoot)) {
-      throw 'No assets_manifest.json found under ~/.fengshen/slicer; specify -NativeComponentsRoot.'
+      throw 'No assets_manifest.json found under ~/.apexgod/slicer; specify -NativeComponentsRoot.'
     }
     $NativeComponentsRoot = Join-Path $assetsRoot 'runtime_bins\model-center\components'
   }
@@ -79,7 +79,7 @@ try {
   $payload = Join-Path $partRoot 'assets\runtime_bins\model-center'
   New-Item -ItemType Directory -Path $payload -Force | Out-Null
   $delivered = Join-Path $officialOut 'model-center'
-  foreach ($name in @('fengshen-model-center.exe', 'fengshen-shim.exe', 'delivery.json')) {
+  foreach ($name in @('apexgod-model-center.exe', 'apexgod-shim.exe', 'delivery.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $delivered $name) -PathType Leaf)) {
       throw "Official delivery is missing $name under $delivered"
     }
@@ -96,8 +96,8 @@ try {
       throw "Staged component identity mismatch in $componentDir"
     }
   }
-  $centerExeSha = Get-ComponentSha256 -Path (Join-Path $payload 'fengshen-model-center.exe')
-  $shimSha = Get-ComponentSha256 -Path (Join-Path $payload 'fengshen-shim.exe')
+  $centerExeSha = Get-ComponentSha256 -Path (Join-Path $payload 'apexgod-model-center.exe')
+  $shimSha = Get-ComponentSha256 -Path (Join-Path $payload 'apexgod-shim.exe')
   $deliverySha = Get-ComponentSha256 -Path (Join-Path $payload 'delivery.json')
   Write-Output "  [center] staged exe/shim/delivery + model-center/haar-consumer $Version"
 

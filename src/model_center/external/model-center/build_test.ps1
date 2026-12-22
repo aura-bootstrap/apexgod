@@ -8,14 +8,14 @@ if ($errors.Count) { throw ($errors | Out-String) }
 $source = [IO.File]::ReadAllText($scriptPath)
 foreach ($required in @(
     "[string[]]`$Protocols = @()",
-    "fengshen-shim.exe",
+    "apexgod-shim.exe",
     "[string]`$MetadataArgument = '--component-info'",
     "protocols=`$Protocols",
     "arguments=@(`$MetadataArgument)",
-    "Metadata-Smoke 'haar-consumer' `$haarDir 'fengshen-model-center.exe' 'go' '--haar-component-info' @('haar/v1')",
+    "Metadata-Smoke 'haar-consumer' `$haarDir 'apexgod-model-center.exe' 'go' '--haar-component-info' @('haar/v1')",
     "-BuildInputs `$centerBuildInputs -ModelRefs @('haar-frontal','haar-profile')",
-    "'fengshen.demucs.cli/v1'",
-    "'fengshen.seedvc.cli/v1'",
+    "'apexgod.demucs.cli/v1'",
+    "'apexgod.seedvc.cli/v1'",
     "[switch]`$BuildVSRNative",
     "[string]`$VSRNativeDependencyRoot = ''",
     "[string]`$VSRTestOcrModel = ''",
@@ -27,13 +27,13 @@ foreach ($required in @(
     'vsr-1.4.0-native-v1',
     "@('demucs','demucs-ft')",
     "@('seed-vc','seed-whisper','campplus','bigvgan')",
-    "Copy-Item -LiteralPath (Join-Path `$centerDir 'fengshen-model-center.exe') -Destination (Join-Path `$haarDir 'fengshen-model-center.exe')",
+    "Copy-Item -LiteralPath (Join-Path `$centerDir 'apexgod-model-center.exe') -Destination (Join-Path `$haarDir 'apexgod-model-center.exe')",
     '[switch]$BuildEngines',
     '-X main.buildVersion=$Version',
     "[string]`$StartupReportRef = 'startup-report.json'",
     'startup_report_ref=$StartupReportRef',
     'model-center\components\model-center',
-    "'-X fengshen-slicer/internal/build.Flavor=internal'",
+    "'-X apexgod-slicer/internal/build.Flavor=internal'",
     "startup_test='passed'; metadata_only=",
     "clean_environment='not_verified'",
     'protocol_evidence=$protocolEvidence',
@@ -46,7 +46,7 @@ foreach ($required in @(
 )) {
     if (-not $source.Contains($required)) { throw "Missing build contract: $required" }
 }
-foreach ($forbidden in @('pending_integration_build','component_info_passed','DevelopmentKey','make_all.ps1','git commit','git push','FreezeVSR','FENGSHEN_VSR_SOURCE','external\vsr\','vsr-official',"Metadata-Smoke 'vsr-runner'")) {
+foreach ($forbidden in @('pending_integration_build','component_info_passed','DevelopmentKey','make_all.ps1','git commit','git push','FreezeVSR','APEXGOD_VSR_SOURCE','external\vsr\','vsr-official',"Metadata-Smoke 'vsr-runner'")) {
     if ($source.Contains($forbidden)) { throw "Forbidden pipeline contract: $forbidden" }
 }
 # No engine is built unless the explicit switch gates that block.
@@ -73,7 +73,7 @@ $batchTokens=$null; $batchErrors=$null
 $null = [Management.Automation.Language.Parser]::ParseFile($batchPath,[ref]$batchTokens,[ref]$batchErrors)
 if ($batchErrors.Count) { throw ($batchErrors | Out-String) }
 $batch = [IO.File]::ReadAllText($batchPath)
-foreach ($required in @('Build directory must not exist', 'whisper\stream\main.cpp', 'batch_test.cpp', "@('--component-info')", 'Native batch metadata mismatch', 'fengshen.whispercpp.batch/v1', 'Unclosed non-system DLL dependency', "-or -not `$info.vad_supported", "vad_supported=`$true", "model_refs=@('whisper-asr','whisper-vad')", "clean_environment='not_verified'", "inference='not_tested'", 'metadata-smoke.json', 'delivery-index.json')) {
+foreach ($required in @('Build directory must not exist', 'whisper\stream\main.cpp', 'batch_test.cpp', "@('--component-info')", 'Native batch metadata mismatch', 'apexgod.whispercpp.batch/v1', 'Unclosed non-system DLL dependency', "-or -not `$info.vad_supported", "vad_supported=`$true", "model_refs=@('whisper-asr','whisper-vad')", "clean_environment='not_verified'", "inference='not_tested'", 'metadata-smoke.json', 'delivery-index.json')) {
     if (-not $batch.Contains($required)) { throw "Missing strict batch builder contract: $required" }
 }
 if ($batch.Contains("vad_supported=`$false") -or $batch.Contains("model_refs=@('whisper-asr')") -or $batch.Contains("@('--metadata')")) { throw 'Batch must declare native VAD without using the stream metadata entry.' }
@@ -82,14 +82,14 @@ $streamTokens=$null; $streamErrors=$null
 $streamAst = [Management.Automation.Language.Parser]::ParseFile($streamPath,[ref]$streamTokens,[ref]$streamErrors)
 if ($streamErrors.Count) { throw ($streamErrors | Out-String) }
 $stream = [IO.File]::ReadAllText($streamPath)
-foreach ($required in @('Build directory must not exist','W:\QoderCN\','Native metadata identity/protocol/VAD/GPU mismatch',"@('--metadata')",'fengshen.whispercpp.stream/v1','Unclosed non-system DLL dependency','manifest.json','startup-report.json','delivery-index.json',"'-j', '4'","vad_supported=`$true","inference='not_tested'")) {
+foreach ($required in @('Build directory must not exist','W:\QoderCN\','Native metadata identity/protocol/VAD/GPU mismatch',"@('--metadata')",'apexgod.whispercpp.stream/v1','Unclosed non-system DLL dependency','manifest.json','startup-report.json','delivery-index.json',"'-j', '4'","vad_supported=`$true","inference='not_tested'")) {
     if (-not $stream.Contains($required)) { throw "Missing strict native stream gate: $required" }
 }
 $streamManifests = @($streamAst.FindAll({param($n) $n -is [Management.Automation.Language.HashtableAst] -and @($n.KeyValuePairs | Where-Object { $_.Item1.Extent.Text -ceq 'component_id' -and $_.Item2.Extent.Text -ceq "'whisper-stream'" }).Count -eq 1 -and @($n.KeyValuePairs | Where-Object { $_.Item1.Extent.Text -ceq 'protocols' }).Count -eq 1},$true))
 if ($streamManifests.Count -ne 1) { throw 'Expected one native stream manifest declaration.' }
 $protocolValue = @($streamManifests[0].KeyValuePairs | Where-Object { $_.Item1.Extent.Text -ceq 'protocols' })[0].Item2
 $streamProtocols = @($protocolValue.FindAll({param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst]},$true) | ForEach-Object { $_.Value })
-if ($streamProtocols.Count -ne 2 -or $streamProtocols[0] -cne 'fengshen.whispercpp.stream/v1' -or $streamProtocols[1] -cne '--fengshen-stream-v1') { throw 'Native stream manifest must declare both protocol and executable entry flag.' }
+if ($streamProtocols.Count -ne 2 -or $streamProtocols[0] -cne 'apexgod.whispercpp.stream/v1' -or $streamProtocols[1] -cne '--apexgod-stream-v1') { throw 'Native stream manifest must declare both protocol and executable entry flag.' }
 # Inspect helper and Haar commands, not comments, for executable delivery wiring.
 foreach ($required in @('$MetadataArgument)', 'arguments=@($MetadataArgument)', '$info.embedded -isnot [bool]', '$info.version -cne $Version', '$declaredProtocols[$i] -cne $Protocols[$i]', "'declared_not_tested'", 'protocol_evidence=$protocolEvidence')) {
     if (-not $functions['Metadata-Smoke'].Contains($required)) { throw "Missing metadata execution contract: $required" }
@@ -141,8 +141,8 @@ try {
     $template = Get-Content -LiteralPath (Join-Path $Output 'haar-consumer.template.json') -Raw | ConvertFrom-Json
     if (@($template.protocols).Count -ne 1 -or $template.protocols[0] -cne 'haar/v1' -or ($template.model_refs -join ',') -cne 'haar-frontal,haar-profile') { throw 'Embedded Haar manifest contract lost protocols/model refs.' }
     foreach ($runner in @(
-        @{id='demucs-runner'; protocol='fengshen.demucs.cli/v1'; models=@('demucs','demucs-ft')},
-        @{id='seedvc-runner'; protocol='fengshen.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')}
+        @{id='demucs-runner'; protocol='apexgod.demucs.cli/v1'; models=@('demucs','demucs-ft')},
+        @{id='seedvc-runner'; protocol='apexgod.seedvc.cli/v1'; models=@('seed-vc','seed-whisper','campplus','bigvgan')}
     )) {
         Manifest $runner.id $Output ($runner.id + '.exe') 'pyinstaller-onedir' @() $runner.models 'startup-report.json' @($runner.protocol)
         $template = Get-Content -LiteralPath (Join-Path $Output ($runner.id + '.template.json')) -Raw | ConvertFrom-Json

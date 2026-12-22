@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/ai/app_shell.dart';
-import 'package:fengshen_user_client/modes/ai/app_state.dart';
-import 'package:fengshen_user_client/modes/ai/engine_client.dart';
-import 'package:fengshen_user_client/modes/ai/models.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/work_mode.dart';
+import 'package:apexgod_user_client/modes/ai/app_shell.dart';
+import 'package:apexgod_user_client/modes/ai/app_state.dart';
+import 'package:apexgod_user_client/modes/ai/engine_client.dart';
+import 'package:apexgod_user_client/modes/ai/models.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/work_mode.dart';
 
 class _ResourceClient extends EngineClient {
   bool isRunning = true;

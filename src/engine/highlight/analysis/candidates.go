@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const (

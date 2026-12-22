@@ -15,14 +15,14 @@ import (
 func clearOverrides(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"FENGSHEN_SLICER_DDB_TABLE",
-		"FENGSHEN_SLICER_DDB_ENDPOINT_URL",
-		"FENGSHEN_SLICER_DDB_ENDPOINT_SIGNINGREGION",
-		"FENGSHEN_SLICER_DDB_CREDENTIALS_ACCESSKEYID",
-		"FENGSHEN_SLICER_DDB_CREDENTIALS_SECRETACCESSKEY",
-		"FENGSHEN_SLICER_SECRETS_MASTERKEY",
-		"FENGSHEN_SLICER_SECRETS_SESSIONKEY",
-		"FENGSHEN_SLICER_SECRETS_ROOTPASSWORD",
+		"APEXGOD_SLICER_DDB_TABLE",
+		"APEXGOD_SLICER_DDB_ENDPOINT_URL",
+		"APEXGOD_SLICER_DDB_ENDPOINT_SIGNINGREGION",
+		"APEXGOD_SLICER_DDB_CREDENTIALS_ACCESSKEYID",
+		"APEXGOD_SLICER_DDB_CREDENTIALS_SECRETACCESSKEY",
+		"APEXGOD_SLICER_SECRETS_MASTERKEY",
+		"APEXGOD_SLICER_SECRETS_SESSIONKEY",
+		"APEXGOD_SLICER_SECRETS_ROOTPASSWORD",
 	} {
 		t.Setenv(key, "")
 	}
@@ -76,26 +76,26 @@ func TestLoadUsesEnvironmentVariable(t *testing.T) {
 }
 
 func TestPrefixOverridesOnlyApplyToLocalProfile(t *testing.T) {
-	t.Setenv("FENGSHEN_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:64022")
-	t.Setenv("FENGSHEN_SLICER_DDB_TABLE", "fengshen-r15")
+	t.Setenv("APEXGOD_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:64022")
+	t.Setenv("APEXGOD_SLICER_DDB_TABLE", "apexgod-r15")
 	profile, err := LoadNamed("test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile.EndpointURL != "http://127.0.0.1:64022" || profile.Table != "fengshen-r15" {
+	if profile.EndpointURL != "http://127.0.0.1:64022" || profile.Table != "apexgod-r15" {
 		t.Fatalf("sandbox overrides lost: %+v", profile)
 	}
 }
 
 func TestProdRejectsEveryOverride(t *testing.T) {
 	for _, override := range []struct{ key, value string }{
-		{"FENGSHEN_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:8000"},
-		{"FENGSHEN_SLICER_DDB_TABLE", "other-table"},
-		{"FENGSHEN_SLICER_DDB_ENDPOINT_SIGNINGREGION", "us-west-2"},
-		{"FENGSHEN_SLICER_DDB_CREDENTIALS_ACCESSKEYID", "AKIA"},
-		{"FENGSHEN_SLICER_SECRETS_MASTERKEY", "0123456789abcdef0123456789abcdef"},
-		{"FENGSHEN_SLICER_SECRETS_SESSIONKEY", "0123456789abcdef0123456789abcdef"},
-		{"FENGSHEN_SLICER_SECRETS_ROOTPASSWORD", "other-root-password"},
+		{"APEXGOD_SLICER_DDB_ENDPOINT_URL", "http://127.0.0.1:8000"},
+		{"APEXGOD_SLICER_DDB_TABLE", "other-table"},
+		{"APEXGOD_SLICER_DDB_ENDPOINT_SIGNINGREGION", "us-west-2"},
+		{"APEXGOD_SLICER_DDB_CREDENTIALS_ACCESSKEYID", "AKIA"},
+		{"APEXGOD_SLICER_SECRETS_MASTERKEY", "0123456789abcdef0123456789abcdef"},
+		{"APEXGOD_SLICER_SECRETS_SESSIONKEY", "0123456789abcdef0123456789abcdef"},
+		{"APEXGOD_SLICER_SECRETS_ROOTPASSWORD", "other-root-password"},
 	} {
 		t.Run(override.key, func(t *testing.T) {
 			clearOverrides(t)
@@ -137,8 +137,8 @@ func TestEmbeddedSecretsAre32ByteKeys(t *testing.T) {
 // 沙盒沿用既有随机密钥:覆盖键只在 test profile 生效。
 func TestLocalSecretOverridesApply(t *testing.T) {
 	clearOverrides(t)
-	t.Setenv("FENGSHEN_SLICER_SECRETS_MASTERKEY", "sandbox-master-key-0123456789abc")
-	t.Setenv("FENGSHEN_SLICER_SECRETS_ROOTPASSWORD", "sandbox-root")
+	t.Setenv("APEXGOD_SLICER_SECRETS_MASTERKEY", "sandbox-master-key-0123456789abc")
+	t.Setenv("APEXGOD_SLICER_SECRETS_ROOTPASSWORD", "sandbox-root")
 	profile, err := LoadNamed("test")
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestLocalEndpointMustBeLoopbackHTTP(t *testing.T) {
 		"http://localhost.evil.com:8000",
 	} {
 		t.Run(endpoint, func(t *testing.T) {
-			t.Setenv("FENGSHEN_SLICER_DDB_ENDPOINT_URL", endpoint)
+			t.Setenv("APEXGOD_SLICER_DDB_ENDPOINT_URL", endpoint)
 			if _, err := LoadNamed("test"); err == nil || !strings.Contains(err.Error(), "回环 HTTP") {
 				t.Fatalf("non-loopback endpoint accepted: %v", err)
 			}
@@ -194,7 +194,7 @@ func TestDynamoOptionsMatchProfile(t *testing.T) {
 	if opts := prod.DynamoOptions(); opts != nil {
 		t.Fatalf("prod must keep the AWS default chain, got %d options", len(opts))
 	}
-	t.Setenv("FENGSHEN_SLICER_DDB_ENDPOINT_URL", "http://localhost:18000")
+	t.Setenv("APEXGOD_SLICER_DDB_ENDPOINT_URL", "http://localhost:18000")
 	local, err := LoadNamed("test")
 	if err != nil {
 		t.Fatal(err)

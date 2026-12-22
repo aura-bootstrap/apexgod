@@ -30,7 +30,7 @@ class EngineClient {
   }
 
   /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n 与 TOKEN=hex 完成握手;
-  /// 此后全部请求(含 SSE)携带 X-Fengshen-Token 头。
+  /// 此后全部请求(含 SSE)携带 X-Apexgod-Token 头。
   ///
   /// [appVersion] 由调用方传 kAppVersion:引擎随 verify-task 上报,服务端据此路由
   /// 配置版本锁定线(老 schema 只发给老客户端)。留空则引擎不上报,服务端按 0.0.0 处理。
@@ -95,7 +95,7 @@ class EngineClient {
   Uri _u(String path) => Uri.parse('$baseUrl$path');
 
   /// 全部 HTTP 调用携带本地令牌头(引擎 withLocalToken 闸)。
-  Map<String, String> get _authHeaders => {'X-Fengshen-Token': _token};
+  Map<String, String> get _authHeaders => {'X-Apexgod-Token': _token};
 
   Future<Map<String, dynamic>> getConfig({bool refresh = true}) async {
     final j = decodeJsonObject(
@@ -305,7 +305,7 @@ class EngineClient {
   /// 订阅 SSE 事件流;断线由调用方决定重连。
   Stream<EngineEvent> events() async* {
     final req = http.Request('GET', _u('/events'));
-    req.headers['X-Fengshen-Token'] = _token;
+    req.headers['X-Apexgod-Token'] = _token;
     final streamed = await _eventsHttp.send(req);
     if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
       final resp = await http.Response.fromStream(streamed);

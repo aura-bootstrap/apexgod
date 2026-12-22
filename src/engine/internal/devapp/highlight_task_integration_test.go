@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
+	highlightmedia "apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
 )
 
 // 真实 ffmpeg 全链集成:媒体工具链、音频分析、字幕解析与传统合成全部走生产代码,

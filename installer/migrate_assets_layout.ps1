@@ -155,10 +155,10 @@ if ([string]::IsNullOrWhiteSpace($AssetsRoot)) {
 }
 $AssetsRoot = Get-FullPath $AssetsRoot
 if ([string]::IsNullOrWhiteSpace($ConfigRoot)) {
-  if (-not [string]::IsNullOrEmpty($env:FENGSHEN_DATA_DIR)) {
-    $ConfigRoot = $env:FENGSHEN_DATA_DIR
+  if (-not [string]::IsNullOrEmpty($env:APEXGOD_DATA_DIR)) {
+    $ConfigRoot = $env:APEXGOD_DATA_DIR
   } else {
-    $ConfigRoot = Join-Path $env:USERPROFILE ".fengshen\slicer\$Channel"
+    $ConfigRoot = Join-Path $env:USERPROFILE ".apexgod\slicer\$Channel"
   }
 }
 $ConfigRoot = Get-FullPath $ConfigRoot
@@ -254,16 +254,16 @@ try {
   }
 
   if ([string]::IsNullOrWhiteSpace($CenterExe)) {
-    $CenterExe = Join-Path $AssetsRoot 'runtime_bins\model-center\fengshen-model-center.exe'
+    $CenterExe = Join-Path $AssetsRoot 'runtime_bins\model-center\apexgod-model-center.exe'
   }
   $CenterExe = Get-FullPath $CenterExe
   if (-not (Test-Path -LiteralPath $CenterExe -PathType Leaf)) {
     throw "Packaged center binary is missing: $CenterExe"
   }
   $manifestPath = Join-Path $ConfigRoot 'assets_manifest.json'
-  $previousOverride = $env:FENGSHEN_ASSETS_MANIFEST
+  $previousOverride = $env:APEXGOD_ASSETS_MANIFEST
   try {
-    $env:FENGSHEN_ASSETS_MANIFEST = $manifestPath
+    $env:APEXGOD_ASSETS_MANIFEST = $manifestPath
     $previousErrorAction = $ErrorActionPreference
     try {
       $ErrorActionPreference = 'Continue'
@@ -275,7 +275,7 @@ try {
     foreach ($line in @($generated)) { Write-Log "center: $line" }
     if ($exitCode -ne 0) { throw "center --write-assets-manifest failed with exit code $exitCode" }
   } finally {
-    $env:FENGSHEN_ASSETS_MANIFEST = $previousOverride
+    $env:APEXGOD_ASSETS_MANIFEST = $previousOverride
   }
   $document = [IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
   if ([int]$document.schema -ne 1 -or -not (Test-SamePath ([string]$document.root) $AssetsRoot)) {

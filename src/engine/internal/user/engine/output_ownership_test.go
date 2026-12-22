@@ -7,17 +7,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 func TestSourceVersionOutputOwnership(t *testing.T) {
-	bin := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	bin := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if bin == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for offline engine ownership contract")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for offline engine ownership contract")
 	}
 	ctx := ffmpeg.WithThreadConfig(context.Background(), ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
 	r := ffmpeg.NewRunner(bin)

@@ -3,7 +3,7 @@ package shim
 import (
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/cpucount"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/cpucount"
 )
 
 func TestLlamaThreadsSelectsActiveBackendBudget(t *testing.T) {

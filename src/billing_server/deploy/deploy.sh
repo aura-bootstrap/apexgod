@@ -10,14 +10,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-runtime=${FENGSHEN_SLICER_RUNTIME:-prod}
+runtime=${APEXGOD_SLICER_RUNTIME:-prod}
 runtime=${runtime,,}
 case "$runtime" in
   test)
-    # 选库只认 FENGSHEN_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
-    # 换沙盒用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 覆盖,
-    # 沿用沙盒既有随机密钥用 FENGSHEN_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
-    export FENGSHEN_SLICER_RUNTIME=test
+    # 选库只认 APEXGOD_SLICER_RUNTIME;端点/表名/三密钥默认取内嵌 test profile,
+    # 换沙盒用 APEXGOD_SLICER_DDB_ENDPOINT_URL / APEXGOD_SLICER_DDB_TABLE 覆盖,
+    # 沿用沙盒既有随机密钥用 APEXGOD_SLICER_SECRETS_MASTERKEY / _SESSIONKEY / _ROOTPASSWORD。
+    export APEXGOD_SLICER_RUNTIME=test
     : "${CARDKEY_ADDR:=127.0.0.1:18090}"
     export CARDKEY_ADDR
     go run ./cmd/mktables
@@ -25,10 +25,10 @@ case "$runtime" in
     exec go run ./cmd/devlocal
     ;;
   prod) ;;
-  *) echo "FENGSHEN_SLICER_RUNTIME 仅支持 test/prod: $runtime" >&2; exit 2 ;;
+  *) echo "APEXGOD_SLICER_RUNTIME 仅支持 test/prod: $runtime" >&2; exit 2 ;;
 esac
 
-FN=${CARDKEY_FUNCTION:-fengshen-cardkey}
+FN=${CARDKEY_FUNCTION:-apexgod-cardkey}
 REGION=${AWS_REGION:-ap-east-1}
 
 say() { echo "== $*"; }
@@ -51,7 +51,7 @@ EOF
 if [ "${1:-}" = "--first" ]; then
   say "首次部署(模板 deploy/template.yaml,区=$REGION)"
   # 机密已内嵌在 prod profile,模板只剩 AdminWebOrigin(默认 *),无需 --parameter-overrides。
-  sam deploy --template deploy/template.yaml --stack-name fengshen-cardkey \
+  sam deploy --template deploy/template.yaml --stack-name apexgod-cardkey \
     --capabilities CAPABILITY_IAM --region "$REGION" \
     --resolve-s3 --no-confirm-changeset --no-fail-on-empty-changeset
   say "部署后核验:redimo 表 TTL 须为 ENABLED"

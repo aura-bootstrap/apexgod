@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
-	"fengshen-slicer/engine/internal/shared/subtitlerender"
-	"fengshen-slicer/engine/internal/shared/subtitletext"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitlerender"
+	"apexgod-slicer/engine/internal/shared/subtitletext"
 )
 
 type fakeCleaner struct{ calls atomic.Int32 }
@@ -718,9 +718,9 @@ func TestProcessorMultiSegmentAndVersionProgressAggregation(t *testing.T) {
 }
 
 func TestCoreCleanerRealFFmpegStructuredProgress(t *testing.T) {
-	binDir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	binDir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR to run real CoreCleaner progress")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR to run real CoreCleaner progress")
 	}
 	ffmpeg, ffprobe := filepath.Join(binDir, "ffmpeg.exe"), filepath.Join(binDir, "ffprobe.exe")
 	for _, path := range []string{ffmpeg, ffprobe} {

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/detect"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/events"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/repair"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/detect"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/events"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/repair"
 )
 
 const AlgorithmVersion = "traditional-subtitlecore-v1"

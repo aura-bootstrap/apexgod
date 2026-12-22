@@ -5,8 +5,8 @@ import (
 	"math"
 	"os"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
 )
 
 type CoreCleaner struct {

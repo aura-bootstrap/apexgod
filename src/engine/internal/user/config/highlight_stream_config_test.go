@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/user/store"
 )
 
 // 升级前保存的文件不含任何新字段；omitempty 必须保证 canonical 字节不变。

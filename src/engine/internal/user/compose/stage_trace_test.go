@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/config/configfixture"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/config/configfixture"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 // 摘要进运行日志(三端可见),必须只报状态与计数:裁剪区间/fps/crf/文案/颜色等
@@ -129,9 +129,9 @@ func TestStageDebugUnwiredIsSilent(t *testing.T) {
 // 真实出片路径必须同时产出摘要(info)与明细(debug),否则"每条高光都经过这些流程"
 // 无从在日志里核对。
 func TestVersionEmitsStageTrace(t *testing.T) {
-	binDir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	binDir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if binDir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for offline media contract")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for offline media contract")
 	}
 	ctx := ffmpeg.WithThreadConfig(context.Background(), ffmpeg.ThreadConfig{Decoder: 1, Filter: 1, FilterComplex: 1, Encoder: 1})
 	r := ffmpeg.NewRunner(binDir)

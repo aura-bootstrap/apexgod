@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 type fakeScorer struct {

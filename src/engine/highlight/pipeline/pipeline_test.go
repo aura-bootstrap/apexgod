@@ -13,13 +13,13 @@ import (
 	"sync"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/analysis"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/highlight/scoring"
-	"fengshen-slicer/engine/highlight/transcript"
-	"fengshen-slicer/engine/highlight/workspace"
+	"apexgod-slicer/engine/highlight/analysis"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/transcript"
+	"apexgod-slicer/engine/highlight/workspace"
 )
 
 type fakeMedia struct {

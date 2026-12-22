@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentclient"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentclient"
 )
 
 func stopCountingServer(t *testing.T, stops *atomic.Int32) *componentclient.Client {

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 // The same client must survive open, status and dependency requests: its trusted

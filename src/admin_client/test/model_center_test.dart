@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fengshen_admin_client/model_center_opener_io.dart' as opener;
+import 'package:apexgod_admin_client/model_center_opener_io.dart' as opener;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_admin_client/model_center.dart';
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/model_center_action.dart';
+import 'package:apexgod_admin_client/model_center.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/widgets/model_center_action.dart';
 
 void main() {
   test('system opener is non-shell and propagates nonzero exit and process failures', () async {

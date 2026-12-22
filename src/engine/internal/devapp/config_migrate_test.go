@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/engine"
 )
 
 // legacyFullConfigBytes 旧开发版落盘形态:完整七域 + 任务级标量 + env(含已下线的 ffmpeg_url)。

@@ -45,7 +45,7 @@ try {
 
   # The UI part never embeds fusion templates: the resource-center
   # template_fusion_assets group is the single source for them.
-  $env:FENGSHEN_FUSION_RESOURCE_DIR = 'none'
+  $env:APEXGOD_FUSION_RESOURCE_DIR = 'none'
   $fusionMode = 'slim'
 
   if ($Clean) {

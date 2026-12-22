@@ -26,8 +26,8 @@ exit /b %ERRORLEVEL%
 set "CHANNEL=%~1"
 set "ROOT=%~dp0.."
 for %%I in ("%ROOT%") do set "ROOT=%%~fI"
-set "CONFIG_ROOT=%USERPROFILE%\.fengshen\slicer\%CHANNEL%"
-if defined FENGSHEN_DATA_DIR set "CONFIG_ROOT=%FENGSHEN_DATA_DIR%"
+set "CONFIG_ROOT=%USERPROFILE%\.apexgod\slicer\%CHANNEL%"
+if defined APEXGOD_DATA_DIR set "CONFIG_ROOT=%APEXGOD_DATA_DIR%"
 set "PID_DIR=%CONFIG_ROOT%"
 set "ENGINE_NAME=engine-%CHANNEL%.pid"
 set "CENTER_NAME=model-center-%CHANNEL%.pid"
@@ -42,7 +42,7 @@ set "PIDFILE=%PID_DIR%\%ENGINE_NAME%"
 rem Legacy fallbacks remain only for dev/admin; user has one suffix-free PID location.
 if /i not "%CHANNEL%"=="user" (
     if not exist "%PIDFILE%" set "PIDFILE=%ROOT%\bin\engine-%CHANNEL%.pid"
-    if not exist "%PIDFILE%" set "PIDFILE=%USERPROFILE%\.fengshen\engine-%CHANNEL%.pid"
+    if not exist "%PIDFILE%" set "PIDFILE=%USERPROFILE%\.apexgod\engine-%CHANNEL%.pid"
 )
 set "ENGINE_PID="
 if exist "%PIDFILE%" set /p "ENGINE_PID="<"%PIDFILE%"

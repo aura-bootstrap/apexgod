@@ -1,5 +1,5 @@
 // migratepk 一次性数据迁移工具(remove-project-concept design §7):把 cardkey/audit 表里
-// 以 fengshen# 为前缀的主键扁平化。DynamoDB 主键不可原地改,故卡行走事务 Delete 旧 + Put 新。
+// 以 apexgod# 为前缀的主键扁平化。DynamoDB 主键不可原地改,故卡行走事务 Delete 旧 + Put 新。
 // 全程操作原始 map[string]types.AttributeValue(不经 Card struct 往返),确保 param_key_enc
 // 等所有属性逐字节保留、不丢未知属性——这是 3 个已激活用户"无感"的命门(ParamAAD/WrapAAD 不含
 // project,密文与迁移无关,只要 param_key_enc 原样搬迁即可)。
@@ -9,8 +9,8 @@
 //	go run ./cmd/migratepk            // dry-run(默认):只打印迁移计划与 param_key_enc 基线,不写
 //	go run ./cmd/migratepk --apply    // 实际执行迁移
 //
-// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
-// 迁移源表名是工具入参:TABLE_CARDS/TABLE_AUDIT(默认 dynamo_fengshen_cardkey/_audit)。
+// 运行环境:APEXGOD_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
+// 迁移源表名是工具入参:TABLE_CARDS/TABLE_AUDIT(默认 dynamo_apexgod_cardkey/_audit)。
 // 幂等:Put 带 attribute_not_exists(pk),重跑时已迁移行触发条件失败即跳过(记为 already)。
 package main
 
@@ -30,12 +30,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 const (
-	fengshenPrefix = "fengshen#"       // 旧多租户 pk/gsi 命名空间前缀
-	noncePrefix    = "fengshen#nonce#" // 防重放行:有 TTL,不迁移,任其 10min 自然过期
+	apexgodPrefix = "apexgod#"       // 旧多租户 pk/gsi 命名空间前缀
+	noncePrefix    = "apexgod#nonce#" // 防重放行:有 TTL,不迁移,任其 10min 自然过期
 	residuePrefix  = "smk490435#"      // 历史测试残留:cardkey 表有 Delete 权限,直接删
 	rlPrefix       = "rl#"             // 限频行:本就无前缀,不动
 )
@@ -45,19 +45,19 @@ var errAlreadyMigrated = errors.New("already migrated")
 
 // Report 迁移统计与自校验结果(main 打印、测试断言用)。
 type Report struct {
-	CardMigrated       int               // fengshen# 卡/参数行 → 扁平(计划或已执行)
+	CardMigrated       int               // apexgod# 卡/参数行 → 扁平(计划或已执行)
 	CardDeletedResidue int               // smk490435# 残留删除
-	CardSkipNonce      int               // fengshen#nonce# 跳过
+	CardSkipNonce      int               // apexgod#nonce# 跳过
 	CardSkipRL         int               // rl# 跳过
 	CardSkipFlat       int               // 已扁平跳过
 	CardAlready        int               // 幂等:新行已存在,跳过
-	AuditCopied        int               // fengshen# 审计行 → 裸 pk 副本(去 project 列)
-	AuditSkipFlat      int               // 非 fengshen# 审计行跳过
+	AuditCopied        int               // apexgod# 审计行 → 裸 pk 副本(去 project 列)
+	AuditSkipFlat      int               // 非 apexgod# 审计行跳过
 	AuditAlready       int               // 幂等:副本已存在,跳过
 	ActivatedCards     int               // 带 param_key_enc 的激活卡数
 	ParamKeyHashes     map[string]string // 扁平卡 key → param_key_enc 的 SHA256(apply 后为迁移后值)
 	ParamKeyHashOK     bool              // 迁移前后 SHA256 全一致
-	ResidualFengshen   int               // (apply 后)仍带 fengshen# 前缀(除 nonce)的行数,应为 0
+	ResidualApexgod   int               // (apply 后)仍带 apexgod# 前缀(除 nonce)的行数,应为 0
 }
 
 func main() {
@@ -82,10 +82,10 @@ func main() {
 	}
 	printSummary(rep, *apply)
 
-	// apply 模式硬校验:残留 fengshen#(除 nonce)必为 0,且激活卡 param_key_enc 前后 SHA256 一致。
+	// apply 模式硬校验:残留 apexgod#(除 nonce)必为 0,且激活卡 param_key_enc 前后 SHA256 一致。
 	if *apply {
-		if rep.ResidualFengshen != 0 {
-			log.Fatalf("校验失败: 仍有 %d 行带 fengshen# 前缀(除 nonce)", rep.ResidualFengshen)
+		if rep.ResidualApexgod != 0 {
+			log.Fatalf("校验失败: 仍有 %d 行带 apexgod# 前缀(除 nonce)", rep.ResidualApexgod)
 		}
 		if !rep.ParamKeyHashOK {
 			log.Fatal("校验失败: param_key_enc 迁移前后 SHA256 不一致(激活用户会失配)")
@@ -100,8 +100,8 @@ func newDB(ctx context.Context) (*dynamodb.Client, string, string) {
 		log.Fatalf("加载运行环境 %s: %v", runtime.EnvironmentVariable, err)
 	}
 	return db,
-		envOr("TABLE_CARDS", "dynamo_fengshen_cardkey"),
-		envOr("TABLE_AUDIT", "dynamo_fengshen_cardkey_audit")
+		envOr("TABLE_CARDS", "dynamo_apexgod_cardkey"),
+		envOr("TABLE_AUDIT", "dynamo_apexgod_cardkey_audit")
 }
 
 // migrate 全量扫描 cardkey/audit 两表,按 pk 前缀分派迁移。apply=false 只打印计划。
@@ -139,15 +139,15 @@ func migrate(ctx context.Context, db *dynamodb.Client, cardsTable, auditTable st
 		after := collectParamKeyHashes(post)
 		rep.ParamKeyHashes = after
 		rep.ParamKeyHashOK = hashesEqual(before, after)
-		rep.ResidualFengshen = countResidualFengshen(post)
+		rep.ResidualApexgod = countResidualApexgod(post)
 	} else {
 		rep.ParamKeyHashOK = true // dry-run 不写,基线即结果
-		rep.ResidualFengshen = countResidualFengshen(cardItems)
+		rep.ResidualApexgod = countResidualApexgod(cardItems)
 	}
 	return rep, nil
 }
 
-// migrateCards 按 pk 前缀分派:fengshen#(非 nonce)剥前缀事务重建、smk490435# 删除、nonce/rl/裸 pk 跳过。
+// migrateCards 按 pk 前缀分派:apexgod#(非 nonce)剥前缀事务重建、smk490435# 删除、nonce/rl/裸 pk 跳过。
 func migrateCards(ctx context.Context, db *dynamodb.Client, table string, items []map[string]types.AttributeValue, apply bool, rep *Report, out io.Writer) error {
 	for _, it := range items {
 		pk := pkOf(it)
@@ -155,14 +155,14 @@ func migrateCards(ctx context.Context, db *dynamodb.Client, table string, items 
 		case strings.HasPrefix(pk, noncePrefix):
 			rep.CardSkipNonce++
 			fmt.Fprintf(out, "  [skip-nonce]   %s(TTL 自然过期)\n", pk)
-		case strings.HasPrefix(pk, fengshenPrefix):
+		case strings.HasPrefix(pk, apexgodPrefix):
 			newItem := cloneItem(it)
-			newItem["pk"] = stripFengshen(it["pk"])
+			newItem["pk"] = stripApexgod(it["pk"])
 			if v, ok := it["gsi1pk"]; ok {
-				newItem["gsi1pk"] = stripFengshen(v)
+				newItem["gsi1pk"] = stripApexgod(v)
 			}
 			if v, ok := it["gsi2pk"]; ok {
-				newItem["gsi2pk"] = stripFengshen(v)
+				newItem["gsi2pk"] = stripApexgod(v)
 			}
 			newPK := pkOf(newItem)
 			if !apply {
@@ -202,17 +202,17 @@ func migrateCards(ctx context.Context, db *dynamodb.Client, table string, items 
 	return nil
 }
 
-// migrateAudit fengshen# 行 → Put 裸 pk 副本(REMOVE project 列),不删旧行(IAM append-only,C-4)。
+// migrateAudit apexgod# 行 → Put 裸 pk 副本(REMOVE project 列),不删旧行(IAM append-only,C-4)。
 // 旧行对新 AuditList(查裸 pk)不可见,无害留存。__admin__# 账号行 pk 本就正确,跳过。
 func migrateAudit(ctx context.Context, db *dynamodb.Client, table string, items []map[string]types.AttributeValue, apply bool, rep *Report, out io.Writer) error {
 	for _, it := range items {
 		pk := pkOf(it)
-		if !strings.HasPrefix(pk, fengshenPrefix) {
+		if !strings.HasPrefix(pk, apexgodPrefix) {
 			rep.AuditSkipFlat++
 			continue
 		}
 		newItem := cloneItem(it)
-		newItem["pk"] = stripFengshen(it["pk"])
+		newItem["pk"] = stripApexgod(it["pk"])
 		delete(newItem, "project") // 新审计契约无 project 列
 		newPK := pkOf(newItem)
 		if !apply {
@@ -305,9 +305,9 @@ func pkOf(it map[string]types.AttributeValue) string {
 	return ""
 }
 
-func stripFengshen(av types.AttributeValue) types.AttributeValue {
-	if s, ok := av.(*types.AttributeValueMemberS); ok && strings.HasPrefix(s.Value, fengshenPrefix) {
-		return &types.AttributeValueMemberS{Value: strings.TrimPrefix(s.Value, fengshenPrefix)}
+func stripApexgod(av types.AttributeValue) types.AttributeValue {
+	if s, ok := av.(*types.AttributeValueMemberS); ok && strings.HasPrefix(s.Value, apexgodPrefix) {
+		return &types.AttributeValueMemberS{Value: strings.TrimPrefix(s.Value, apexgodPrefix)}
 	}
 	return av
 }
@@ -322,7 +322,7 @@ func cloneItem(it map[string]types.AttributeValue) map[string]types.AttributeVal
 }
 
 // collectParamKeyHashes 返回 {扁平卡 key → param_key_enc 的 SHA256};仅激活卡有此属性。
-// key 统一剥前缀,使迁移前(fengshen#<KEY>)与迁移后(<KEY>)可按同一 key 比对。
+// key 统一剥前缀,使迁移前(apexgod#<KEY>)与迁移后(<KEY>)可按同一 key 比对。
 func collectParamKeyHashes(items []map[string]types.AttributeValue) map[string]string {
 	m := map[string]string{}
 	for _, it := range items {
@@ -330,19 +330,19 @@ func collectParamKeyHashes(items []map[string]types.AttributeValue) map[string]s
 		if !ok {
 			continue
 		}
-		key := strings.TrimPrefix(pkOf(it), fengshenPrefix)
+		key := strings.TrimPrefix(pkOf(it), apexgodPrefix)
 		sum := sha256.Sum256([]byte(pke.Value))
 		m[key] = hex.EncodeToString(sum[:])
 	}
 	return m
 }
 
-// countResidualFengshen 统计仍带 fengshen# 前缀(除 nonce)的行数;apply 后应为 0。
-func countResidualFengshen(items []map[string]types.AttributeValue) int {
+// countResidualApexgod 统计仍带 apexgod# 前缀(除 nonce)的行数;apply 后应为 0。
+func countResidualApexgod(items []map[string]types.AttributeValue) int {
 	n := 0
 	for _, it := range items {
 		pk := pkOf(it)
-		if strings.HasPrefix(pk, fengshenPrefix) && !strings.HasPrefix(pk, noncePrefix) {
+		if strings.HasPrefix(pk, apexgodPrefix) && !strings.HasPrefix(pk, noncePrefix) {
 			n++
 		}
 	}
@@ -365,18 +365,18 @@ func printSummary(rep *Report, applied bool) {
 	fmt.Println("\n--- 迁移统计 ---")
 	fmt.Printf("授权码表: 迁移 %d、删残留 %d、跳过 nonce %d、跳过 rl %d、已扁平 %d、幂等跳过 %d\n",
 		rep.CardMigrated, rep.CardDeletedResidue, rep.CardSkipNonce, rep.CardSkipRL, rep.CardSkipFlat, rep.CardAlready)
-	fmt.Printf("审计表:   回填 %d、非 fengshen# 跳过 %d、幂等跳过 %d\n",
+	fmt.Printf("审计表:   回填 %d、非 apexgod# 跳过 %d、幂等跳过 %d\n",
 		rep.AuditCopied, rep.AuditSkipFlat, rep.AuditAlready)
 	fmt.Printf("激活卡 param_key_enc(%d 张)SHA256:\n", rep.ActivatedCards)
 	for k, h := range rep.ParamKeyHashes {
 		fmt.Printf("  %s → %s\n", k, h)
 	}
 	if applied {
-		fmt.Printf("自校验(实测): fengshen#(除 nonce)残留 = %d(应为 0)、param_key_enc 前后一致 = %v\n",
-			rep.ResidualFengshen, rep.ParamKeyHashOK)
+		fmt.Printf("自校验(实测): apexgod#(除 nonce)残留 = %d(应为 0)、param_key_enc 前后一致 = %v\n",
+			rep.ResidualApexgod, rep.ParamKeyHashOK)
 	} else {
-		fmt.Printf("自校验(计划): 待迁移 fengshen#(除 nonce)= %d 行;apply 后将比对 param_key_enc SHA256\n",
-			rep.ResidualFengshen)
+		fmt.Printf("自校验(计划): 待迁移 apexgod#(除 nonce)= %d 行;apply 后将比对 param_key_enc SHA256\n",
+			rep.ResidualApexgod)
 	}
 }
 

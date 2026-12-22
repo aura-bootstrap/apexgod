@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/store"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/store"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 const standardCenterBody = `{"model_execution":"center","src_dir":"episodes","episode_regex":"^(.*)$","target":3}`

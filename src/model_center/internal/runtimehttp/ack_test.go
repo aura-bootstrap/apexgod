@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
 )
 
 func TestAcknowledgeRequiresExplicitOwnedTerminalReceipt(t *testing.T) {

@@ -36,12 +36,12 @@ class EngineClient {
   }
 
   Map<String, String> get _headers => {
-        'X-Fengshen-Token': _token,
+        'X-Apexgod-Token': _token,
         'Content-Type': 'application/json',
       };
 
   /// 启动引擎(隐藏窗口),从 stdout 读取 PORT=n 与 TOKEN=hex 完成握手;
-  /// 此后全部请求(含 SSE)携带 X-Fengshen-Token 头。
+  /// 此后全部请求(含 SSE)携带 X-Apexgod-Token 头。
   ///
   /// [appVersion] 由调用方传 kAppVersion:引擎随生成授权上报;留空则引擎不上报。
   Future<void> start(String engineExe, {String appVersion = ''}) async {
@@ -386,7 +386,7 @@ class EngineClient {
   /// 订阅 SSE 事件流;断线由调用方决定重连。
   Stream<EngineEvent> events() async* {
     final req = http.Request('GET', _u('/events'));
-    req.headers['X-Fengshen-Token'] = _token;
+    req.headers['X-Apexgod-Token'] = _token;
     final resp = await _http.send(req);
     if (resp.statusCode != 200) {
       throw ApiException(resp.statusCode, 'SSE 连接失败');

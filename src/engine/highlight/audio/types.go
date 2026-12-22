@@ -12,8 +12,8 @@ import (
 	"math"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/shared/cpucount"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/shared/cpucount"
 )
 
 const (

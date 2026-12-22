@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_dev_client/theme.dart';
+import 'package:apexgod_dev_client/theme.dart';
 
 double _contrast(Color foreground, Color background) {
   final first = foreground.computeLuminance();

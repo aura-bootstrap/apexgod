@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 var fixedTime = time.Date(2026, time.November, 4, 23, 16, 17, 999, time.FixedZone("test", 8*60*60))

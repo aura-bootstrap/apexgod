@@ -10,8 +10,8 @@ import (
 	"sort"
 	"sync"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/modelclient"
 )
 
 type CenterRewriter struct {

@@ -2,8 +2,8 @@ package userapp
 
 import (
 	"encoding/json"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/store"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"

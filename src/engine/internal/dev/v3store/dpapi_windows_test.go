@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
+	"apexgod-slicer/engine/contracts"
 )
 
 func TestWindowsDPAPIProtectsJobTokenInDatabase(t *testing.T) {

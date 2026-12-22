@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
-	"fengshen-slicer/engine/internal/shared/subtitlerender"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitlerender"
 )
 
 // libassProbe 与字幕烧录共用 EnsureLibASS 判据，拒绝退回 drawtext 或系统字体。
@@ -33,7 +33,7 @@ func libassRunnerProbe(runner subtitlerender.FFmpegRunner, source string) Probe 
 		if runner == nil {
 			return Result{Status: StatusFail, Detail: "ffmpeg 运行器未接线，无法检查 libass"}
 		}
-		workDir, err := os.MkdirTemp("", "fengshen-deps-libass-")
+		workDir, err := os.MkdirTemp("", "apexgod-deps-libass-")
 		if err != nil {
 			return Result{Status: StatusFail, Detail: "创建 libass 检查目录失败: " + err.Error()}
 		}

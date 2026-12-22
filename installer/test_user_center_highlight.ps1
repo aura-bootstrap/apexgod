@@ -194,13 +194,13 @@ function HC-Snapshot([string]$ParamsJSON) {
     }
     $threshold=HC-Decimal $s.media.scene_threshold $true
     if ($threshold -lt [decimal]0.05 -or $threshold -gt [decimal]0.95) { throw 'snapshot_media_invalid' }
-    $expected=@{'highlight.transcribe'=@('whisper-batch','fengshen.whispercpp.batch/v1'); 'highlight.score'=@('llama-runtime','llama.cpp.server.http/b12182')}
-    if ($s.analysis_chain -ceq 'audio_text_stream_v1') { $expected['highlight.transcribe']=@('whisper-stream','fengshen.whispercpp.stream/v1') }
+    $expected=@{'highlight.transcribe'=@('whisper-batch','apexgod.whispercpp.batch/v1'); 'highlight.score'=@('llama-runtime','llama.cpp.server.http/b12182')}
+    if ($s.analysis_chain -ceq 'audio_text_stream_v1') { $expected['highlight.transcribe']=@('whisper-stream','apexgod.whispercpp.stream/v1') }
     if ($s.vision_enabled) { $expected['highlight.vision']=@('llama-runtime','llama.cpp.server.http/b12182') }
     if ($null -ne $s.PSObject.Properties['timbre']) {
         if ($s.timbre.convert -and -not $s.timbre.separate) { throw 'snapshot_timbre_invalid' }
-        if ($s.timbre.separate) { $expected['timbre.separate']=@('demucs-runner','fengshen.demucs.cli/v1') }
-        if ($s.timbre.convert) { $expected['timbre.convert']=@('seedvc-runner','fengshen.seedvc.cli/v1') }
+        if ($s.timbre.separate) { $expected['timbre.separate']=@('demucs-runner','apexgod.demucs.cli/v1') }
+        if ($s.timbre.convert) { $expected['timbre.convert']=@('seedvc-runner','apexgod.seedvc.cli/v1') }
     }
     $scenes = @{}
     foreach ($b in $s.bindings) {
@@ -308,7 +308,7 @@ function HC-Request([string]$Method,[string]$Route,$Body=$null) {
         if ($Route -notmatch '^/api/(mode|run/state|ffmpeg/status|cardkey/status|highlight-export-policy|tasks(?:/[1-9][0-9]*|\?limit=200&before_id=[0-9]+)?)$') { throw 'request_route_forbidden' }
     } elseif ($Method -ne 'POST' -or ($Route -ne '/api/tasks' -and $Route -ne ('/api/tasks/'+$script:hcTaskID+'/run'))) { throw 'request_route_forbidden' }
     $request=[Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method),$script:hcURL+$Route)
-    $null=$request.Headers.TryAddWithoutValidation('X-Fengshen-Token',$script:hcToken)
+    $null=$request.Headers.TryAddWithoutValidation('X-Apexgod-Token',$script:hcToken)
     if ($null -ne $Body) { $request.Content=[Net.Http.StringContent]::new((ConvertTo-Json -InputObject $Body -Depth 32 -Compress),[Text.Encoding]::UTF8,'application/json') }
     $response=$null; $stream=$null; $memory=$null
     try {

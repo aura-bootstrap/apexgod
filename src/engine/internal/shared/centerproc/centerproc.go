@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient"
 )
 
 // ResolveBin 只从 assets_manifest.json 解析出的 runtime_bins 定位共享二进制。
@@ -18,7 +18,7 @@ func ResolveBin(runtimeBinDir string) (string, error) {
 	if runtimeBinDir == "" {
 		return "", errors.New("center_binary_missing")
 	}
-	p := filepath.Join(runtimeBinDir, "model-center", "fengshen-model-center.exe")
+	p := filepath.Join(runtimeBinDir, "model-center", "apexgod-model-center.exe")
 	if st, err := os.Stat(p); err == nil && !st.IsDir() {
 		return p, nil
 	}

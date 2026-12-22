@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
 )
 
 // Test-only legacy helpers: production always routes llama through the shim.

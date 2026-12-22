@@ -29,7 +29,7 @@ function Get-Sha256 {
 }
 
 function Read-ReleaseSecretCanaries {
-  $path = $env:FENGSHEN_RELEASE_SECRET_CANARY_FILE
+  $path = $env:APEXGOD_RELEASE_SECRET_CANARY_FILE
   if ([string]::IsNullOrWhiteSpace($path)) {
     return @()
   }
@@ -895,7 +895,7 @@ function Invoke-MakeAll {
     Move-Item -LiteralPath (Join-Path $workRoot 'output') -Destination (Join-Path $packageDirectory 'output')
     $manifestInPackage = Join-Path $packageDirectory 'manifest.json'
     Write-Utf8NoBom -Path $manifestInPackage -Text ($manifest | ConvertTo-Json -Depth 8)
-    $zipName = "fengshen-three-client-v$($truth.Version)+$($truth.Build).zip"
+    $zipName = "apexgod-three-client-v$($truth.Version)+$($truth.Build).zip"
     $temporaryZip = Join-Path $workRoot $zipName
     New-ZipFromDirectory -SourceDirectory $packageDirectory -DestinationPath $temporaryZip
     Assert-ZipArtifacts -ZipPath $temporaryZip -Manifest $manifest

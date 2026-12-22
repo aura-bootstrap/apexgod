@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:fengshen_dev_client/modes/ai/engine_client.dart';
+import 'package:apexgod_dev_client/modes/ai/engine_client.dart';
 
 void main() {
   test('local center routes use token, empty open body and raw Status URL', () async {
     final calls = <String>[];
     final client = EngineClient(httpClient: MockClient((request) async {
       calls.add('${request.method} ${request.url.path}');
-      expect(request.headers['X-Fengshen-Token'], 'local');
+      expect(request.headers['X-Apexgod-Token'], 'local');
       if (request.method == 'POST') expect(jsonDecode(request.body), isEmpty);
       return http.Response(jsonEncode({'url': 'http://127.0.0.1:12345/'}), 200);
     }));

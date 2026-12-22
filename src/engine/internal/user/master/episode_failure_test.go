@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/scan"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/scan"
 )
 
 func TestBuildAttributesVideoProbeFailureToEpisode(t *testing.T) {

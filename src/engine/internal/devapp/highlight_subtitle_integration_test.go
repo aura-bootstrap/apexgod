@@ -16,17 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/highlight/domain"
-	highlightmedia "fengshen-slicer/engine/highlight/media"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	localhighlight "fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/modelcentertest"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/highlight/domain"
+	highlightmedia "apexgod-slicer/engine/highlight/media"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	localhighlight "apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/shared/dataroot"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/modelcentertest"
 )
 
 func installHighlightSubtitleRealAssets(t *testing.T) {
@@ -248,9 +248,9 @@ func assertHighlightSubtitleRealArtifacts(t *testing.T, ctx context.Context, ffm
 }
 
 func TestHighlightTaskRealFFmpegRemasterFixedAndStreamIntegration(t *testing.T) {
-	binDir := strings.TrimSpace(os.Getenv("FENGSHEN_TEST_FFMPEG_DIR"))
+	binDir := strings.TrimSpace(os.Getenv("APEXGOD_TEST_FFMPEG_DIR"))
 	if binDir == "" {
-		t.Skip("设置 FENGSHEN_TEST_FFMPEG_DIR 后运行真实 FFmpeg 集成测试")
+		t.Skip("设置 APEXGOD_TEST_FFMPEG_DIR 后运行真实 FFmpeg 集成测试")
 	}
 	runner := ffmpeg.NewRunner(binDir)
 	ffmpegPath := runner.FFmpeg

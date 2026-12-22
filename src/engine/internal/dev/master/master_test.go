@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/scan"
-	"fengshen-slicer/engine/internal/shared/dataroot"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/scan"
+	"apexgod-slicer/engine/internal/shared/dataroot"
 )
 
 func TestListEscaping(t *testing.T) {
@@ -126,7 +126,7 @@ func TestAnalyzeShots(t *testing.T) {
 	if _, err := os.Stat(master); err != nil {
 		t.Skip("无测试母带")
 	}
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\apexgod-slicer\assets\runtime_bins`)
 	ctx := context.Background()
 	t0 := time.Now()
 	a, err := Analyze(ctx, r, master, 0.3, BadDetect{})
@@ -163,7 +163,7 @@ func TestAnalyzeShots(t *testing.T) {
 
 // 13.2/13.3:同一轮解码产出黑帧/静帧区间,两口径分别成清单;BadDetect 关闭时 Bads 为空。
 func TestAnalyzeBadIntervals(t *testing.T) {
-	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins`)
+	r := ffmpeg.NewRunner(`W:\github.com\aura-bootstrap\apexgod-slicer\assets\runtime_bins`)
 	if _, err := os.Stat(r.FFmpeg); err != nil {
 		t.Skip("无内置 ffmpeg")
 	}
@@ -231,7 +231,7 @@ func TestAnalyzeBadIntervals(t *testing.T) {
 // 回归:concat demuxer 按每段最长流对齐偏移,AAC 补帧逐段累积进母带时间轴。
 // 钳制目标须 Σmax(v,a):旧口径 Σvd 使音频比视频短 Σ补帧,8 段必超 0.1s 校验线。
 func TestConcatClampAACPadding(t *testing.T) {
-	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg`
+	binDir := `W:\github.com\aura-bootstrap\apexgod-slicer\assets\runtime_bins\ffmpeg`
 	if _, err := os.Stat(filepath.Join(binDir, "ffmpeg.exe")); err != nil {
 		if configRoot, cfgErr := dataroot.ConfigRoot(channel.Dev); cfgErr == nil {
 			if assets, loadErr := assetclient.LoadDefault(configRoot); loadErr == nil {
@@ -280,7 +280,7 @@ func TestConcatClampAACPadding(t *testing.T) {
 // 混合画幅回归:母带画布按首集显示尺寸(含旋转)确定,其余集等比补边;
 // 所有分段与母带都必须输出 SAR=1:1,不得把比例补偿留给播放器。
 func TestBuildNormalizesDisplayAspectRotationAndSAR(t *testing.T) {
-	binDir := `W:\github.com\aura-bootstrap\fengshen-slicer\assets\runtime_bins\ffmpeg`
+	binDir := `W:\github.com\aura-bootstrap\apexgod-slicer\assets\runtime_bins\ffmpeg`
 	r := ffmpeg.NewRunner(binDir)
 	if _, err := os.Stat(r.FFmpeg); err != nil {
 		t.Skip("无内置 ffmpeg")

@@ -7,16 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/error_widget_capture.dart';
-import 'package:fengshen_admin_client/highlight_params.dart';
-import 'package:fengshen_admin_client/main.dart';
-import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/settings.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/widgets/param_field.dart';
-import 'package:fengshen_admin_client/window_frame.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/error_widget_capture.dart';
+import 'package:apexgod_admin_client/highlight_params.dart';
+import 'package:apexgod_admin_client/main.dart';
+import 'package:apexgod_admin_client/params_store.dart';
+import 'package:apexgod_admin_client/settings.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/widgets/param_field.dart';
+import 'package:apexgod_admin_client/window_frame.dart';
 
 /// 字幕重制真实窗口验收入口。
 ///

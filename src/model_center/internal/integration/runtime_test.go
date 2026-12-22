@@ -84,7 +84,7 @@ func TestWhisperVADSupported(t *testing.T) {
 }
 
 func TestExecutionComponentVersion(t *testing.T) {
-	ref := ExecutionComponentRef{ID: "llama-runtime", Version: "v1.2.3", ManifestSHA256: strings.Repeat("a", 64), Protocol: "fengshen.llama/v1"}
+	ref := ExecutionComponentRef{ID: "llama-runtime", Version: "v1.2.3", ManifestSHA256: strings.Repeat("a", 64), Protocol: "apexgod.llama/v1"}
 	if err := ref.Validate("highlight.score"); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCapabilityDoesNotInventInference(t *testing.T) {
 		t.Fatal("available without binding/component accepted")
 	}
 	value.Binding = &ExecutionBindingRef{Scene: value.Scene, Revision: 1, SHA256: strings.Repeat("a", 64)}
-	value.Component = &ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "fengshen.llama/v1"}
+	value.Component = &ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("b", 64), Protocol: "apexgod.llama/v1"}
 	if err := value.Validate(); err != nil {
 		t.Fatal(err)
 	}

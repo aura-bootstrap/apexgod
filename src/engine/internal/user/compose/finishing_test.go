@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/fusion"
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 func TestFinishGraphOrdersBookendsAndDelaysBodyTemplate(t *testing.T) {

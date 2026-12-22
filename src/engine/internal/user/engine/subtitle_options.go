@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/shared/subtitletext"
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/shared/subtitletext"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 func subtitleProgressContext(ctx context.Context, events chan<- Event, taskID int) context.Context {

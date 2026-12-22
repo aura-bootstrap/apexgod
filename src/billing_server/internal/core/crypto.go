@@ -196,9 +196,9 @@ func UnpackParams(key []byte, p *ParamPack, aad string, out any) error {
 // 历史遗留:去 project 重构(remove-project-concept)刻意保留此字节,以使已激活客户端持有的
 // 重激活证明在迁移前后逐字节不变。任何人不得以"清理 project"为名修改它——
 // 改动 = 全体已激活用户的 proof 失配 = 被迫重新激活。守卫测试见 TestReactivateProofFrozenProtocolTag。
-const reactivateProtocolTag = "fengshen"
+const reactivateProtocolTag = "apexgod"
 
-// ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|fengshen|card|machine|ts|nonce")。
+// ReactivateProof 持有证明 = hex HMAC-SHA256(paramKey, "reactivate|apexgod|card|machine|ts|nonce")。
 // 消息体首段是冻结协议常量 reactivateProtocolTag(非租户项目号,详见其注释);
 // ts/nonce 取自本次信封(服务端已先过 ts 窗与 nonce 烧写),证明不可跨请求重放。
 func ReactivateProof(paramKey []byte, cardKey, machineHash string, ts int64, nonce string) string {

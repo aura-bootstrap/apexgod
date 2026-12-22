@@ -2,9 +2,9 @@ package runtimeadapter
 
 func llamaVersionCompatible(version string, avx2 bool) bool {
 	switch version {
-	case "b12182-fengshen1-cpu":
+	case "b12182-apexgod1-cpu":
 		return true
-	case "b12182-fengshen2-cpu-avx2", "b12182-fengshen3-vulkan":
+	case "b12182-apexgod2-cpu-avx2", "b12182-apexgod3-vulkan":
 		return avx2
 	default:
 		return false
@@ -13,9 +13,9 @@ func llamaVersionCompatible(version string, avx2 bool) bool {
 
 func llamaVersionDevice(version string) string {
 	switch version {
-	case "b12182-fengshen1-cpu", "b12182-fengshen2-cpu-avx2":
+	case "b12182-apexgod1-cpu", "b12182-apexgod2-cpu-avx2":
 		return "cpu"
-	case "b12182-fengshen3-vulkan":
+	case "b12182-apexgod3-vulkan":
 		return "vulkan"
 	default:
 		return ""

@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	highlightaudio "fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/transcript"
+	highlightaudio "apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/transcript"
 )
 
 func incrementalTestOptions() AudioCandidateOptions {

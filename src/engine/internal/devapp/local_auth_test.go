@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/v3"
+	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/v3"
 )
 
 const localAuthTestKey = "3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk="
@@ -26,7 +26,7 @@ const localAuthTestKey = "3FvuHMfyKWwFeoukeOK3ra2EeRVeQoIXn2jEC9ZLvgk="
 // startTaskRun 取参数前必过本地授权闸,缺许可证会在忙闸之前就拒绝启动。
 func grantLocalAuthForTest(t *testing.T, s *server, dataRoot string) {
 	t.Helper()
-	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", localAuthTestKey)
+	t.Setenv("APEXGOD_DEVELOPMENT_KEY", localAuthTestKey)
 	s.developmentKey = localAuthTestKey
 	s.dataRoot = dataRoot
 	// 许可证/身份属配置根(cfgRoot),与 ValidateLocalLicense 读取落点一致;任务库仍锚 exeDir。
@@ -41,7 +41,7 @@ func grantLocalAuthForTest(t *testing.T, s *server, dataRoot string) {
 
 func newLocalAuthTestServer(t *testing.T, key string) *server {
 	t.Helper()
-	t.Setenv("FENGSHEN_DEVELOPMENT_KEY", key)
+	t.Setenv("APEXGOD_DEVELOPMENT_KEY", key)
 	root := t.TempDir()
 	srv, err := newServer(root, filepath.Join(root, "v3"), v3.Toolchain{})
 	if err != nil {

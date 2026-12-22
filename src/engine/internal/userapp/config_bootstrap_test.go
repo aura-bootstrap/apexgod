@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 func bootstrapTestCore() *config.CoreProfile {

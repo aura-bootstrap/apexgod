@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/cpucount"
+	"apexgod-slicer/engine/internal/shared/cpucount"
 )
 
 const (
@@ -217,7 +217,7 @@ func (r *Runner) CodecUsable(ctx context.Context, codec string) bool {
 // OpenCL 运行时缺失、kernel 编译失败都只在运行期暴露,那时已经在出片了。
 // 任何失败都返回 false,调用方据此回退 CPU 滤镜链。
 func (r *Runner) ProbeOpenCL(ctx context.Context) bool {
-	dir, err := os.MkdirTemp("", "fengshen_ocl")
+	dir, err := os.MkdirTemp("", "apexgod_ocl")
 	if err != nil {
 		return false
 	}
@@ -255,7 +255,7 @@ func (r *Runner) probeCodec(ctx context.Context, codec string) bool {
 	if r.probeFn != nil {
 		return r.probeFn(ctx, codec)
 	}
-	tmp := filepath.Join(os.TempDir(), "fengshen_probe_"+codec+".mp4")
+	tmp := filepath.Join(os.TempDir(), "apexgod_probe_"+codec+".mp4")
 	defer os.Remove(tmp)
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

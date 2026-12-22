@@ -19,19 +19,19 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/finalize"
-	"fengshen-slicer/engine/highlight/secret"
-	"fengshen-slicer/engine/highlightapi"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/store"
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/modelcentertest"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/finalize"
+	"apexgod-slicer/engine/highlight/secret"
+	"apexgod-slicer/engine/highlightapi"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/store"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/modelcentertest"
 )
 
 // 全链仿真只替换四个外部边界:模型中心(HTTP 假中心)、媒体工具链、设备参数库
@@ -455,7 +455,7 @@ func highlightSimResolveServer(t *testing.T, public highlightapi.PublicConfig) {
 		_, _ = w.Write(raw)
 	}))
 	t.Cleanup(server.Close)
-	t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+	t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 	t.Setenv(highlightURLEnv, server.URL)
 }
 

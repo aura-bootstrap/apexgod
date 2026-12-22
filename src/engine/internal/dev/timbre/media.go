@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 )
 
 // probeWAV 读取音频文件的时长与采样率(时长校验的唯一事实源)。

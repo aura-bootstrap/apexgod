@@ -6,14 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/config_def.dart';
-import 'package:fengshen_admin_client/highlight_params.dart';
-import 'package:fengshen_admin_client/pages/highlight_config_page.dart';
-import 'package:fengshen_admin_client/pages/highlight_config_section.dart';
-import 'package:fengshen_admin_client/params_store.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/theme.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/config_def.dart';
+import 'package:apexgod_admin_client/highlight_params.dart';
+import 'package:apexgod_admin_client/pages/highlight_config_page.dart';
+import 'package:apexgod_admin_client/pages/highlight_config_section.dart';
+import 'package:apexgod_admin_client/params_store.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/theme.dart';
 
 import 'highlight_domain_fixture.dart';
 

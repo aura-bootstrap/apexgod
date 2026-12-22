@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlightapi"
-	"fengshen-slicer/engine/internal/user/config"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlightapi"
+	"apexgod-slicer/engine/internal/user/config"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func (f *projectionClient) RuntimeCapabilities(context.Context) (integration.RuntimeCapabilities, error) {
@@ -684,11 +684,11 @@ func TestCenterCreateAnalysisBaseComesFromServerResolve(t *testing.T) {
 				})
 			}))
 			t.Cleanup(resolve.Close)
-			t.Setenv("FENGSHEN_SLICER_RUNTIME", "test")
+			t.Setenv("APEXGOD_SLICER_RUNTIME", "test")
 			if tc.online {
-				t.Setenv("FENGSHEN_HIGHLIGHT_API_URL", resolve.URL)
+				t.Setenv("APEXGOD_HIGHLIGHT_API_URL", resolve.URL)
 			} else {
-				t.Setenv("FENGSHEN_HIGHLIGHT_API_URL", "")
+				t.Setenv("APEXGOD_HIGHLIGHT_API_URL", "")
 			}
 
 			if w := centerCreateRequest(s, ref, ""); w.Code != 201 {

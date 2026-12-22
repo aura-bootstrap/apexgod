@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/cardkey"
 )
 
 // cardKeyMask 授权码脱敏:ABCD-EFGH-JKLM-NPQR → ABCD-****-****-NPQR。

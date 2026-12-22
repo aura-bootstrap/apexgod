@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecore/events"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/imgx"
-	"fengshen-slicer/engine/internal/shared/subtitlecore/media"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/events"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/imgx"
+	"apexgod-slicer/engine/internal/shared/subtitlecore/media"
 )
 
 type DelogoOptions struct {

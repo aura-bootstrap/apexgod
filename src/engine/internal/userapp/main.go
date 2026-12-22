@@ -1,7 +1,7 @@
 // engine 引擎服务模式：供 Flutter 桌面壳经 localhost HTTP + SSE 驱动。
 // 用法: engine.exe -serve [-port 0]
 // stdout 依次输出 PORT=n 与 TOKEN=<hex> 供父进程握手;此后全部 /api/* 与 /events
-// 请求须带 X-Fengshen-Token 头(localhost 上任意本机进程都能连端口,令牌挡
+// 请求须带 X-Apexgod-Token 头(localhost 上任意本机进程都能连端口,令牌挡
 // 浏览器/其他进程越权驱动引擎——审计发现)。父进程关闭 stdin 时本进程退出(防孤儿)。
 package userapp
 
@@ -24,28 +24,28 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/secret"
-	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/shared/build"
-	"fengshen-slicer/engine/internal/shared/centerproc"
-	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/fusion"
-	"fengshen-slicer/engine/internal/shared/logfile"
-	"fengshen-slicer/engine/internal/shared/pidfile"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/deps"
-	"fengshen-slicer/engine/internal/user/engine"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/license"
-	"fengshen-slicer/engine/internal/user/scan"
-	"fengshen-slicer/engine/internal/user/store"
-	"fengshen-slicer/engine/internal/user/timbre"
-	"fengshen-slicer/engine/internal/user/v3engine"
-	"fengshen-slicer/engine/internal/user/v3store"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/secret"
+	"apexgod-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod-slicer/engine/internal/shared/centerproc"
+	"apexgod-slicer/engine/internal/shared/dataroot"
+	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/shared/logfile"
+	"apexgod-slicer/engine/internal/shared/pidfile"
+	"apexgod-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/deps"
+	"apexgod-slicer/engine/internal/user/engine"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/license"
+	"apexgod-slicer/engine/internal/user/scan"
+	"apexgod-slicer/engine/internal/user/store"
+	"apexgod-slicer/engine/internal/user/timbre"
+	"apexgod-slicer/engine/internal/user/v3engine"
+	"apexgod-slicer/engine/internal/user/v3store"
 )
 
 // appVersion 客户端版本号,由 Flutter 壳经 -app-version 传入。真源是前端 kAppVersion
@@ -79,7 +79,7 @@ func Run() {
 	exe, _ := os.Executable()
 	exeDir, _ := filepath.Abs(filepath.Dir(exe))
 	os.Chdir(exeDir) // 相对路径锚定 exe 旁(任务/工作区),便携语义同主程序;清单资源不取 exeDir
-	// 配置/凭据/日志根=~/.fengshen/slicer/user(FENGSHEN_DATA_DIR 可覆盖);
+	// 配置/凭据/日志根=~/.apexgod/slicer/user(APEXGOD_DATA_DIR 可覆盖);
 	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.User)
 	if cfgRootErr != nil {
@@ -177,14 +177,14 @@ func newLocalToken() string {
 	return hex.EncodeToString(b)
 }
 
-// withLocalToken 本地 API 令牌闸:token 非空时全部请求须带 X-Fengshen-Token;
+// withLocalToken 本地 API 令牌闸:token 非空时全部请求须带 X-Apexgod-Token;
 // token 为空(测试直接调 routes())放行。常量时间比较防时序旁路。
 func withLocalToken(token string, h http.Handler) http.Handler {
 	if token == "" {
 		return h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fengshen-Token")), []byte(token)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Apexgod-Token")), []byte(token)) != 1 {
 			writeErr(w, http.StatusUnauthorized, "缺少或错误的本地令牌")
 			return
 		}

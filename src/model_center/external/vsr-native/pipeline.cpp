@@ -252,7 +252,7 @@ void execute(const Job& job) {
     DeviceChoice choice = choose_device(job.device);
     TempDir work;
     work.path = std::filesystem::temp_directory_path() /
-                ("fengshen-vsr-native-" + std::to_string(GetCurrentProcessId()) + "-" +
+                ("apexgod-vsr-native-" + std::to_string(GetCurrentProcessId()) + "-" +
                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(work.path);
     auto staged = stage_models(job.models, work.path / "models");

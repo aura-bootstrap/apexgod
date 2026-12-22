@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/episode"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/episode"
 )
 
 // 历史云端视觉档(schema 1 + server_config_ref)已不可表达:续跑必须 fail-closed,

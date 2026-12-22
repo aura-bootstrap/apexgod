@@ -4,14 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/traditional/app_shell.dart';
-import 'package:fengshen_user_client/modes/traditional/app_state.dart';
-import 'package:fengshen_user_client/modes/traditional/engine_client.dart';
-import 'package:fengshen_user_client/modes/traditional/models.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/config_page.dart';
-import 'package:fengshen_user_client/modes/traditional/pages/tasks_page.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/work_mode.dart';
+import 'package:apexgod_user_client/modes/traditional/app_shell.dart';
+import 'package:apexgod_user_client/modes/traditional/app_state.dart';
+import 'package:apexgod_user_client/modes/traditional/engine_client.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/config_page.dart';
+import 'package:apexgod_user_client/modes/traditional/pages/tasks_page.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/work_mode.dart';
 
 /// 临时验收截图:用户版整壳(标题栏+侧栏+授权卡+状态栏)+ 任务页 / 颜色与文案页。
 /// 仅用于 --update-goldens 出图,不参与常规比对。

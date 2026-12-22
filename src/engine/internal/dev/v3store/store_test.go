@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/contracts"
-	"fengshen-slicer/engine/internal/dev/generationapi"
+	"apexgod-slicer/engine/contracts"
+	"apexgod-slicer/engine/internal/dev/generationapi"
 )
 
 func testProtect(plain []byte) ([]byte, error) {

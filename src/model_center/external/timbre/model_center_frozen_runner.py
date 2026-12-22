@@ -375,8 +375,8 @@ def main(argv=None, fixed_id=None):
     if argv == ["--component-info"]:
         print(json.dumps({"schema": 1, "component_id": identity,
             "packaging": "pyinstaller-onedir", "protocols": [{
-                "demucs-runner": "fengshen.demucs.cli/v1",
-                "seedvc-runner": "fengshen.seedvc.cli/v1",
+                "demucs-runner": "apexgod.demucs.cli/v1",
+                "seedvc-runner": "apexgod.seedvc.cli/v1",
             }[identity]], "inference": "not_tested"}))
         return 0
     return demucs(argv) if identity == "demucs-runner" else seedvc(argv)

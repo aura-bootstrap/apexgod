@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/audio"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/audio"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 const (

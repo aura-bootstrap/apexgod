@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sync"
 
-	"fengshen-slicer/engine/highlight/analysis"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/analysis"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 type TargetCoordinatorOptions struct {

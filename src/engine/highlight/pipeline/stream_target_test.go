@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/highlight/analysis"
-	"fengshen-slicer/engine/highlight/catalog"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	"apexgod-slicer/engine/highlight/analysis"
+	"apexgod-slicer/engine/highlight/catalog"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 // centerExecutionFixture 构造唯一合法的执行身份:中心链 + schema2 冻结导出。

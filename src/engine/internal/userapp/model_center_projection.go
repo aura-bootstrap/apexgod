@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/deps"
+	"apexgod-slicer/engine/internal/user/deps"
 )
 
 // readModelCenterDependencies is called once by the request-scoped deps reader.

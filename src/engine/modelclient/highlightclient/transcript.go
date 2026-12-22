@@ -10,10 +10,10 @@ import (
 	"reflect"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/transcript"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/transcript"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 // BatchTranscriber also exposes Identity for the existing transcript cache.

@@ -8,9 +8,9 @@ import (
 )
 
 func TestRealSourceFrames(t *testing.T) {
-	bin := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	bin := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if bin == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -35,9 +35,9 @@ func TestRealSourceFrames(t *testing.T) {
 }
 
 func TestRealVFRSourceFrames(t *testing.T) {
-	bin := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	bin := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if bin == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR")
 	}
 	ctx := context.Background()
 	dir := t.TempDir()

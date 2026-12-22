@@ -1,4 +1,4 @@
-import 'package:fengshen_dev_client/modes/ai/models.dart';
+import 'package:apexgod_dev_client/modes/ai/models.dart';
 
 const v3NowText = '2026-01-02T03:04:05Z';
 final v3Now = DateTime.parse(v3NowText);

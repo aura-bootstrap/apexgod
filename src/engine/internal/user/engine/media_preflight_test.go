@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config/configfixture"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/config/configfixture"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
 )
 
 // A broken local bookend must fail before any version can be reserved/skipped.
 func TestRunBrokenBookendLeavesVersionsPending(t *testing.T) {
-	bin := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	bin := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if bin == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for isolated media regression")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for isolated media regression")
 	}
 	dir := t.TempDir()
 	cfg := configfixture.FullConfig()

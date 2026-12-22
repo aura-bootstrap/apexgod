@@ -1,7 +1,7 @@
 // keytool 冒烟辅助(与客户端同式,本地冒烟脚本用;不参与部署):
 //
 //	keytool proof  <paramKeyB64> <cardKey> <machineHash> <ts> <nonce>
-//	    输出同机幂等重激活的持有证明(hex HMAC-SHA256;协议常量 fengshen 已内置,不再作位置参数)
+//	    输出同机幂等重激活的持有证明(hex HMAC-SHA256;协议常量 apexgod 已内置,不再作位置参数)
 //	keytool unwrap <oldKeyB64> <wrappedB64> <cardKey> <nonce>
 //	    用旧 param_key 解封服务端封装回传的新 param_key,输出 base64
 package main
@@ -12,7 +12,7 @@ import (
 	"os"
 	"strconv"
 
-	"fengshen-slicer/billingserver/internal/core"
+	"apexgod-slicer/billingserver/internal/core"
 )
 
 func main() {

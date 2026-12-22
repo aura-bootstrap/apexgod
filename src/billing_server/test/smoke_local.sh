@@ -13,13 +13,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # 选库只认这一个开关;test profile 默认 http://127.0.0.1:8000,
-# 换端口用 FENGSHEN_SLICER_DDB_ENDPOINT_URL 覆盖。
-export FENGSHEN_SLICER_RUNTIME=test
+# 换端口用 APEXGOD_SLICER_DDB_ENDPOINT_URL 覆盖。
+export APEXGOD_SLICER_RUNTIME=test
 export PYTHONUTF8=1
 # 三密钥(会话签名/主密钥/root 初始密码)取自内嵌 test profile,不再走环境变量。
-# 沙盒要沿用既有 root 口令时设 FENGSHEN_SLICER_SECRETS_ROOTPASSWORD,本脚本登录用同一值;
+# 沙盒要沿用既有 root 口令时设 APEXGOD_SLICER_SECRETS_ROOTPASSWORD,本脚本登录用同一值;
 # 重复运行不覆盖已存在的 root(EnsureRoot 幂等),故须与首跑一致。
-ROOT_PW="${FENGSHEN_SLICER_SECRETS_ROOTPASSWORD:-qweasdzx}"
+ROOT_PW="${APEXGOD_SLICER_SECRETS_ROOTPASSWORD:-qweasdzx}"
 # 端口可覆盖:本脚本自起 devlocal 并写库,验证时须能避开正在跑的沙盒实例。
 BASE="${CARDKEY_BASE_URL:-http://127.0.0.1:18090}"
 ADMIN_PW="Smoke-Admin-123"
@@ -53,7 +53,7 @@ fresh_admin_window() {
   sleep "$wait"
 }
 
-say "建表(幂等,含 dynamo_fengshen_admin_user)"
+say "建表(幂等,含 dynamo_apexgod_admin_user)"
 go run ./cmd/mktables
 
 say "回填并验证授权码查询索引"
@@ -158,7 +158,7 @@ echo "   翻页 OK($P1 / $P2 互不重复,游标经 URL 编码往返)"
 
 say "参数乐观锁:base 对齐写成功;陈旧 base → CONFLICT"
 # payload 取服务端内置默认表(八域齐全、与 schema 同源)。原先引用的
-# ../../fengshen-config-v2.example.json 已不在仓内,脚本从此处起整段不可达。
+# ../../apexgod-config-v2.example.json 已不在仓内,脚本从此处起整段不可达。
 PAYLOAD=$(python -c "import json,sys;d=json.load(open(sys.argv[1],encoding='utf-8'));d['master']['assembly']['target_duration_sec']=3600;print(json.dumps(d,separators=(',',':'),ensure_ascii=False))" internal/core/params_defaults.json)
 r=$(curl -s -H "$AUTH_ADMIN" "$BASE/admin/params")
 if echo "$r" | jget "d['ok']" | grep -q True; then V=$(echo "$r" | jget "d['param_version']"); else V=0; fi

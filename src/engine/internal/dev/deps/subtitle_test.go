@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/assetclient"
+	"apexgod-slicer/engine/assetclient"
 )
 
 type fakeSubtitleRunner struct {

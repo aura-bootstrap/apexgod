@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitlefont"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitlefont"
 )
 
-const realInstalledAssets = `C:\Users\User\AppData\Local\Programs\FengShenSlicerDev\assets`
+const realInstalledAssets = `C:\Users\User\AppData\Local\Programs\ApexGodSlicerDev\assets`
 
 type realBurnRunner struct {
 	ffmpeg  string

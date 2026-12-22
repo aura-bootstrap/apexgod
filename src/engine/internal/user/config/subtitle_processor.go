@@ -1,6 +1,6 @@
 package config
 
-import "fengshen-slicer/engine/internal/shared/subtitleproc"
+import "apexgod-slicer/engine/internal/shared/subtitleproc"
 
 func (s SubtitleCfg) ProcessorConfig() subtitleproc.Config {
 	return subtitleproc.Config{

@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:fengshen_admin_client/api.dart';
-import 'package:fengshen_admin_client/state.dart';
-import 'package:fengshen_admin_client/token_store.dart';
+import 'package:apexgod_admin_client/api.dart';
+import 'package:apexgod_admin_client/state.dart';
+import 'package:apexgod_admin_client/token_store.dart';
 
 class _UsageApi extends AdminApi {
   _UsageApi() : super('', '');
@@ -36,7 +36,7 @@ void main() {
         clientFactory: () => MockClient((request) async {
               expect(request.method, 'GET');
               expect(request.url.path, '/api/resource-usage');
-              expect(request.headers['X-Fengshen-Token'], 'local');
+              expect(request.headers['X-Apexgod-Token'], 'local');
               expect(request.headers.containsKey('Authorization'), isFalse);
               expect(request.followRedirects, isFalse);
               return http.Response(

@@ -214,7 +214,7 @@ func TestRuntimeClientBodyAndResultContracts(t *testing.T) {
 }
 
 func TestRuntimeStreamOptionsWire(t *testing.T) {
-	prefix := `{"component":{"id":"whisper-stream","version":"v1","manifest_sha256":"` + strings.Repeat("a", 64) + `","protocol":"fengshen.whispercpp.stream/v1"},"transcribe":{"asset_id":"audio","stream":true,"vad":false,"offset_ms":0,"episode_number":1`
+	prefix := `{"component":{"id":"whisper-stream","version":"v1","manifest_sha256":"` + strings.Repeat("a", 64) + `","protocol":"apexgod.whispercpp.stream/v1"},"transcribe":{"asset_id":"audio","stream":true,"vad":false,"offset_ms":0,"episode_number":1`
 	options := `{"window_sec":40,"step_sec":1,"stable_rounds":3,"timestamp_tolerance_sec":0,"finalize_delay_sec":0}`
 	legacy := prefix + `}}`
 	for _, suffix := range []string{"", `,"options":` + options} {

@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/shared/mediadur"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/shared/mediadur"
 )
 
 // Verify the actual Version pipeline with and without its final fusion/bookend mux.

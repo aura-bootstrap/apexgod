@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/modelclient/modelcentertest"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/modelclient/modelcentertest"
 )
 
 type centerPathSidecar struct {

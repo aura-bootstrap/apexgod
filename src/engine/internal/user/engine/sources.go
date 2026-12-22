@@ -9,16 +9,16 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/workspace"
-	"fengshen-slicer/engine/internal/shared/subtitlecue"
-	"fengshen-slicer/engine/internal/shared/subtitleproc"
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/master"
-	"fengshen-slicer/engine/internal/user/timbre"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/workspace"
+	"apexgod-slicer/engine/internal/shared/subtitlecue"
+	"apexgod-slicer/engine/internal/shared/subtitleproc"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/master"
+	"apexgod-slicer/engine/internal/user/timbre"
 )
 
 // SourceVersion 把一个传统版本固定映射到独立母版及其高光来源。

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/highlight/scoring"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/scoring"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 type Binding struct {

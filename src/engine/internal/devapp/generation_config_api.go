@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"strings"
 
-	"fengshen-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/cardkey"
 )
 
 // generationConfigEnvelope 读写共用的线上信封:GET 的输出即 PUT 的合法输入(对称往返)。

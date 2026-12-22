@@ -1,4 +1,4 @@
-function Get-FengshenManifestRoot {
+function Get-ApexgodManifestRoot {
   [CmdletBinding()]
   param([string]$Manifest = '')
 
@@ -7,15 +7,15 @@ function Get-FengshenManifestRoot {
   if (-not [string]::IsNullOrWhiteSpace($Manifest)) {
     $path = [IO.Path]::GetFullPath($Manifest)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist: $path" }
-  } elseif (-not [string]::IsNullOrWhiteSpace($env:FENGSHEN_ASSETS_MANIFEST)) {
-    $path = [IO.Path]::GetFullPath($env:FENGSHEN_ASSETS_MANIFEST)
+  } elseif (-not [string]::IsNullOrWhiteSpace($env:APEXGOD_ASSETS_MANIFEST)) {
+    $path = [IO.Path]::GetFullPath($env:APEXGOD_ASSETS_MANIFEST)
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist: $path" }
-  } elseif (-not [string]::IsNullOrWhiteSpace($env:FENGSHEN_DATA_DIR)) {
-    $path = Join-Path $env:FENGSHEN_DATA_DIR $fileName
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist under FENGSHEN_DATA_DIR: $path" }
+  } elseif (-not [string]::IsNullOrWhiteSpace($env:APEXGOD_DATA_DIR)) {
+    $path = Join-Path $env:APEXGOD_DATA_DIR $fileName
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Manifest does not exist under APEXGOD_DATA_DIR: $path" }
   } else {
     foreach ($channel in @('user', 'dev', 'admin')) {
-      $candidate = Join-Path $env:USERPROFILE ".fengshen\slicer\$channel\$fileName"
+      $candidate = Join-Path $env:USERPROFILE ".apexgod\slicer\$channel\$fileName"
       if (Test-Path -LiteralPath $candidate -PathType Leaf) { $path = $candidate; break }
     }
     if ([string]::IsNullOrEmpty($path)) { return $null }

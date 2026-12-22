@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	integration "fengshen-slicer/engine/modelclient"
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlight/scoring"
+	integration "apexgod-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/scoring"
 )
 
 type scorer struct {

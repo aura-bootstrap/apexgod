@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
 )
 
 func TestSubtitleRewritePromptAndStrictResult(t *testing.T) {
@@ -98,7 +98,7 @@ func TestSubtitleRewriteLlamaLifecycleAndInvalidRetry(t *testing.T) {
 // This harness performs real inference only with explicit assets. A skipped run
 // is not evidence of model quality or a passing real-inference harness.
 func TestLlamaRealSubtitleRewrite(t *testing.T) {
-	if os.Getenv("FENGSHEN_LLAMA_REAL_INFERENCE") != "1" {
+	if os.Getenv("APEXGOD_LLAMA_REAL_INFERENCE") != "1" {
 		t.Skip("explicit real inference opt-in required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), llamaRealTotalBudget-30*time.Second)
@@ -112,7 +112,7 @@ func TestLlamaRealSubtitleRewrite(t *testing.T) {
 	if !declared {
 		t.Fatal("category=rewrite_protocol_not_declared")
 	}
-	paths := filepath.SplitList(os.Getenv("FENGSHEN_LLAMA_REAL_TEXT_MODEL"))
+	paths := filepath.SplitList(os.Getenv("APEXGOD_LLAMA_REAL_TEXT_MODEL"))
 	resolved := llamaRealResolved(t, ctx, root, manifest, component, "subtitle.rewrite", paths)
 	input := &runtimejobs.RewriteInput{Cues: []runtimejobs.RewriteCue{
 		{ID: "cue-1", Text: "张三说，他今天没有迟到，2026年会议十点开始。", ContextAfter: "《封神》和 OpenAI 都没有改名。"},

@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/media"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/workspace"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/media"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/workspace"
 )
 
 // ProbeClient is implemented by media.FFmpegClient.

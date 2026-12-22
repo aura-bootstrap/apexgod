@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 // Guard orchestrates the legacy machine hash, stable device identity, native hardware,
@@ -32,8 +32,8 @@ var ErrDeviceIdentity = errors.New("设备身份无法读取")
 const ServerURL = "https://ovxd6uvmeuto2icxuqtzjzrbpe0qmudq.lambda-url.ap-east-1.on.aws"
 
 const (
-	runtimeEnvironmentVariable = "FENGSHEN_SLICER_RUNTIME"
-	sandboxURLEnv              = "FENGSHEN_CARDKEY_URL"
+	runtimeEnvironmentVariable = "APEXGOD_SLICER_RUNTIME"
+	sandboxURLEnv              = "APEXGOD_CARDKEY_URL"
 	localServerURL             = "http://127.0.0.1:18090"
 )
 

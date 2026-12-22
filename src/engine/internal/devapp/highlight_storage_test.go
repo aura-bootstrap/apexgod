@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/highlight"
 )
 
 // seedHighlightConfigJSON 把一份高光执行档 JSON 作为 config.json 的 highlight 域

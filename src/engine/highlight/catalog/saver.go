@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const (

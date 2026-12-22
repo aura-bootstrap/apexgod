@@ -8,11 +8,11 @@ import (
 	"io"
 	"net/http"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/highlightapi"
-	"fengshen-slicer/engine/internal/user/cardkey"
-	"fengshen-slicer/engine/internal/user/config"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlightapi"
+	"apexgod-slicer/engine/internal/user/cardkey"
+	"apexgod-slicer/engine/internal/user/config"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 type highlightExportPolicyResolver func(context.Context, string, json.RawMessage) (highlightapi.ExportPolicyResolveResponse, error)

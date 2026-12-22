@@ -107,7 +107,7 @@ try {
 
     # 所有文件系统断言只操作本次 GUID 命名的临时目录；不访问真实素材/权重/消费者配置。
     $tempParent=[IO.Path]::GetTempPath()
-    $fixtureRoot=Join-Path $tempParent ('fengshen-highlight-offline-'+[Guid]::NewGuid().ToString('N'))
+    $fixtureRoot=Join-Path $tempParent ('apexgod-highlight-offline-'+[Guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $fixtureRoot
     $source=Join-Path $fixtureRoot 'source'; $output=Join-Path $fixtureRoot 'output'
     $null=New-Item -ItemType Directory -Path $source; $null=New-Item -ItemType Directory -Path $output
@@ -149,7 +149,7 @@ try {
 
     # schema2 allowlist：只用内存结构测试安全投影，不模拟任务/模型作业成功。
     $policy=PolicyFixture
-    $binding=[ordered]@{binding=[ordered]@{scene='highlight.transcribe';revision=1;sha256=('a'*64)};component=[ordered]@{id='whisper-batch';version='test1';manifest_sha256=('b'*64);protocol='fengshen.whispercpp.batch/v1'}}
+    $binding=[ordered]@{binding=[ordered]@{scene='highlight.transcribe';revision=1;sha256=('a'*64)};component=[ordered]@{id='whisper-batch';version='test1';manifest_sha256=('b'*64);protocol='apexgod.whispercpp.batch/v1'}}
     $score=[ordered]@{binding=[ordered]@{scene='highlight.score';revision=1;sha256=('c'*64)};component=[ordered]@{id='llama-runtime';version='test1';manifest_sha256=('d'*64);protocol='llama.cpp.server.http/b12182'}}
     $snap=[ordered]@{schema=2;analysis_chain='audio_text_v1';audio_feature_schema='audio_features_v1';prompt_version='audio_text_v1';model_execution='center';score_route='center';analysis=[ordered]@{candidate_min_sec=20};media=[ordered]@{subtitle_enabled=$false;scene_threshold=0.3};vad_enabled=$false;vision_enabled=$false;bindings=@($binding,$score);export=[ordered]@{duration_sec=60;policy=$policy.policy;policy_ref=$policy.policy_ref}}
     $params=[ordered]@{old_config=[ordered]@{secret='must-not-export'};highlight_center_execution=$snap}

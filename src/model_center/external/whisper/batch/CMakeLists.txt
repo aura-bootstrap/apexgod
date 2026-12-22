@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(fengshen_whisper_batch LANGUAGES C CXX)
+project(apexgod_whisper_batch LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(WHISPER_SOURCE_DIR "" CACHE PATH "Verified whisper.cpp 4979e04")

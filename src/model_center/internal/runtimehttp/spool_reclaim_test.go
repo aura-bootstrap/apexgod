@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
 )
 
 // One session must survive far more than 32 upload→submit→terminal→ack cycles:

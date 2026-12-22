@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"fengshen-slicer/engine/highlight/domain"
-	"fengshen-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/internal/user/config"
 )
 
 // ErrHighlightLegacySnapshotUnsupported 是旧执行快照的稳定拒绝码。历史直连/云端

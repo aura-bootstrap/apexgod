@@ -10,19 +10,19 @@ import (
 	"testing"
 	"time"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
-	"fengshen-slicer/engine/internal/dev/dedup"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/dedup"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
 
-	"fengshen-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/shared/fusion"
 )
 
 func finishTestRunner(t *testing.T) *ffmpeg.Runner {
 	t.Helper()
-	dir := os.Getenv("FENGSHEN_TEST_FFMPEG_DIR")
+	dir := os.Getenv("APEXGOD_TEST_FFMPEG_DIR")
 	if dir == "" {
-		t.Skip("set FENGSHEN_TEST_FFMPEG_DIR for isolated video integration")
+		t.Skip("set APEXGOD_TEST_FFMPEG_DIR for isolated video integration")
 	}
 	return ffmpeg.NewRunner(dir)
 }
@@ -173,7 +173,7 @@ func TestFinishingEndToEnd(t *testing.T) {
 	if len(progress) == 0 || progress[len(progress)-1] < 0.99 {
 		t.Fatalf("progress=%v", progress)
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, ".fengshen-finish-*.mp4"))
+	left, _ := filepath.Glob(filepath.Join(dir, ".apexgod-finish-*.mp4"))
 	if len(left) != 0 {
 		t.Fatalf("temporary outputs left: %v", left)
 	}
@@ -256,7 +256,7 @@ func TestFinishingCancellationRemovesIntermediateOutput(t *testing.T) {
 	if !reached || err == nil {
 		t.Fatalf("cancellation not observed: reached=%v err=%v", reached, err)
 	}
-	for _, pattern := range []string{"result-*.mp4", ".fengshen-finish-*.mp4"} {
+	for _, pattern := range []string{"result-*.mp4", ".apexgod-finish-*.mp4"} {
 		files, _ := filepath.Glob(filepath.Join(dir, pattern))
 		if len(files) != 0 {
 			t.Fatalf("temporary or incomplete output remained: %v", files)

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"fengshen-slicer/engine/highlight/audio"
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/audio"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 const (

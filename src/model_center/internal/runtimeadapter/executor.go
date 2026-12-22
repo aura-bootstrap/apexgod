@@ -8,13 +8,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/pidland"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/bindings"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/pidland"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
 )
 
 type ModelFile struct {
@@ -71,7 +71,7 @@ func New(resolve Resolver, assets *runtimeassets.Store, scratch string) (*Execut
 	}
 	e := &Executor{resolve: resolve, assets: assets, scratch: dir}
 	if exe, err := os.Executable(); err == nil {
-		e.shimPath = filepath.Join(filepath.Dir(exe), "fengshen-shim.exe")
+		e.shimPath = filepath.Join(filepath.Dir(exe), "apexgod-shim.exe")
 	}
 	return e, nil
 }

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fengshen-slicer/engine/internal/dev/config"
-	"fengshen-slicer/engine/internal/dev/config/configfixture"
+	"apexgod-slicer/engine/internal/dev/config"
+	"apexgod-slicer/engine/internal/dev/config/configfixture"
 )
 
 func TestDisplayMatrixDefaultsCompatibilityAndRoundTrip(t *testing.T) {

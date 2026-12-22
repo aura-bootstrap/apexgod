@@ -12,12 +12,12 @@ var ErrCenterExecutionInvalid = errors.New("highlight_center_execution_invalid")
 
 // These are frozen protocol identities, not declarations of delivered adapters.
 const (
-	CenterWhisperBatchProtocol    = "fengshen.whispercpp.batch/v1"
-	CenterWhisperStreamProtocol   = "fengshen.whispercpp.stream/v1"
+	CenterWhisperBatchProtocol    = "apexgod.whispercpp.batch/v1"
+	CenterWhisperStreamProtocol   = "apexgod.whispercpp.stream/v1"
 	CenterLlamaProtocol           = "llama.cpp.server.http/b12182"
 	CenterSubtitleRewriteProtocol = "subtitle_rewrite/v1"
-	CenterDemucsCLIProtocol       = "fengshen.demucs.cli/v1"
-	CenterSeedVCCLIProtocol       = "fengshen.seedvc.cli/v1"
+	CenterDemucsCLIProtocol       = "apexgod.demucs.cli/v1"
+	CenterSeedVCCLIProtocol       = "apexgod.seedvc.cli/v1"
 )
 
 // FrozenExport is independent of candidate windows and old HighlightConfig hashes.

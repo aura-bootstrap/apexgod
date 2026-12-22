@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	integration "fengshen-slicer/engine/modelclient"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func liveRewriteOptIn(t *testing.T) (*integration.Client, integration.BindingSnapshot) {

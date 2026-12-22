@@ -52,7 +52,7 @@ const navVersions = NavItem('versions', '版本管理', Icons.history);
 
 /// 版本管理入口的环境变量开关:入口默认隐藏,置 1 才显示。
 /// 功能(自动保存产生版本、VersionsPage 路由、历史 API)不受开关影响,始终保留。
-const kVersionsNavEnv = 'FENGSHEN_VERSIONS_PAGE';
+const kVersionsNavEnv = 'APEXGOD_VERSIONS_PAGE';
 
 bool versionsNavVisible(Map<String, String> env) => env[kVersionsNavEnv] == '1';
 

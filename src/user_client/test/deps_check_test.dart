@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_user_client/deps_check.dart';
-import 'package:fengshen_user_client/work_mode.dart';
+import 'package:apexgod_user_client/deps_check.dart';
+import 'package:apexgod_user_client/work_mode.dart';
 
 Future<List<SseEvent>> collect(Stream<String> chunks) async {
   final out = <SseEvent>[];

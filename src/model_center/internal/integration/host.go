@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/safefs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/safefs"
 )
 
 // HostConfig is supplied after the real HTTP listener and registry lock exist.

@@ -3,7 +3,7 @@
 // 不被任何非 _test.go 文件引用,故不进引擎二进制。
 package configfixture
 
-import "fengshen-slicer/engine/internal/dev/config"
+import "apexgod-slicer/engine/internal/dev/config"
 
 func FullConcurrency() config.ConcurrencyCfg {
 	return config.ConcurrencyCfg{AutomaticConcurrency: config.AutomaticConcurrencyCfg{Enabled: true}, TaskScheduling: config.TaskSchedulingCfg{WorkerCount: 1, VersionsPerTask: 1}, FFmpegThreads: config.FFmpegThreadsCfg{DecoderThreads: 1, FilterThreads: 1, ComplexFilterThreads: 1, EncoderThreads: 1}}

@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fengshen_admin_client/deps_check.dart';
-import 'package:fengshen_admin_client/theme.dart';
-import 'package:fengshen_admin_client/widgets/deps_check_capsule.dart';
+import 'package:apexgod_admin_client/deps_check.dart';
+import 'package:apexgod_admin_client/theme.dart';
+import 'package:apexgod_admin_client/widgets/deps_check_capsule.dart';
 
 class _FakeDeps {
   StreamController<DepsFrame>? _current;

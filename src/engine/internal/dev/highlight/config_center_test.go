@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
-	integration "fengshen-slicer/engine/modelclient"
+	"apexgod-slicer/engine/highlight/domain"
+	integration "apexgod-slicer/engine/modelclient"
 )
 
 func centerConfigFixture(t *testing.T) FrozenCenterExecution {
@@ -19,7 +19,7 @@ func centerConfigFixture(t *testing.T) FrozenCenterExecution {
 		t.Fatal(err)
 	}
 	return FrozenCenterExecution{Schema: 2, AnalysisChain: "audio_text_stream_v1", AudioFeatureSchema: domain.AudioFeatureSchemaV1, PromptVersion: domain.AudioTextPromptV1, ModelExecution: "center", ScoreRoute: "center", Analysis: StreamAnalysisDefaults(), Media: CenterMediaConfig{SubtitleEnabled: true, SceneThreshold: 0.3}, Bindings: []CenterExecutionBinding{
-		{Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: integration.ExecutionComponentRef{ID: "whisper-stream", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "fengshen.whispercpp.stream/v1"}},
+		{Binding: integration.ExecutionBindingRef{Scene: "highlight.transcribe", Revision: 2, SHA256: strings.Repeat("ab", 32)}, Component: integration.ExecutionComponentRef{ID: "whisper-stream", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "apexgod.whispercpp.stream/v1"}},
 		{Binding: integration.ExecutionBindingRef{Scene: "highlight.score", Revision: 3, SHA256: strings.Repeat("ef", 32)}, Component: integration.ExecutionComponentRef{ID: "llama-runtime", Version: "v1", ManifestSHA256: strings.Repeat("cd", 32), Protocol: "llama.cpp.server.http/b12182"}},
 	}, Export: domain.FrozenExport{DurationSec: 60, Policy: policy, PolicyRef: domain.ExportPolicyRef{Kind: "highlight_export", Version: 4, SHA256: hash}}}
 }

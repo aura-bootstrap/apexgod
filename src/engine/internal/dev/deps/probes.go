@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/generationapi"
-	"fengshen-slicer/engine/internal/shared/fusion"
-	"fengshen-slicer/engine/internal/shared/textimg"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/generationapi"
+	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/shared/textimg"
 )
 
 // Env 生产探针接线句柄,由 cmd/engine 从真实子系统字段填充。
@@ -154,7 +154,7 @@ func fontsProbe(fontsDir, fallbackFont string) Probe {
 		if err != nil {
 			return Result{Status: StatusFail, Detail: err.Error()}
 		}
-		out := filepath.Join(os.TempDir(), fmt.Sprintf("fengshen_deps_font_%d.png", time.Now().UnixNano()))
+		out := filepath.Join(os.TempDir(), fmt.Sprintf("apexgod_deps_font_%d.png", time.Now().UnixNano()))
 		defer os.Remove(out)
 		w, h, err := textimg.Render("依赖检查Aa", 24, textimg.ParseColor("white"), fontPath, out, false, 0)
 		if err != nil {

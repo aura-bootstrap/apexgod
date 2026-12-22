@@ -1,17 +1,17 @@
 // migrateprefix 一次性键改名工具(redimo 多项目共表):把 redimo 表里不带项目命名空间的
-// 裸键(card:/user:/audit:/params:/batch:seq 等)逐 item 原样复制到 fengshen-slicer: 前缀键后删旧。
+// 裸键(card:/user:/audit:/params:/batch:seq 等)逐 item 原样复制到 apexgod-slicer: 前缀键后删旧。
 //
 // 全程操作原始 map[string]types.AttributeValue(不经任何 struct):S/N/B 类型、meta 的 exp TTL、
 // Hash 成员项全部逐字节保留——batch:seq 的 N 类型、param_key_enc 密文都不受影响。
-// nonce:/rl: 临时键跳过(有 TTL,任其自然过期);已带 fengshen-slicer: 前缀的键跳过(幂等)。
+// nonce:/rl: 临时键跳过(有 TTL,任其自然过期);已带 apexgod-slicer: 前缀的键跳过(幂等)。
 //
 // 用法:
 //
 //	go run ./cmd/migrateprefix            // dry-run(默认):只打印改名计划,不写
 //	go run ./cmd/migrateprefix --apply    // 实际执行改名
 //
-// 运行环境:FENGSHEN_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
-// 本地沙盒可用 FENGSHEN_SLICER_DDB_ENDPOINT_URL / FENGSHEN_SLICER_DDB_TABLE 逐键覆盖。
+// 运行环境:APEXGOD_SLICER_RUNTIME(test=本地 DDB / prod=真实 AWS,默认 prod)。
+// 本地沙盒可用 APEXGOD_SLICER_DDB_ENDPOINT_URL / APEXGOD_SLICER_DDB_TABLE 逐键覆盖。
 // 执行后须立刻部署使用带前缀键的新二进制,中间旧代码读不到数据(空窗数十秒)。
 package main
 
@@ -30,11 +30,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 const (
-	keyNS       = "fengshen-slicer:" // 项目命名空间(与 core/store_redimo.go keyNS 一致)
+	keyNS       = "apexgod-slicer:" // 项目命名空间(与 core/store_redimo.go keyNS 一致)
 	noncePrefix = "nonce:"           // 临时键:跳过,TTL 自然过期
 	ratePrefix  = "rl:"              // 限频临时键:跳过(含 rl:fail:)
 )

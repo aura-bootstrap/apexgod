@@ -1,6 +1,6 @@
-// mktables 本地开发辅助:在 FENGSHEN_SLICER_RUNTIME=test 选中的本地 DDB 建单表
+// mktables 本地开发辅助:在 APEXGOD_SLICER_RUNTIME=test 选中的本地 DDB 建单表
 // (pk(B)+sk(B),无 GSI/LSI,TTL on exp),已存在则跳过,幂等。表名与 endpoint 取自 profile。
-// 用法:FENGSHEN_SLICER_RUNTIME=test go run ./cmd/mktables
+// 用法:APEXGOD_SLICER_RUNTIME=test go run ./cmd/mktables
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"fengshen-slicer/billingserver/internal/runtime"
+	"apexgod-slicer/billingserver/internal/runtime"
 )
 
 func main() {

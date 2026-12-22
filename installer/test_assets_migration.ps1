@@ -22,7 +22,7 @@ function Write-FixtureFile([string]$Path, [string]$Text) {
 function New-Fixture([string]$Root, [bool]$Conflict) {
   $app = Join-Path $Root 'app'
   $legacyAssets = Join-Path $app 'assets'
-  $assets = Join-Path $Root 'home\.fengshen\slicer\assets'
+  $assets = Join-Path $Root 'home\.apexgod\slicer\assets'
   $config = Join-Path $Root 'config-user'
   $models = Join-Path $app 'models'
   Write-FixtureFile (Join-Path $models 'whisper-asr\ggml-small.bin') 'synthetic-whisper-weight'
@@ -42,12 +42,12 @@ function New-Fixture([string]$Root, [bool]$Conflict) {
   Write-FixtureFile (Join-Path $assets 'runtime_bins\ffmpeg\ffprobe.exe') 'ffprobe'
   Write-FixtureFile (Join-Path $config 'engine-user.pid') '999999'
   Write-FixtureFile (Join-Path $config 'component-whisper-stream-999999.pid') '999999'
-  $centerTarget = Join-Path $assets 'runtime_bins\model-center\fengshen-model-center.exe'
+  $centerTarget = Join-Path $assets 'runtime_bins\model-center\apexgod-model-center.exe'
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $centerTarget) | Out-Null
   Copy-Item -LiteralPath $CenterExe -Destination $centerTarget
-  $shim = Join-Path (Split-Path -Parent $CenterExe) 'fengshen-shim.exe'
+  $shim = Join-Path (Split-Path -Parent $CenterExe) 'apexgod-shim.exe'
   if (Test-Path -LiteralPath $shim -PathType Leaf) {
-    Copy-Item -LiteralPath $shim -Destination (Join-Path $assets 'runtime_bins\model-center\fengshen-shim.exe')
+    Copy-Item -LiteralPath $shim -Destination (Join-Path $assets 'runtime_bins\model-center\apexgod-shim.exe')
   }
   if ($Conflict) {
     Write-FixtureFile (Join-Path $assets 'models\whisper-asr\ggml-small.bin') 'different-target-weight'

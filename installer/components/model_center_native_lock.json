@@ -4,7 +4,7 @@
     "components":  [
                        {
                            "id":  "llama-runtime",
-                           "version":  "b12182-fengshen3-vulkan",
+                           "version":  "b12182-apexgod3-vulkan",
                            "files":  [
                                          {
                                              "path":  "build-evidence.json",

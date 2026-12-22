@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"fengshen-slicer/engine/highlight/domain"
+	"apexgod-slicer/engine/highlight/domain"
 )
 
 func localTestConfig() Config { return DefaultConfig() }

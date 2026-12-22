@@ -11,16 +11,16 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/internal/shared/build"
-	"fengshen-slicer/engine/internal/shared/sysinfo"
-	"fengshen-slicer/engine/internal/user/compose"
-	"fengshen-slicer/engine/internal/user/config"
-	"fengshen-slicer/engine/internal/user/dedup"
-	"fengshen-slicer/engine/internal/user/ffmpeg"
-	"fengshen-slicer/engine/internal/user/fingerprint"
-	"fengshen-slicer/engine/internal/user/master"
-	"fengshen-slicer/engine/internal/user/scan"
-	"fengshen-slicer/engine/internal/user/timbre"
+	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod-slicer/engine/internal/shared/sysinfo"
+	"apexgod-slicer/engine/internal/user/compose"
+	"apexgod-slicer/engine/internal/user/config"
+	"apexgod-slicer/engine/internal/user/dedup"
+	"apexgod-slicer/engine/internal/user/ffmpeg"
+	"apexgod-slicer/engine/internal/user/fingerprint"
+	"apexgod-slicer/engine/internal/user/master"
+	"apexgod-slicer/engine/internal/user/scan"
+	"apexgod-slicer/engine/internal/user/timbre"
 )
 
 // EventType 事件类型。

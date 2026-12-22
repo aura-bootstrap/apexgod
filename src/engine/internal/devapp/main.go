@@ -21,25 +21,25 @@ import (
 	"sync"
 	"time"
 
-	"fengshen-slicer/engine/assetclient"
-	"fengshen-slicer/engine/internal/channel"
-	"fengshen-slicer/engine/internal/dev/cardkey"
-	"fengshen-slicer/engine/internal/dev/compose"
-	"fengshen-slicer/engine/internal/dev/deps"
-	"fengshen-slicer/engine/internal/dev/engine"
-	"fengshen-slicer/engine/internal/dev/ffmpeg"
-	"fengshen-slicer/engine/internal/dev/highlight"
-	"fengshen-slicer/engine/internal/dev/store"
-	"fengshen-slicer/engine/internal/dev/timbre"
-	"fengshen-slicer/engine/internal/dev/v3"
-	"fengshen-slicer/engine/internal/dev/v3engine"
-	"fengshen-slicer/engine/internal/dev/v3store"
-	"fengshen-slicer/engine/internal/shared/build"
-	"fengshen-slicer/engine/internal/shared/centerproc"
-	"fengshen-slicer/engine/internal/shared/dataroot"
-	"fengshen-slicer/engine/internal/shared/fusion"
-	"fengshen-slicer/engine/internal/shared/logfile"
-	"fengshen-slicer/engine/internal/shared/pidfile"
+	"apexgod-slicer/engine/assetclient"
+	"apexgod-slicer/engine/internal/channel"
+	"apexgod-slicer/engine/internal/dev/cardkey"
+	"apexgod-slicer/engine/internal/dev/compose"
+	"apexgod-slicer/engine/internal/dev/deps"
+	"apexgod-slicer/engine/internal/dev/engine"
+	"apexgod-slicer/engine/internal/dev/ffmpeg"
+	"apexgod-slicer/engine/internal/dev/highlight"
+	"apexgod-slicer/engine/internal/dev/store"
+	"apexgod-slicer/engine/internal/dev/timbre"
+	"apexgod-slicer/engine/internal/dev/v3"
+	"apexgod-slicer/engine/internal/dev/v3engine"
+	"apexgod-slicer/engine/internal/dev/v3store"
+	"apexgod-slicer/engine/internal/shared/build"
+	"apexgod-slicer/engine/internal/shared/centerproc"
+	"apexgod-slicer/engine/internal/shared/dataroot"
+	"apexgod-slicer/engine/internal/shared/fusion"
+	"apexgod-slicer/engine/internal/shared/logfile"
+	"apexgod-slicer/engine/internal/shared/pidfile"
 )
 
 const maxRequestBytes = 1 << 20
@@ -80,7 +80,7 @@ func Run() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// 配置/凭据/日志根=~/.fengshen/slicer/dev(FENGSHEN_DATA_DIR 可覆盖);
+	// 配置/凭据/日志根=~/.apexgod/slicer/dev(APEXGOD_DATA_DIR 可覆盖);
 	// 解析失败回落安装目录是便携兜底(异常环境可用性优先),正常路径恒用户目录。
 	configRoot, cfgRootErr := dataroot.ConfigRoot(channel.Dev)
 	if cfgRootErr != nil {
@@ -247,7 +247,7 @@ type server struct {
 	// 测试缝:非 nil 时 POST /api/deps/check 用注入的注册表替代生产接线(见 deps_api_test.go)
 	depsOverride *deps.Registry
 
-	// 开发版本地授权凭据(build.DevelopmentKey,或 FENGSHEN_DEVELOPMENT_KEY 沙盒覆盖);
+	// 开发版本地授权凭据(build.DevelopmentKey,或 APEXGOD_DEVELOPMENT_KEY 沙盒覆盖);
 	// 空=非 internal 构建。传统模式本地授权就绪判据据此就地校验,不连任何远端(见 local_auth.go)。
 	developmentKey string
 }
@@ -321,7 +321,7 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 		hub: newEventHub(), toolStatus: v3.ToolStatus{Checking: true, Message: "checking local ffmpeg/ffprobe"},
 		runner: ffmpeg.NewRunner(assets.FFmpegBinDir), unlock: unlock,
 		v3Runs: make(map[string]context.CancelFunc), v3Store: store,
-		// 传统模式(V2 切片链)底座:配置根=~/.fengshen/slicer/dev,首启模式由 -mode 旗标决定
+		// 传统模式(V2 切片链)底座:配置根=~/.apexgod/slicer/dev,首启模式由 -mode 旗标决定
 		cfgPath: filepath.Join(configRoot, "config.json"), binDir: assets.FFmpegBinDir,
 		fontsDir: strings.TrimSpace(assets.FontsDir),
 		runs:     make(map[int64]*taskRunState), ffPhase: ffChecking, mode: initialMode,
@@ -348,7 +348,7 @@ func newServerWithAssets(exeDir, dataRoot, configRoot string, injected v3.Toolch
 	}
 	s.v3.OnEvent = s.hub.publishV3
 	// 开发版全本地生成:端点启动时一次性解析(本地 generation-config.json provider.endpoint >
-	// FENGSHEN_GENERATION_URL 沙盒注入 > 空),连本地 devlocal 生成服务(见 resolveGenerationEndpoint)。
+	// APEXGOD_GENERATION_URL 沙盒注入 > 空),连本地 devlocal 生成服务(见 resolveGenerationEndpoint)。
 	s.v3.API, s.v3Err = newGenerationClient(s.resolveGenerationEndpoint())
 	if logger, err := logfile.Open(configRoot); err == nil {
 		s.hub.logf = logger
@@ -438,7 +438,7 @@ func (s *server) routes() http.Handler {
 			return
 		}
 		if s.token != "" {
-			provided := strings.TrimSpace(r.Header.Get("X-Fengshen-Token"))
+			provided := strings.TrimSpace(r.Header.Get("X-Apexgod-Token"))
 			if provided == "" {
 				authorization := strings.TrimSpace(r.Header.Get("Authorization"))
 				if strings.HasPrefix(authorization, "Bearer ") {

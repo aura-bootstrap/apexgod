@@ -60,7 +60,7 @@ function Assert-Throws {
 }
 
 function New-FixtureRoot {
-  $path = Join-Path ([IO.Path]::GetTempPath()) ('fengshen-v3-tests/' + [guid]::NewGuid().ToString('N'))
+  $path = Join-Path ([IO.Path]::GetTempPath()) ('apexgod-v3-tests/' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $path -Force | Out-Null
   $script:FixtureRoots += $path
   return $path
@@ -475,13 +475,13 @@ function New-AssemblyFixture {
   if ($owned -ccontains 'model_center') {
     $modelCenterPart = Join-Path $root 'model-center-part'
     $centerRoot = Join-Path $modelCenterPart 'model-center/assets/runtime_bins/model-center'
-    $centerExe = Join-Path $centerRoot 'fengshen-model-center.exe'
+    $centerExe = Join-Path $centerRoot 'apexgod-model-center.exe'
     $delivery = Join-Path $centerRoot 'delivery.json'
     Write-TestFile -Path $centerExe -Text "synthetic-center-$Channel"
     Write-TestFile -Path $delivery -Text '{"synthetic":true}'
     Write-ComponentManifest -Output $modelCenterPart -Manifest (New-ComponentManifest -Component 'model_center' -Channel $Channel `
       -Version $Version -SourceCommit $SourceCommit -PartRoot $modelCenterPart -PartDir 'model-center' `
-      -ArtifactPaths @('model-center/assets/runtime_bins/model-center/fengshen-model-center.exe', 'model-center/assets/runtime_bins/model-center/delivery.json') `
+      -ArtifactPaths @('model-center/assets/runtime_bins/model-center/apexgod-model-center.exe', 'model-center/assets/runtime_bins/model-center/delivery.json') `
       -Extra ([pscustomobject]@{
         center_repo = 'src/model_center'
         center_commit = $SourceCommit
@@ -1042,7 +1042,7 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
   Assert-True ($setup.Contains('#define MyAppName "挂载生成器(用户版)"')) 'User installer display name drifted.'
   Assert-True ($setup.Contains('AppId={{C3A91E64-72B5-4E6F-9E43-9D0E0C62A8F1}')) 'V3 AppId drifted.'
   Assert-True (-not $setup.Contains('AppId={{B7E2A1C4-3F5D-4E8A-9C6B-2D1F0A8E7B3C}')) 'V3 reuses the V2 AppId.'
-  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\FengshenSlicerUser')) 'V3 install directory is not independent.'
+  Assert-True ($setup.Contains('DefaultDirName={localappdata}\Programs\ApexgodSlicerUser')) 'V3 install directory is not independent.'
   Assert-True ($setup.Contains('device_identity.json.v2-migration-backup')) 'Installer can include a V2 identity migration backup.'
   Assert-True ($setup.Contains('*.v2-migration.tmp')) 'Installer can include a partial V2 credential migration.'
   Assert-True ($setup.Contains('v3-data\*')) 'Installer can include V3 runtime data.'
@@ -1053,13 +1053,13 @@ Invoke-Test 'V3 user installer identity and uninstall scope are isolated from V2
 
 Invoke-Test 'mount generator names preserve internal identities and install directories' {
   $assetsSetup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'installer/setup_assets_root.ps1'))
-  foreach ($dir in @('FengshenSlicerUser', 'FengshenSlicerV3', 'FengShenSlicerDev', 'FengshenSlicerInternal', 'FengShenSlicerAdmin', 'FengshenCardAdmin')) {
+  foreach ($dir in @('ApexgodSlicerUser', 'ApexgodSlicerV3', 'ApexGodSlicerDev', 'ApexgodSlicerInternal', 'ApexGodSlicerAdmin', 'ApexgodCardAdmin')) {
     Assert-True ($assetsSetup.Contains("'$dir'")) "Asset manifest mapping omits $dir."
   }
   $cases = @(
-    @{ Channel = 'user'; Edition = '用户版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengshenSlicerUser'; Original = 'fengshen_ui.exe' },
-    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'fengshen-slicer-ui.exe'; InstallDir = 'FengShenSlicerDev'; Original = 'fengshen_ui.exe' },
-    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'fengshen_card_admin.exe'; InstallDir = 'FengShenSlicerAdmin'; Original = 'fengshen_card_admin.exe' }
+    @{ Channel = 'user'; Edition = '用户版'; Exe = 'apexgod-slicer-ui.exe'; InstallDir = 'ApexgodSlicerUser'; Original = 'apexgod_ui.exe' },
+    @{ Channel = 'dev'; Edition = '开发版'; Exe = 'apexgod-slicer-ui.exe'; InstallDir = 'ApexGodSlicerDev'; Original = 'apexgod_ui.exe' },
+    @{ Channel = 'admin'; Edition = '管理版'; Exe = 'apexgod_card_admin.exe'; InstallDir = 'ApexGodSlicerAdmin'; Original = 'apexgod_card_admin.exe' }
   )
   foreach ($case in $cases) {
     $channel = $case.Channel
@@ -1125,7 +1125,7 @@ Invoke-Test 'channel definitions use unified frontends and a single engine' {
 Invoke-Test 'user and dev installers use the unified root layout and clean legacy root locks' {
   foreach ($channel in @('user', 'dev')) {
     $setup = [IO.File]::ReadAllText((Join-Path $script:RepoRoot "installer/${channel}_client/setup.iss"))
-    Assert-True ($setup.Contains('#define MyAppExeName "fengshen-slicer-ui.exe"')) "$channel default executable drifted."
+    Assert-True ($setup.Contains('#define MyAppExeName "apexgod-slicer-ui.exe"')) "$channel default executable drifted."
     Assert-True ($setup.Contains('Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon')) "$channel desktop shortcut must open the unified root app."
     Assert-True ($setup.Contains('Type: files; Name: "{app}\app.lock"')) "$channel uninstall must clean the legacy root lock."
     $general = [regex]::Match($setup, '(?m)^Source: "\{#MyReleaseDir\}\\\*"; DestDir: "\{app\}"; Flags: .*recursesubdirs.*$')
@@ -1211,7 +1211,7 @@ Invoke-Test 'component matrix matches the design table for all three channels' {
   }
 
   $admin = Get-ChannelDefinition -Root $script:RepoRoot -Channel 'admin'
-  Assert-Equal 'fengshen_card_admin.exe' $admin.DeployedUiName 'admin deployed UI name.'
+  Assert-Equal 'apexgod_card_admin.exe' $admin.DeployedUiName 'admin deployed UI name.'
   Assert-Equal 'False' ([string]$admin.RequiresVolumes) 'admin needs no installer volumes.'
   Assert-Equal 'True' ([string](Get-ChannelDefinition -Root $script:RepoRoot -Channel 'dev').InternalFlavor) 'dev is the internal flavor.'
   Assert-Equal 'False' ([string](Get-ChannelDefinition -Root $script:RepoRoot -Channel 'user').InternalFlavor) 'user is not the internal flavor.'
@@ -1376,7 +1376,7 @@ Invoke-Test 'model center builds only the in-repository source and records the m
   Assert-True ($text.Contains("Join-Path `$centerSource ('build\slicer-'")) 'Official build output is not resolved below the in-repository center build directory.'
   Assert-True ($text.Contains("center_repo = 'src/model_center'")) 'Component evidence must use the stable in-repository source identifier.'
   Assert-True ($text.Contains('center_commit = $sourceCommit')) 'Component evidence must record the main repository HEAD.'
-  foreach ($forbidden in @('CenterRepo', 'CenterCommit', 'W:\github.com\aura-bootstrap\fengshen_model_center')) {
+  foreach ($forbidden in @('CenterRepo', 'CenterCommit', 'W:\github.com\aura-bootstrap\apexgod_model_center')) {
     Assert-True (-not $text.Contains($forbidden)) "Model center build still depends on $forbidden."
   }
 }
@@ -1392,13 +1392,13 @@ Invoke-Test 'model weights default to the unified assets root and exclude Inno S
   Write-TestFile -Path (Join-Path $weightsRoot 'whisper-asr/is-AB12.tmp') -Text 'partial-installer-payload'
   $manifestPath = Join-Path $fixture 'config/assets_manifest.json'
   Write-TestFile -Path $manifestPath -Text ('{"schema":1,"root":' + ($assetsRoot | ConvertTo-Json) + ',"entries":[]}')
-  $savedAssetsManifest = $env:FENGSHEN_ASSETS_MANIFEST
+  $savedAssetsManifest = $env:APEXGOD_ASSETS_MANIFEST
   $output = Join-Path $fixture 'output'
   try {
-    $env:FENGSHEN_ASSETS_MANIFEST = $manifestPath
+    $env:APEXGOD_ASSETS_MANIFEST = $manifestPath
     & (Join-Path $script:ComponentsRoot 'build_model_weights.ps1') -Channel user -Output $output -Version '3.13.9' | Out-Null
   } finally {
-    $env:FENGSHEN_ASSETS_MANIFEST = $savedAssetsManifest
+    $env:APEXGOD_ASSETS_MANIFEST = $savedAssetsManifest
   }
   $manifest = Get-Content -LiteralPath (Join-Path $output 'component-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   Assert-Equal ([IO.Path]::GetFullPath($weightsRoot)) ([string]$manifest.extra.weights_root) 'Default weights root must be assets root/models.'
@@ -1553,19 +1553,19 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
       Files = 21; Components = 5
       Owned = 'ui,engine,resource_center,model_center,model_weights'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
-      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'False'
+      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-slicer-ui.exe'; Internal = 'False'
     }
     dev = @{
       Files = 21; Components = 6
       Owned = 'ui,engine,resource_center,model_center,model_weights,dev_server'
       Packaged = 'ui,engine,resource_center,model_center,model_weights'
-      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'fengshen-slicer-ui.exe'; Internal = 'True'
+      Fusion = '2'; FusionSource = 'resource_center'; Ui = 'apexgod-slicer-ui.exe'; Internal = 'True'
     }
     admin = @{
       Files = 4; Components = 2
       Owned = 'ui,engine'
       Packaged = 'ui,engine'
-      Fusion = '0'; FusionSource = 'none'; Ui = 'fengshen_card_admin.exe'; Internal = 'False'
+      Fusion = '0'; FusionSource = 'none'; Ui = 'apexgod_card_admin.exe'; Internal = 'False'
     }
   }
 
@@ -1588,7 +1588,7 @@ Invoke-Test 'assembly composes the expected release layout and writes its receip
         'assets/runtime_bins/ffmpeg/ffmpeg.exe', 'assets/runtime_bins/ffmpeg/ffprobe.exe',
         'extra/bundle/index.json', 'extra/bundle/part/a.bin', 'extra/bundle/part/b.bin',
         'assets/write_install_manifests.ps1', 'assets/migrate_assets_layout.ps1',
-        'assets/runtime_bins/model-center/fengshen-model-center.exe', 'assets/runtime_bins/model-center/delivery.json',
+        'assets/runtime_bins/model-center/apexgod-model-center.exe', 'assets/runtime_bins/model-center/delivery.json',
         'assets/models/local-text/model.gguf', 'assets/models/whisper-asr/model.bin')
     }
     Assert-Equal (@($always | Sort-Object) -join ',') ($files -join ',') "Release layout for $channel."
@@ -1712,8 +1712,8 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
   $text = [IO.File]::ReadAllText($script)
   Assert-True ($text.Contains('assets_manifest.json')) 'setup_assets_root.ps1 no longer writes assets_manifest.json.'
   Assert-True ($text.Contains('manifest_roots.ps1')) 'setup_assets_root.ps1 no longer resolves the existing user-profile manifest.'
-  Assert-True ($text.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'setup_assets_root.ps1 must default to the shared per-user assets directory.'
-  Assert-True (-not $text.Contains('Get-FengshenManifestRoot -Kind')) 'setup_assets_root.ps1 still uses the retired manifest kind selector.'
+  Assert-True ($text.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'setup_assets_root.ps1 must default to the shared per-user assets directory.'
+  Assert-True (-not $text.Contains('Get-ApexgodManifestRoot -Kind')) 'setup_assets_root.ps1 still uses the retired manifest kind selector.'
   Assert-True ($text.Contains('--write-assets-manifest')) 'setup_assets_root.ps1 must delegate unified manifest generation to the center.'
   Assert-True (-not $text.Contains('--write-model-manifest')) 'setup_assets_root.ps1 still invokes the retired model manifest writer.'
   Assert-True (-not $text.Contains('model_manifest.json')) 'setup_assets_root.ps1 still references the retired model manifest.'
@@ -1721,54 +1721,54 @@ Invoke-Test 'assets installer writes the unified manifest through the center' {
 
   $runText = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'src\model_center\scripts\run.bat'))
   Assert-True ($runText.Contains('assets manifest not found')) 'Model center runtime must fail when the assets manifest is missing.'
-  Assert-True (-not $runText.Contains('.fengshen\slicer\assets')) 'Model center runtime must not bypass the manifest with a hard-coded assets directory.'
+  Assert-True (-not $runText.Contains('.apexgod\slicer\assets')) 'Model center runtime must not bypass the manifest with a hard-coded assets directory.'
   Assert-True (-not $runText.Contains('--write-assets-manifest')) 'Model center runtime must not generate a manifest from a guessed assets directory.'
 }
 
 Invoke-Test 'manifest root resolver only honors the unified assets manifest and its priority' {
   $helper = Join-Path $script:ComponentsRoot 'manifest_roots.ps1'
   . $helper
-  Assert-Throws { Get-FengshenManifestRoot -Kind 'model' } 'Kind'
+  Assert-Throws { Get-ApexgodManifestRoot -Kind 'model' } 'Kind'
   $temp = Join-Path ([IO.Path]::GetTempPath()) ('manifest-roots-' + [guid]::NewGuid().ToString('N'))
   $saved = @{}
-  foreach ($name in @('USERPROFILE', 'FENGSHEN_DATA_DIR', 'FENGSHEN_ASSETS_MANIFEST')) {
+  foreach ($name in @('USERPROFILE', 'APEXGOD_DATA_DIR', 'APEXGOD_ASSETS_MANIFEST')) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
   }
   try {
     $profileRoot = Join-Path $temp 'home'
-    $channelDir = Join-Path $profileRoot '.fengshen\slicer\user'
+    $channelDir = Join-Path $profileRoot '.apexgod\slicer\user'
     New-Item -ItemType Directory -Force -Path $channelDir | Out-Null
     $channelRoot = Join-Path $temp 'channel-root'
     $channelManifest = Join-Path $channelDir 'assets_manifest.json'
     [IO.File]::WriteAllText($channelManifest, ('{"schema":1,"root":' + ($channelRoot | ConvertTo-Json) + ',"entries":[]}'))
     [IO.File]::WriteAllText((Join-Path $channelDir 'model_manifest.json'), ('{"schema":1,"root":' + ((Join-Path $temp 'legacy-model-root') | ConvertTo-Json) + '}'))
     $env:USERPROFILE = $profileRoot
-    $env:FENGSHEN_DATA_DIR = $null
-    $env:FENGSHEN_ASSETS_MANIFEST = $null
-    Assert-Equal $channelRoot (Get-FengshenManifestRoot) 'Channel assets manifest root resolution.'
+    $env:APEXGOD_DATA_DIR = $null
+    $env:APEXGOD_ASSETS_MANIFEST = $null
+    Assert-Equal $channelRoot (Get-ApexgodManifestRoot) 'Channel assets manifest root resolution.'
 
     $dataDir = Join-Path $temp 'isolated'
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     $dataRoot = Join-Path $temp 'data-root'
     [IO.File]::WriteAllText((Join-Path $dataDir 'assets_manifest.json'), ('{"schema":1,"root":' + ($dataRoot | ConvertTo-Json) + ',"entries":[]}'))
-    $env:FENGSHEN_DATA_DIR = $dataDir
-    Assert-Equal $dataRoot (Get-FengshenManifestRoot) 'FENGSHEN_DATA_DIR assets manifest root resolution.'
+    $env:APEXGOD_DATA_DIR = $dataDir
+    Assert-Equal $dataRoot (Get-ApexgodManifestRoot) 'APEXGOD_DATA_DIR assets manifest root resolution.'
 
     $environmentManifest = Join-Path $temp 'environment.json'
     $environmentRoot = Join-Path $temp 'environment-root'
     [IO.File]::WriteAllText($environmentManifest, ('{"schema":1,"root":' + ($environmentRoot | ConvertTo-Json) + ',"entries":[]}'))
-    $env:FENGSHEN_ASSETS_MANIFEST = $environmentManifest
-    Assert-Equal $environmentRoot (Get-FengshenManifestRoot) 'FENGSHEN_ASSETS_MANIFEST must override FENGSHEN_DATA_DIR.'
+    $env:APEXGOD_ASSETS_MANIFEST = $environmentManifest
+    Assert-Equal $environmentRoot (Get-ApexgodManifestRoot) 'APEXGOD_ASSETS_MANIFEST must override APEXGOD_DATA_DIR.'
 
     $explicit = Join-Path $temp 'explicit.json'
     $explicitRoot = Join-Path $temp 'explicit-root'
     [IO.File]::WriteAllText($explicit, ('{"schema":1,"root":' + ($explicitRoot | ConvertTo-Json) + ',"entries":[]}'))
-    Assert-Equal $explicitRoot (Get-FengshenManifestRoot -Manifest $explicit) 'Explicit assets manifest root resolution.'
+    Assert-Equal $explicitRoot (Get-ApexgodManifestRoot -Manifest $explicit) 'Explicit assets manifest root resolution.'
 
-    $env:FENGSHEN_DATA_DIR = $null
-    $env:FENGSHEN_ASSETS_MANIFEST = $null
+    $env:APEXGOD_DATA_DIR = $null
+    $env:APEXGOD_ASSETS_MANIFEST = $null
     Remove-Item -LiteralPath $channelManifest
-    Assert-Equal '' ([string](Get-FengshenManifestRoot)) 'A legacy model manifest must not provide a fallback root.'
+    Assert-Equal '' ([string](Get-ApexgodManifestRoot)) 'A legacy model manifest must not provide a fallback root.'
   } finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
@@ -1813,14 +1813,14 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
   $bytes = [IO.File]::ReadAllBytes($writerPath)
   Assert-True ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) 'write_install_manifests.ps1 must carry a UTF-8 BOM.'
   $writerText = [IO.File]::ReadAllText($writerPath)
-  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'assets_manifest.json', 'WRITE_INSTALL_MANIFESTS_OK')) {
+  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'APEXGOD_DATA_DIR', 'assets_manifest.json', 'WRITE_INSTALL_MANIFESTS_OK')) {
     Assert-True ($writerText.Contains($needle)) "write_install_manifests.ps1 lost '$needle'."
   }
   foreach ($forbidden in @('--write-model-manifest', 'model_manifest.json')) {
     Assert-True (-not $writerText.Contains($forbidden)) "write_install_manifests.ps1 still references '$forbidden'."
   }
   Assert-True ($writerText.Contains("Join-Path `$AppRoot 'assets'")) 'Install writer must default to the selected install-directory assets root.'
-  Assert-True (-not $writerText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Install writer still hard-codes the user-profile assets directory.'
+  Assert-True (-not $writerText.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'Install writer still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($writerText.Contains("'$category'")) "write_install_manifests.ps1 no longer validates the '$category' category."
   }
@@ -1828,12 +1828,12 @@ Invoke-Test 'install writer and safe migration ship with the resource part and u
   $migrationPath = Join-Path $PSScriptRoot 'migrate_assets_layout.ps1'
   Assert-True (Test-Path -LiteralPath $migrationPath -PathType Leaf) 'Missing installer/migrate_assets_layout.ps1.'
   $migrationText = [IO.File]::ReadAllText($migrationPath)
-  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'FENGSHEN_DATA_DIR', 'assets_manifest.json', 'ASSETS_LAYOUT_MIGRATION_OK')) {
+  foreach ($needle in @('--write-assets-manifest', '--state-dir', 'APEXGOD_DATA_DIR', 'assets_manifest.json', 'ASSETS_LAYOUT_MIGRATION_OK')) {
     Assert-True ($migrationText.Contains($needle)) "migrate_assets_layout.ps1 lost '$needle'."
   }
   Assert-True ($migrationText.Contains('model_manifest.json')) 'The one-time migration must remain able to read the legacy model manifest.'
   Assert-True ($migrationText.Contains("Join-Path `$AppRoot 'assets'")) 'Asset migration must default to the selected install-directory assets root.'
-  Assert-True (-not $migrationText.Contains("Join-Path `$env:USERPROFILE '.fengshen\slicer\assets'")) 'Asset migration still hard-codes the user-profile assets directory.'
+  Assert-True (-not $migrationText.Contains("Join-Path `$env:USERPROFILE '.apexgod\slicer\assets'")) 'Asset migration still hard-codes the user-profile assets directory.'
   foreach ($category in @('voices', 'fonts', 'template_fusion_metadata', 'template_fusion_assets', 'runtime_bins')) {
     Assert-True ($migrationText.Contains("'$category'")) "migrate_assets_layout.ps1 no longer validates the '$category' category."
   }
@@ -1914,9 +1914,9 @@ if ([string]::IsNullOrEmpty($innoCompiler)) {
         "#define MyAssetsRoot `"$assetsRoot`""
         '[Setup]'
         'AppId={{8D3B9D87-3F13-4FC7-9224-0818084B797C}'
-        "AppName=FengshenAssetsRootProbe-$channel"
+        "AppName=ApexgodAssetsRootProbe-$channel"
         'AppVersion=1.0.0'
-        'DefaultDirName={localappdata}\Programs\FengshenAssetsRootProbe'
+        'DefaultDirName={localappdata}\Programs\ApexgodAssetsRootProbe'
         'PrivilegesRequired=lowest'
         'ArchitecturesAllowed=x64compatible'
         'ArchitecturesInstallIn64BitMode=x64compatible'

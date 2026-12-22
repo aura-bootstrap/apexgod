@@ -23,15 +23,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aura-bootstrap/fengshen_model_center/internal/bindings"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/componentprotocol"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/components"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/integration"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeassets"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimejobs"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/runtimeprocess"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/domain"
-	"github.com/aura-bootstrap/fengshen_model_center/internal/upstream/highlight/scoring"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/bindings"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/componentprotocol"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/components"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/integration"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeassets"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimejobs"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/runtimeprocess"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/domain"
+	"github.com/aura-bootstrap/apexgod_model_center/internal/upstream/highlight/scoring"
 )
 
 var errLlamaBinding = errors.New("center_model_incompatible")
@@ -409,7 +409,7 @@ func llamaBindingPlanForScene(r Resolved, scene string, avx2 func() bool) (runti
 	if r.Binding.Component.Protocol != protocol || !declared {
 		return runtimeprocess.VerifiedBinary{}, "", "", errors.New("center_protocol_unsupported")
 	}
-	if components.Validate(m) != nil || m.ComponentID != "llama-runtime" || !llamaVersionCompatible(m.Version, (m.Version == "b12182-fengshen2-cpu-avx2" || m.Version == "b12182-fengshen3-vulkan") && avx2()) || m.OS != "windows" || m.Arch != "amd64" || m.Packaging != "native" || r.Binding.Device != llamaVersionDevice(m.Version) || r.Binding.Component.ID != m.ComponentID || r.Binding.Component.Version != m.Version {
+	if components.Validate(m) != nil || m.ComponentID != "llama-runtime" || !llamaVersionCompatible(m.Version, (m.Version == "b12182-apexgod2-cpu-avx2" || m.Version == "b12182-apexgod3-vulkan") && avx2()) || m.OS != "windows" || m.Arch != "amd64" || m.Packaging != "native" || r.Binding.Device != llamaVersionDevice(m.Version) || r.Binding.Component.ID != m.ComponentID || r.Binding.Component.Version != m.Version {
 		return runtimeprocess.VerifiedBinary{}, "", "", errLlamaBinding
 	}
 	locked := false

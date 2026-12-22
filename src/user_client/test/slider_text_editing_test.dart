@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fengshen_user_client/modes/traditional/models.dart';
-import 'package:fengshen_user_client/theme.dart';
-import 'package:fengshen_user_client/modes/traditional/widgets/param_field.dart';
+import 'package:apexgod_user_client/modes/traditional/models.dart';
+import 'package:apexgod_user_client/theme.dart';
+import 'package:apexgod_user_client/modes/traditional/widgets/param_field.dart';
 
 /// 数值编辑框输入体验回归:输入中不重写焦点框(保住 "0." 中间态与光标);
 /// 编辑框输入受 hardMin/hardMax 极限保护(超极限取极限值),
