@@ -302,3 +302,84 @@ func TestMigrateAdminAppDataLegacy(t *testing.T) {
 		t.Fatal("APPDATA 遗留目录未清除")
 	}
 }
+
+func TestMigrateUserCopiesLegacyConfigRootLicensePair(t *testing.T) {
+	newRoot := func(home string) string { return filepath.Join(home, ".apexgod", "user") }
+
+	t.Run("中间态优先且旧文件保留", func(t *testing.T) {
+		home := t.TempDir()
+		setHome(t, home)
+		t.Setenv(DataDirEnv, "")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+		mid := filepath.Join(home, ".apexgod", "slicer", "user")
+		old := filepath.Join(home, ".fengshen", "slicer", "user")
+		writeV2CredentialPair(t, mid, "mid-key", "mid-identity")
+		writeV2CredentialPair(t, old, "old-key", "old-identity")
+
+		Migrate(channel.User, t.TempDir(), "")
+
+		assertFileContent(t, filepath.Join(newRoot(home), "cardkey.json"), "mid-key")
+		assertFileContent(t, filepath.Join(newRoot(home), "device_identity.json"), "mid-identity")
+		assertFileContent(t, filepath.Join(mid, "cardkey.json"), "mid-key")
+		assertFileContent(t, filepath.Join(mid, "device_identity.json"), "mid-identity")
+		assertFileContent(t, filepath.Join(old, "cardkey.json"), "old-key")
+		assertFileContent(t, filepath.Join(old, "device_identity.json"), "old-identity")
+	})
+
+	t.Run("中间态缺失回落 fengshen 旧根", func(t *testing.T) {
+		home := t.TempDir()
+		setHome(t, home)
+		t.Setenv(DataDirEnv, "")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+		old := filepath.Join(home, ".fengshen", "slicer", "user")
+		writeV2CredentialPair(t, old, "old-key", "old-identity")
+
+		Migrate(channel.User, t.TempDir(), "")
+
+		assertFileContent(t, filepath.Join(newRoot(home), "cardkey.json"), "old-key")
+		assertFileContent(t, filepath.Join(newRoot(home), "device_identity.json"), "old-identity")
+		assertFileContent(t, filepath.Join(old, "cardkey.json"), "old-key")
+	})
+
+	t.Run("新根已有一机一码不覆盖", func(t *testing.T) {
+		home := t.TempDir()
+		setHome(t, home)
+		t.Setenv(DataDirEnv, "")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+		old := filepath.Join(home, ".fengshen", "slicer", "user")
+		writeV2CredentialPair(t, old, "old-key", "old-identity")
+		if err := os.MkdirAll(newRoot(home), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(newRoot(home), "cardkey.json"), []byte("current-key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		Migrate(channel.User, t.TempDir(), "")
+
+		assertFileContent(t, filepath.Join(newRoot(home), "cardkey.json"), "current-key")
+		if _, err := os.Stat(filepath.Join(newRoot(home), "device_identity.json")); !os.IsNotExist(err) {
+			t.Fatal("已有 cardkey 时不应补写 identity")
+		}
+	})
+
+	t.Run("旧源残缺不成对则不复制", func(t *testing.T) {
+		home := t.TempDir()
+		setHome(t, home)
+		t.Setenv(DataDirEnv, "")
+		t.Setenv("LOCALAPPDATA", t.TempDir())
+		old := filepath.Join(home, ".fengshen", "slicer", "user")
+		if err := os.MkdirAll(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(old, "cardkey.json"), []byte("old-key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		Migrate(channel.User, t.TempDir(), "")
+
+		if _, err := os.Stat(filepath.Join(newRoot(home), "cardkey.json")); !os.IsNotExist(err) {
+			t.Fatal("旧源缺 device_identity.json 时不应复制")
+		}
+	})
+}

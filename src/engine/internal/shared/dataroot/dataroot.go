@@ -164,7 +164,8 @@ func writeMigrationFile(path string, data []byte) error {
 // Migrate 启动期把旧落点的配置/日志搬进新根(best-effort,逐项忽略错误)。
 // exeDir=安装目录;v3Root=该渠道 V3 数据根(user: exeDir\v3-data,dev: exeDir\v3,admin: "")。
 // 来源:① exeDir/v3Root 当前落点 ② ~/.apexgod 顶层遗留 ③ admin %APPDATA%\ApexgodCardAdmin
-// ④ user %LOCALAPPDATA%\Programs\Apexgod(V2 独立安装目录,只复制授权双文件)。
+// ④ user %LOCALAPPDATA%\Programs\Apexgod(V2 独立安装目录,只复制授权双文件)
+// ⑤ user 旧配置根 ~/.apexgod/slicer/user、~/.fengshen/slicer/user(仅一机一码成对复制,源文件保留)。
 // 注意 ~/.apexgod 既是遗留源又是新根父目录——只搬文件,绝不删父目录。
 func Migrate(ch channel.ID, exeDir, v3Root string) {
 	root, err := ConfigRoot(ch)
@@ -216,6 +217,16 @@ func Migrate(ch channel.ID, exeDir, v3Root string) {
 	}
 
 	if ch == channel.User {
+		// 一机一码成对迁移:新根无 cardkey 时从旧配置根复制(旧文件保留)。
+		// 源优先级:① 去 slicer 层级前的 ~/.apexgod/slicer/user ② 改名前的 ~/.fengshen/slicer/user。
+		if home, err := os.UserHomeDir(); err == nil {
+			for _, legacyRoot := range []string{
+				filepath.Join(home, ".apexgod", "slicer", "user"),
+				filepath.Join(home, ".fengshen", "slicer", "user"),
+			} {
+				_ = migrateV2UserCredentials(root, legacyRoot)
+			}
+		}
 		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
 			legacyDir := filepath.Join(local, "Programs", "Apexgod")
 			_ = migrateV2UserCredentials(root, legacyDir)
