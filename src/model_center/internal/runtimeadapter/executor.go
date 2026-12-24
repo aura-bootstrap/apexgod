@@ -50,13 +50,16 @@ type Executor struct {
 	closed        bool
 	llama         *llamaRuntime
 	whisper       *whisperWorkerPool
-	heavy         chan struct{}
-	lifetime      context.Context
-	cancel        context.CancelFunc
-	active        sync.WaitGroup
-	timers        sync.WaitGroup
-	closeDone     chan struct{}
-	closeErr      error
+	// dialect-hook:core-exec-field
+	dialect *dialectRuntime
+	// dialect-hook:end:core-exec-field
+	heavy     chan struct{}
+	lifetime  context.Context
+	cancel    context.CancelFunc
+	active    sync.WaitGroup
+	timers    sync.WaitGroup
+	closeDone chan struct{}
+	closeErr  error
 	// Test clock only; production uses a stoppable timer.
 	llamaAfter func(time.Duration) <-chan time.Time
 }
@@ -96,6 +99,9 @@ func (e *Executor) initLocked() {
 		e.closeDone = make(chan struct{})
 		e.llama = &llamaRuntime{}
 		e.whisper = newWhisperWorkerPool()
+		// dialect-hook:core-exec-init
+		e.dialect = &dialectRuntime{}
+		// dialect-hook:end:core-exec-init
 	}
 }
 
@@ -152,7 +158,7 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 		return runtimejobs.Result{}, err
 	}
 	defer done()
-	score := req.Binding.Scene == "highlight.score" || req.Binding.Scene == "highlight.vision" || req.Binding.Scene == "subtitle.rewrite"
+	score := req.Binding.Scene == "highlight.score" || req.Binding.Scene == "highlight.vision" || req.Binding.Scene == "subtitle.rewrite" || req.Binding.Scene == "dialect.rewrite"
 	if req.Binding.Scene != "image.face" {
 		if score {
 			// Scores share one persistent llama-server via reference counting and
@@ -198,6 +204,11 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 		}
 		return runtimejobs.Result{}, errors.New("center_binding_stale")
 	}
+	// dialect-hook:core-exec-audio-dispatch
+	if _, ok := dialectAudioRoutes[req.Binding.Scene]; ok {
+		return e.dialectAudio(ctx, req, resolved, emit)
+	}
+	// dialect-hook:end:core-exec-audio-dispatch
 	switch req.Binding.Scene {
 	case "highlight.transcribe":
 		// transcribe owns the resolution from here. A newly cached stream worker
@@ -207,6 +218,11 @@ func (e *Executor) Execute(ctx context.Context, req runtimejobs.Request, emit ru
 	case "highlight.score", "highlight.vision", "subtitle.rewrite":
 		release = nil
 		return e.scoreLocked(ctx, req, resolved, emit)
+		// dialect-hook:qw-exec-rewrite-case
+	case "dialect.rewrite":
+		release = nil
+		return e.dialectRewrite(ctx, req, resolved, emit)
+		// dialect-hook:end:qw-exec-rewrite-case
 	case "timbre.separate", "timbre.convert":
 		return e.timbre(ctx, req, resolved, emit)
 	case "subtitle.remove":
@@ -234,6 +250,11 @@ func (e *Executor) Close() error {
 	_ = e.lockHeavy(context.Background())
 	whisperErr := e.whisper.close()
 	e.llama.unload()
+	// dialect-hook:core-exec-close
+	if e.dialect != nil {
+		e.dialect.unload()
+	}
+	// dialect-hook:end:core-exec-close
 	unlockHeavy(e.heavy, exclusiveHeavySlots)
 	e.timers.Wait()
 	err := errors.Join(whisperErr, e.supervisor.Close(), os.RemoveAll(e.scratch))

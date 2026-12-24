@@ -21,7 +21,7 @@ func TestDependencySnapshotNoInventoryAndBoundedComponents(t *testing.T) {
 		m.componentSnapshot = append(m.componentSnapshot, components.Evidence{ComponentID: "whisper-batch", Version: "ambiguous", Packaging: "native", Integrity: "matched"})
 	}
 	s := m.dependencySnapshot()
-	if len(s.Components) != 8 || len(s.Models) != 18 || !s.Stale || s.Complete || s.InventoryID != "" {
+	if len(s.Components) != len(components.IDs) || len(s.Models) != len(catalog()) || !s.Stale || s.Complete || s.InventoryID != "" {
 		t.Fatalf("%+v", s)
 	}
 	for _, e := range s.Components {

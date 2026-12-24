@@ -150,6 +150,11 @@ func (m *Manager) autoBindScene(ctx context.Context, scene string) error {
 	} else if strings.Contains(component.Version, "vulkan") {
 		request.Device = "vulkan"
 	}
+	// dialect-hook:core-autobind-gpu-device
+	if dialectGPUScenes[scene] {
+		request.Device = "cuda"
+	}
+	// dialect-hook:end:core-autobind-gpu-device
 	m.mu.Unlock()
 	if m.autoBindBeforePut != nil {
 		m.autoBindBeforePut()
@@ -169,6 +174,11 @@ func autoBindSceneProtocol(scene, id string) string {
 	if scene == "subtitle.remove" && id == "vsr-runner" {
 		return integration.SubtitleRemoveProtocol
 	}
+	// dialect-hook:core-autobind-protocol
+	if p, ok := dialectSceneProtocols[scene]; ok {
+		return p
+	}
+	// dialect-hook:end:core-autobind-protocol
 	switch id {
 	case "whisper-batch":
 		return domain.CenterWhisperBatchProtocol

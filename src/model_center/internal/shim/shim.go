@@ -25,6 +25,10 @@ const (
 	ModeTimbre        = "timbre"
 	ModeHaar          = "haar"
 	ModeLlama         = "llama"
+	// dialect-hook:core-shim-mode-const
+	ModeDialect = "dialect"
+
+// dialect-hook:end:core-shim-mode-const
 )
 
 type Config struct {
@@ -65,11 +69,19 @@ type Server struct {
 	llamaBase    string
 	llamaStarted bool
 	llamaLogDone chan struct{}
+	// dialect-hook:core-shim-struct-fields
+	dialectMu      sync.Mutex
+	dialectChild   Child
+	dialectCancel  context.CancelFunc
+	dialectBase    string
+	dialectStarted bool
+	dialectLogDone chan struct{}
+	// dialect-hook:end:core-shim-struct-fields
 }
 
 func New(cfg Config) (*Server, error) {
 	switch cfg.Mode {
-	case ModeWhisperStream, ModeWhisperBatch, ModeTimbre, ModeHaar, ModeLlama:
+	case ModeWhisperStream, ModeWhisperBatch, ModeTimbre, ModeHaar, ModeLlama, ModeDialect:
 	default:
 		return nil, errors.New("shim_mode_invalid")
 	}
@@ -126,6 +138,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/llama/stop", s.stopLlama)
 	mux.HandleFunc("GET /health", s.llamaProxyHealth)
 	mux.HandleFunc("POST /v1/chat/completions", s.llamaProxyChat)
+	// dialect-hook:core-shim-routes
+	mux.HandleFunc("POST /v1/dialect/start", s.startDialect)
+	mux.HandleFunc("POST /v1/dialect/stop", s.stopDialect)
+	mux.HandleFunc("GET /v1/dialect/health", s.dialectProxyHealth)
+	mux.HandleFunc("POST /v1/dialect/convert", s.dialectProxyConvert)
+	// dialect-hook:end:core-shim-routes
 	if s.cfg.TestLlamaControl {
 		mux.HandleFunc("GET /fixture/", s.llamaProxyFixture)
 		mux.HandleFunc("POST /fixture/", s.llamaProxyFixture)
@@ -157,6 +175,9 @@ func (s *Server) Close() error {
 		active.cancel()
 	}
 	s.closeLlama()
+	// dialect-hook:core-shim-close
+	s.closeDialect()
+	// dialect-hook:end:core-shim-close
 	for _, j := range jobs {
 		<-j.done
 		_ = os.RemoveAll(j.dir)

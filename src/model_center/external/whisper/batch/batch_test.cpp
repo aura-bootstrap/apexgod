@@ -23,6 +23,13 @@ int main() {
     const char * no_t[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","1","-sow","-ojf","-of","output","-np","-ng"};
     auto flex=batch_args(15,const_cast<char **>(no_t));
     assert(flex.model=="model" && flex.wav=="audio" && flex.output=="output" && !flex.vad && flex.threads==0);
+// dialect-hook:cue-cpp-test
+const char * cue_args[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","60","-sow","-ojf","-of","output","-np","-ng"};
+    auto cue_p=batch_args(15,const_cast<char **>(cue_args)); assert(cue_p.cue_mode && cue_p.max_len==60 && !cue_p.split_on_word);
+    assert(parsed.cue_mode==false && parsed.max_len==1 && parsed.split_on_word);
+    const char * cue_bad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","30","-sow","-ojf","-of","output","-np","-ng"};
+    rejects([&]{batch_args(15,const_cast<char **>(cue_bad));});
+// dialect-hook:end:cue-cpp-test
     const char * no_t_vad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","1","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};
     auto flex_vad=batch_args(18,const_cast<char **>(no_t_vad));
     assert(flex_vad.vad && flex_vad.vad_model=="trusted-vad" && flex_vad.output=="output" && flex_vad.threads==0);

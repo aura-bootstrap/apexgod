@@ -7,7 +7,8 @@ import (
 
 func TestRuntimeScenesAndAssets(t *testing.T) {
 	scenes := RuntimeScenes()
-	if len(scenes) != 8 {
+	wantScenes, wantAssets := dialectExpectedSceneAssetCounts()
+	if len(scenes) != wantScenes {
 		t.Fatalf("scenes=%d", len(scenes))
 	}
 	assets := map[string]bool{}
@@ -16,7 +17,7 @@ func TestRuntimeScenesAndAssets(t *testing.T) {
 			assets[id] = true
 		}
 	}
-	if len(assets) != 18 {
+	if len(assets) != wantAssets {
 		t.Fatalf("assets=%v", assets)
 	}
 	remove, ok := RuntimeScene("subtitle.remove")

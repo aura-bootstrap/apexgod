@@ -1,0 +1,25 @@
+{
+  "scratch": "W:\\QoderCN\\dialect-removal-verify-1798106774",
+  "steps": [
+    {
+      "removed": "s2s",
+      "patchset_log_tail": "_center/internal/runtimejobs/dialect_contract_s2s.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_s2s.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_s2s.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_s2s_test.go\ndeleted src/engine/internal/dialect/route_s2s.go\nroute s2s removed: models=['seed-vc-v2', 'seed-vc-v2-astral', 'hubert-large-ll60k', 'whisper-small-bpe', 'py-runtime-s2s'] components=['dialect-s2s-runner'] scenes=['dialect.s2s']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "cosy3",
+      "patchset_log_tail": "go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_cosy3.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_cosy3.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_cosy3.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_cosy3_test.go\ndeleted src/engine/internal/dialect/route_cosy3.go\nroute cosy3 removed: models=['cosyvoice3', 'cosyvoice3-blanken', 'py-runtime-cosy3'] components=['dialect-cosy3-runner'] scenes=['dialect.tts-clone']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "qwen3tts",
+      "patchset_log_tail": "nal/componentclient/dialect.go\ndeleted src/model_center/internal/shim/dialect.go\ndeleted src/model_center/cmd/dialect-runtime/main.go\ndeleted src/model_center/internal/integration/runtime_dialect_test.go\ndeleted src/engine/internal/dialect/pipeline.go\ndeleted src/engine/internal/dialect/run.go\ndeleted src/engine/internal/dialect/segment_test.go\ndeleted src/engine/cmd/dialect-cli/main.go\ndeleted src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go\ncore dialect hooks and files removed\n",
+      "build_and_tests": "PASS"
+    }
+  ],
+  "touched_preexisting_files_checked": 23,
+  "full_removal_byte_identical_go_files_checked": 1065,
+  "code_removal": "PASS",
+  "disk_cleanup": "PASS",
+  "passed_at": "2026-12-24T10:08:35Z"
+}

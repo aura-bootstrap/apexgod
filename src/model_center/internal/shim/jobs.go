@@ -312,7 +312,11 @@ func jobArgs(req componentprotocol.JobRequest, dir string) ([]string, error) {
 		if req.Options.Threads > 0 {
 			args = append(args, "-t", strconv.Itoa(req.Options.Threads))
 		}
-		args = append(args, "-ml", "1", "-sow", "-ojf", "-of", filepath.Join(dir, "transcript"), "-np", "-ng")
+		ml := "1"
+		if req.Options.CueMode {
+			ml = "60"
+		}
+		args = append(args, "-ml", ml, "-sow", "-ojf", "-of", filepath.Join(dir, "transcript"), "-np", "-ng")
 		if req.Options.VAD {
 			args = append(args, "--vad", "--vad-model", req.Models["whisper-vad"][0])
 		}

@@ -227,7 +227,7 @@ func knownID(id string) bool {
 	case "whisper-asr", "whisper-vad", "local-text", "local-vision", "demucs", "demucs-ft", "seed-vc", "seed-whisper", "campplus", "bigvgan", "haar-frontal", "haar-profile", "vsr-sttn-auto", "vsr-sttn-det", "vsr-lama", "vsr-propainter", "pp-ocrv5-mobile", "pp-ocrv5-server":
 		return true
 	}
-	return false
+	return dialectModelIDs[id]
 }
 
 func decodeLegacy(b []byte, validate func(string, string) (Registration, error)) (Snapshot, error) {

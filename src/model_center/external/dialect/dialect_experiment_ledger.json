@@ -1,0 +1,793 @@
+{
+  "schema": 1,
+  "created_at": "2026-12-24T08:01:00.974341+00:00",
+  "routes": {
+    "s2s": {
+      "title": "方案一：语音到语音直接口音与风格迁移（Seed-VC V2 convert_style）",
+      "models": [
+        "seed-vc-v2",
+        "seed-vc-v2-astral",
+        "hubert-large-ll60k",
+        "whisper-small-bpe",
+        "py-runtime-s2s"
+      ],
+      "components": [
+        "dialect-s2s-runner"
+      ],
+      "scenes": [
+        "dialect.s2s"
+      ],
+      "protocols": [
+        "dialect_s2s/v1"
+      ],
+      "component_dirs": [
+        "dialect-s2s-runner"
+      ],
+      "model_dirs": [
+        "seed-vc-v2",
+        "seed-vc-v2-astral",
+        "hubert-large-ll60k",
+        "whisper-small-bpe",
+        "py-runtime-s2s"
+      ],
+      "venv_dirs": [
+        "venvs/s2s"
+      ],
+      "new_files": [
+        "src/model_center/internal/componentprotocol/dialect_engine_s2s.go",
+        "src/model_center/internal/registry/dialect_ids_s2s.go",
+        "src/model_center/internal/components/dialect_ids_s2s.go",
+        "src/model_center/internal/integration/runtime_dialect_s2s.go",
+        "src/engine/modelclient/runtime_dialect_s2s.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_s2s.go",
+        "src/model_center/cmd/apexgod-model-center/catalog_dialect_s2s.go",
+        "src/model_center/internal/runtimeadapter/dialect_audio_s2s.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_s2s_test.go",
+        "src/engine/internal/dialect/route_s2s.go"
+      ],
+      "reused_existing_models": [
+        "campplus（CAMPPlus 风格编码）",
+        "demucs（timbre.separate 人声分离）",
+        "whisper-asr（highlight.transcribe 分段定位）"
+      ],
+      "hooks": []
+    },
+    "cosy3": {
+      "title": "方案二：ASR 保留台词 + CosyVoice3 方言指令克隆配音（instruct2 + 原说话人声纹）",
+      "models": [
+        "cosyvoice3",
+        "cosyvoice3-blanken",
+        "py-runtime-cosy3"
+      ],
+      "components": [
+        "dialect-cosy3-runner"
+      ],
+      "scenes": [
+        "dialect.tts-clone"
+      ],
+      "protocols": [
+        "dialect_tts_clone/v1"
+      ],
+      "component_dirs": [
+        "dialect-cosy3-runner"
+      ],
+      "model_dirs": [
+        "cosyvoice3",
+        "cosyvoice3-blanken",
+        "py-runtime-cosy3"
+      ],
+      "venv_dirs": [
+        "venvs/cosy3"
+      ],
+      "new_files": [
+        "src/model_center/internal/componentprotocol/dialect_engine_cosy3.go",
+        "src/model_center/internal/registry/dialect_ids_cosy3.go",
+        "src/model_center/internal/components/dialect_ids_cosy3.go",
+        "src/model_center/internal/integration/runtime_dialect_cosy3.go",
+        "src/engine/modelclient/runtime_dialect_cosy3.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_cosy3.go",
+        "src/model_center/cmd/apexgod-model-center/catalog_dialect_cosy3.go",
+        "src/model_center/internal/runtimeadapter/dialect_audio_cosy3.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_cosy3_test.go",
+        "src/engine/internal/dialect/route_cosy3.go"
+      ],
+      "reused_existing_models": [
+        "demucs（timbre.separate 人声分离）",
+        "whisper-asr（highlight.transcribe 转写与分段）"
+      ],
+      "hooks": []
+    },
+    "qwen3tts": {
+      "title": "方案三：ASR + LLM 方言词汇/句式改写（dialect.rewrite 复用 llama）+ Qwen3-TTS 原生方言音色（Eric/Dylan）配音",
+      "models": [
+        "qwen3-tts-cv",
+        "qwen3-tts-codec",
+        "py-runtime-qwen3"
+      ],
+      "components": [
+        "dialect-qwen3-runner"
+      ],
+      "scenes": [
+        "dialect.tts-native",
+        "dialect.rewrite"
+      ],
+      "protocols": [
+        "dialect_tts_native/v1"
+      ],
+      "component_dirs": [
+        "dialect-qwen3-runner"
+      ],
+      "model_dirs": [
+        "qwen3-tts-cv",
+        "qwen3-tts-codec",
+        "py-runtime-qwen3"
+      ],
+      "venv_dirs": [
+        "venvs/qwen3"
+      ],
+      "new_files": [
+        "src/model_center/internal/componentprotocol/dialect_engine_qwen3tts.go",
+        "src/model_center/internal/registry/dialect_ids_qwen3tts.go",
+        "src/model_center/internal/components/dialect_ids_qwen3tts.go",
+        "src/model_center/internal/integration/runtime_dialect_qwen3tts.go",
+        "src/engine/modelclient/runtime_dialect_qwen3tts.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_qwen3tts.go",
+        "src/model_center/cmd/apexgod-model-center/catalog_dialect_qwen3tts.go",
+        "src/model_center/internal/runtimeadapter/dialect_audio_qwen3tts.go",
+        "src/model_center/internal/runtimeadapter/dialect_rewrite_qwen3tts.go",
+        "src/model_center/internal/runtimejobs/dialect_contract_qwen3tts_test.go",
+        "src/engine/internal/dialect/route_qwen3tts.go"
+      ],
+      "reused_existing_models": [
+        "local-text（llama-runtime 跑 Qwen2.5 GGUF 做方言改写）",
+        "demucs（timbre.separate 人声分离）",
+        "whisper-asr（highlight.transcribe 转写）"
+      ],
+      "hooks": [
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimejobs/types.go",
+          "id": "qw-body-field",
+          "anchor": "\tRemove     *SubtitleRemoveInput              `json:\"remove,omitempty\"`",
+          "insert": "\tDialectRewrite *DialectRewriteInput          `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimejobs/types.go",
+          "id": "qw-body-count",
+          "anchor": "\tfor _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {\n\t\tif ok {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif b.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimejobs/types.go",
+          "id": "qw-result-field",
+          "anchor": "\tVideo     *VideoResult                      `json:\"video,omitempty\"`",
+          "insert": "\tDialectRewrite *DialectRewriteResult         `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimejobs/types.go",
+          "id": "qw-result-count",
+          "anchor": "\tfor _, ok := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != \"\", r.Rewrite != nil, r.Video != nil} {\n\t\tif ok {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif r.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/integration/runtime_client.go",
+          "id": "qw-int-body-field",
+          "anchor": "\tRemove     *RuntimeSubtitleRemoveInput `json:\"remove,omitempty\"`",
+          "insert": "\tDialectRewrite *RuntimeDialectRewriteInput `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/integration/runtime_client.go",
+          "id": "qw-int-body-count",
+          "anchor": "\tfor _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Remove != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif b.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/integration/runtime_client.go",
+          "id": "qw-int-result-field",
+          "anchor": "\tVideo     *RuntimeVideoResult     `json:\"video,omitempty\"`",
+          "insert": "\tDialectRewrite *RuntimeDialectRewriteResult `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/integration/runtime_client.go",
+          "id": "qw-int-result-count",
+          "anchor": "\tfor _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != \"\", r.Video != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif r.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/engine/modelclient/runtime_client.go",
+          "id": "qw-mc-body-field",
+          "anchor": "\tRemove     *RuntimeRemoveInput     `json:\"remove,omitempty\"`",
+          "insert": "\tDialectRewrite *RuntimeDialectRewriteInput `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/engine/modelclient/runtime_client.go",
+          "id": "qw-mc-body-count",
+          "anchor": "\tfor _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif b.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/engine/modelclient/runtime_client.go",
+          "id": "qw-mc-result-field",
+          "anchor": "\tVideo     *RuntimeVideoResult     `json:\"video,omitempty\"`",
+          "insert": "\tDialectRewrite *RuntimeDialectRewriteResult `json:\"dialect_rewrite,omitempty\"`"
+        },
+        {
+          "kind": "insert_after",
+          "route": "qwen3tts",
+          "file": "src/engine/modelclient/runtime_client.go",
+          "id": "qw-mc-result-count",
+          "anchor": "\tfor _, v := range []bool{r.Items != nil, r.Stream != nil, r.Events != nil, r.Media != nil, r.Face != \"\", r.Rewrite != nil, r.Video != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+          "insert": "\tif r.DialectRewrite != nil {\n\t\tn++\n\t}"
+        },
+        {
+          "kind": "replace",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimeadapter/executor.go",
+          "id": "qw-exec-score-bool",
+          "old": "\tscore := req.Binding.Scene == \"highlight.score\" || req.Binding.Scene == \"highlight.vision\" || req.Binding.Scene == \"subtitle.rewrite\"",
+          "new": "\tscore := req.Binding.Scene == \"highlight.score\" || req.Binding.Scene == \"highlight.vision\" || req.Binding.Scene == \"subtitle.rewrite\" || req.Binding.Scene == \"dialect.rewrite\""
+        },
+        {
+          "kind": "insert_before",
+          "route": "qwen3tts",
+          "file": "src/model_center/internal/runtimeadapter/executor.go",
+          "id": "qw-exec-rewrite-case",
+          "anchor": "\tcase \"timbre.separate\", \"timbre.convert\":\n\t\treturn e.timbre(ctx, req, resolved, emit)",
+          "insert": "\tcase \"dialect.rewrite\":\n\t\trelease = nil\n\t\treturn e.dialectRewrite(ctx, req, resolved, emit)"
+        },
+        {
+          "kind": "replace",
+          "route": "qwen3tts",
+          "file": "src/model_center/cmd/apexgod-model-center/autobind_test.go",
+          "id": "qw-test-autobind-fresh-count",
+          "old": "\tif view.Error != \"\" || view.Revision != 5 || len(view.Bindings) != 5 {",
+          "new": "\tif view.Error != \"\" || view.Revision != 6 || len(view.Bindings) != 6 {"
+        },
+        {
+          "kind": "replace",
+          "route": "qwen3tts",
+          "file": "src/model_center/cmd/apexgod-model-center/autobind_test.go",
+          "id": "qw-test-autobind-rev",
+          "old": "\tif after.Error != \"\" || after.Revision != before.Revision+2 {",
+          "new": "\tif after.Error != \"\" || after.Revision != before.Revision+3 {"
+        },
+        {
+          "kind": "replace",
+          "route": "qwen3tts",
+          "file": "src/model_center/cmd/apexgod-model-center/autobind_test.go",
+          "id": "qw-test-autobind-scenes",
+          "old": "\tfor _, scene := range []string{\"highlight.score\", \"subtitle.rewrite\"} {",
+          "new": "\tfor _, scene := range []string{\"highlight.score\", \"subtitle.rewrite\", \"dialect.rewrite\"} {"
+        }
+      ]
+    }
+  },
+  "core": {
+    "models": [],
+    "components": [],
+    "scenes": [],
+    "new_files": [
+      "src/model_center/internal/componentprotocol/dialect.go",
+      "src/model_center/internal/registry/dialect_known.go",
+      "src/model_center/internal/integration/runtime_dialect_types.go",
+      "src/engine/modelclient/runtime_dialect_types.go",
+      "src/model_center/internal/runtimejobs/dialect_contract.go",
+      "src/model_center/cmd/apexgod-model-center/dialect_registrations.go",
+      "src/model_center/internal/runtimeadapter/dialect_common.go",
+      "src/model_center/internal/componentclient/dialect.go",
+      "src/model_center/internal/shim/dialect.go",
+      "src/model_center/cmd/dialect-runtime/main.go",
+      "src/model_center/internal/integration/runtime_dialect_test.go",
+      "src/engine/internal/dialect/pipeline.go",
+      "src/engine/internal/dialect/run.go",
+      "src/engine/internal/dialect/segment_test.go",
+      "src/engine/cmd/dialect-cli/main.go",
+      "src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go"
+    ],
+    "hooks": [
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/catalog.go",
+        "id": "core-catalog-append",
+        "anchor": "\treturn models\n}",
+        "insert": "\tfor _, fn := range dialectCatalogAppenders {\n\t\tmodels = fn(models)\n\t}"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime.go",
+        "id": "core-int-scenes-head",
+        "old": "\treturn []SceneDefinition{",
+        "new": "\tscenes := []SceneDefinition{"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime.go",
+        "id": "core-int-scenes-tail",
+        "old": "\t}\n}\n\nfunc RuntimeScene(",
+        "new": "\t}\n\treturn append(scenes, extraDialectScenes()...)\n}\n\nfunc RuntimeScene("
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime.go",
+        "id": "core-mc-scenes-head",
+        "old": "\treturn []SceneDefinition{",
+        "new": "\tscenes := []SceneDefinition{"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime.go",
+        "id": "core-mc-scenes-tail",
+        "old": "\t}\n}\n\nfunc RuntimeScene(",
+        "new": "\t}\n\treturn append(scenes, extraDialectScenes()...)\n}\n\nfunc RuntimeScene("
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/registry/store.go",
+        "id": "core-known-model-id",
+        "old": "\treturn false\n}\n\nfunc decodeLegacy",
+        "new": "\treturn dialectModelIDs[id]\n}\n\nfunc decodeLegacy"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/autobind.go",
+        "id": "core-autobind-protocol",
+        "anchor": "\tswitch id {\n\tcase \"whisper-batch\":",
+        "insert": "\tif p, ok := dialectSceneProtocols[scene]; ok {\n\t\treturn p\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/autobind.go",
+        "id": "core-autobind-gpu-device",
+        "anchor": "\t} else if strings.Contains(component.Version, \"vulkan\") {\n\t\trequest.Device = \"vulkan\"\n\t}",
+        "insert": "\tif dialectGPUScenes[scene] {\n\t\trequest.Device = \"cuda\"\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/binding_manager.go",
+        "id": "core-adapter-supported",
+        "anchor": "\tswitch binding.Scene {\n\tcase \"highlight.transcribe\":",
+        "insert": "\tif fn, ok := dialectComponentAdapters[binding.Scene]; ok {\n\t\treturn fn(c)\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-body-dialect-field",
+        "anchor": "\tSeparate   *SeparateInput                    `json:\"separate,omitempty\"`",
+        "insert": "\tDialect    *DialectInput                     `json:\"dialect,omitempty\"`"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-body-dialect-count",
+        "anchor": "\tfor _, ok := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {\n\t\tif ok {\n\t\t\tn++\n\t\t}\n\t}",
+        "insert": "\tif b.Dialect != nil {\n\t\tn++\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-body-contract-dispatch",
+        "anchor": "\tswitch scene {",
+        "insert": "\tif c, ok := dialectSceneContracts[scene]; ok {\n\t\treturn c.body(&b)\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-result-contract-dispatch",
+        "anchor": "\tswitch req.Binding.Scene {",
+        "insert": "\tif c, ok := dialectSceneContracts[req.Binding.Scene]; ok {\n\t\treturn c.result(&r, &req.Body)\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-body-dialect-field",
+        "anchor": "\tSeparate   *RuntimeAssetInput          `json:\"separate,omitempty\"`",
+        "insert": "\tDialect    *RuntimeDialectInput        `json:\"dialect,omitempty\"`"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-body-dialect-count",
+        "anchor": "\tfor _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Remove != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+        "insert": "\tif b.Dialect != nil {\n\t\tn++\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-body-dispatch",
+        "anchor": "\tswitch scene {",
+        "insert": "\tif c, ok := dialectRuntimeSceneContracts[scene]; ok {\n\t\treturn c.body(&b)\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-result-dispatch",
+        "anchor": "\tswitch req.Binding.Scene {",
+        "insert": "\tif c, ok := dialectRuntimeSceneContracts[req.Binding.Scene]; ok {\n\t\treturn c.result(&r, &req.Body)\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-body-dialect-field",
+        "anchor": "\tSeparate   *RuntimeAssetInput      `json:\"separate,omitempty\"`",
+        "insert": "\tDialect    *RuntimeDialectInput    `json:\"dialect,omitempty\"`"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-body-dialect-count",
+        "anchor": "\tfor _, v := range []bool{b.Transcribe != nil, b.Score != nil, b.Vision != nil, b.Separate != nil, b.Convert != nil, b.Face != nil, b.Rewrite != nil, b.Remove != nil} {\n\t\tif v {\n\t\t\tn++\n\t\t}\n\t}",
+        "insert": "\tif b.Dialect != nil {\n\t\tn++\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-body-dispatch",
+        "anchor": "\tswitch scene {",
+        "insert": "\tif c, ok := dialectRuntimeSceneContracts[scene]; ok {\n\t\treturn c.body(&b)\n\t}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-result-dispatch",
+        "anchor": "\tswitch req.Binding.Scene {",
+        "insert": "\tif c, ok := dialectRuntimeSceneContracts[req.Binding.Scene]; ok {\n\t\treturn c.result(&r, &req.Body)\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/shim/shim.go",
+        "id": "core-shim-mode-const",
+        "anchor": "\tModeLlama         = \"llama\"",
+        "insert": "\tModeDialect       = \"dialect\""
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/shim/shim.go",
+        "id": "core-shim-mode-switch",
+        "old": "\tcase ModeWhisperStream, ModeWhisperBatch, ModeTimbre, ModeHaar, ModeLlama:",
+        "new": "\tcase ModeWhisperStream, ModeWhisperBatch, ModeTimbre, ModeHaar, ModeLlama, ModeDialect:"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/shim/shim.go",
+        "id": "core-shim-struct-fields",
+        "anchor": "\tllamaLogDone chan struct{}",
+        "insert": "dialectMu      sync.Mutex\ndialectChild   Child\ndialectCancel  context.CancelFunc\ndialectBase    string\ndialectStarted bool\ndialectLogDone chan struct{}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/shim/shim.go",
+        "id": "core-shim-routes",
+        "anchor": "\tmux.HandleFunc(\"POST /v1/chat/completions\", s.llamaProxyChat)",
+        "insert": "\tmux.HandleFunc(\"POST /v1/dialect/start\", s.startDialect)\n\tmux.HandleFunc(\"POST /v1/dialect/stop\", s.stopDialect)\n\tmux.HandleFunc(\"GET /v1/dialect/health\", s.dialectProxyHealth)\n\tmux.HandleFunc(\"POST /v1/dialect/convert\", s.dialectProxyConvert)"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/shim/shim.go",
+        "id": "core-shim-close",
+        "anchor": "\ts.closeLlama()",
+        "insert": "\ts.closeDialect()"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/runtimeadapter/executor.go",
+        "id": "core-exec-field",
+        "anchor": "\twhisper       *whisperWorkerPool",
+        "insert": "\tdialect       *dialectRuntime"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/runtimeadapter/executor.go",
+        "id": "core-exec-init",
+        "anchor": "\t\te.whisper = newWhisperWorkerPool()",
+        "insert": "\t\te.dialect = &dialectRuntime{}"
+      },
+      {
+        "kind": "insert_before",
+        "route": "core",
+        "file": "src/model_center/internal/runtimeadapter/executor.go",
+        "id": "core-exec-audio-dispatch",
+        "anchor": "\tswitch req.Binding.Scene {\n\tcase \"highlight.transcribe\":",
+        "insert": "\tif _, ok := dialectAudioRoutes[req.Binding.Scene]; ok {\n\t\treturn e.dialectAudio(ctx, req, resolved, emit)\n\t}"
+      },
+      {
+        "kind": "insert_after",
+        "route": "core",
+        "file": "src/model_center/internal/runtimeadapter/executor.go",
+        "id": "core-exec-close",
+        "anchor": "\twhisperErr := e.whisper.close()\n\te.llama.unload()",
+        "insert": "\tif e.dialect != nil {\n\t\te.dialect.unload()\n\t}"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/catalog_test.go",
+        "id": "test-catalog-count",
+        "old": "\tif len(models) != len(tests) {",
+        "new": "\tif len(models) != len(tests)+dialectExtraModelCount() {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/components/components_test.go",
+        "id": "test-components-count",
+        "old": "\tif len(list) != 8 {",
+        "new": "\tif len(list) != len(IDs) {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_test.go",
+        "id": "test-scenes-count",
+        "old": "\tif len(scenes) != 8 {",
+        "new": "\twantScenes, wantAssets := dialectExpectedSceneAssetCounts()\n\tif len(scenes) != wantScenes {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/internal/integration/runtime_test.go",
+        "id": "test-assets-count",
+        "old": "\tif len(assets) != 18 {",
+        "new": "\tif len(assets) != wantAssets {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/integration_snapshot_test.go",
+        "id": "test-deps-snapshot-counts",
+        "old": "if len(s.Components) != 8 || len(s.Models) != 18 || !s.Stale || s.Complete || s.InventoryID != \"\" {",
+        "new": "if len(s.Components) != len(components.IDs) || len(s.Models) != len(catalog()) || !s.Stale || s.Complete || s.InventoryID != \"\" {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/binding_manager_test.go",
+        "id": "test-capabilities-count",
+        "old": "if err != nil || len(value.Capabilities) != 8 {",
+        "new": "if err != nil || len(value.Capabilities) != len(integration.RuntimeScenes()) {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-rows-count",
+        "old": "if err != nil || json.Unmarshal(r.Models, &rows) != nil || len(rows) != 18 || r.Summary.Total != 18 || r.Summary.Present != present || r.Summary.Missing != missing || r.Summary.Unknown != unknown {",
+        "new": "if err != nil || json.Unmarshal(r.Models, &rows) != nil || len(rows) != len(catalog()) || r.Summary.Total != len(catalog()) || r.Summary.Present != present || r.Summary.Missing != missing || r.Summary.Unknown != unknown {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-cases-a",
+        "old": "\tcheck(0, 0, 18)\n\tid := opaqueID()",
+        "new": "\tn := len(catalog())\n\tcheck(0, 0, n)\n\tid := opaqueID()"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-cases-b",
+        "old": "\trows := check(1, 16, 1)",
+        "new": "\trows := check(1, n-2, 1)"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-cases-c",
+        "old": "\tinv.Complete = false\n\tcheck(1, 0, 17)",
+        "new": "\tinv.Complete = false\n\tcheck(1, 0, n-1)"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-http-count",
+        "old": "if json.Unmarshal(w.Body.Bytes(), &report) != nil || report.Summary.Total != 18 || report.Summary.Unknown != 18 || len(report.Models) != 18 {",
+        "new": "if json.Unmarshal(w.Body.Bytes(), &report) != nil || report.Summary.Total != len(catalog()) || report.Summary.Unknown != len(catalog()) || len(report.Models) != len(catalog()) {"
+      },
+      {
+        "kind": "replace",
+        "route": "core",
+        "file": "src/model_center/cmd/apexgod-model-center/dashboard_snapshot_test.go",
+        "id": "test-report-cases-d",
+        "old": "\tinv.Stale = true\n\tcheck(0, 0, 18)\n\tinv.Stale = false\n\tinv.RegistryRevision++\n\tcheck(0, 0, 18)\n\tinv.RegistryRevision--\n\tinv.FinishedAt = time.Now().Add(-6 * time.Minute)\n\tcheck(0, 0, 18)\n\tinv.FinishedAt = time.Now()\n\tinv.RulesVersion = \"old\"\n\tcheck(0, 0, 18)",
+        "new": "\tinv.Stale = true\n\tcheck(0, 0, n)\n\tinv.Stale = false\n\tinv.RegistryRevision++\n\tcheck(0, 0, n)\n\tinv.RegistryRevision--\n\tinv.FinishedAt = time.Now().Add(-6 * time.Minute)\n\tcheck(0, 0, n)\n\tinv.FinishedAt = time.Now()\n\tinv.RulesVersion = \"old\"\n\tcheck(0, 0, n)"
+      },
+      {
+        "anchor": "\tStream        bool                              `json:\"stream\"`",
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-transcribe-cuemode-field",
+        "insert": "\tCueMode       bool                              `json:\"cue_mode,omitempty\"`",
+        "kind": "insert_after",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/runtimejobs/types.go",
+        "id": "core-transcribe-cuemode-validate",
+        "kind": "replace",
+        "new": "return b.Transcribe != nil && (!b.Transcribe.CueMode || (!b.Transcribe.Stream && !b.Transcribe.VAD && b.Component.ID == \"whisper-batch\")) && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == \"whisper-stream\") || (!b.Transcribe.Stream && b.Component.ID == \"whisper-batch\"))",
+        "old": "return b.Transcribe != nil && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == \"whisper-stream\") || (!b.Transcribe.Stream && b.Component.ID == \"whisper-batch\"))",
+        "route": "core"
+      },
+      {
+        "anchor": "\tStream        bool                  `json:\"stream\"`",
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-transcribe-cuemode-field",
+        "insert": "\tCueMode       bool                  `json:\"cue_mode,omitempty\"`",
+        "kind": "insert_after",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/integration/runtime_client.go",
+        "id": "core-int-transcribe-cuemode-validate",
+        "kind": "replace",
+        "new": "return v != nil && (!v.CueMode || (!v.Stream && !v.VAD && b.Component.ID == \"whisper-batch\")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == \"whisper-stream\" || !v.Stream && b.Component.ID == \"whisper-batch\")",
+        "old": "return v != nil && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == \"whisper-stream\" || !v.Stream && b.Component.ID == \"whisper-batch\")",
+        "route": "core"
+      },
+      {
+        "anchor": "\tStream        bool                  `json:\"stream\"`",
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-transcribe-cuemode-field",
+        "insert": "\tCueMode       bool                  `json:\"cue_mode,omitempty\"`",
+        "kind": "insert_after",
+        "route": "core"
+      },
+      {
+        "file": "src/engine/modelclient/runtime_client.go",
+        "id": "core-mc-transcribe-cuemode-validate",
+        "kind": "replace",
+        "new": "return v != nil && (!v.CueMode || (!v.Stream && !v.VAD && b.Component.ID == \"whisper-batch\")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == \"whisper-stream\" || !v.Stream && b.Component.ID == \"whisper-batch\")",
+        "old": "return v != nil && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == \"whisper-stream\" || !v.Stream && b.Component.ID == \"whisper-batch\")",
+        "route": "core"
+      },
+      {
+        "anchor": "\tThreads int    `json:\"threads,omitempty\"`",
+        "file": "src/model_center/internal/componentprotocol/protocol.go",
+        "id": "core-jobopt-cuemode-field",
+        "insert": "\tCueMode bool   `json:\"cue_mode,omitempty\"`",
+        "kind": "insert_after",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/componentprotocol/protocol.go",
+        "id": "core-jobopt-cuemode-validate",
+        "kind": "replace",
+        "new": "if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != \"\" || req.Options.Threads < 0 || req.Options.Threads > 256 || (req.Options.CueMode && req.Options.VAD) {",
+        "old": "if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != \"\" || req.Options.Threads < 0 || req.Options.Threads > 256 {",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/shim/jobs.go",
+        "id": "core-shim-whisper-cuemode",
+        "kind": "replace",
+        "new": "\t\tml := \"1\"\n\t\tif req.Options.CueMode {\n\t\t\tml = \"60\"\n\t\t}\n\t\targs = append(args, \"-ml\", ml, \"-sow\", \"-ojf\", \"-of\", filepath.Join(dir, \"transcript\"), \"-np\", \"-ng\")",
+        "old": "\t\targs = append(args, \"-ml\", \"1\", \"-sow\", \"-ojf\", \"-of\", filepath.Join(dir, \"transcript\"), \"-np\", \"-ng\")",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/runtimeadapter/whisper.go",
+        "id": "core-whisper-exec-cuemode-check",
+        "kind": "replace",
+        "new": "\tinput := req.Body.Transcribe\n\tif input != nil && input.CueMode && (input.Stream || input.VAD) {\n\t\treturn runtimejobs.Result{}, errors.New(\"center_request_invalid\")\n\t}\n\tif input == nil || input.EpisodeNumber < 1 ||",
+        "old": "\tinput := req.Body.Transcribe\n\tif input == nil || input.EpisodeNumber < 1 ||",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/internal/runtimeadapter/whisper.go",
+        "id": "core-whisper-exec-cuemode-opt",
+        "kind": "replace",
+        "new": "\t\tRequestID: req.RequestID,\n\t\tInput:     componentprotocol.JobInput{AudioPath: path},\n\t\tModels:    models,\n\t\tOptions:   componentprotocol.JobOptions{VAD: input.VAD, Threads: batchThreads(resolved.Manifest.Version), CueMode: input.CueMode},",
+        "old": "\t\tRequestID: req.RequestID,\n\t\tInput:     componentprotocol.JobInput{AudioPath: path},\n\t\tModels:    models,\n\t\tOptions:   componentprotocol.JobOptions{VAD: input.VAD, Threads: batchThreads(resolved.Manifest.Version)},",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-batchargs-struct",
+        "kind": "replace",
+        "new": "struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; bool cue_mode; int max_len; bool split_on_word; };",
+        "old": "struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; };",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-args-pairs",
+        "kind": "replace",
+        "new": "    for (auto pair : {std::pair<int,const char *>{9,\"-ml\"},{11,\"-sow\"},{12,\"-ojf\"},{13,\"-of\"},{15,\"-np\"},{16,\"-ng\"}}) {\n        require(std::string(argv[pair.first-shift]) == pair.second, \"arguments\");\n    }\n    const std::string ml_mode(argv[10-shift]);\n    require(ml_mode == \"1\" || ml_mode == \"60\", \"arguments\");\n    const bool cue_mode = ml_mode == \"60\";",
+        "old": "    for (auto pair : {std::pair<int,const char *>{9,\"-ml\"},{10,\"1\"},{11,\"-sow\"},{12,\"-ojf\"},{13,\"-of\"},{15,\"-np\"},{16,\"-ng\"}}) {\n        require(std::string(argv[pair.first-shift]) == pair.second, \"arguments\");\n    }",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-args-return",
+        "kind": "replace",
+        "new": "    if (cue_mode) require(!vad, \"arguments\");\n    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : \"\",threads,cue_mode,cue_mode?60:1,!cue_mode};",
+        "old": "    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : \"\",threads};",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-params",
+        "kind": "replace",
+        "new": "        p.token_timestamps=true; p.max_len=args.max_len; p.split_on_word=args.split_on_word; p.vad=false;",
+        "old": "        p.token_timestamps=true; p.max_len=1; p.split_on_word=true; p.vad=false;",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-loop",
+        "kind": "replace",
+        "new": "            int count=args.vad ? whisper_full_n_segments_from_state(state.get()) : whisper_full_n_segments(ctx.get());\n            if (args.cue_mode) {\n                std::vector<std::string> cue_text(count);\n                std::vector<int64_t> cue_from(count,-1), cue_to(count,-1);\n                std::string frag; int64_t frag_f=-1, frag_to=-1; int cur_s=0;\n                for(int s=0;s<count;++s) {\n                    int n=whisper_full_n_tokens(ctx.get(),s);\n                    for(int t=0;t<n;++t) {\n                        auto td=whisper_full_get_token_data(ctx.get(),s,t);\n                        if(td.id>=whisper_token_eot(ctx.get())) continue;\n                        const std::string piece=whisper_full_get_token_text(ctx.get(),s,t);\n                        if(piece.empty()) continue;\n                        int64_t f=(int64_t)std::llround(td.t0*10.0), to=(int64_t)std::llround(td.t1*10.0);\n                        if(to<=f) to=f+10;\n                        if(frag.empty()) { frag_f=f; frag_to=to; cur_s=s; } else { frag_to=std::max(frag_to,to); }\n                        frag+=piece;\n                        auto st=utf8_status(frag);\n                        if(st==UTF8::invalid) { frag.clear(); continue; }\n                        if(st==UTF8::incomplete) continue;\n                        std::string group=frag; frag.clear();\n                        auto trim=compact(group);\n                        if(trim.empty() || (trim.rfind(\"<|\",0)==0 && trim.size()>=4 && trim.substr(trim.size()-2)==\"|>\") || (trim.rfind(\"[_\",0)==0 && (int)trim.back()==93)) continue;\n                        cue_text[cur_s]+=group;\n                        if(cue_from[cur_s]<0) cue_from[cur_s]=frag_f;\n                        cue_to[cur_s]=frag_to;\n                        budget+=group.size()+160;\n                        require(budget<=batch_limit/2,\"output_limit\");\n                    }\n                }\n                int64_t prev_to=0, dur_ms=(int64_t)(audio.size()*1000/rate);\n                for(int s=0;s<count;++s) {\n                    if(cue_from[s]<0 || compact(cue_text[s]).empty()) continue;\n                    int64_t f0=std::max(prev_to,cue_from[s]);\n                    int64_t t0=std::max(f0+10,cue_to[s]);\n                    t0=std::min(t0,dur_ms);\n                    if(f0>=t0) continue;\n                    prev_to=t0;\n                    J one_tok=J::array({{{\"text\",cue_text[s]},{\"offsets\",{{\"from\",f0},{\"to\",t0}}}}});\n                    doc[\"transcription\"].push_back({{\"text\",cue_text[s]},{\"offsets\",{{\"from\",f0},{\"to\",t0}}},{\"tokens\",one_tok}});\n                }\n            } else {\n            TokenAccumulator tokens{J::array(),\"\",\"\",-1,-1,args.vad,range,0,static_cast<int64_t>(audio.size()),0,candidate_end};\n            int count=args.vad ? whisper_full_n_segments_from_state(state.get()) : whisper_full_n_segments(ctx.get());\n            for(int s=0;s<count;++s) {\n                int n=args.vad ? whisper_full_n_tokens_from_state(state.get(),s) : whisper_full_n_tokens(ctx.get(),s);\n                for(int t=0;t<n;++t) {\n                    auto td=args.vad ? whisper_full_get_token_data_from_state(state.get(),s,t) : whisper_full_get_token_data(ctx.get(),s,t);\n                    if(td.id>=whisper_token_eot(ctx.get())) continue;\n                    auto piece=args.vad ? whisper_full_get_token_text_from_state(ctx.get(),state.get(),s,t) : whisper_full_get_token_text(ctx.get(),s,t);\n                    batch_token(tokens,piece,td.t0,td.t1);\n                }\n            }\n            batch_finish(doc,tokens,budget);\n            }",
+        "old": "            TokenAccumulator tokens{J::array(),\"\",\"\",-1,-1,args.vad,range,0,static_cast<int64_t>(audio.size()),0,candidate_end};\n            int count=args.vad ? whisper_full_n_segments_from_state(state.get()) : whisper_full_n_segments(ctx.get());\n            for(int s=0;s<count;++s) {\n                int n=args.vad ? whisper_full_n_tokens_from_state(state.get(),s) : whisper_full_n_tokens(ctx.get(),s);\n                for(int t=0;t<n;++t) {\n                    auto td=args.vad ? whisper_full_get_token_data_from_state(state.get(),s,t) : whisper_full_get_token_data(ctx.get(),s,t);\n                    if(td.id>=whisper_token_eot(ctx.get())) continue;\n                    auto piece=args.vad ? whisper_full_get_token_text_from_state(ctx.get(),state.get(),s,t) : whisper_full_get_token_text(ctx.get(),s,t);\n                    batch_token(tokens,piece,td.t0,td.t1);\n                }\n            }\n            batch_finish(doc,tokens,budget);",
+        "route": "core"
+      },
+      {
+        "anchor": "assert(flex.model==\"model\" && flex.wav==\"audio\" && flex.output==\"output\" && !flex.vad && flex.threads==0);",
+        "file": "src/model_center/external/whisper/batch/batch_test.cpp",
+        "id": "cue-cpp-test",
+        "insert": "const char * cue_args[]={\"whisper-batch\",\"-m\",\"model\",\"-f\",\"audio\",\"-l\",\"zh\",\"-ml\",\"60\",\"-sow\",\"-ojf\",\"-of\",\"output\",\"-np\",\"-ng\"};\n    auto cue_p=batch_args(15,const_cast<char **>(cue_args)); assert(cue_p.cue_mode && cue_p.max_len==60 && !cue_p.split_on_word);\n    assert(parsed.cue_mode==false && parsed.max_len==1 && parsed.split_on_word);\n    const char * cue_bad[]={\"whisper-batch\",\"-m\",\"model\",\"-f\",\"audio\",\"-l\",\"zh\",\"-ml\",\"30\",\"-sow\",\"-ojf\",\"-of\",\"output\",\"-np\",\"-ng\"};\n    rejects([&]{batch_args(15,const_cast<char **>(cue_bad));});",
+        "kind": "insert_after",
+        "route": "core"
+      },
+      {
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "id": "cue-cpp-std-catch",
+        "kind": "replace",
+        "old": "    } catch(const Failure & e) { std::fprintf(stderr,\"%s\\n\",e.what()); }\n      catch(...) { std::fputs(\"batch_failed\\n\",stderr); }",
+        "new": "    } catch(const Failure & e) { std::fprintf(stderr,\"%s\\n\",e.what()); }\n      catch(const std::exception & e) { std::fprintf(stderr,\"batch_std_exception:%s\\n\",e.what()); }\n      catch(...) { std::fputs(\"batch_failed\\n\",stderr); }",
+        "route": "core"
+      }
+    ],
+    "note": "方言实验共享内核（shim 代理、契约校验映射、Go 监督器源码）；最后一条方言路线移除时自动一并删除。"
+  },
+  "removed_routes": []
+}

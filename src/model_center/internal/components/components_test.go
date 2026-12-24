@@ -52,7 +52,7 @@ func find(t *testing.T, list []Evidence, id string) Evidence {
 }
 func TestMissingAndOrthogonalEvidence(t *testing.T) {
 	list := New(t.TempDir()).List()
-	if len(list) != 8 {
+	if len(list) != len(IDs) {
 		t.Fatalf("got %d", len(list))
 	}
 	for _, e := range list {

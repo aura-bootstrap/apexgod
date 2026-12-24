@@ -81,6 +81,9 @@ func (e *Executor) transcribe(ctx context.Context, req runtimejobs.Request, reso
 		return runtimejobs.Result{}, err
 	}
 	input := req.Body.Transcribe
+	if input != nil && input.CueMode && (input.Stream || input.VAD) {
+		return runtimejobs.Result{}, errors.New("center_request_invalid")
+	}
 	if input == nil || input.EpisodeNumber < 1 || input.OffsetMS < 0 || input.OffsetMS > 86400000 || input.Options != nil && (!input.Stream || input.Options.Validate() != nil) {
 		return runtimejobs.Result{}, errors.New("center_request_invalid")
 	}
@@ -215,7 +218,7 @@ func (e *Executor) transcribe(ctx context.Context, req runtimejobs.Request, reso
 		RequestID: req.RequestID,
 		Input:     componentprotocol.JobInput{AudioPath: path},
 		Models:    models,
-		Options:   componentprotocol.JobOptions{VAD: input.VAD, Threads: batchThreads(resolved.Manifest.Version)},
+		Options:   componentprotocol.JobOptions{VAD: input.VAD, Threads: batchThreads(resolved.Manifest.Version), CueMode: input.CueMode},
 	})
 	if err != nil {
 		return runtimejobs.Result{}, whisperContextError(ctx, errors.New("center_whisper_failed"))

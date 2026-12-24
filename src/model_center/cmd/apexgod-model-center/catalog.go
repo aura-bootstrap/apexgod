@@ -130,6 +130,11 @@ func catalog() []Model {
 			}
 		}
 	}
+	// dialect-hook:core-catalog-append
+	for _, fn := range dialectCatalogAppenders {
+		models = fn(models)
+	}
+	// dialect-hook:end:core-catalog-append
 	return models
 }
 

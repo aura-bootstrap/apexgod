@@ -202,8 +202,11 @@ func (o RuntimeStreamOptions) Validate() error {
 }
 
 type RuntimeTranscribeInput struct {
-	AssetID       string                `json:"asset_id"`
-	Stream        bool                  `json:"stream"`
+	AssetID string `json:"asset_id"`
+	Stream  bool   `json:"stream"`
+	// dialect-hook:core-mc-transcribe-cuemode-field
+	CueMode bool `json:"cue_mode,omitempty"`
+	// dialect-hook:end:core-mc-transcribe-cuemode-field
 	VAD           bool                  `json:"vad"`
 	OffsetMS      int64                 `json:"offset_ms"`
 	EpisodeNumber int                   `json:"episode_number"`
@@ -249,10 +252,16 @@ type RuntimeBody struct {
 	Score      *RuntimeScoreInput      `json:"score,omitempty"`
 	Vision     *RuntimeVisionInput     `json:"vision,omitempty"`
 	Separate   *RuntimeAssetInput      `json:"separate,omitempty"`
-	Convert    *RuntimeConvertInput    `json:"convert,omitempty"`
-	Face       *RuntimeAssetInput      `json:"face,omitempty"`
-	Rewrite    *RuntimeRewriteInput    `json:"rewrite,omitempty"`
-	Remove     *RuntimeRemoveInput     `json:"remove,omitempty"`
+	// dialect-hook:core-mc-body-dialect-field
+	Dialect *RuntimeDialectInput `json:"dialect,omitempty"`
+	// dialect-hook:end:core-mc-body-dialect-field
+	Convert *RuntimeConvertInput `json:"convert,omitempty"`
+	Face    *RuntimeAssetInput   `json:"face,omitempty"`
+	Rewrite *RuntimeRewriteInput `json:"rewrite,omitempty"`
+	Remove  *RuntimeRemoveInput  `json:"remove,omitempty"`
+	// dialect-hook:qw-mc-body-field
+	DialectRewrite *RuntimeDialectRewriteInput `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-mc-body-field
 }
 type RuntimeTranscriptWord struct {
 	StartSec    float64  `json:"start_sec"`
@@ -408,6 +417,9 @@ type RuntimeResult struct {
 	Face      RuntimeFaceResult       `json:"face,omitempty"`
 	Rewrite   *RuntimeRewriteResult   `json:"rewrite,omitempty"`
 	Video     *RuntimeVideoResult     `json:"video,omitempty"`
+	// dialect-hook:qw-mc-result-field
+	DialectRewrite *RuntimeDialectRewriteResult `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-mc-result-field
 }
 type RuntimeAssetMetadata struct {
 	Kind            string  `json:"kind"`
@@ -453,13 +465,28 @@ func (b RuntimeBody) validate(scene string) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-mc-body-count
+	if b.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-mc-body-count
+	// dialect-hook:core-mc-body-dialect-count
+	if b.Dialect != nil {
+		n++
+	}
+	// dialect-hook:end:core-mc-body-dialect-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-mc-body-dispatch
+	if c, ok := dialectRuntimeSceneContracts[scene]; ok {
+		return c.body(&b)
+	}
+	// dialect-hook:end:core-mc-body-dispatch
 	switch scene {
 	case "highlight.transcribe":
 		v := b.Transcribe
-		return v != nil && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
+		return v != nil && (!v.CueMode || (!v.Stream && !v.VAD && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
 	case "highlight.score":
 		return b.Score != nil && b.Score.valid()
 	case "highlight.vision":
@@ -706,9 +733,19 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-mc-result-count
+	if r.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-mc-result-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-mc-result-dispatch
+	if c, ok := dialectRuntimeSceneContracts[req.Binding.Scene]; ok {
+		return c.result(&r, &req.Body)
+	}
+	// dialect-hook:end:core-mc-result-dispatch
 	switch req.Binding.Scene {
 	case "highlight.transcribe":
 		if req.Body.Transcribe == nil {

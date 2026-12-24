@@ -241,7 +241,7 @@ func TestBindingCapabilitiesDoNotInventRuntime(t *testing.T) {
 	m := fixtureManager(t)
 	m.beforeScan = func(context.Context) { t.Fatal("capabilities scanned models") }
 	value, err := m.runtimeCapabilities()
-	if err != nil || len(value.Capabilities) != 8 {
+	if err != nil || len(value.Capabilities) != len(integration.RuntimeScenes()) {
 		t.Fatalf("capabilities: %+v %v", value, err)
 	}
 	for _, capability := range value.Capabilities {

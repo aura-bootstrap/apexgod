@@ -32,7 +32,7 @@ type SceneDefinition struct {
 }
 
 func RuntimeScenes() []SceneDefinition {
-	return []SceneDefinition{
+	scenes := []SceneDefinition{
 		{ID: "highlight.transcribe", RequiredModels: []string{"whisper-asr"}, OptionalModels: []string{"whisper-vad"}, Components: []string{"whisper-batch", "whisper-stream"}},
 		{ID: "highlight.score", RequiredModels: []string{"local-text"}, Components: []string{"llama-runtime"}},
 		{ID: "highlight.vision", RequiredModels: []string{"local-vision"}, Components: []string{"llama-runtime"}},
@@ -42,6 +42,7 @@ func RuntimeScenes() []SceneDefinition {
 		{ID: "timbre.convert", RequiredModels: []string{"seed-vc", "seed-whisper", "campplus", "bigvgan"}, Components: []string{"seedvc-runner"}},
 		{ID: "image.face", RequiredModels: []string{"haar-frontal", "haar-profile"}, Components: []string{"haar-consumer"}},
 	}
+	return append(scenes, extraDialectScenes()...)
 }
 
 func RuntimeScene(id string) (SceneDefinition, bool) {

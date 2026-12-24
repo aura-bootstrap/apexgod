@@ -200,8 +200,11 @@ func (o RuntimeStreamOptions) Validate() error {
 }
 
 type RuntimeTranscribeInput struct {
-	AssetID       string                `json:"asset_id"`
-	Stream        bool                  `json:"stream"`
+	AssetID string `json:"asset_id"`
+	Stream  bool   `json:"stream"`
+	// dialect-hook:core-int-transcribe-cuemode-field
+	CueMode bool `json:"cue_mode,omitempty"`
+	// dialect-hook:end:core-int-transcribe-cuemode-field
 	VAD           bool                  `json:"vad"`
 	OffsetMS      int64                 `json:"offset_ms"`
 	EpisodeNumber int                   `json:"episode_number"`
@@ -226,14 +229,20 @@ type RuntimeSubtitleRemoveInput struct {
 	BandStart   float64 `json:"band_start"`
 }
 type RuntimeBody struct {
-	Component  ExecutionComponentRef       `json:"component"`
-	Transcribe *RuntimeTranscribeInput     `json:"transcribe,omitempty"`
-	Score      *RuntimeScoreInput          `json:"score,omitempty"`
-	Vision     *RuntimeVisionInput         `json:"vision,omitempty"`
-	Separate   *RuntimeAssetInput          `json:"separate,omitempty"`
-	Convert    *RuntimeConvertInput        `json:"convert,omitempty"`
-	Face       *RuntimeAssetInput          `json:"face,omitempty"`
-	Remove     *RuntimeSubtitleRemoveInput `json:"remove,omitempty"`
+	Component  ExecutionComponentRef   `json:"component"`
+	Transcribe *RuntimeTranscribeInput `json:"transcribe,omitempty"`
+	Score      *RuntimeScoreInput      `json:"score,omitempty"`
+	Vision     *RuntimeVisionInput     `json:"vision,omitempty"`
+	Separate   *RuntimeAssetInput      `json:"separate,omitempty"`
+	// dialect-hook:core-int-body-dialect-field
+	Dialect *RuntimeDialectInput `json:"dialect,omitempty"`
+	// dialect-hook:end:core-int-body-dialect-field
+	Convert *RuntimeConvertInput        `json:"convert,omitempty"`
+	Face    *RuntimeAssetInput          `json:"face,omitempty"`
+	Remove  *RuntimeSubtitleRemoveInput `json:"remove,omitempty"`
+	// dialect-hook:qw-int-body-field
+	DialectRewrite *RuntimeDialectRewriteInput `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-int-body-field
 }
 type RuntimeTranscriptWord struct {
 	StartSec    float64  `json:"start_sec"`
@@ -388,6 +397,9 @@ type RuntimeResult struct {
 	Media     []RuntimeMediaResult    `json:"media,omitempty"`
 	Face      RuntimeFaceResult       `json:"face,omitempty"`
 	Video     *RuntimeVideoResult     `json:"video,omitempty"`
+	// dialect-hook:qw-int-result-field
+	DialectRewrite *RuntimeDialectRewriteResult `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-int-result-field
 }
 type RuntimeAssetMetadata struct {
 	Kind            string  `json:"kind"`
@@ -433,13 +445,28 @@ func (b RuntimeBody) validate(scene string) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-int-body-count
+	if b.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-int-body-count
+	// dialect-hook:core-int-body-dialect-count
+	if b.Dialect != nil {
+		n++
+	}
+	// dialect-hook:end:core-int-body-dialect-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-int-body-dispatch
+	if c, ok := dialectRuntimeSceneContracts[scene]; ok {
+		return c.body(&b)
+	}
+	// dialect-hook:end:core-int-body-dispatch
 	switch scene {
 	case "highlight.transcribe":
 		v := b.Transcribe
-		return v != nil && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
+		return v != nil && (!v.CueMode || (!v.Stream && !v.VAD && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
 	case "highlight.score":
 		return b.Score != nil && b.Score.valid()
 	case "highlight.vision":
@@ -648,9 +675,19 @@ func (r RuntimeResult) validate(req runtimeValidationRequest) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-int-result-count
+	if r.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-int-result-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-int-result-dispatch
+	if c, ok := dialectRuntimeSceneContracts[req.Binding.Scene]; ok {
+		return c.result(&r, &req.Body)
+	}
+	// dialect-hook:end:core-int-result-dispatch
 	switch req.Binding.Scene {
 	case "highlight.transcribe":
 		if req.Body.Transcribe == nil {

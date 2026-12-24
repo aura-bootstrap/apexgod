@@ -120,7 +120,7 @@ func TestAutoBindFreshInstallBindsDeliveredScenes(t *testing.T) {
 	autoBindDeliveredComponents(t, m)
 	m.autoBindStartup(context.Background())
 	view := m.BindingSnapshot()
-	if view.Error != "" || view.Revision != 5 || len(view.Bindings) != 5 {
+	if view.Error != "" || view.Revision != 6 || len(view.Bindings) != 6 {
 		t.Fatalf("fresh install snapshot: %+v", view)
 	}
 	transcribe := view.Bindings["highlight.transcribe"]
@@ -194,10 +194,10 @@ func TestAutoBindRebindsStaleSceneOnly(t *testing.T) {
 	put(t, filepath.Join(m.root, "models", "qwen2.5-1.5b-instruct-q4_k_m.gguf"), "changed text weight identity")
 	m.autoBindStartup(context.Background())
 	after := m.BindingSnapshot()
-	if after.Error != "" || after.Revision != before.Revision+2 {
+	if after.Error != "" || after.Revision != before.Revision+3 {
 		t.Fatalf("stale rebind revision: %+v -> %+v", before, after)
 	}
-	for _, scene := range []string{"highlight.score", "subtitle.rewrite"} {
+	for _, scene := range []string{"highlight.score", "subtitle.rewrite", "dialect.rewrite"} {
 		if after.Bindings[scene].Ref == before.Bindings[scene].Ref {
 			t.Fatalf("stale %s binding not refreshed", scene)
 		}

@@ -171,6 +171,9 @@ type JobOptions struct {
 	Steps   int    `json:"steps,omitempty"`
 	Pitch   int    `json:"pitch,omitempty"`
 	Threads int    `json:"threads,omitempty"`
+	// dialect-hook:core-jobopt-cuemode-field
+	CueMode bool `json:"cue_mode,omitempty"`
+	// dialect-hook:end:core-jobopt-cuemode-field
 }
 
 type JobInput struct {
@@ -225,7 +228,7 @@ func DecodeJobRequest(data []byte) (JobRequest, error) {
 	}
 	switch req.Kind {
 	case "whisper-batch":
-		if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != "" || req.Options.Threads < 0 || req.Options.Threads > 256 {
+		if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != "" || req.Options.Threads < 0 || req.Options.Threads > 256 || (req.Options.CueMode && req.Options.VAD) {
 			return req, Fail("component_request")
 		}
 	case "demucs":

@@ -34,7 +34,7 @@ func TestCatalogContract(t *testing.T) {
 		{"pp-ocrv5-server", "字幕检测", "原生推理", "Go → vsr-runner", "vsr-runner", "字幕修复", true, []string{".onnx"}, []string{}, ocrComponents()},
 	}
 	models := catalog()
-	if len(models) != len(tests) {
+	if len(models) != len(tests)+dialectExtraModelCount() {
 		t.Fatalf("catalog=%d", len(models))
 	}
 	seen := map[string]bool{}

@@ -15,7 +15,7 @@ static constexpr const char * batch_version = "4979e04-batch-v4-vulkan";
 #else
 static constexpr const char * batch_version = "4979e04-batch-v3";
 #endif
-struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; };
+struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; bool cue_mode; int max_len; bool split_on_word; };
 static BatchArgs batch_args(int argc, char ** argv) {
     // -t is optional: when omitted, decoder_threads selects for the active backend.
     const bool have_t = argc == 17 || argc == 20;
@@ -24,9 +24,12 @@ static BatchArgs batch_args(int argc, char ** argv) {
     for (auto pair : {std::pair<int,const char *>{1,"-m"},{3,"-f"},{5,"-l"},{6,"zh"}}) {
         require(std::string(argv[pair.first]) == pair.second, "arguments");
     }
-    for (auto pair : {std::pair<int,const char *>{9,"-ml"},{10,"1"},{11,"-sow"},{12,"-ojf"},{13,"-of"},{15,"-np"},{16,"-ng"}}) {
+    for (auto pair : {std::pair<int,const char *>{9,"-ml"},{11,"-sow"},{12,"-ojf"},{13,"-of"},{15,"-np"},{16,"-ng"}}) {
         require(std::string(argv[pair.first-shift]) == pair.second, "arguments");
     }
+    const std::string ml_mode(argv[10-shift]);
+    require(ml_mode == "1" || ml_mode == "60", "arguments");
+    const bool cue_mode = ml_mode == "60";
     int threads = 0;
     if (have_t) {
         require(std::string(argv[7]) == "-t", "arguments");
@@ -38,7 +41,8 @@ static BatchArgs batch_args(int argc, char ** argv) {
     require(argv[2][0] && argv[4][0] && argv[14-shift][0], "arguments");
     const bool vad = argc == (have_t ? 20 : 18);
     if (vad) require(std::string(argv[17-shift]) == "--vad" && std::string(argv[18-shift]) == "--vad-model" && argv[19-shift][0] && std::string(argv[19-shift]).rfind("-",0) != 0, "arguments");
-    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : "",threads};
+    if (cue_mode) require(!vad, "arguments");
+    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : "",threads,cue_mode,cue_mode?60:1,!cue_mode};
 }
 static uint32_t le(const unsigned char * p, int n) {
     uint32_t v=0; for (int i=0;i<n;++i) v |= static_cast<uint32_t>(p[i]) << (8*i); return v;
@@ -158,7 +162,7 @@ int main(int argc,char ** argv) {
         args.threads=decoder_threads(args.threads,gpu);
         auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY); p.n_threads=args.threads; p.language="zh";
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
-        p.token_timestamps=true; p.max_len=1; p.split_on_word=true; p.vad=false;
+        p.token_timestamps=true; p.max_len=args.max_len; p.split_on_word=args.split_on_word; p.vad=false;
         std::unique_ptr<whisper_vad_context,decltype(&whisper_vad_free)> vad(nullptr,whisper_vad_free);
         std::unique_ptr<whisper_state,decltype(&whisper_free_state)> state(nullptr,whisper_free_state);
         std::vector<VADRange> ranges;
@@ -182,6 +186,47 @@ int main(int argc,char ** argv) {
             int decoded=args.vad ? whisper_full_with_state(ctx.get(),state.get(),p,audio.data()+range.start,static_cast<int>(range.end-range.start))
                                  : whisper_full(ctx.get(),p,audio.data(),static_cast<int>(audio.size()));
             require(decoded==0,"decode_failed");
+            int count=args.vad ? whisper_full_n_segments_from_state(state.get()) : whisper_full_n_segments(ctx.get());
+            if (args.cue_mode) {
+                std::vector<std::string> cue_text(count);
+                std::vector<int64_t> cue_from(count,-1), cue_to(count,-1);
+                std::string frag; int64_t frag_f=-1, frag_to=-1; int cur_s=0;
+                for(int s=0;s<count;++s) {
+                    int n=whisper_full_n_tokens(ctx.get(),s);
+                    for(int t=0;t<n;++t) {
+                        auto td=whisper_full_get_token_data(ctx.get(),s,t);
+                        if(td.id>=whisper_token_eot(ctx.get())) continue;
+                        const std::string piece=whisper_full_get_token_text(ctx.get(),s,t);
+                        if(piece.empty()) continue;
+                        int64_t f=(int64_t)std::llround(td.t0*10.0), to=(int64_t)std::llround(td.t1*10.0);
+                        if(to<=f) to=f+10;
+                        if(frag.empty()) { frag_f=f; frag_to=to; cur_s=s; } else { frag_to=std::max(frag_to,to); }
+                        frag+=piece;
+                        auto st=utf8_status(frag);
+                        if(st==UTF8::invalid) { frag.clear(); continue; }
+                        if(st==UTF8::incomplete) continue;
+                        std::string group=frag; frag.clear();
+                        auto trim=compact(group);
+                        if(trim.empty() || (trim.rfind("<|",0)==0 && trim.size()>=4 && trim.substr(trim.size()-2)=="|>") || (trim.rfind("[_",0)==0 && (int)trim.back()==93)) continue;
+                        cue_text[cur_s]+=group;
+                        if(cue_from[cur_s]<0) cue_from[cur_s]=frag_f;
+                        cue_to[cur_s]=frag_to;
+                        budget+=group.size()+160;
+                        require(budget<=batch_limit/2,"output_limit");
+                    }
+                }
+                int64_t prev_to=0, dur_ms=(int64_t)(audio.size()*1000/rate);
+                for(int s=0;s<count;++s) {
+                    if(cue_from[s]<0 || compact(cue_text[s]).empty()) continue;
+                    int64_t f0=std::max(prev_to,cue_from[s]);
+                    int64_t t0=std::max(f0+10,cue_to[s]);
+                    t0=std::min(t0,dur_ms);
+                    if(f0>=t0) continue;
+                    prev_to=t0;
+                    J one_tok=J::array({{{"text",cue_text[s]},{"offsets",{{"from",f0},{"to",t0}}}}});
+                    doc["transcription"].push_back({{"text",cue_text[s]},{"offsets",{{"from",f0},{"to",t0}}},{"tokens",one_tok}});
+                }
+            } else {
             TokenAccumulator tokens{J::array(),"","",-1,-1,args.vad,range,0,static_cast<int64_t>(audio.size()),0,candidate_end};
             int count=args.vad ? whisper_full_n_segments_from_state(state.get()) : whisper_full_n_segments(ctx.get());
             for(int s=0;s<count;++s) {
@@ -194,9 +239,11 @@ int main(int argc,char ** argv) {
                 }
             }
             batch_finish(doc,tokens,budget);
+            }
         }
         batch_write(args.output+".json",batch_json(doc)); return 0;
     } catch(const Failure & e) { std::fprintf(stderr,"%s\n",e.what()); }
+      catch(const std::exception & e) { std::fprintf(stderr,"batch_std_exception:%s\n",e.what()); }
       catch(...) { std::fputs("batch_failed\n",stderr); }
     return 1;
 }

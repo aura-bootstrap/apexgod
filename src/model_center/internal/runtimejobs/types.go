@@ -73,8 +73,11 @@ type Request struct {
 	BodySHA256                          string
 }
 type TranscribeInput struct {
-	AssetID       string                            `json:"asset_id"`
-	Stream        bool                              `json:"stream"`
+	AssetID string `json:"asset_id"`
+	Stream  bool   `json:"stream"`
+	// dialect-hook:core-transcribe-cuemode-field
+	CueMode bool `json:"cue_mode,omitempty"`
+	// dialect-hook:end:core-transcribe-cuemode-field
 	VAD           bool                              `json:"vad"`
 	OffsetMS      int64                             `json:"offset_ms"`
 	EpisodeNumber int                               `json:"episode_number"`
@@ -127,10 +130,16 @@ type Body struct {
 	Score      *ScoreInput                       `json:"score,omitempty"`
 	Vision     *VisionInput                      `json:"vision,omitempty"`
 	Separate   *SeparateInput                    `json:"separate,omitempty"`
-	Convert    *ConvertInput                     `json:"convert,omitempty"`
-	Face       *FaceInput                        `json:"face,omitempty"`
-	Rewrite    *RewriteInput                     `json:"rewrite,omitempty"`
-	Remove     *SubtitleRemoveInput              `json:"remove,omitempty"`
+	// dialect-hook:core-body-dialect-field
+	Dialect *DialectInput `json:"dialect,omitempty"`
+	// dialect-hook:end:core-body-dialect-field
+	Convert *ConvertInput        `json:"convert,omitempty"`
+	Face    *FaceInput           `json:"face,omitempty"`
+	Rewrite *RewriteInput        `json:"rewrite,omitempty"`
+	Remove  *SubtitleRemoveInput `json:"remove,omitempty"`
+	// dialect-hook:qw-body-field
+	DialectRewrite *DialectRewriteInput `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-body-field
 }
 
 // DecodeBody rejects unknown fields, trailing JSON and oversized bodies. It does
@@ -174,12 +183,27 @@ func (b Body) validate(scene string) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-body-count
+	if b.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-body-count
+	// dialect-hook:core-body-dialect-count
+	if b.Dialect != nil {
+		n++
+	}
+	// dialect-hook:end:core-body-dialect-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-body-contract-dispatch
+	if c, ok := dialectSceneContracts[scene]; ok {
+		return c.body(&b)
+	}
+	// dialect-hook:end:core-body-contract-dispatch
 	switch scene {
 	case "highlight.transcribe":
-		return b.Transcribe != nil && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == "whisper-stream") || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch"))
+		return b.Transcribe != nil && (!b.Transcribe.CueMode || (!b.Transcribe.Stream && !b.Transcribe.VAD && b.Component.ID == "whisper-batch")) && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == "whisper-stream") || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch"))
 	case "highlight.score":
 		return b.Score != nil && b.Score.valid()
 	case "highlight.vision":
@@ -238,6 +262,9 @@ type Result struct {
 	Face      FaceResult                        `json:"face,omitempty"`
 	Rewrite   *RewriteResult                    `json:"rewrite,omitempty"`
 	Video     *VideoResult                      `json:"video,omitempty"`
+	// dialect-hook:qw-result-field
+	DialectRewrite *DialectRewriteResult `json:"dialect_rewrite,omitempty"`
+	// dialect-hook:end:qw-result-field
 }
 
 func rewriteTextValid(s string) bool {
@@ -301,9 +328,19 @@ func (r Result) validate(req Request) bool {
 			n++
 		}
 	}
+	// dialect-hook:qw-result-count
+	if r.DialectRewrite != nil {
+		n++
+	}
+	// dialect-hook:end:qw-result-count
 	if n != 1 {
 		return false
 	}
+	// dialect-hook:core-result-contract-dispatch
+	if c, ok := dialectSceneContracts[req.Binding.Scene]; ok {
+		return c.result(&r, &req.Body)
+	}
+	// dialect-hook:end:core-result-contract-dispatch
 	switch req.Binding.Scene {
 	case "highlight.transcribe":
 		if req.Body.Transcribe.Stream {

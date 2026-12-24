@@ -299,6 +299,11 @@ func componentCapability(binding bindings.Binding, observed []components.Evidenc
 // This allowlist describes implemented wire contracts, not inference evidence.
 func componentAdapterSupported(binding bindings.Binding) bool {
 	c := binding.Component
+	// dialect-hook:core-adapter-supported
+	if fn, ok := dialectComponentAdapters[binding.Scene]; ok {
+		return fn(c)
+	}
+	// dialect-hook:end:core-adapter-supported
 	switch binding.Scene {
 	case "highlight.transcribe":
 		return c.ID == "whisper-batch" && c.Protocol == domain.CenterWhisperBatchProtocol || c.ID == "whisper-stream" && c.Protocol == domain.CenterWhisperStreamProtocol
