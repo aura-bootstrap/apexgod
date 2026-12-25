@@ -1,25 +1,88 @@
 {
-  "scratch": "W:\\QoderCN\\dialect-removal-verify-1798106774",
+  "scratch": "W:\\QoderCN\\dialect-removal-verify-1798170458",
+  "base_ref": "a959a183",
+  "removal_order": [
+    "ming3",
+    "scclone",
+    "sccosyvc",
+    "cosy3",
+    "scseedvc",
+    "s2s",
+    "soulx",
+    "vevo2",
+    "voxcpm",
+    "qwen3tts"
+  ],
   "steps": [
     {
-      "removed": "s2s",
-      "patchset_log_tail": "_center/internal/runtimejobs/dialect_contract_s2s.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_s2s.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_s2s.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_s2s_test.go\ndeleted src/engine/internal/dialect/route_s2s.go\nroute s2s removed: models=['seed-vc-v2', 'seed-vc-v2-astral', 'hubert-large-ll60k', 'whisper-small-bpe', 'py-runtime-s2s'] components=['dialect-s2s-runner'] scenes=['dialect.s2s']\n",
+      "removed": "ming3",
+      "patchset_log_tail": "ing3_test.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_ming3.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_ming3.go\ndeleted src/engine/internal/dialect/route_ming3.go\ndeleted src/model_center/external/dialect/ming3/worker.py\nroute ming3 removed: models=['ming3-tts-05b', 'py-runtime-ming3'] components=['dialect-ming3-runner'] scenes=['dialect.tts-ming3']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "scclone",
+      "patchset_log_tail": "deleted src/engine/internal/dialect/route_scclone.go\nroute scclone removed: models=[] components=[] scenes=[]\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "sccosyvc",
+      "patchset_log_tail": "eted src/model_center/internal/runtimejobs/dialect_contract_sccosyvc_test.go\ndeleted src/engine/internal/dialect/route_sccosyvc.go\ndeleted src/model_center/external/dialect/sccosyvc/worker_vc.py\nroute sccosyvc removed: models=['py-runtime-sccosy-src', 'py-runtime-sccosy-vc'] components=['dialect-sccosy-src-runner', 'dialect-sccosy-vc-runner'] scenes=['dialect.tts-sccosy-src', 'dialect.vc-sccosy']\n",
       "build_and_tests": "PASS"
     },
     {
       "removed": "cosy3",
-      "patchset_log_tail": "go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_cosy3.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_cosy3.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_cosy3.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_cosy3_test.go\ndeleted src/engine/internal/dialect/route_cosy3.go\nroute cosy3 removed: models=['cosyvoice3', 'cosyvoice3-blanken', 'py-runtime-cosy3'] components=['dialect-cosy3-runner'] scenes=['dialect.tts-clone']\n",
+      "patchset_log_tail": "cmd/apexgod-model-center/catalog_dialect_cosy3.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_cosy3.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_cosy3_test.go\ndeleted src/engine/internal/dialect/route_cosy3.go\nroute cosy3 removed: models=['cosyvoice3', 'cosyvoice3-blanken', 'py-runtime-cosy3'] components=['dialect-cosy3-runner'] scenes=['dialect.tts-clone']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "scseedvc",
+      "patchset_log_tail": "eted src/model_center/internal/runtimejobs/dialect_contract_scseedvc_test.go\ndeleted src/engine/internal/dialect/route_scseedvc.go\ndeleted src/model_center/external/dialect/scseedvc/worker_vc.py\nroute scseedvc removed: models=['py-runtime-scseed-src', 'py-runtime-scseed-vc'] components=['dialect-scseed-src-runner', 'dialect-scseed-vc-runner'] scenes=['dialect.tts-scseed-src', 'dialect.vc-scseed']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "s2s",
+      "patchset_log_tail": "er/catalog_dialect_s2s.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_s2s.go\ndeleted src/model_center/internal/runtimejobs/dialect_contract_s2s_test.go\ndeleted src/engine/internal/dialect/route_s2s.go\nroute s2s removed: models=['seed-vc-v2', 'seed-vc-v2-astral', 'hubert-large-ll60k', 'whisper-small-bpe', 'py-runtime-s2s'] components=['dialect-s2s-runner'] scenes=['dialect.s2s']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "soulx",
+      "patchset_log_tail": "odel_center/internal/runtimeadapter/dialect_audio_soulx.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_soulx.go\ndeleted src/engine/internal/dialect/route_soulx.go\ndeleted src/model_center/external/dialect/soulx/worker.py\nroute soulx removed: models=['soulx-podcast-dialect', 's3speech-codec', 'py-runtime-soulx'] components=['dialect-soulx-runner'] scenes=['dialect.tts-soulx']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "vevo2",
+      "patchset_log_tail": "d src/model_center/cmd/apexgod-model-center/catalog_dialect_vevo2.go\ndeleted src/engine/internal/dialect/route_vevo2.go\ndeleted src/model_center/external/dialect/vevo2/worker.py\nroute vevo2 removed: models=['vevo2-ar', 'vevo2-fm', 'vevo2-cs-tok', 'vevo2-pr-tok', 'vevo2-vocoder', 'vevo2-whisper', 'vevo2-sc-style', 'py-runtime-vevo2'] components=['dialect-vevo2-runner'] scenes=['dialect.tts-vevo2']\n",
+      "build_and_tests": "PASS"
+    },
+    {
+      "removed": "voxcpm",
+      "patchset_log_tail": "pm_test.go\ndeleted src/model_center/internal/runtimeadapter/dialect_audio_voxcpm.go\ndeleted src/model_center/cmd/apexgod-model-center/catalog_dialect_voxcpm.go\ndeleted src/engine/internal/dialect/route_voxcpm.go\ndeleted src/model_center/external/dialect/voxcpm/worker.py\nroute voxcpm removed: models=['voxcpm2', 'py-runtime-voxcpm'] components=['dialect-voxcpm-runner'] scenes=['dialect.tts-voxcpm']\n",
       "build_and_tests": "PASS"
     },
     {
       "removed": "qwen3tts",
-      "patchset_log_tail": "nal/componentclient/dialect.go\ndeleted src/model_center/internal/shim/dialect.go\ndeleted src/model_center/cmd/dialect-runtime/main.go\ndeleted src/model_center/internal/integration/runtime_dialect_test.go\ndeleted src/engine/internal/dialect/pipeline.go\ndeleted src/engine/internal/dialect/run.go\ndeleted src/engine/internal/dialect/segment_test.go\ndeleted src/engine/cmd/dialect-cli/main.go\ndeleted src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go\ncore dialect hooks and files removed\n",
+      "patchset_log_tail": "/internal/dialect/segment_test.go\ndeleted src/engine/cmd/dialect-cli/main.go\ndeleted src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go\ndeleted src/model_center/docs/dialect docs directory\ncore dialect hooks and files removed\nexternal/dialect code removed; audit kept at W:\\QoderCN\\dialect-removal-verify-1798170458\\code\\src\\model_center\\external\\dialect\\dialect_experiment_ledger.json\n",
       "build_and_tests": "PASS"
     }
   ],
+  "negative_dependency_checks": [
+    {
+      "target": "qwen3tts",
+      "dependent": "ming3",
+      "refused_rc": 1,
+      "files_unchanged": true
+    }
+  ],
+  "disk_checks": [
+    "sequential_removal_all_routes_with_sharing: PASS",
+    "shared_owner_first_then_users owner=cosy3 pair_user=scclone all_users=['scclone', 'sccosyvc']: PASS",
+    "guardrails: PASS"
+  ],
   "touched_preexisting_files_checked": 23,
+  "new_files_absence_checked": 114,
+  "external_audit_ledger_preserved_only": true,
   "full_removal_byte_identical_go_files_checked": 1065,
   "code_removal": "PASS",
   "disk_cleanup": "PASS",
-  "passed_at": "2026-12-24T10:08:35Z"
+  "passed_at": "2026-12-25T03:58:42Z"
 }
