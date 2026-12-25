@@ -6,8 +6,9 @@ type DialectRewriteCue struct {
 }
 
 type DialectRewriteInput struct {
-	Dialect string              `json:"dialect"`
-	Cues    []DialectRewriteCue `json:"cues"`
+	Dialect       string              `json:"dialect"`
+	Cues          []DialectRewriteCue `json:"cues"`
+	PromptVariant string              `json:"prompt_variant,omitempty"`
 }
 
 type DialectRewriteItem struct {
@@ -47,6 +48,13 @@ func init() {
 	}
 }
 
+func dialectRewriteVariantOK(dialect, variant string) bool {
+	if variant == "" {
+		return true
+	}
+	return dialect == "sichuan" && variant == "rich"
+}
+
 func DialectRewriteInputValid(in *DialectRewriteInput) bool {
 	if in == nil || len(in.Cues) == 0 || len(in.Cues) > 64 {
 		return false
@@ -54,6 +62,9 @@ func DialectRewriteInputValid(in *DialectRewriteInput) bool {
 	switch in.Dialect {
 	case "sichuan", "cantonese", "dongbei", "beijing":
 	default:
+		return false
+	}
+	if !dialectRewriteVariantOK(in.Dialect, in.PromptVariant) {
 		return false
 	}
 	seen := map[string]bool{}

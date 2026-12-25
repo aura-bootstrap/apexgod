@@ -24,19 +24,20 @@ import (
 )
 
 type Options struct {
-	Route         string  `json:"route"`          // s2s | cosy3 | qwen3tts
-	Dialect       string  `json:"dialect"`        // sichuan | cantonese | dongbei | beijing | ...
-	CenterURL     string  `json:"center_url"`     // explicit lab center URL
-	InputVideo    string  `json:"input_video"`
-	OutputVideo   string  `json:"output_video"`
-	WorkDir       string  `json:"work_dir"`
-	FfmpegBinDir  string  `json:"ffmpeg_bin_dir"`
-	ReferenceWAV  string  `json:"reference_wav"`  // required for s2s
-	Speaker       string  `json:"speaker"`        // optional override (qwen3tts)
-	Style         string  `json:"style"`          // optional style tag
-	MaxSegmentSec float64 `json:"max_segment_sec"`
-	MaxChars      int     `json:"max_chars"`
-	TaskID        string  `json:"task_id"`
+	Route          string  `json:"route"`      // s2s | cosy3 | qwen3tts
+	Dialect        string  `json:"dialect"`    // sichuan | cantonese | dongbei | beijing | ...
+	CenterURL      string  `json:"center_url"` // explicit lab center URL
+	InputVideo     string  `json:"input_video"`
+	OutputVideo    string  `json:"output_video"`
+	WorkDir        string  `json:"work_dir"`
+	FfmpegBinDir   string  `json:"ffmpeg_bin_dir"`
+	ReferenceWAV   string  `json:"reference_wav"` // required for s2s
+	Speaker        string  `json:"speaker"`       // optional override (qwen3tts)
+	Style          string  `json:"style"`         // optional style tag
+	MaxSegmentSec  float64 `json:"max_segment_sec"`
+	MaxChars       int     `json:"max_chars"`
+	TaskID         string  `json:"task_id"`
+	RewriteVariant string  `json:"rewrite_variant,omitempty"`
 }
 
 type SegmentRecord struct {
@@ -48,9 +49,9 @@ type SegmentRecord struct {
 }
 
 type BindingRecord struct {
-	Scene      string `json:"scene"`
-	Ref        modelclient.ExecutionBindingRef `json:"binding"`
-	Component  modelclient.ExecutionComponentRef `json:"component"`
+	Scene     string                            `json:"scene"`
+	Ref       modelclient.ExecutionBindingRef   `json:"binding"`
+	Component modelclient.ExecutionComponentRef `json:"component"`
 }
 
 type StageTimings struct {
@@ -61,6 +62,19 @@ type StageTimings struct {
 	ConvertMS  int64 `json:"convert_ms"`
 	MixMuxMS   int64 `json:"mix_mux_ms"`
 	TotalMS    int64 `json:"total_ms"`
+}
+
+type StepTiming struct {
+	Scene  string `json:"scene"`
+	WallMS int64  `json:"wall_ms"`
+}
+
+type routeStep struct {
+	scene         string
+	speaker       string
+	style         string
+	refOrigVocals bool
+	useOrigVocals bool
 }
 
 type VramReport struct {
@@ -74,41 +88,45 @@ type VramReport struct {
 }
 
 type Report struct {
-	Schema         int             `json:"schema"`
-	Route          string          `json:"route"`
-	Dialect        string          `json:"dialect"`
-	Speaker        string          `json:"speaker,omitempty"`
-	Style          string          `json:"style,omitempty"`
-	CenterURL      string          `json:"center_url"`
-	InstanceID     string          `json:"instance_id,omitempty"`
-	CenterBuild    string          `json:"center_build,omitempty"`
-	InputVideo     string          `json:"input_video"`
-	OutputVideo    string          `json:"output_video"`
-	InputSHA256    string          `json:"input_sha256"`
-	OutputSHA256   string          `json:"output_sha256"`
-	InputDurationSec float64       `json:"input_duration_sec"`
-	OutputDurationSec float64      `json:"output_duration_sec"`
-	DurationDiffMS float64         `json:"duration_diff_ms"`
-	SegmentCount   int             `json:"segment_count"`
-	DroppedTinySegments int        `json:"dropped_tiny_segments"`
-	Timings        StageTimings    `json:"timings"`
-	RTFConvert     float64         `json:"rtf_convert"`
-	RTFTotal       float64         `json:"rtf_total"`
-	ReferenceWAV   string          `json:"reference_wav,omitempty"`
-	ReferenceNote  string          `json:"reference_note,omitempty"`
-	Bindings       []BindingRecord `json:"bindings"`
-	Segments       []SegmentRecord `json:"segments"`
-	Vram           *VramReport     `json:"vram,omitempty"`
-	StartedAt      string          `json:"started_at"`
-	FinishedAt     string          `json:"finished_at"`
+	Schema              int             `json:"schema"`
+	Route               string          `json:"route"`
+	Dialect             string          `json:"dialect"`
+	Speaker             string          `json:"speaker,omitempty"`
+	Style               string          `json:"style,omitempty"`
+	CenterURL           string          `json:"center_url"`
+	InstanceID          string          `json:"instance_id,omitempty"`
+	CenterBuild         string          `json:"center_build,omitempty"`
+	InputVideo          string          `json:"input_video"`
+	OutputVideo         string          `json:"output_video"`
+	InputSHA256         string          `json:"input_sha256"`
+	OutputSHA256        string          `json:"output_sha256"`
+	InputDurationSec    float64         `json:"input_duration_sec"`
+	OutputDurationSec   float64         `json:"output_duration_sec"`
+	DurationDiffMS      float64         `json:"duration_diff_ms"`
+	SegmentCount        int             `json:"segment_count"`
+	DroppedTinySegments int             `json:"dropped_tiny_segments"`
+	ASRMode             string          `json:"asr_mode,omitempty"`
+	Timings             StageTimings    `json:"timings"`
+	RTFConvert          float64         `json:"rtf_convert"`
+	RTFTotal            float64         `json:"rtf_total"`
+	ReferenceWAV        string          `json:"reference_wav,omitempty"`
+	ReferenceNote       string          `json:"reference_note,omitempty"`
+	Bindings            []BindingRecord `json:"bindings"`
+	StepTimings         []StepTiming    `json:"step_timings,omitempty"`
+	Segments            []SegmentRecord `json:"segments"`
+	Vram                *VramReport     `json:"vram,omitempty"`
+	StartedAt           string          `json:"started_at"`
+	FinishedAt          string          `json:"finished_at"`
 }
 
 type routeSpec struct {
-	scene    string
-	extraScenes []string
-	needsRef      bool
+	scene          string
+	extraScenes    []string
+	needsRef       bool
 	speakerAllowed bool
-	rewrite       func(context.Context, *modelclient.RuntimeClient, *modelclient.RuntimeSessionHandle, modelclient.ExecutionBindingRef, modelclient.ExecutionComponentRef, string, []modelclient.RuntimeDialectSegment) ([]modelclient.RuntimeDialectSegment, error)
+	dialectFixed   string
+	steps          []routeStep
+	rewrite        func(context.Context, *modelclient.RuntimeClient, *modelclient.RuntimeSessionHandle, modelclient.ExecutionBindingRef, modelclient.ExecutionComponentRef, string, string, []modelclient.RuntimeDialectSegment) ([]modelclient.RuntimeDialectSegment, error)
 }
 
 var routeRegistry = map[string]routeSpec{}

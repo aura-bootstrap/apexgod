@@ -313,7 +313,9 @@ func jobArgs(req componentprotocol.JobRequest, dir string) ([]string, error) {
 			args = append(args, "-t", strconv.Itoa(req.Options.Threads))
 		}
 		ml := "1"
-		if req.Options.CueMode {
+		if req.Options.CueMode && req.Options.VAD {
+			ml = "0"
+		} else if req.Options.CueMode {
 			ml = "60"
 		}
 		args = append(args, "-ml", ml, "-sow", "-ojf", "-of", filepath.Join(dir, "transcript"), "-np", "-ng")

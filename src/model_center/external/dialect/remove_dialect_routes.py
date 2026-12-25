@@ -111,63 +111,184 @@ def safe_rmtree_child(target: Path, parent: Path) -> bool:
     return True
 
 
-def clean_lab_runtime(lab: Path, route_keys: list[str]) -> dict:
+def _norm_rel(v: str) -> str:
+    return str(v).replace("\\", "/").strip("/").lower()
+
+
+def compute_disk_removal_plan(route_keys: list[str], surviving_keys: set[str]) -> dict:
+    """Pure cross-route protection plan (touches no files).
+
+    Owned fields (`models`, `model_dirs`, `component_dirs`, `venv_dirs`) of removed routes are
+    deleted ONLY IF no surviving route owns OR references them via `uses_*`.
+    Assets owned by already-removed routes that were previously skipped for sharing are retried
+    on every later cleanup so they are reclaimed once the last referencing route is removed.
+    """
+    protected_models: set[str] = set()
+    protected_model_dirs: set[str] = set()
+    protected_comp_dirs: set[str] = set()
+    protected_venvs: set[str] = set()
+    for sk in surviving_keys:
+        meta = patchset.ROUTES.get(sk) or {}
+        protected_models.update(meta.get("models") or [])
+        protected_models.update(meta.get("uses_models") or [])
+        for d in (meta.get("model_dirs") or []) + (meta.get("uses_model_dirs") or []):
+            protected_model_dirs.add(_norm_rel(d))
+        for d in (meta.get("component_dirs") or []) + (meta.get("uses_component_dirs") or []):
+            protected_comp_dirs.add(_norm_rel(d))
+        for v in (meta.get("venv_dirs") or []) + (meta.get("uses_venvs") or []):
+            protected_venvs.add(_norm_rel(v))
+
+    out = {
+        "models": set(),
+        "scenes": set(),
+        "components": set(),
+        "component_dirs": [],
+        "model_dirs": [],
+        "venv_dirs": [],
+        "skipped_shared": {
+            "models": [],
+            "component_dirs": [],
+            "model_dirs": [],
+            "venv_dirs": [],
+        },
+    }
+    seen_cd, seen_md, seen_vd = set(), set(), set()
+    skipped_m, skipped_cd, skipped_md, skipped_vd = set(), set(), set(), set()
+    for rk in route_keys:
+        meta = patchset.ROUTES[rk]
+        out["scenes"].update(meta.get("scenes") or [])
+        out["components"].update(meta.get("components") or [])
+    asset_pool = sorted((set(patchset.ROUTES.keys()) - surviving_keys) | set(route_keys))
+    for rk in asset_pool:
+        meta = patchset.ROUTES[rk]
+        for mid in meta.get("models") or []:
+            if mid in protected_models:
+                skipped_m.add(mid)
+            else:
+                out["models"].add(mid)
+        for cid in meta.get("component_dirs") or []:
+            key = _norm_rel(cid)
+            if key in protected_comp_dirs:
+                skipped_cd.add(cid)
+            elif key not in seen_cd:
+                seen_cd.add(key)
+                out["component_dirs"].append(cid)
+        for md in meta.get("model_dirs") or []:
+            key = _norm_rel(md)
+            if key in protected_model_dirs:
+                skipped_md.add(md)
+            elif key not in seen_md:
+                seen_md.add(key)
+                out["model_dirs"].append(md)
+        for vd in meta.get("venv_dirs") or []:
+            key = _norm_rel(vd)
+            if key in protected_venvs:
+                skipped_vd.add(vd)
+            elif key not in seen_vd:
+                seen_vd.add(key)
+                out["venv_dirs"].append(vd)
+    out["skipped_shared"] = {
+        "models": sorted(skipped_m),
+        "component_dirs": sorted(skipped_cd),
+        "model_dirs": sorted(skipped_md),
+        "venv_dirs": sorted(skipped_vd),
+    }
+    return out
+
+
+def clean_lab_runtime(lab: Path, route_keys: list[str], surviving_keys: set[str] | None = None) -> dict:
+    ledger_path = SCRIPT_DIR / "dialect_experiment_ledger.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {"routes": {}}
+    active_keys = set((ledger.get("routes") or {}).keys()) or set(patchset.ROUTES.keys())
+    if surviving_keys is None:
+        surviving_keys = (active_keys - set(route_keys)) & set(patchset.ROUTES.keys())
     stop_lab_processes(lab)
-    removed_models: set[str] = set()
-    removed_scenes: set[str] = set()
-    removed_components: set[str] = set()
+    return _clean_lab_files(lab, route_keys, surviving_keys, remaining_ledger_routes=surviving_keys)
+
+
+def _clean_lab_files(lab: Path, route_keys: list[str], surviving_keys: set[str], remaining_ledger_routes: set[str] | None = None) -> dict:
+    plan = compute_disk_removal_plan(route_keys, surviving_keys)
+    if remaining_ledger_routes is None:
+        remaining_ledger_routes = surviving_keys
+    removed_models = plan["models"]
+    removed_scenes = plan["scenes"]
+    removed_components = plan["components"]
 
     comp_parent = (lab / "components").resolve()
     model_parent = (lab / "assets" / "models").resolve()
-    for rk in route_keys:
-        meta = patchset.ROUTES[rk]
-        removed_models.update(meta.get("models") or [])
-        removed_scenes.update(meta.get("scenes") or [])
-        removed_components.update(meta.get("components") or [])
-        for cid in meta.get("component_dirs") or []:
-            safe_rmtree_child(comp_parent / cid, comp_parent)
-        for mdir in meta.get("model_dirs") or []:
-            safe_rmtree_child(model_parent / mdir, model_parent)
-        for vd in meta.get("venv_dirs") or []:
-            vp = (lab / vd).resolve()
-            if not _is_within(vp, lab):
-                raise SystemExit(f"refusing venv dir outside lab root: {vp}")
-            safe_rmtree_child(vp, lab)
+    for cid in plan["component_dirs"]:
+        safe_rmtree_child(comp_parent / cid, comp_parent)
+    for mdir in plan["model_dirs"]:
+        safe_rmtree_child(model_parent / mdir, model_parent)
+    for vd in plan["venv_dirs"]:
+        vp = (lab / vd).resolve()
+        if not _is_within(vp, lab):
+            raise SystemExit(f"refusing venv dir outside lab root: {vp}")
+        safe_rmtree_child(vp, lab)
+    if plan["skipped_shared"] != {"models": [], "component_dirs": [], "model_dirs": [], "venv_dirs": []}:
+        print(f"preserved shared assets still referenced by surviving routes: {json.dumps(plan['skipped_shared'], ensure_ascii=False)}")
 
-    # Remove core leftover cli binary if all routes removed (no active routes remain).
-    ledger_path = SCRIPT_DIR / "dialect_experiment_ledger.json"
-    ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {"routes": {}}
-    if not ledger.get("routes"):
+    # Remove core leftover cli binary only if no surviving routes remain in ledger.
+    if not remaining_ledger_routes:
         cli_exe = lab / "bin" / "dialect-cli.exe"
         if cli_exe.is_file() and _is_within(cli_exe, lab) and not _is_reparse_point(cli_exe):
             cli_exe.unlink()
             print(f"deleted {cli_exe}")
 
-    # Update lab assets_manifest.json atomically, dropping removed weight model_ids.
+    # Update lab assets_manifest.json atomically. A weight entry is dropped only when its model_id
+    # is actually removed AND its backing path no longer exists on disk (never drop live weights).
     manifest_path = lab / "state" / "assets_manifest.json"
     if manifest_path.is_file():
         m = json.loads(manifest_path.read_text(encoding="utf-8"))
         before = len(m.get("entries") or [])
-        m["entries"] = [e for e in (m.get("entries") or []) if not (e.get("role") == "weight" and e.get("model_id") in removed_models)]
+
+        def keep_entry(e: dict) -> bool:
+            if e.get("role") != "weight" or e.get("model_id") not in removed_models:
+                return True
+            p = e.get("path") or ""
+            if p and Path(p).exists():
+                print(f"manifest keep (file still on disk): {p}")
+                return True
+            return False
+
+        m["entries"] = [e for e in (m.get("entries") or []) if keep_entry(e)]
         after = len(m["entries"])
         tmp = manifest_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
         os.replace(tmp, manifest_path)
         print(f"manifest entries {before} -> {after}")
 
-    # Reset lab execution binding store (autoBindStartup re-binds surviving scenes at next startup).
+    # Surgically drop only bindings belonging to removed scenes/components/models or pointing at deleted files.
     bind_store = lab / "state" / "model-center" / "execution-bindings"
-    if bind_store.is_dir():
-        for name in ("bindings.json", "bindings.lock"):
-            f = bind_store / name
-            if f.is_file() and not _is_reparse_point(f):
-                f.unlink()
-                print(f"cleared binding store file {f}")
+    bf = bind_store / "bindings.json"
+    if bf.is_file() and not _is_reparse_point(bf):
+        b = json.loads(bf.read_text(encoding="utf-8"))
+        bindings = b.get("bindings") or {}
+        kept = {}
+        for scene, item in bindings.items():
+            comp_id = ((item or {}).get("component") or {}).get("id") or ""
+            fids = {f.get("model_id") for f in ((item or {}).get("files") or []) if isinstance(f, dict)}
+            gone = (
+                scene in removed_scenes
+                or comp_id in removed_components
+                or any(mid in removed_models for mid in fids if mid)
+            )
+            if gone:
+                print(f"removed stale binding scene={scene}")
+            else:
+                kept[scene] = item
+        if kept != bindings:
+            b["bindings"] = kept
+            b["revision"] = int(b.get("revision") or 0) + 1
+            tmp_b = bf.with_suffix(".json.tmp")
+            tmp_b.write_text(json.dumps(b, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+            os.replace(tmp_b, bf)
 
     return {
         "removed_model_ids": sorted(removed_models),
         "removed_component_ids": sorted(removed_components),
         "removed_scene_ids": sorted(removed_scenes),
+        "preserved_shared": plan["skipped_shared"],
     }
 
 
@@ -179,43 +300,49 @@ def main() -> None:
     ap.add_argument("--code-only", action="store_true", help="only remove source registrations/code")
     ap.add_argument("--disk-only", action="store_true", help="only clean lab assets/components/manifest (code untouched)")
     ap.add_argument("--restart-lab", action="store_true", help="restart surviving lab center after cleanup")
+    ap.add_argument("--cascade-dependents", action="store_true",
+                    help="also remove active routes whose code_deps depend on selected routes")
     args = ap.parse_args()
 
     if args.code_only and args.disk_only:
         raise SystemExit("--code-only and --disk-only are mutually exclusive")
 
     raw = args.routes.strip().lower()
-    if raw == "all":
-        route_keys = list(patchset.ROUTES.keys())
-    else:
-        route_keys = [x.strip() for x in raw.split(",") if x.strip()]
-        unknown = set(route_keys) - set(patchset.ROUTES.keys())
+    if raw != "all":
+        unknown = {x.strip() for x in raw.split(",") if x.strip()} - set(patchset.ROUTES.keys())
         if unknown:
             raise SystemExit(f"unknown route keys: {sorted(unknown)}")
 
+    # Pre-validate dependency policy BEFORE any code or disk mutation (also for --disk-only / --code-only).
+    ledger_path = SCRIPT_DIR / "dialect_experiment_ledger.json"
+    cur_ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {"routes": {}}
+    eff_ledger = cur_ledger
+    if args.disk_only and not (cur_ledger.get("routes") or {}):
+        eff_ledger = dict(cur_ledger, routes={k: {} for k in patchset.ROUTES})
+    selected_set, _rc, _added, blocked = patchset.compute_removal_plan(eff_ledger, raw, args.cascade_dependents)
+    if blocked:
+        details = "; ".join(f"{k} depends on {v}" for k, v in blocked.items())
+        raise SystemExit(
+            f"refusing removal: surviving routes still depend on selected routes via code_deps: {details}. "
+            f"Pass --cascade-dependents to remove dependents too."
+        )
+    route_keys = sorted(rk for rk in selected_set if rk in patchset.ROUTES)
+    active_for_surviving = set((eff_ledger.get("routes") or {}).keys()) or set(patchset.ROUTES.keys())
+    surviving_keys = (active_for_surviving - set(route_keys)) & set(patchset.ROUTES.keys())
+
     if not args.disk_only:
         cmd = [sys.executable, str(SCRIPT_DIR / "patchset.py"), "remove", "--routes", raw, "--reason", args.reason]
+        if args.cascade_dependents:
+            cmd.append("--cascade-dependents")
         r = subprocess.run(cmd, cwd=str(REPO))
         if r.returncode != 0:
             raise SystemExit(f"patchset remove failed with rc={r.returncode}")
-    else:
-        # For --disk-only determine surviving routes from current ledger (or all minus selected if absent).
-        ledger_path = SCRIPT_DIR / "dialect_experiment_ledger.json"
-        if ledger_path.is_file():
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-            active = set(ledger.get("routes", {}).keys())
-            surviving = active - set(route_keys)
-        else:
-            surviving = set(patchset.ROUTES.keys()) - set(route_keys)
-        # Mirror code-removal rule: clean lab bin CLI only if all removed.
-        lab_tmp = args.lab_root
-        _ = surviving
 
     if not args.code_only:
         if not args.lab_root:
             raise SystemExit("--lab-root is required for lab runtime cleanup (or pass --code-only)")
         lab = validate_lab_root(args.lab_root)
-        result = clean_lab_runtime(lab, route_keys)
+        result = clean_lab_runtime(lab, route_keys, surviving_keys)
         print("lab runtime cleanup complete:", json.dumps(result, ensure_ascii=False))
 
     if args.restart_lab and not args.code_only:

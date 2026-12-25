@@ -228,7 +228,7 @@ func DecodeJobRequest(data []byte) (JobRequest, error) {
 	}
 	switch req.Kind {
 	case "whisper-batch":
-		if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != "" || req.Options.Threads < 0 || req.Options.Threads > 256 || (req.Options.CueMode && req.Options.VAD) {
+		if req.Protocol != BatchHTTPv1 || !whisperBatchModels(req.Models) || req.Input.ReferencePath != "" || req.Options.Threads < 0 || req.Options.Threads > 256 {
 			return req, Fail("component_request")
 		}
 	case "demucs":

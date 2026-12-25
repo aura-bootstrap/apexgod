@@ -177,7 +177,7 @@ def main() -> None:
                 (src_root / "seed-vc-main" / "hf_utils.py", "hf_utils.py"),
             ],
             "licenses": [(src_root / "seed-vc-main" / "LICENSE", "Seed-VC-LICENSE.txt")],
-            "extra_build": [{"name": "Plachta/seed-vc", "version": "main-local-pinned", "license": "MIT"}],
+            "extra_build": [{"name": "Plachta/seed-vc", "version": "main-local-pinned", "license": "GPL-3.0"}],
         },
         {
             "id": "dialect-cosy3-runner",
@@ -207,11 +207,161 @@ def main() -> None:
             "licenses": [],
             "extra_build": [{"name": "qwen-tts", "version": "0.1.1", "license": "Apache-2.0"}],
         },
+        {
+            "id": "dialect-scseed-src-runner",
+            "model_refs": ["qwen3-tts-cv", "qwen3-tts-codec"],
+            "worker": SCRIPT_DIR / "qwen3tts" / "worker_sc_source.py",
+            "vendors": [],
+            "licenses": [],
+            "extra_build": [{"name": "qwen-tts", "version": "0.1.1", "license": "Apache-2.0"}],
+        },
+        {
+            "id": "dialect-scseed-vc-runner",
+            "model_refs": ["seed-vc-v2", "seed-vc-v2-astral", "hubert-large-ll60k", "whisper-small-bpe", "campplus"],
+            "worker": SCRIPT_DIR / "scseedvc" / "worker_vc.py",
+            "vendors": [
+                (src_root / "seed-vc-main" / "modules", "modules"),
+                (src_root / "seed-vc-main" / "hf_utils.py", "hf_utils.py"),
+            ],
+            "licenses": [(src_root / "seed-vc-main" / "LICENSE", "Seed-VC-LICENSE.txt")],
+            "extra_build": [{"name": "Plachta/seed-vc", "version": "main-local-pinned", "license": "GPL-3.0"}],
+        },
+        {
+            "id": "dialect-sccosy-src-runner",
+            "model_refs": ["qwen3-tts-cv", "qwen3-tts-codec"],
+            "worker": SCRIPT_DIR / "qwen3tts" / "worker_sc_source.py",
+            "vendors": [],
+            "licenses": [],
+            "extra_build": [{"name": "qwen-tts", "version": "0.1.1", "license": "Apache-2.0"}],
+        },
+        {
+            "id": "dialect-sccosy-vc-runner",
+            "model_refs": ["cosyvoice3", "cosyvoice3-blanken"],
+            "worker": SCRIPT_DIR / "sccosyvc" / "worker_vc.py",
+            "vendors": [
+                (src_root / "CosyVoice-main" / "cosyvoice", "cosyvoice"),
+                (src_root / "Matcha-TTS-main" / "matcha", "matcha"),
+                (src_root / "whisper-20240930" / "whisper", "whisper"),
+            ],
+            "licenses": [
+                (src_root / "CosyVoice-main" / "LICENSE", "CosyVoice-LICENSE.txt"),
+                (src_root / "Matcha-TTS-main" / "LICENSE", "Matcha-TTS-LICENSE.txt"),
+                (src_root / "whisper-20240930" / "LICENSE", "OpenAI-Whisper-LICENSE.txt"),
+            ],
+            "extra_build": [
+                {"name": "FunAudioLLM/CosyVoice", "version": "main-local-pinned", "license": "Apache-2.0"},
+                {"name": "shivammehta25/Matcha-TTS", "version": "main-local-pinned", "license": "MIT"},
+                {"name": "openai/whisper", "version": "v20240930", "license": "MIT"},
+            ],
+        },
+ 
+        {
+            "id": "dialect-ming3-runner",
+            "model_refs": ["ming3-tts-05b"],
+            "worker": SCRIPT_DIR / "ming3" / "worker.py",
+            "vendors": [
+                (src_root / "Ming-3.0-tts-main" / "ming_tts.py", "ming_tts.py"),
+                (src_root / "Ming-3.0-tts-main" / "tts_tasks.py", "tts_tasks.py"),
+                (src_root / "Ming-3.0-tts-main" / "prompt_contract.py", "prompt_contract.py"),
+                (src_root / "Ming-3.0-tts-main" / "modeling_bailingmm.py", "modeling_bailingmm.py"),
+                (src_root / "Ming-3.0-tts-main" / "configuration_bailingmm.py", "configuration_bailingmm.py"),
+                (src_root / "Ming-3.0-tts-main" / "spkemb_extractor.py", "spkemb_extractor.py"),
+                (src_root / "Ming-3.0-tts-main" / "frontend", "frontend"),
+                (src_root / "Ming-3.0-tts-main" / "fm", "fm"),
+                (src_root / "Ming-3.0-tts-main" / "audio_tokenizer", "audio_tokenizer"),
+            ],
+            "licenses": [(src_root / "Ming-3.0-tts-main" / "LICENSE", "Ming-3.0-tts-LICENSE.txt")],
+            "extra_build": [{
+                "name": "inclusionAI/Ming-3.0-tts (Ming-3.0-tts-0.5B)",
+                "version": "main-local-pinned-sha256-0e543f51238c2e1d",
+                "sha256": "0e543f51238c2e1dd457ad48589f9538781e65282d9db91d37bd5a49a4e3f73d",
+                "license": "MIT",
+            }],
+        },
+        {
+            "id": "dialect-soulx-runner",
+            "model_refs": ["soulx-podcast-dialect", "s3speech-codec"],
+            "worker": SCRIPT_DIR / "soulx" / "worker.py",
+            "vendors": [
+                (src_root / "SoulX-Podcast" / "soulxpodcast", "soulxpodcast"),
+                (src_root / "s3tokenizer_pkg" / "s3tokenizer", "s3tokenizer"),
+            ],
+            "licenses": [
+                (src_root / "SoulX-Podcast" / "LICENSE", "SoulX-Podcast-LICENSE.txt"),
+                (src_root / "s3tokenizer_pkg" / "s3tokenizer-0.3.0.dist-info" / "LICENSE", "s3tokenizer-LICENSE.txt"),
+            ],
+            "extra_build": [
+                {
+                    "name": "Soul-AILab/SoulX-Podcast",
+                    "version": "main-local-pinned",
+                    "license": "Apache-2.0",
+                },
+                {
+                    "name": "FunAudioLLM/s3tokenizer",
+                    "version": "0.3.0",
+                    "license": "Apache-2.0",
+                },
+            ],
+        },
+        {
+            "id": "dialect-voxcpm-runner",
+            "model_refs": ["voxcpm2"],
+            "worker": SCRIPT_DIR / "voxcpm" / "worker.py",
+            "vendors": [
+                (src_root / "VoxCPM-main" / "src" / "voxcpm", "voxcpm"),
+            ],
+            "licenses": [
+                (src_root / "VoxCPM-main" / "LICENSE", "VoxCPM-LICENSE.txt"),
+            ],
+            "extra_build": [
+                {
+                    "name": "OpenBMB/VoxCPM",
+                    "version": "VoxCPM2-main-local-pinned",
+                    "license": "Apache-2.0",
+                },
+            ],
+        },
+        {
+            "id": "dialect-vevo2-runner",
+            "model_refs": [
+                "vevo2-ar", "vevo2-fm", "vevo2-cs-tok", "vevo2-pr-tok",
+                "vevo2-vocoder", "vevo2-whisper", "vevo2-sc-style",
+            ],
+            "worker": SCRIPT_DIR / "vevo2" / "worker.py",
+            "vendors": [
+                (src_root.parents[1] / "vendor_src" / "amphion_vevo2" / "models", "models"),
+                (src_root.parents[1] / "vendor_src" / "whisper_pkg" / "whisper", "whisper"),
+            ],
+            "licenses": [
+                (src_root.parents[1] / "vendor_src" / "Amphion-LICENSE.txt", "Amphion-MIT-LICENSE.txt"),
+                (src_root / "whisper-20240930" / "LICENSE", "Whisper-MIT-LICENSE.txt"),
+            ],
+            "extra_build": [
+                {
+                    "name": "RMSnow/Vevo2",
+                    "version": "RMSnow-Vevo2-local-pinned",
+                    "license": "CC-BY-NC-ND-4.0",
+                },
+                {
+                    "name": "funaudio-venus/Amphion",
+                    "version": "Amphion-main-local-pinned",
+                    "license": "MIT",
+                },
+                {
+                    "name": "openai/whisper",
+                    "version": "20240930",
+                    "license": "MIT",
+                },
+            ],
+        },
     ]
     selected = {s.strip() for s in args.only.split(",") if s.strip()}
     for spec in specs:
         cid = spec["id"]
         if selected and cid not in selected:
+            continue
+        if not selected and not spec["worker"].is_file():
+            print(f"[skip] {cid}: worker source missing (route removed): {spec['worker']}", flush=True)
             continue
         comp_dir = out_root / cid
         if comp_dir.exists():
@@ -234,7 +384,7 @@ def main() -> None:
         for lic_src, lic_name in spec["licenses"]:
             if lic_src.exists():
                 shutil.copy2(lic_src, lic_dir / lic_name)
-        if cid == "dialect-qwen3-runner":
+        if cid in ("dialect-qwen3-runner", "dialect-scseed-src-runner", "dialect-sccosy-src-runner"):
             # Record bound venv package license location from qwen-tts dist-info when present.
             qvenv = Path(r"W:\QoderCN\dialect-lab\venvs\qwen3\Lib\site-packages")
             for d in qvenv.glob("qwen_tts-*.dist-info"):

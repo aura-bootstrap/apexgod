@@ -96,14 +96,29 @@ class GlobalVramSampler:
         }
 
 
-def prep_input_clip(src: str, dst: Path, duration_sec: float) -> dict:
+DEFAULT_CLIP_C_SRC = (
+    r"C:\Users\User\Downloads\笨蛋野野\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。"
+    r"#AI创作浪潮计划#即_7689008235184999689\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。"
+    r"#AI创作浪潮计划#即_7689008235184999689.mp4"
+)
+ALL_SC_ROUTES = ("s2s", "cosy3", "qwen3tts", "scclone", "scseedvc", "sccosyvc", "ming3", "soulx", "voxcpm", "vevo2")
+
+
+def prep_input_clip(src: str, dst: Path, duration_sec: float, start_sec: float = 0.0) -> dict:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([
-        FFMPEG, "-y", "-v", "error", "-i", src, "-t", f"{duration_sec:.3f}",
+    cmd = [FFMPEG, "-y", "-v", "error"]
+    if start_sec > 0:
+        cmd += ["-ss", f"{start_sec:.3f}"]
+    cmd += [
+        "-i", src, "-t", f"{duration_sec:.3f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst),
-    ], check=True)
-    return {"path": str(dst), "source": src, "cut_duration_sec": duration_sec, "sha256": sha256_file(dst)}
+    ]
+    subprocess.run(cmd, check=True)
+    return {
+        "path": str(dst), "source": src, "start_sec": float(start_sec),
+        "cut_duration_sec": duration_sec, "sha256": sha256_file(dst),
+    }
 
 
 def sha256_file(p: Path) -> str:
@@ -151,6 +166,14 @@ def main():
     ap.add_argument("--out-dir", default=str(LAB / "benchmarks" / "formal"))
     ap.add_argument("--center", default="http://127.0.0.1:19531")
     ap.add_argument("--only-group", default="", help="optional comma filter of group names")
+    ap.add_argument("--profile", default="default", choices=["default", "sichuan-sc"], help="matrix profile: default=all dialects; sichuan-sc=Sichuan baselines + Sichuan timbre-preserving routes on A and B")
+    ap.add_argument("--routes", default="", help="optional comma filter of route keys (e.g. ming3,scclone)")
+    ap.add_argument("--skip-completed", action="store_true", help="skip groups whose cold (and warm when mode=both) already have rc==0 in summary")
+    ap.add_argument("--group-suffix", default="", help="suffix appended to group names (for A/B rounds without overwriting baseline)")
+    ap.add_argument("--clips-keys", default="", help="comma subset of A,B,C; default for sichuan-sc is B,A")
+    ap.add_argument("--clip-c-src", default=DEFAULT_CLIP_C_SRC)
+    ap.add_argument("--clip-c-start", type=float, default=60.0)
+    ap.add_argument("--clip-c-duration", type=float, default=24.0)
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -158,7 +181,6 @@ def main():
     clips_dir = out_dir / "inputs"
     clips_dir.mkdir(exist_ok=True)
 
-    # Two distinct real short-drama sources
     clip_a = prep_input_clip(
         r"C:\isolated\apexgod\samples\highlight-real\重生刚分家，带龙凤胎深山暴富-3-001.mp4",
         clips_dir / "clipA_rebirth_highlight.mp4", 10.03,
@@ -167,6 +189,8 @@ def main():
         r"C:\Users\User\Downloads\yuye-改嫁屠夫后我把日子过红火了#改嫁屠夫后我把日子过红火了_xWT111.mp4",
         clips_dir / "clipB_butcher_24s.mp4", 24.0,
     )
+    clips = {"A": clip_a, "B": clip_b}
+    inputs_meta = {"A": clip_a, "B": clip_b}
 
     refs = json.loads((LAB / "references" / "reference_summary.json").read_text(encoding="utf-8"))
     ref_notes = {
@@ -177,9 +201,72 @@ def main():
     cli = str(LAB / "bin" / "dialect-cli.exe")
     center_log = LAB / "logs" / "lab-center.err.log"
 
+    route_filter = {r.strip() for r in args.routes.split(",") if r.strip()}
+    suffix = args.group_suffix or ""
+
+    def filter_matrix(mat, all_recs, modes_by_group):
+        group_filter = {g.strip() for g in args.only_group.split(",") if g.strip()}
+        out = []
+        for item in mat:
+            group, _ck, route, _d, mode = item
+            if group_filter and group not in group_filter:
+                continue
+            if route_filter and route not in route_filter:
+                continue
+            if args.skip_completed:
+                ok_by_pass = {}
+                for rec in all_recs:
+                    if rec.get("group") == group:
+                        ok_by_pass[rec.get("pass")] = rec.get("rc") == 0
+                want = ("cold", "warm") if modes_by_group.get(group, mode) == "both" else ("cold",)
+                if all(ok_by_pass.get(w) for w in want):
+                    print(f"SKIP completed group {group}", flush=True)
+                    continue
+            out.append(item)
+        return out
+
     # Matrix definition:
     # Each entry: (group, clip_key, route, dialect, pass_mode) pass_mode: cold+warm or cold
     matrix = []
+    if args.profile == "sichuan-sc":
+        clip_keys = tuple(k.strip() for k in (args.clips_keys or "B,A").split(",") if k.strip())
+        for ck in clip_keys:
+            if ck not in ("A", "B", "C"):
+                raise SystemExit(f"unsupported clip key for sichuan-sc: {ck}")
+        if "C" in clip_keys:
+            clip_c = prep_input_clip(
+                args.clip_c_src,
+                clips_dir / f"clipC_holdout_{int(args.clip_c_start)}s_{int(args.clip_c_duration)}s.mp4",
+                args.clip_c_duration, args.clip_c_start,
+            )
+            clips["C"] = clip_c
+            inputs_meta["C"] = clip_c
+        for clip_key in clip_keys:
+            for route in ALL_SC_ROUTES:
+                matrix.append((f"sc_{clip_key.lower()}_sichuan_{route}{suffix}", clip_key, route, "sichuan", "both"))
+        summary_path = out_dir / "benchmark_summary.json"
+        all_records = []
+        if summary_path.is_file():
+            try:
+                all_records = json.loads(summary_path.read_text(encoding="utf-8")).get("runs", [])
+            except Exception:
+                all_records = []
+        matrix = filter_matrix(matrix, all_records, {})
+        sampler = GlobalVramSampler(interval_ms=200)
+        sampler.start()
+        cli_env = dict(os.environ)
+        for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            cli_env.pop(k, None)
+        cli_env["PYTHONIOENCODING"] = "utf-8"
+        try:
+            _run_matrix_loop(matrix, set(), out_dir, clips, inputs_meta, refs, ref_notes, cli, center_log, args.center, cli_env, sampler, all_records, summary_path)
+        finally:
+            sampler.stop()
+            try:
+                write_markdown_tables(summary_path, out_dir / "BENCHMARK_TABLE.md")
+            except Exception as e:
+                print("markdown table write warning:", e, flush=True)
+        return
     # Group 1: primary cross-route comparison on Clip B (24s) Sichuan, cold+warm pairs
     for route in ("s2s", "cosy3", "qwen3tts"):
         matrix.append((f"main_b_sichuan_{route}", "B", route, "sichuan", "both"))
@@ -203,13 +290,18 @@ def main():
         except Exception:
             all_records = []
 
+    matrix = [(g + suffix, ck, rt, d, m) for (g, ck, rt, d, m) in matrix]
+    if route_filter:
+        matrix = [m for m in matrix if m[2] in route_filter]
+    matrix = filter_matrix(matrix, all_records, {})
+
     cli_env = dict(os.environ)
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
         cli_env.pop(k, None)
     cli_env["PYTHONIOENCODING"] = "utf-8"
 
     try:
-        _run_matrix_loop(matrix, group_filter, out_dir, clip_a, clip_b, refs, ref_notes, cli, center_log, args.center, cli_env, sampler, all_records, summary_path)
+        _run_matrix_loop(matrix, group_filter, out_dir, clips, inputs_meta, refs, ref_notes, cli, center_log, args.center, cli_env, sampler, all_records, summary_path)
     finally:
         sampler.stop()
         try:
@@ -218,11 +310,11 @@ def main():
             print("markdown table write warning:", e, flush=True)
 
 
-def _run_matrix_loop(matrix, group_filter, out_dir, clip_a, clip_b, refs, ref_notes, cli, center_log, center_url, cli_env, sampler, all_records, summary_path):
+def _run_matrix_loop(matrix, group_filter, out_dir, clips, inputs_meta, refs, ref_notes, cli, center_log, center_url, cli_env, sampler, all_records, summary_path):
     for group, clip_key, route, dialect_name, mode in matrix:
         if group_filter and group not in group_filter:
             continue
-        clip = clip_b if clip_key == "B" else clip_a
+        clip = clips[clip_key]
         # Cold start: restart lab center to release every model and clear sessions.
         print(f"\n================ GROUP {group} (restart center for clean cold baseline) ================", flush=True)
         lab_admin.stop_lab_processes()
@@ -295,7 +387,7 @@ def _run_matrix_loop(matrix, group_filter, out_dir, clip_a, clip_b, refs, ref_no
                 except Exception as e:
                     rec["ffprobe_error"] = str(e)
             all_records = [r for r in all_records if r["run_name"] != run_name] + [rec]
-            summary_path.write_text(json.dumps({"inputs": {"A": clip_a, "B": clip_b}, "runs": all_records}, ensure_ascii=False, indent=2), encoding="utf-8")
+            summary_path.write_text(json.dumps({"inputs": inputs_meta, "runs": all_records}, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"RUN {run_name} rc={p.returncode} wall_s={rec['wall_s_external']} vram_above_idle_mib={vs['peak_above_baseline_mib']}", flush=True)
 
 def write_markdown_tables(summary_path: Path, md_path: Path):
@@ -310,22 +402,21 @@ def write_markdown_tables(summary_path: Path, md_path: Path):
         t = rep["timings"]
         dur = rep["input_duration_sec"]
         net_ms = t.get("rewrite_ms", 0) + t.get("convert_ms", 0) + t.get("mix_mux_ms", 0)
-        worker_alloc = "-"
-        stretch_s = "0.0s"
-        for ws in rec.get("worker_center_stats", []):
-            if "torch_alloc_mib" in ws:
-                worker_alloc = f"{ws['torch_alloc_mib']:.0f}"
-                stretch_s = f"{ws.get('stretch_dsp_ms', 0.0)/1000:.2f}s({ws.get('stretched_segments', 0)}句)"
+        allocs = [ws for ws in rec.get("worker_center_stats", []) if "torch_alloc_mib" in ws]
+        worker_alloc = " / ".join(f"{ws['torch_alloc_mib']:.0f}" for ws in allocs) if allocs else "-"
+        stretch_s = " / ".join(f"{ws.get('stretch_dsp_ms', 0.0)/1000:.2f}s({ws.get('stretched_segments', 0)}句)" for ws in allocs) if allocs else "0.0s"
+        steps = rep.get("step_timings") or []
+        step_txt = " → ".join(f"{st['scene'].split('.')[-1]}:{st['wall_ms']/1000:.1f}s" for st in steps)
         vram_pk = rec.get("orchestrator_vram", {}).get("peak_total_mib", "-")
         vram_delta = rec.get("orchestrator_vram", {}).get("peak_above_baseline_mib", "-")
         dur_diff_ms = rep.get("duration_diff_ms", 0)
         return (f"| {label} | {rep['dialect']} | {rep['segment_count']} | {dur:.1f}s | "
                 f"{t['separate_ms']/1000:.1f}s / {t['asr_ms']/1000:.1f}s | {t.get('rewrite_ms',0)/1000:.1f}s | "
-                f"{t['convert_ms']/1000:.1f}s (RTF {rep['rtf_convert']:.2f}) | {net_ms/1000:.1f}s | {t['total_ms']/1000:.1f}s | "
+                f"{t['convert_ms']/1000:.1f}s (RTF {rep['rtf_convert']:.2f}" + (f"；{step_txt}" if step_txt else "") + f") | {net_ms/1000:.1f}s | {t['total_ms']/1000:.1f}s | "
                 f"{vram_delta} MiB (峰值 {vram_pk} MiB；torch alloc {worker_alloc} MiB) | {stretch_s} | 时长差 {dur_diff_ms:.0f}ms |")
 
     lines = ["# 方言转化实测对比表（自动生成）", "",
-             "说明：`公共前处理` 列为 `Demucs分离 / Whisper ASR` 耗时（三路线共用但各次运行均真实执行）；`路线净耗时` = `改写 + 方言转换 + 混音封装`；`峰值增量显存` = 该 run 时间窗内整机 `nvidia-smi` 峰值减去该组 cold 运行前的干净空闲基线（含 CUDA context/运行时开销），括号附 PyTorch 张量峰值分配（`dialect.rewrite` 在 CPU 上运行 llama，不占 GPU 显存）。冷=重启中心首次加载模型；暖=同中心第二次连续运行（模型已常驻）。", "",
+             "说明：`公共前处理` 列为 `Demucs分离 / Whisper ASR` 耗时（三路线共用但各次运行均真实执行）；`路线净耗时` = `改写 + 方言转换 + 混音封装`；`峰值增量显存` = 该 run 时间窗内整机 `nvidia-smi` 峰值减去该组 cold 运行前的干净空闲基线（含 CUDA context/运行时开销），括号附各转换步骤的 PyTorch 张量峰值分配（多级联步骤按顺序以 `/` 分隔）（`dialect.rewrite` 在 CPU 上运行 llama，不占 GPU 显存）。冷=重启中心首次加载模型；暖=同中心紧接着第二次连续运行（单音频阶段路线的方言 worker 在 5 分钟空闲保活内常驻不重载；级联路线因中心单配音会话槽在阶段间切换即卸载，两段音频模型在暖轮仍会重载，暖轮主要省分离/ASR/改写的常驻收益）。", "",
              "| 组别 | 方言 | 句段数 | 素材时长 | 公共前处理(分/转) | LLM改写 | 核心方言转换 | 路线净耗时 | 端到端总耗时 | 显存 | 变速补偿DSP | 成片时长差 |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     groups = []

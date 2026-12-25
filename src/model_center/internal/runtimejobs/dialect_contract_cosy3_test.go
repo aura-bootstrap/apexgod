@@ -44,4 +44,14 @@ func TestDialectCosy3BodyContract(t *testing.T) {
 	if b.validate("dialect.tts-clone") {
 		t.Fatal("cosy3 accepted cross-scene protocol")
 	}
+	b = mk()
+	b.Dialect.Style = "sichuan_natural"
+	if !b.validate("dialect.tts-clone") {
+		t.Fatal("cosy3 rejected sichuan_natural style")
+	}
+	b = mk()
+	b.Dialect.Style = "sichuan_unknown"
+	if b.validate("dialect.tts-clone") {
+		t.Fatal("cosy3 accepted unknown style")
+	}
 }

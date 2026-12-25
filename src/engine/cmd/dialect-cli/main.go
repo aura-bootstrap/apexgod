@@ -141,12 +141,13 @@ func main() {
 	out := flag.String("out", "", "output dialect mp4 absolute path")
 	work := flag.String("work-dir", "", "scratch work dir for this run")
 	ffmpegBin := flag.String("ffmpeg-bin", "", "directory containing ffmpeg.exe and ffprobe.exe")
-	route := flag.String("route", "", "s2s | cosy3 | qwen3tts")
-	dialectName := flag.String("dialect", "sichuan", "target dialect id")
+	route := flag.String("route", "", "dialect route key (e.g. s2s | cosy3 | qwen3tts or Sichuan timbre-preserving routes)")
+	dialectName := flag.String("dialect", "sichuan", "target dialect id (routes with fixed dialect override this)")
 	ref := flag.String("ref", "", "dialect reference WAV path (required for s2s)")
 	refNote := flag.String("ref-note", "", "provenance note for reference audio")
 	speaker := flag.String("speaker", "", "speaker id override (qwen3tts: Eric/Dylan)")
 	style := flag.String("style", "", "style tag: happy|angry|sad|excited|serious")
+	rewriteVariant := flag.String("rewrite-variant", os.Getenv("DIALECT_REWRITE_VARIANT"), "dialect.rewrite prompt variant ('' or rich for sichuan); defaults to DIALECT_REWRITE_VARIANT")
 	maxSegSec := flag.Float64("max-seg-sec", 6.0, "max merged segment seconds")
 	maxChars := flag.Int("max-chars", 32, "max merged segment Chinese characters")
 	reportPath := flag.String("report", "", "report JSON output path (default <out>.dialect.json)")
@@ -197,18 +198,19 @@ func main() {
 
 	started := time.Now()
 	rep, runErr := dialect.Run(ctx, dialect.Options{
-		Route:         *route,
-		Dialect:       *dialectName,
-		CenterURL:     centerURL,
-		InputVideo:    inAbs,
-		OutputVideo:   outAbs,
-		WorkDir:       workAbs,
-		FfmpegBinDir:  *ffmpegBin,
-		ReferenceWAV:  *ref,
-		Speaker:       *speaker,
-		Style:         *style,
-		MaxSegmentSec: *maxSegSec,
-		MaxChars:      *maxChars,
+		Route:          *route,
+		Dialect:        *dialectName,
+		CenterURL:      centerURL,
+		InputVideo:     inAbs,
+		OutputVideo:    outAbs,
+		WorkDir:        workAbs,
+		FfmpegBinDir:   *ffmpegBin,
+		ReferenceWAV:   *ref,
+		Speaker:        *speaker,
+		Style:          *style,
+		RewriteVariant: *rewriteVariant,
+		MaxSegmentSec:  *maxSegSec,
+		MaxChars:       *maxChars,
 	}, func(format string, args ...any) {
 		log.Printf(format, args...)
 	})

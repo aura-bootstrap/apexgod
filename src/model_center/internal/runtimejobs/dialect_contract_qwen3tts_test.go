@@ -56,4 +56,24 @@ func TestDialectQwen3TTSAndRewriteContracts(t *testing.T) {
 	if DialectRewriteResultValid(rwBody.DialectRewrite, badOut) {
 		t.Fatal("id mismatch accepted")
 	}
+
+	richBody := rwBody
+	richBody.DialectRewrite = &DialectRewriteInput{
+		Dialect: "sichuan", PromptVariant: "rich",
+		Cues: []DialectRewriteCue{{ID: "r1", Text: "我不知道这件事"}},
+	}
+	if !richBody.validate("dialect.rewrite") {
+		t.Fatal("sichuan rich prompt_variant rejected")
+	}
+	richBody.DialectRewrite.PromptVariant = "bogus"
+	if richBody.validate("dialect.rewrite") {
+		t.Fatal("unknown prompt_variant accepted")
+	}
+	richBody.DialectRewrite = &DialectRewriteInput{
+		Dialect: "cantonese", PromptVariant: "rich",
+		Cues: []DialectRewriteCue{{ID: "r1", Text: "我不知道这件事"}},
+	}
+	if richBody.validate("dialect.rewrite") {
+		t.Fatal("rich prompt_variant accepted for non-sichuan dialect")
+	}
 }

@@ -33,8 +33,9 @@ type RuntimeDialectRewriteCue struct {
 }
 
 type RuntimeDialectRewriteInput struct {
-	Dialect string                     `json:"dialect"`
-	Cues    []RuntimeDialectRewriteCue `json:"cues"`
+	Dialect       string                     `json:"dialect"`
+	Cues          []RuntimeDialectRewriteCue `json:"cues"`
+	PromptVariant string                     `json:"prompt_variant,omitempty"`
 }
 
 type RuntimeDialectRewriteItem struct {
@@ -79,6 +80,13 @@ func dialectRewriteText(s string, maxBytes int) bool {
 	return utf8.ValidString(s) && strings.TrimSpace(s) != "" && len(s) <= maxBytes && !strings.ContainsAny(s, "\r\n\x00")
 }
 
+func dialectRewriteVariantOK(dialect, variant string) bool {
+	if variant == "" {
+		return true
+	}
+	return dialect == "sichuan" && variant == "rich"
+}
+
 func DialectRewriteInputValid(in *RuntimeDialectRewriteInput) bool {
 	if in == nil || len(in.Cues) == 0 || len(in.Cues) > 64 {
 		return false
@@ -86,6 +94,9 @@ func DialectRewriteInputValid(in *RuntimeDialectRewriteInput) bool {
 	switch in.Dialect {
 	case "sichuan", "cantonese", "dongbei", "beijing":
 	default:
+		return false
+	}
+	if !dialectRewriteVariantOK(in.Dialect, in.PromptVariant) {
 		return false
 	}
 	seen := map[string]bool{}

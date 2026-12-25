@@ -25,10 +25,16 @@ int main() {
     assert(flex.model=="model" && flex.wav=="audio" && flex.output=="output" && !flex.vad && flex.threads==0);
 // dialect-hook:cue-cpp-test
 const char * cue_args[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","60","-sow","-ojf","-of","output","-np","-ng"};
-    auto cue_p=batch_args(15,const_cast<char **>(cue_args)); assert(cue_p.cue_mode && cue_p.max_len==60 && !cue_p.split_on_word);
-    assert(parsed.cue_mode==false && parsed.max_len==1 && parsed.split_on_word);
+    auto cue_p=batch_args(15,const_cast<char **>(cue_args)); assert(cue_p.cue_mode && !cue_p.vad_sentence && cue_p.max_len==60 && !cue_p.split_on_word);
+    assert(parsed.cue_mode==false && !parsed.vad_sentence && parsed.max_len==1 && parsed.split_on_word);
     const char * cue_bad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","30","-sow","-ojf","-of","output","-np","-ng"};
     rejects([&]{batch_args(15,const_cast<char **>(cue_bad));});
+    const char * vad_sent_no_vad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","0","-sow","-ojf","-of","output","-np","-ng"};
+    rejects([&]{batch_args(15,const_cast<char **>(vad_sent_no_vad));});
+    const char * vad_sent_args[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","0","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};
+    auto vs_p=batch_args(18,const_cast<char **>(vad_sent_args)); assert(vs_p.vad && vs_p.vad_sentence && !vs_p.cue_mode && vs_p.max_len==0 && !vs_p.split_on_word);
+    const char * vad_cue_bad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","60","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};
+    rejects([&]{batch_args(18,const_cast<char **>(vad_cue_bad));});
 // dialect-hook:end:cue-cpp-test
     const char * no_t_vad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","1","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};
     auto flex_vad=batch_args(18,const_cast<char **>(no_t_vad));

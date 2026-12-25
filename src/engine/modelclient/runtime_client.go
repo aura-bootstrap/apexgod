@@ -486,7 +486,7 @@ func (b RuntimeBody) validate(scene string) bool {
 	switch scene {
 	case "highlight.transcribe":
 		v := b.Transcribe
-		return v != nil && (!v.CueMode || (!v.Stream && !v.VAD && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
+		return v != nil && (!v.CueMode || (!v.Stream && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && (v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")
 	case "highlight.score":
 		return b.Score != nil && b.Score.valid()
 	case "highlight.vision":

@@ -12,7 +12,7 @@ const (
 
 var dialectAllowedEngines = map[string]bool{}
 
-var dialectExtraDirKeys = map[string]bool{"hubert": true, "whisper_tok": true, "astral": true, "campplus": true}
+var dialectExtraDirKeys = map[string]bool{"hubert": true, "whisper_tok": true, "astral": true, "campplus": true, "s3tok": true}
 
 type DialectStartRequest struct {
 	Protocol    string            `json:"protocol"`
@@ -53,10 +53,11 @@ func DecodeDialectStart(data []byte) (DialectStartRequest, error) {
 }
 
 type DialectJobSegment struct {
-	ID      string `json:"id"`
-	StartMS int64  `json:"start_ms"`
-	EndMS   int64  `json:"end_ms"`
-	Text    string `json:"text,omitempty"`
+	ID       string `json:"id"`
+	StartMS  int64  `json:"start_ms"`
+	EndMS    int64  `json:"end_ms"`
+	Text     string `json:"text,omitempty"`
+	OrigText string `json:"orig_text,omitempty"`
 }
 
 type DialectConvertRequest struct {

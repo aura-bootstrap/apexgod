@@ -4,6 +4,7 @@
 Commands:
   python patchset.py apply
   python patchset.py remove --routes s2s,cosy3 --reason "实验淘汰"
+  python patchset.py remove --routes qwen3tts --cascade-dependents --reason "连带移除依赖路线"
   python patchset.py remove --routes all
   python patchset.py status
 """
@@ -13,6 +14,7 @@ import argparse
 import datetime as dt
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -189,6 +191,9 @@ HOOKS = [
     ib("qwen3tts", f"{MC}/internal/runtimeadapter/executor.go", "qw-exec-rewrite-case",
        '\tcase "timbre.separate", "timbre.convert":\n\t\treturn e.timbre(ctx, req, resolved, emit)',
        '\tcase "dialect.rewrite":\n\t\trelease = nil\n\t\treturn e.dialectRewrite(ctx, req, resolved, emit)'),
+    ia("ming3", f"{MC}/cmd/dialect-runtime/main.go", "ming3-supervisor-profile",
+       'version: "1.0.0-sccosy-vc-cuda", protocol: "dialect_sccosy_vc/v1", engine: "cosyvoice3"},',
+       '\t"dialect-ming3-runner": {id: "dialect-ming3-runner", version: "1.0.0-dialect-ming3-cuda", protocol: "dialect_tts_ming3/v1", engine: "ming3-tts"},'),
 ]
 
 # Test contract updates tracked reversibly in patchset
@@ -524,12 +529,331 @@ ROUTES = {
             f"{MC}/cmd/apexgod-model-center/catalog_dialect_qwen3tts.go",
             f"{MC}/internal/runtimeadapter/dialect_audio_qwen3tts.go",
             f"{MC}/internal/runtimeadapter/dialect_rewrite_qwen3tts.go",
+            f"{MC}/internal/runtimeadapter/dialect_rewrite_qwen3tts_test.go",
             f"{MC}/internal/runtimejobs/dialect_contract_qwen3tts_test.go",
             "src/engine/internal/dialect/route_qwen3tts.go",
+            "src/model_center/external/dialect/qwen3tts/worker_sc_source.py",
         ],
         "reused_existing_models": ["local-text（llama-runtime 跑 Qwen2.5 GGUF 做方言改写）", "demucs（timbre.separate 人声分离）", "whisper-asr（highlight.transcribe 转写）"],
     },
+    "scclone": {
+        "title": "川话保音色路线一：LLM川话改写（dialect.rewrite）+ CosyVoice3 每句原人声音色克隆（非邻句污染切片提示音）",
+        "models": [],
+        "components": [],
+        "scenes": [],
+        "protocols": [],
+        "component_dirs": [],
+        "model_dirs": [],
+        "venv_dirs": [],
+        "new_files": [
+            "src/engine/internal/dialect/route_scclone.go",
+        ],
+        "uses_models": ["cosyvoice3", "cosyvoice3-blanken"],
+        "uses_model_dirs": ["cosyvoice3", "cosyvoice3-blanken"],
+        "uses_venvs": ["venvs/cosy3"],
+        "code_deps": ["qwen3tts", "cosy3"],
+        "reused_existing_models": [
+            "cosyvoice3、cosyvoice3-blanken（跨路线共享 cosy3 路线权重，非新增模型）",
+            "local-text（dialect.rewrite 复用既有 llama 运行时）",
+            "demucs、whisper-asr（复用既有分离与转写模型）",
+        ],
+    },
+    "scseedvc": {
+        "title": "川话保音色路线二：LLM川话改写 + Qwen3-TTS方言标签源合成 → Seed-VC V2 纯音色转换（去AR风格迁移，convert_style=False）",
+        "models": ["py-runtime-scseed-src", "py-runtime-scseed-vc"],
+        "components": ["dialect-scseed-src-runner", "dialect-scseed-vc-runner"],
+        "scenes": ["dialect.tts-scseed-src", "dialect.vc-scseed"],
+        "protocols": ["dialect_scseed_src/v1", "dialect_scseed_vc/v1"],
+        "component_dirs": ["dialect-scseed-src-runner", "dialect-scseed-vc-runner"],
+        "model_dirs": ["py-runtime-scseed-src", "py-runtime-scseed-vc"],
+        "venv_dirs": [],
+        "new_files": [
+            "src/model_center/internal/registry/dialect_ids_scseedvc.go",
+            "src/model_center/internal/components/dialect_ids_scseedvc.go",
+            "src/model_center/internal/integration/runtime_dialect_scseedvc.go",
+            "src/engine/modelclient/runtime_dialect_scseedvc.go",
+            "src/model_center/internal/runtimejobs/dialect_contract_scseedvc.go",
+            "src/model_center/cmd/apexgod-model-center/catalog_dialect_scseedvc.go",
+            "src/model_center/internal/runtimeadapter/dialect_audio_scseedvc.go",
+            "src/model_center/internal/runtimejobs/dialect_contract_scseedvc_test.go",
+            "src/engine/internal/dialect/route_scseedvc.go",
+            "src/model_center/external/dialect/scseedvc/worker_vc.py",
+        ],
+        "uses_models": [
+            "qwen3-tts-cv", "qwen3-tts-codec",
+            "seed-vc-v2", "seed-vc-v2-astral", "hubert-large-ll60k", "whisper-small-bpe",
+            "campplus",
+        ],
+        "uses_model_dirs": [
+            "qwen3-tts-cv", "qwen3-tts-codec",
+            "seed-vc-v2", "seed-vc-v2-astral", "hubert-large-ll60k", "whisper-small-bpe",
+        ],
+        "uses_venvs": ["venvs/qwen3", "venvs/s2s"],
+        "code_deps": ["qwen3tts", "s2s"],
+        "reused_existing_models": [
+            "qwen3-tts-cv、qwen3-tts-codec（跨路线共享 qwen3tts 路线权重）",
+            "seed-vc-v2、seed-vc-v2-astral、hubert-large-ll60k、whisper-small-bpe（跨路线共享 s2s 路线权重）",
+            "campplus（复用模型中心既有模型）",
+            "local-text、demucs、whisper-asr（复用模型中心既有模型）",
+            "本路线仅新增 py-runtime-scseed-src / py-runtime-scseed-vc 运行时描述，不新增权重文件、不新建 venv",
+        ],
+    },
+    "sccosyvc": {
+        "title": "川话保音色路线三：LLM川话改写 + Qwen3-TTS方言标签源合成 → CosyVoice3 Flow 纯音色转换（frontend_vc + token2wav）",
+        "models": ["py-runtime-sccosy-src", "py-runtime-sccosy-vc"],
+        "components": ["dialect-sccosy-src-runner", "dialect-sccosy-vc-runner"],
+        "scenes": ["dialect.tts-sccosy-src", "dialect.vc-sccosy"],
+        "protocols": ["dialect_sccosy_src/v1", "dialect_sccosy_vc/v1"],
+        "component_dirs": ["dialect-sccosy-src-runner", "dialect-sccosy-vc-runner"],
+        "model_dirs": ["py-runtime-sccosy-src", "py-runtime-sccosy-vc"],
+        "venv_dirs": [],
+        "new_files": [
+            "src/model_center/internal/registry/dialect_ids_sccosyvc.go",
+            "src/model_center/internal/components/dialect_ids_sccosyvc.go",
+            "src/model_center/internal/integration/runtime_dialect_sccosyvc.go",
+            "src/engine/modelclient/runtime_dialect_sccosyvc.go",
+            "src/model_center/internal/runtimejobs/dialect_contract_sccosyvc.go",
+            "src/model_center/cmd/apexgod-model-center/catalog_dialect_sccosyvc.go",
+            "src/model_center/internal/runtimeadapter/dialect_audio_sccosyvc.go",
+            "src/model_center/internal/runtimejobs/dialect_contract_sccosyvc_test.go",
+            "src/engine/internal/dialect/route_sccosyvc.go",
+            "src/model_center/external/dialect/sccosyvc/worker_vc.py",
+        ],
+        "uses_models": ["qwen3-tts-cv", "qwen3-tts-codec", "cosyvoice3", "cosyvoice3-blanken"],
+        "uses_model_dirs": ["qwen3-tts-cv", "qwen3-tts-codec", "cosyvoice3", "cosyvoice3-blanken"],
+        "uses_venvs": ["venvs/qwen3", "venvs/cosy3"],
+        "code_deps": ["qwen3tts", "cosy3"],
+        "reused_existing_models": [
+            "qwen3-tts-cv、qwen3-tts-codec（跨路线共享 qwen3tts 路线权重）",
+            "cosyvoice3、cosyvoice3-blanken（跨路线共享 cosy3 路线权重）",
+            "local-text、demucs、whisper-asr（复用模型中心既有模型）",
+            "本路线仅新增 py-runtime-sccosy-src / py-runtime-sccosy-vc 运行时描述，不新增权重文件、不新建 venv",
+        ],
+    },
+    "ming3": {
+        "title": "川话保音色新路线：LLM川话改写 + Ming-3.0-tts-0.5B（MIT）DIALECT chuanyu方言控制 + CAM++纯音色嵌入克隆（44.1kHz原生）",
+        "models": ["ming3-tts-05b", "py-runtime-ming3"],
+        "components": ["dialect-ming3-runner"],
+        "scenes": ["dialect.tts-ming3"],
+        "protocols": ["dialect_tts_ming3/v1"],
+        "component_dirs": ["dialect-ming3-runner"],
+        "model_dirs": ["ming3-tts-05b", "py-runtime-ming3"],
+        "venv_dirs": ["venvs/ming3"],
+        "uses_models": [],
+        "uses_model_dirs": [],
+        "uses_component_dirs": [],
+        "uses_venvs": [],
+        "code_deps": ["qwen3tts"],
+        "new_files": [
+            f"{MC}/internal/componentprotocol/dialect_engine_ming3.go",
+            f"{MC}/internal/registry/dialect_ids_ming3.go",
+            f"{MC}/internal/components/dialect_ids_ming3.go",
+            f"{MC}/internal/integration/runtime_dialect_ming3.go",
+            f"{ENG_MC}/runtime_dialect_ming3.go",
+            f"{MC}/internal/runtimejobs/dialect_contract_ming3.go",
+            f"{MC}/internal/runtimejobs/dialect_contract_ming3_test.go",
+            f"{MC}/internal/runtimeadapter/dialect_audio_ming3.go",
+            f"{MC}/cmd/apexgod-model-center/catalog_dialect_ming3.go",
+            "src/engine/internal/dialect/route_ming3.go",
+            "src/model_center/external/dialect/ming3/worker.py",
+        ],
+        "reused_existing_models": [
+            "local-text（复用 dialect.rewrite 场景跑 Qwen2.5 GGUF 做川话改写，归属 qwen3tts 路线）",
+            "demucs、whisper-asr、whisper-vad（复用模型中心基线既有模型，不归属任何方言实验路线）",
+        ],
+    },
 }
+
+
+ROUTES["soulx"] = {
+    "title": "川话保音色五：LLM川话改写 + SoulX-Podcast-1.7B-dialect（Apache-2.0）<|Sichuan|>跨方言CoT桥接克隆原声prompt音色（24kHz合成→44.1kHz时间轴）",
+    "models": ["soulx-podcast-dialect", "s3speech-codec", "py-runtime-soulx"],
+    "components": ["dialect-soulx-runner"],
+    "scenes": ["dialect.tts-soulx"],
+    "protocols": ["dialect_tts_soulx/v1"],
+    "component_dirs": ["dialect-soulx-runner"],
+    "model_dirs": ["soulx-podcast-dialect", "s3speech-codec", "py-runtime-soulx"],
+    "venv_dirs": ["venvs/soulx"],
+    "uses_models": [],
+    "uses_model_dirs": [],
+    "uses_component_dirs": [],
+    "uses_venvs": [],
+    "code_deps": ["qwen3tts"],
+    "new_files": [
+        f"{MC}/internal/componentprotocol/dialect_engine_soulx.go",
+        f"{MC}/internal/registry/dialect_ids_soulx.go",
+        f"{MC}/internal/components/dialect_ids_soulx.go",
+        f"{MC}/internal/integration/runtime_dialect_soulx.go",
+        f"{ENG_MC}/runtime_dialect_soulx.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_soulx.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_soulx_test.go",
+        f"{MC}/internal/runtimeadapter/dialect_audio_soulx.go",
+        f"{MC}/cmd/apexgod-model-center/catalog_dialect_soulx.go",
+        "src/engine/internal/dialect/route_soulx.go",
+        "src/model_center/external/dialect/soulx/worker.py",
+    ],
+    "reused_existing_models": [
+        "local-text（复用 dialect.rewrite 场景做川话台词改写，代码依赖 qwen3tts 路线注册的改写场景）",
+        "demucs、whisper-asr、whisper-vad（复用模型中心基线既有模型，不归属任何方言实验路线）",
+    ],
+}
+HOOKS.append({
+    "kind": "insert_after",
+    "route": "soulx",
+    "file": f"{MC}/cmd/dialect-runtime/main.go",
+    "id": "soulx-supervisor-profile",
+    "anchor": "\t// dialect-hook:end:ming3-supervisor-profile",
+    "insert": '\t"dialect-soulx-runner": {id: "dialect-soulx-runner", version: "1.0.0-dialect-soulx-cuda", protocol: "dialect_tts_soulx/v1", engine: "soulx-podcast"},',
+})
+
+
+ROUTES["voxcpm"] = {
+    "title": "川话保音色六（网络突破新模型）：LLM川话改写 + VoxCPM2（Apache-2.0）原生(四川话)指令可控克隆 + 48kHz 高保真原声参考",
+    "models": ["voxcpm2", "py-runtime-voxcpm"],
+    "components": ["dialect-voxcpm-runner"],
+    "scenes": ["dialect.tts-voxcpm"],
+    "protocols": ["dialect_tts_voxcpm/v1"],
+    "component_dirs": ["dialect-voxcpm-runner"],
+    "model_dirs": ["voxcpm2", "py-runtime-voxcpm"],
+    "venv_dirs": ["venvs/voxcpm"],
+    "uses_models": [],
+    "uses_model_dirs": [],
+    "uses_component_dirs": [],
+    "uses_venvs": [],
+    "code_deps": ["qwen3tts"],
+    "new_files": [
+        f"{MC}/internal/componentprotocol/dialect_engine_voxcpm.go",
+        f"{MC}/internal/registry/dialect_ids_voxcpm.go",
+        f"{MC}/internal/components/dialect_ids_voxcpm.go",
+        f"{MC}/internal/integration/runtime_dialect_voxcpm.go",
+        f"{ENG_MC}/runtime_dialect_voxcpm.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_voxcpm.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_voxcpm_test.go",
+        f"{MC}/internal/runtimeadapter/dialect_audio_voxcpm.go",
+        f"{MC}/cmd/apexgod-model-center/catalog_dialect_voxcpm.go",
+        "src/engine/internal/dialect/route_voxcpm.go",
+        "src/model_center/external/dialect/voxcpm/worker.py",
+    ],
+    "reused_existing_models": [
+        "local-text（复用 dialect.rewrite 场景做川话台词改写，代码依赖 qwen3tts 路线注册的改写场景）",
+        "demucs、whisper-asr、whisper-vad（复用模型中心基线既有模型，不归属任何方言实验路线）",
+    ],
+}
+HOOKS.append({
+    "kind": "insert_after",
+    "route": "voxcpm",
+    "file": f"{MC}/cmd/dialect-runtime/main.go",
+    "id": "voxcpm-supervisor-profile",
+    "anchor": "\t// dialect-hook:end:soulx-supervisor-profile",
+    "insert": '\t"dialect-voxcpm-runner": {id: "dialect-voxcpm-runner", version: "1.0.0-dialect-voxcpm-cuda", protocol: "dialect_tts_voxcpm/v1", engine: "voxcpm2"},',
+})
+
+
+ROUTES["vevo2"] = {
+    "title": "川话保音色七（解耦风格音色）：LLM川话改写 + Vevo2（CC BY-NC-ND 4.0 非商业研究）川话风格参考与原声音色解耦合成",
+    "models": [
+        "vevo2-ar", "vevo2-fm", "vevo2-cs-tok", "vevo2-pr-tok",
+        "vevo2-vocoder", "vevo2-whisper", "vevo2-sc-style", "py-runtime-vevo2",
+    ],
+    "components": ["dialect-vevo2-runner"],
+    "scenes": ["dialect.tts-vevo2"],
+    "protocols": ["dialect_tts_vevo2/v1"],
+    "component_dirs": ["dialect-vevo2-runner"],
+    "model_dirs": [
+        "vevo2-ar", "vevo2-fm", "vevo2-cs-tok", "vevo2-pr-tok",
+        "vevo2-vocoder", "vevo2-whisper", "vevo2-sc-style", "py-runtime-vevo2",
+    ],
+    "venv_dirs": ["venvs/vevo2"],
+    "uses_models": [],
+    "uses_model_dirs": [],
+    "uses_component_dirs": [],
+    "uses_venvs": [],
+    "code_deps": ["qwen3tts"],
+    "new_files": [
+        f"{MC}/internal/componentprotocol/dialect_engine_vevo2.go",
+        f"{MC}/internal/registry/dialect_ids_vevo2.go",
+        f"{MC}/internal/components/dialect_ids_vevo2.go",
+        f"{MC}/internal/integration/runtime_dialect_vevo2.go",
+        f"{ENG_MC}/runtime_dialect_vevo2.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_vevo2.go",
+        f"{MC}/internal/runtimejobs/dialect_contract_vevo2_test.go",
+        f"{MC}/internal/runtimeadapter/dialect_audio_vevo2.go",
+        f"{MC}/cmd/apexgod-model-center/catalog_dialect_vevo2.go",
+        "src/engine/internal/dialect/route_vevo2.go",
+        "src/model_center/external/dialect/vevo2/worker.py",
+    ],
+    "reused_existing_models": [
+        "local-text（复用 dialect.rewrite 场景做川话台词改写，代码依赖 qwen3tts 路线注册的改写场景）",
+        "demucs、whisper-asr、whisper-vad（复用模型中心基线既有模型，不归属任何方言实验路线）",
+        "新增独立 venvs/vevo2 运行环境；权重 RMSnow/Vevo2 为 CC BY-NC-ND 4.0 仅限非商业研究",
+    ],
+}
+HOOKS.extend([
+    ia("vevo2", f"{MC}/cmd/dialect-runtime/main.go", "vevo2-supervisor-profile",
+       "\t// dialect-hook:end:voxcpm-supervisor-profile",
+       '\t"dialect-vevo2-runner": {id: "dialect-vevo2-runner", version: "1.0.0-dialect-vevo2-cuda", protocol: "dialect_tts_vevo2/v1", engine: "vevo2"},'),
+    rep("vevo2", "src/model_center/external/dialect/build_components.py", "vevo2-build-spec",
+        '''            "extra_build": [
+                {
+                    "name": "OpenBMB/VoxCPM",
+                    "version": "VoxCPM2-main-local-pinned",
+                    "license": "Apache-2.0",
+                },
+            ],
+        },
+    ]''',
+        '''            "extra_build": [
+                {
+                    "name": "OpenBMB/VoxCPM",
+                    "version": "VoxCPM2-main-local-pinned",
+                    "license": "Apache-2.0",
+                },
+            ],
+        },
+        {
+            "id": "dialect-vevo2-runner",
+            "model_refs": [
+                "vevo2-ar", "vevo2-fm", "vevo2-cs-tok", "vevo2-pr-tok",
+                "vevo2-vocoder", "vevo2-whisper", "vevo2-sc-style",
+            ],
+            "worker": SCRIPT_DIR / "vevo2" / "worker.py",
+            "vendors": [
+                (src_root.parents[1] / "vendor_src" / "amphion_vevo2" / "models", "models"),
+                (src_root.parents[1] / "vendor_src" / "whisper_pkg" / "whisper", "whisper"),
+            ],
+            "licenses": [
+                (src_root.parents[1] / "vendor_src" / "Amphion-LICENSE.txt", "Amphion-MIT-LICENSE.txt"),
+                (src_root / "whisper-20240930" / "LICENSE", "Whisper-MIT-LICENSE.txt"),
+            ],
+            "extra_build": [
+                {
+                    "name": "RMSnow/Vevo2",
+                    "version": "RMSnow-Vevo2-local-pinned",
+                    "license": "CC-BY-NC-ND-4.0",
+                },
+                {
+                    "name": "funaudio-venus/Amphion",
+                    "version": "Amphion-main-local-pinned",
+                    "license": "MIT",
+                },
+                {
+                    "name": "openai/whisper",
+                    "version": "20240930",
+                    "license": "MIT",
+                },
+            ],
+        },
+    ]'''),
+    rep("vevo2", "src/model_center/external/dialect/run_benchmark.py", "vevo2-bench-all-sc-routes",
+        'ALL_SC_ROUTES = ("s2s", "cosy3", "qwen3tts", "scclone", "scseedvc", "sccosyvc", "ming3", "soulx", "voxcpm")',
+        'ALL_SC_ROUTES = ("s2s", "cosy3", "qwen3tts", "scclone", "scseedvc", "sccosyvc", "ming3", "soulx", "voxcpm", "vevo2")'),
+    rep("vevo2", "src/model_center/external/dialect/summarize_benchmark.py", "vevo2-summary-all-sc-routes",
+        'ALL_SC_ROUTES = ("s2s", "cosy3", "qwen3tts", "scclone", "scseedvc", "sccosyvc", "ming3", "soulx", "voxcpm")',
+        'ALL_SC_ROUTES = ("s2s", "cosy3", "qwen3tts", "scclone", "scseedvc", "sccosyvc", "ming3", "soulx", "voxcpm", "vevo2")'),
+    rep("vevo2", "src/model_center/external/dialect/summarize_benchmark.py", "vevo2-summary-route-name",
+        '    "voxcpm": "川话保音色六（网络突破新模型）：LLM川话改写 + VoxCPM2原生川话指令克隆",',
+        '    "voxcpm": "川话保音色六（网络突破新模型）：LLM川话改写 + VoxCPM2原生川话指令克隆",\n    "vevo2": "川话保音色七（解耦风格音色，CC BY-NC-ND 4.0 研究）：LLM川话改写 + Vevo2川话风格×原声音色解耦",'),
+])
 
 
 def gofmt_text(content: str) -> str:
@@ -557,6 +881,198 @@ for _it in HOOKS:
 _CATCH_HOOK_ITEM = {'file': 'src/model_center/external/whisper/batch/main.cpp', 'id': 'cue-cpp-std-catch', 'kind': 'replace', 'old': '    } catch(const Failure & e) { std::fprintf(stderr,"%s\\n",e.what()); }\n      catch(...) { std::fputs("batch_failed\\n",stderr); }', 'new': '    } catch(const Failure & e) { std::fprintf(stderr,"%s\\n",e.what()); }\n      catch(const std::exception & e) { std::fprintf(stderr,"batch_std_exception:%s\\n",e.what()); }\n      catch(...) { std::fputs("batch_failed\\n",stderr); }', 'route': 'core'}
 if not any(h.get('id') == 'cue-cpp-std-catch' for h in HOOKS):
     HOOKS.append(_CATCH_HOOK_ITEM)
+
+
+# VAD sentence mode: VAD=true & CueMode=true -> -ml 0 with native whisper.cpp p.vad sentence decoding.
+HOOKS[:] = [h for h in HOOKS if h.get("id") != "core-jobopt-cuemode-validate"]
+
+_VAD_SENTENCE_UPDATES = {
+    "core-transcribe-cuemode-validate": {
+        "new": 'return b.Transcribe != nil && (!b.Transcribe.CueMode || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch")) '
+               '&& (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && '
+               'opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == "whisper-stream") '
+               '|| (!b.Transcribe.Stream && b.Component.ID == "whisper-batch"))',
+    },
+    "core-int-transcribe-cuemode-validate": {
+        "new": 'return v != nil && (!v.CueMode || (!v.Stream && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && '
+               'v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && '
+               '(v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")',
+    },
+    "core-mc-transcribe-cuemode-validate": {
+        "new": 'return v != nil && (!v.CueMode || (!v.Stream && b.Component.ID == "whisper-batch")) && (v.Options == nil || v.Stream && '
+               'v.Options.Validate() == nil) && opaqueRuntimeID(v.AssetID) && v.EpisodeNumber > 0 && v.OffsetMS >= 0 && v.OffsetMS <= 86400000 && '
+               '(v.Stream && b.Component.ID == "whisper-stream" || !v.Stream && b.Component.ID == "whisper-batch")',
+    },
+    "core-whisper-exec-cuemode-check": {
+        "new": '\tinput := req.Body.Transcribe\n'
+               '\tif input != nil && input.CueMode && input.Stream {\n'
+               '\t\treturn runtimejobs.Result{}, errors.New("center_request_invalid")\n'
+               '\t}\n'
+               '\tif input == nil || input.EpisodeNumber < 1 ||',
+    },
+    "core-shim-whisper-cuemode": {
+        "new": '\t\tml := "1"\n'
+               '\t\tif req.Options.CueMode && req.Options.VAD {\n'
+               '\t\t\tml = "0"\n'
+               '\t\t} else if req.Options.CueMode {\n'
+               '\t\t\tml = "60"\n'
+               '\t\t}\n'
+               '\t\targs = append(args, "-ml", ml, "-sow", "-ojf", "-of", filepath.Join(dir, "transcript"), "-np", "-ng")',
+    },
+    "cue-cpp-batchargs-struct": {
+        "new": 'struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; bool cue_mode; bool vad_sentence; int max_len; bool split_on_word; };',
+    },
+    "cue-cpp-args-pairs": {
+        "new": '    for (auto pair : {std::pair<int,const char *>{9,"-ml"},{11,"-sow"},{12,"-ojf"},{13,"-of"},{15,"-np"},{16,"-ng"}}) {\n'
+               '        require(std::string(argv[pair.first-shift]) == pair.second, "arguments");\n'
+               '    }\n'
+               '    const std::string ml_mode(argv[10-shift]);\n'
+               '    require(ml_mode == "1" || ml_mode == "60" || ml_mode == "0", "arguments");\n'
+               '    const bool cue_mode = ml_mode == "60";\n'
+               '    const bool vad_sentence = ml_mode == "0";',
+    },
+    "cue-cpp-args-return": {
+        "new": '    if (cue_mode) require(!vad, "arguments");\n'
+               '    if (vad_sentence) require(vad, "arguments");\n'
+               '    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : "",threads,cue_mode,vad_sentence,vad_sentence?0:(cue_mode?60:1),ml_mode=="1"};',
+    },
+    "cue-cpp-test": {
+        "insert": 'const char * cue_args[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","60","-sow","-ojf","-of","output","-np","-ng"};\n'
+                  '    auto cue_p=batch_args(15,const_cast<char **>(cue_args)); assert(cue_p.cue_mode && !cue_p.vad_sentence && cue_p.max_len==60 && !cue_p.split_on_word);\n'
+                  '    assert(parsed.cue_mode==false && !parsed.vad_sentence && parsed.max_len==1 && parsed.split_on_word);\n'
+                  '    const char * cue_bad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","30","-sow","-ojf","-of","output","-np","-ng"};\n'
+                  '    rejects([&]{batch_args(15,const_cast<char **>(cue_bad));});\n'
+                  '    const char * vad_sent_no_vad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","0","-sow","-ojf","-of","output","-np","-ng"};\n'
+                  '    rejects([&]{batch_args(15,const_cast<char **>(vad_sent_no_vad));});\n'
+                  '    const char * vad_sent_args[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","0","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};\n'
+                  '    auto vs_p=batch_args(18,const_cast<char **>(vad_sent_args)); assert(vs_p.vad && vs_p.vad_sentence && !vs_p.cue_mode && vs_p.max_len==0 && !vs_p.split_on_word);\n'
+                  '    const char * vad_cue_bad[]={"whisper-batch","-m","model","-f","audio","-l","zh","-ml","60","-sow","-ojf","-of","output","-np","-ng","--vad","--vad-model","trusted-vad"};\n'
+                  '    rejects([&]{batch_args(18,const_cast<char **>(vad_cue_bad));});',
+    },
+}
+
+for _it in HOOKS:
+    if _it.get("id") in _VAD_SENTENCE_UPDATES:
+        _it.update(_VAD_SENTENCE_UPDATES[_it["id"]])
+
+HOOKS.extend([
+    {
+        "id": "cue-cpp-vad-skip-external-ranges",
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "kind": "replace",
+        "route": "core",
+        "old": "        std::vector<VADRange> ranges;\n        if(args.vad) {",
+        "new": "        std::vector<VADRange> ranges;\n        if(args.vad && !args.vad_sentence) {",
+    },
+    {
+        "id": "cue-cpp-vad-skip-empty-else-range",
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "kind": "replace",
+        "route": "core",
+        "old": "        } else ranges.push_back({0,static_cast<int64_t>(audio.size())});",
+        "new": "        } else if (!args.vad_sentence) ranges.push_back({0,static_cast<int64_t>(audio.size())});",
+    },
+    {
+        "id": "cue-cpp-vad-sentence-branch",
+        "file": "src/model_center/external/whisper/batch/main.cpp",
+        "kind": "replace",
+        "route": "core",
+        "old": '        J doc={{"transcription",J::array()}}; double candidate_end=0; size_t budget=32;\n        for(auto range:ranges) {',
+        "new": (
+            "        J doc={{\"transcription\",J::array()}}; double candidate_end=0; size_t budget=32;\n"
+            "        if(args.vad_sentence) {\n"
+            "            auto vp=whisper_vad_default_context_params(); vp.use_gpu=false; vp.n_threads=args.threads;\n"
+            "            std::unique_ptr<whisper_vad_context,decltype(&whisper_vad_free)> svad(whisper_vad_init_from_file_with_params(args.vad_model.c_str(),vp),whisper_vad_free);\n"
+            "            require(svad!=nullptr,\"vad_model_load\");\n"
+            "            auto vpar=whisper_vad_default_params();\n"
+            "            vpar.threshold=0.35f;\n"
+            "            vpar.min_speech_duration_ms=120;\n"
+            "            vpar.min_silence_duration_ms=200;\n"
+            "            vpar.max_speech_duration_s=30.0f;\n"
+            "            vpar.speech_pad_ms=0;\n"
+            "            vpar.samples_overlap=0.0f;\n"
+            "            std::unique_ptr<whisper_vad_segments,decltype(&whisper_vad_free_segments)> vsegs(\n"
+            "                whisper_vad_segments_from_samples(svad.get(),vpar,audio.data(),static_cast<int>(audio.size())),whisper_vad_free_segments);\n"
+            "            require(vsegs!=nullptr,\"vad_failed\");\n"
+            "            std::vector<VADRange> vrs; int64_t vend=0;\n"
+            "            for(int i=0;i<whisper_vad_segments_n_segments(vsegs.get());++i) {\n"
+            "                auto r=vad_range(whisper_vad_segments_get_segment_t0(vsegs.get(),i),whisper_vad_segments_get_segment_t1(vsegs.get(),i),static_cast<int64_t>(audio.size()),vend);\n"
+            "                if(r.end>r.start) { vrs.push_back(r); vend=r.end; }\n"
+            "            }\n"
+            "            std::vector<VADRange> chunks;\n"
+            "            for(const auto & r : vrs) {\n"
+            "                if(!chunks.empty() && (r.start-chunks.back().end) < 900LL*rate/1000 && (r.end-chunks.back().start) <= 20LL*rate) {\n"
+            "                    chunks.back().end=r.end;\n"
+            "                } else chunks.push_back(r);\n"
+            "            }\n"
+            "            std::vector<VADRange> pchunks;\n"
+            "            for(size_t i=0;i<chunks.size();++i) {\n"
+            "                int64_t s=chunks[i].start, e=chunks[i].end;\n"
+            "                int64_t left_lim=i==0 ? 0 : chunks[i-1].end;\n"
+            "                int64_t right_lim=i+1==chunks.size() ? static_cast<int64_t>(audio.size()) : chunks[i+1].start;\n"
+            "                int64_t pad_s=std::min(static_cast<int64_t>(120*rate/1000),(s-left_lim)/2);\n"
+            "                int64_t pad_e=std::min(static_cast<int64_t>(120*rate/1000),(right_lim-e)/2);\n"
+            "                pchunks.push_back({s-pad_s,e+pad_e});\n"
+            "            }\n"
+            "            p.vad=false; p.no_context=true; p.max_len=0; p.split_on_word=false; p.token_timestamps=false;\n"
+            "            struct CoarseSeg { std::string text; int64_t wf, wt; };\n"
+            "            int64_t prev_to_ms=0, dur_ms=(int64_t)(audio.size()*1000/rate);\n"
+            "            for(const auto & c : pchunks) {\n"
+            "                if(c.end<=c.start) continue;\n"
+            "                int vrc=whisper_full(ctx.get(),p,audio.data()+c.start,static_cast<int>(c.end-c.start));\n"
+            "                require(vrc==0,\"decode_failed\");\n"
+            "                int vcount=whisper_full_n_segments(ctx.get());\n"
+            "                std::vector<CoarseSeg> cs;\n"
+            "                for(int s=0;s<vcount;++s) {\n"
+            "                    std::string text=whisper_full_get_segment_text(ctx.get(),s);\n"
+            "                    auto trim=compact(text);\n"
+            "                    if(trim.empty() || (trim.rfind(\"<|\",0)==0 && trim.size()>=4 && trim.substr(trim.size()-2)==\"|>\") || (trim.rfind(\"[_\",0)==0 && (int)trim.back()==93)) continue;\n"
+            "                    int64_t wf=std::max(c.start,std::min(c.end,c.start+static_cast<int64_t>(whisper_full_get_segment_t0(ctx.get(),s))*rate/100));\n"
+            "                    int64_t wt=std::max(c.start,std::min(c.end,c.start+static_cast<int64_t>(whisper_full_get_segment_t1(ctx.get(),s))*rate/100));\n"
+            "                    if(wt<wf) wt=wf;\n"
+            "                    cs.push_back({text,wf,wt});\n"
+            "                }\n"
+            "                int64_t prev_e=c.start;\n"
+            "                const size_t K=cs.size();\n"
+            "                for(size_t k=0;k<K;++k) {\n"
+            "                    int64_t wf=std::max(prev_e,cs[k].wf), wt=std::max(wf,cs[k].wt);\n"
+            "                    int vf=-1, vl=-1;\n"
+            "                    for(int j=0;j<static_cast<int>(vrs.size());++j) {\n"
+            "                        if(vrs[j].end<=wf) continue;\n"
+            "                        if(vrs[j].start>=wt && vl>=0) break;\n"
+            "                        if(vrs[j].end>wf && vrs[j].start<wt) { if(vf<0) vf=j; vl=j; }\n"
+            "                    }\n"
+            "                    int64_t f=cs[k].wf, e=cs[k].wt;\n"
+            "                    if(vf>=0) {\n"
+            "                        f=vrs[vf].start;\n"
+            "                        e=vrs[vl].end;\n"
+            "                        if(k+1<K) {\n"
+            "                            int64_t nwf=cs[k+1].wf, nwt=std::max(nwf,cs[k+1].wt);\n"
+            "                            if(nwf<vrs[vl].end && nwt>vrs[vl].start) {\n"
+            "                                int64_t mid=std::max(wf,std::min(vrs[vl].end-rate*20/1000,nwf));\n"
+            "                                if(mid>f+rate*40/1000) e=std::min(e,mid);\n"
+            "                            }\n"
+            "                        }\n"
+            "                    }\n"
+            "                    f=std::max(f,prev_e);\n"
+            "                    e=std::max(e,f+rate/100);\n"
+            "                    prev_e=e;\n"
+            "                    int64_t f0=std::max(prev_to_ms,static_cast<int64_t>(f*1000/rate));\n"
+            "                    int64_t t1=std::min(static_cast<int64_t>(e*1000/rate),dur_ms);\n"
+            "                    if(t1-f0<120) continue;\n"
+            "                    prev_to_ms=t1;\n"
+            "                    budget+=cs[k].text.size()+160;\n"
+            "                    require(budget<=batch_limit/2,\"output_limit\");\n"
+            "                    J one_tok=J::array({{{\"text\",cs[k].text},{\"offsets\",{{\"from\",f0},{\"to\",t1}}}}});\n"
+            "                    doc[\"transcription\"].push_back({{\"text\",cs[k].text},{\"offsets\",{{\"from\",f0},{\"to\",t1}}},{\"tokens\",one_tok}});\n"
+            "                }\n"
+            "            }\n"
+            "            batch_write(args.output+\".json\",batch_json(doc)); return 0;\n"
+            "        }\n"
+            "        for(auto range:ranges) {"
+        ),
+    },
+])
 
 def adapt_item(item: dict, text: str) -> dict:
     nl = "\r\n" if "\r\n" in text else "\n"
@@ -641,6 +1157,123 @@ def apply_hooks() -> None:
             print(f"patched {rel}")
 
 
+SHARE_FIELDS = ("uses_models", "uses_model_dirs", "uses_component_dirs", "uses_venvs")
+
+
+def route_entry(key: str, meta: dict) -> dict:
+    entry = dict(meta)
+    deps = list(entry.get("code_deps") or [])
+    bad_self = key in deps
+    unknown = sorted(set(deps) - set(ROUTES.keys()))
+    if bad_self or unknown:
+        raise RuntimeError(f"route {key} invalid code_deps (self={bad_self}, unknown={unknown})")
+    entry["code_deps"] = sorted(set(deps))
+    for f in SHARE_FIELDS:
+        entry[f] = sorted(set(entry.get(f) or []))
+    entry["hooks"] = [item for item in HOOKS if item["route"] == key]
+    return entry
+
+
+def compute_removal_plan(ledger: dict, raw: str, cascade_dependents: bool):
+    """Returns (selected_set, remove_core, cascade_added_set, blocked_dict). Pure, touches no files."""
+    active_keys = set((ledger.get("routes") or {}).keys())
+    if raw.strip().lower() == "all":
+        selected = set(active_keys)
+        return selected, True, set(), {}
+    selected = {x.strip() for x in raw.split(",") if x.strip()}
+
+    def code_deps_of(rk: str) -> set[str]:
+        ent = (ledger.get("routes") or {}).get(rk) or {}
+        if "code_deps" in ent:
+            return set(ent.get("code_deps") or [])
+        return set((ROUTES.get(rk) or {}).get("code_deps") or [])
+
+    cascade_added: set[str] = set()
+    while True:
+        surviving = active_keys - selected
+        blocked: dict[str, list[str]] = {}
+        for sk in sorted(surviving):
+            hit = sorted(code_deps_of(sk) & selected)
+            if hit:
+                blocked[sk] = hit
+        if not blocked:
+            break
+        if not cascade_dependents:
+            return selected, False, set(), blocked
+        for sk in blocked:
+            if sk not in selected:
+                selected.add(sk)
+                cascade_added.add(sk)
+    remove_core = bool(active_keys) and len(active_keys - selected) == 0
+    return selected, remove_core, cascade_added, {}
+
+
+def validate_routes_table() -> None:
+    seen_files = set(CORE_NEW_FILES)
+    seen_models: set[str] = set()
+    seen_scenes: set[str] = set()
+    seen_components: set[str] = set()
+    for key, meta in ROUTES.items():
+        entry = route_entry(key, meta)
+        for f in entry["new_files"]:
+            if f in seen_files:
+                raise RuntimeError(f"duplicate new_files ownership for {f} at route {key}")
+            seen_files.add(f)
+        for m in entry["models"]:
+            if m in seen_models:
+                raise RuntimeError(f"duplicate owned model {m} at route {key}")
+            seen_models.add(m)
+        for sc in entry.get("scenes") or []:
+            if sc in seen_scenes:
+                raise RuntimeError(f"duplicate owned scene {sc} at route {key}")
+            seen_scenes.add(sc)
+        for cp in entry.get("components") or []:
+            if cp in seen_components:
+                raise RuntimeError(f"duplicate owned component {cp} at route {key}")
+            seen_components.add(cp)
+        own_m = set(entry["models"])
+        if own_m & set(entry["uses_models"]):
+            raise RuntimeError(f"route {key} lists same model in both models and uses_models")
+
+
+EXTERNAL_AUDIT_NAME = "dialect_experiment_ledger.json"
+
+
+def external_dialect_root() -> Path:
+    return REPO / MC / "external" / "dialect"
+
+
+def cleanup_external_empty_dirs() -> None:
+    ext_root = external_dialect_root()
+    if not ext_root.is_dir():
+        return
+    subs = [p for p in ext_root.rglob("*") if p.is_dir() and not p.is_symlink()]
+    for d in sorted(subs, key=lambda p: len(p.parts), reverse=True):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+
+
+def remove_external_code_keep_audit() -> None:
+    """After full removal, wipe every code/script/cache entry under external/dialect, keeping only audit JSON."""
+    ext_root = external_dialect_root()
+    if not ext_root.is_dir():
+        return
+    for child in list(ext_root.iterdir()):
+        if child.name == EXTERNAL_AUDIT_NAME and child.is_file() and not child.is_symlink():
+            continue
+        if child.is_symlink():
+            continue
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        elif child.is_file():
+            try:
+                child.unlink()
+            except OSError as exc:
+                raise RuntimeError(f"failed to delete external dialect file {child}: {exc}")
+
+
 def load_ledger() -> dict:
     if LEDGER_PATH.is_file():
         return json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
@@ -656,6 +1289,8 @@ def main() -> None:
     ap.add_argument("command", choices=["apply", "remove", "status"])
     ap.add_argument("--routes", default="")
     ap.add_argument("--reason", default="方案被淘汰，从模型中心移除")
+    ap.add_argument("--cascade-dependents", action="store_true",
+                    help="also remove active routes whose code_deps depend on selected routes (default: refuse)")
     args = ap.parse_args()
 
     if args.command == "status":
@@ -666,6 +1301,7 @@ def main() -> None:
 
     ledger = load_ledger()
     if args.command == "apply":
+        validate_routes_table()
         apply_hooks()
         ledger["core"] = {
             "models": [],
@@ -676,26 +1312,28 @@ def main() -> None:
             "note": "方言实验共享内核（shim 代理、契约校验映射、Go 监督器源码）；最后一条方言路线移除时自动一并删除。",
         }
         for key, meta in ROUTES.items():
-            entry = dict(meta)
-            entry["hooks"] = [item for item in HOOKS if item["route"] == key]
-            ledger["routes"][key] = entry
+            ledger["routes"][key] = route_entry(key, meta)
         save_ledger(ledger)
         print(f"ledger written: {LEDGER_PATH}")
         return
 
     raw = args.routes.strip().lower()
     if not raw:
-        raise SystemExit("--routes is required for remove (s2s,cosy3,qwen3tts or all)")
-    active_keys = set(ledger.get("routes", {}).keys())
-    if raw == "all":
-        selected = set(active_keys)
-        remove_core = True
-    else:
-        selected = {x.strip() for x in raw.split(",") if x.strip()}
-        unknown = selected - set(ROUTES.keys())
-        if unknown:
-            raise SystemExit(f"unknown routes: {sorted(unknown)}")
-        remove_core = len(active_keys - selected) == 0
+        raise SystemExit("--routes is required for remove (route keys or all)")
+    unknown = set() if raw == "all" else ({x.strip() for x in raw.split(",") if x.strip()} - set(ROUTES.keys()))
+    if unknown:
+        raise SystemExit(f"unknown routes: {sorted(unknown)}")
+    selected, remove_core, cascade_added, blocked = compute_removal_plan(ledger, raw, args.cascade_dependents)
+    if blocked:
+        details = "; ".join(f"{k} depends on {v}" for k, v in blocked.items())
+        raise SystemExit(
+            f"refusing removal: surviving routes still depend on selected routes via code_deps: {details}. "
+            f"Remove dependents together in --routes, pass --cascade-dependents to remove them too, or remove dependents first."
+        )
+    if cascade_added:
+        print(f"cascade removing dependent routes: {sorted(cascade_added)}")
+    active_keys = set((ledger.get("routes") or {}).keys())
+    selected = {rk for rk in selected if rk in active_keys}
 
     revert_routes_set = set(selected) | ({"core"} if remove_core else set())
     contents: dict[str, str] = {}
@@ -717,6 +1355,8 @@ def main() -> None:
             p = REPO / rel
             if p.is_file():
                 p.unlink()
+                if p.suffix == ".py" and (p.parent / "__pycache__").is_dir():
+                    shutil.rmtree(p.parent / "__pycache__", ignore_errors=True)
                 print(f"deleted {rel}")
         ledger.get("routes", {}).pop(key, None)
         ledger.setdefault("removed_routes", []).append({
@@ -726,6 +1366,7 @@ def main() -> None:
             "removed_model_ids": meta["models"],
             "removed_component_ids": meta["components"],
             "removed_scene_ids": meta["scenes"],
+            "cascade_dependent": key in cascade_added,
         })
         print(f"route {key} removed: models={meta['models']} components={meta['components']} scenes={meta['scenes']}")
 
@@ -734,24 +1375,31 @@ def main() -> None:
         d = REPO / cand
         if d.is_dir() and not any(d.iterdir()):
             d.rmdir()
+    cleanup_external_empty_dirs()
 
     if remove_core:
         for rel in CORE_NEW_FILES:
             p = REPO / rel
             if p.is_file():
                 p.unlink()
+                if p.suffix == ".py" and (p.parent / "__pycache__").is_dir():
+                    shutil.rmtree(p.parent / "__pycache__", ignore_errors=True)
                 print(f"deleted {rel}")
+        docs_dir = REPO / MC / "docs" / "dialect"
+        if docs_dir.is_dir():
+            shutil.rmtree(docs_dir, ignore_errors=True)
+            print("deleted src/model_center/docs/dialect docs directory")
         ledger["core_removed_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
         ledger["core"] = {}
-        cmd_dir = REPO / MC / "cmd" / "dialect-runtime"
-        if cmd_dir.is_dir() and not any(cmd_dir.iterdir()):
-            cmd_dir.rmdir()
         print("core dialect hooks and files removed")
     for cand in ("src/engine/internal/dialect", "src/engine/cmd/dialect-cli", f"{MC}/cmd/dialect-runtime"):
         d = REPO / cand
         if d.is_dir() and not any(d.iterdir()):
             d.rmdir()
     save_ledger(ledger)
+    if remove_core:
+        remove_external_code_keep_audit()
+        print(f"external/dialect code removed; audit kept at {external_dialect_root() / EXTERNAL_AUDIT_NAME}")
 
 
 if __name__ == "__main__":

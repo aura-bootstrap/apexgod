@@ -22,10 +22,11 @@ func extraDialectScenes() []SceneDefinition {
 }
 
 type RuntimeDialectSegment struct {
-	ID      string `json:"id"`
-	StartMS int64  `json:"start_ms"`
-	EndMS   int64  `json:"end_ms"`
-	Text    string `json:"text,omitempty"`
+	ID       string `json:"id"`
+	StartMS  int64  `json:"start_ms"`
+	EndMS    int64  `json:"end_ms"`
+	Text     string `json:"text,omitempty"`
+	OrigText string `json:"orig_text,omitempty"`
 }
 
 type RuntimeDialectInput struct {
@@ -59,13 +60,16 @@ func dialectSegmentsValid(segs []RuntimeDialectSegment, needText bool) bool {
 		if needText && !dialectTextClean(s.Text, 1024) || len(s.Text) > 4096 || strings.ContainsRune(s.Text, '\x00') {
 			return false
 		}
+		if len(s.OrigText) > 4096 || strings.ContainsAny(s.OrigText, "\r\n\x00") {
+			return false
+		}
 	}
 	return true
 }
 
 func dialectStyleValid(s string) bool {
 	switch s {
-	case "", "happy", "angry", "sad", "excited", "serious":
+	case "", "happy", "angry", "sad", "excited", "serious", "sichuan_natural":
 		return true
 	}
 	return false

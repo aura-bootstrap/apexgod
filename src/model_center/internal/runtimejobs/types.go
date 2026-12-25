@@ -203,7 +203,7 @@ func (b Body) validate(scene string) bool {
 	// dialect-hook:end:core-body-contract-dispatch
 	switch scene {
 	case "highlight.transcribe":
-		return b.Transcribe != nil && (!b.Transcribe.CueMode || (!b.Transcribe.Stream && !b.Transcribe.VAD && b.Component.ID == "whisper-batch")) && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == "whisper-stream") || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch"))
+		return b.Transcribe != nil && (!b.Transcribe.CueMode || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch")) && (b.Transcribe.Options == nil || b.Transcribe.Stream && b.Transcribe.Options.Validate() == nil) && b.Transcribe.EpisodeNumber > 0 && opaque(b.Transcribe.AssetID) && b.Transcribe.OffsetMS >= 0 && b.Transcribe.OffsetMS <= 86400000 && ((b.Transcribe.Stream && b.Component.ID == "whisper-stream") || (!b.Transcribe.Stream && b.Component.ID == "whisper-batch"))
 	case "highlight.score":
 		return b.Score != nil && b.Score.valid()
 	case "highlight.vision":

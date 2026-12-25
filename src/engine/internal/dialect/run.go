@@ -14,6 +14,29 @@ import (
 	"apexgod/engine/modelclient"
 )
 
+func resolveASRVAD(cap modelclient.RuntimeCapability) bool {
+	return cap.VADEnabled != nil && *cap.VADEnabled && cap.Component != nil && modelclient.WhisperVADSupported(*cap.Component)
+}
+
+func runtimeCapabilitiesWithRetry(ctx context.Context, fetch func(context.Context) (modelclient.RuntimeCapabilities, error)) (modelclient.RuntimeCapabilities, error) {
+	var caps modelclient.RuntimeCapabilities
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		caps, err = fetch(ctx)
+		if err == nil || !errors.Is(err, modelclient.ErrCenterUnavailable) || ctx.Err() != nil {
+			return caps, err
+		}
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return modelclient.RuntimeCapabilities{}, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return caps, err
+}
+
 func validTaskID(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
 		return false
@@ -45,6 +68,10 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 	spec, ok := routeRegistry[opts.Route]
 	if !ok {
 		return nil, fmt.Errorf("unknown dialect route %q", opts.Route)
+	}
+	if spec.dialectFixed != "" {
+		opts.Dialect = spec.dialectFixed
+		rep.Dialect = spec.dialectFixed
 	}
 	if opts.Dialect == "" {
 		return nil, errors.New("dialect is required")
@@ -107,15 +134,23 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 	if err != nil {
 		return nil, fmt.Errorf("model center client: %w", err)
 	}
-	caps, err := client.RuntimeCapabilities(ctx)
+	caps, err := runtimeCapabilitiesWithRetry(ctx, client.RuntimeCapabilities)
 	if err != nil {
 		return nil, fmt.Errorf("read center capabilities: %w", err)
 	}
 	rep.InstanceID = caps.InstanceID
 	rep.CenterBuild = caps.Build
 
-	needed := []string{"timbre.separate", "highlight.transcribe", spec.scene}
+	needed := []string{"timbre.separate", "highlight.transcribe"}
+	if spec.scene != "" {
+		needed = append(needed, spec.scene)
+	}
 	needed = append(needed, spec.extraScenes...)
+	for _, st := range spec.steps {
+		if st.scene != "" {
+			needed = append(needed, st.scene)
+		}
+	}
 	byScene := map[string]modelclient.RuntimeCapability{}
 	for _, c := range caps.Capabilities {
 		byScene[c.Scene] = c
@@ -167,7 +202,7 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 	var ref44k string
 	if spec.needsRef {
 		if opts.ReferenceWAV == "" {
-			return nil, errors.New("reference_wav is required for s2s route")
+			return nil, fmt.Errorf("reference_wav is required for %s route", opts.Route)
 		}
 		ref44k = filepath.Join(workAbs, "dialect_ref_44k.wav")
 		if err := ff.Run(ctx, []string{"-y", "-i", opts.ReferenceWAV, "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", ref44k}, filepath.Join(workAbs, "ffmpeg-ref.log")); err != nil {
@@ -210,11 +245,16 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 		return nil, err
 	}
 	asrBinding, asrComp := *byScene["highlight.transcribe"].Binding, compByScene["highlight.transcribe"]
+	asrVAD := resolveASRVAD(byScene["highlight.transcribe"])
+	rep.ASRMode = "cue_mode"
+	if asrVAD {
+		rep.ASRMode = "silero_vad"
+	}
 	var items []modelclient.RuntimeTranscriptItem
 	err = runCenterJob(ctx, rt, session, asrBinding, modelclient.RuntimeBody{
 		Component: asrComp,
 		Transcribe: &modelclient.RuntimeTranscribeInput{
-			AssetID: asset16k.ID, Stream: false, VAD: false, CueMode: true, OffsetMS: 0, EpisodeNumber: 1,
+			AssetID: asset16k.ID, Stream: false, VAD: asrVAD, CueMode: true, OffsetMS: 0, EpisodeNumber: 1,
 		},
 	}, 30*time.Minute, func(_ *modelclient.RuntimeJob, res modelclient.RuntimeResult) error {
 		if len(res.Items) == 0 {
@@ -228,6 +268,9 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 	}
 	rep.Timings.ASRMS = msSince(tASR)
 	segs, dropped := GroupSegments(items, dur0, maxSeg, maxChars)
+	for i := range segs {
+		segs[i].OrigText = segs[i].Text
+	}
 	rep.DroppedTinySegments = dropped
 	rep.SegmentCount = len(segs)
 	if len(segs) == 0 {
@@ -237,14 +280,14 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 	for i, s := range segs {
 		rep.Segments[i] = SegmentRecord{ID: s.ID, StartMS: s.StartMS, EndMS: s.EndMS, OriginalText: s.Text, FinalText: s.Text}
 	}
-	logf("方言[%s/%s] ASR完成 原始片段=%d 合并后=%d 丢弃过短=%d 用时=%dms", opts.Route, opts.Dialect, len(items), len(segs), dropped, rep.Timings.ASRMS)
+	logf("方言[%s/%s] ASR完成 模式=%s 原始片段=%d 合并后=%d 丢弃过短=%d 用时=%dms", opts.Route, opts.Dialect, rep.ASRMode, len(items), len(segs), dropped, rep.Timings.ASRMS)
 
 	// 5. Optional LLM dialect text rewrite (qwen3tts route).
 	if spec.rewrite != nil {
 		tRW := time.Now()
 		rwComp := compByScene["dialect.rewrite"]
 		orig := append([]modelclient.RuntimeDialectSegment(nil), segs...)
-		segs, err = spec.rewrite(ctx, rt, session, *byScene["dialect.rewrite"].Binding, rwComp, opts.Dialect, segs)
+		segs, err = spec.rewrite(ctx, rt, session, *byScene["dialect.rewrite"].Binding, rwComp, opts.Dialect, opts.RewriteVariant, segs)
 		rep.Timings.RewriteMS = msSince(tRW)
 		if err != nil {
 			return nil, fmt.Errorf("dialect rewrite: %w", err)
@@ -261,7 +304,7 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 		logf("方言[%s/%s] LLM方言改写完成 用时=%dms", opts.Route, opts.Dialect, rep.Timings.RewriteMS)
 	}
 
-	// 6. Dialect audio conversion via bound scene.
+	// 6. Dialect audio conversion via bound scene(s).
 	tCV := time.Now()
 	assetVocals, err := uploadWAV(ctx, rt, session, vocalsWAV)
 	if err != nil {
@@ -275,25 +318,74 @@ func Run(ctx context.Context, opts Options, logf func(string, ...any)) (*Report,
 		}
 		refAssetID = refAsset.ID
 	}
-	cvBinding, cvComp := *byScene[spec.scene].Binding, compByScene[spec.scene]
-	dubWAV := filepath.Join(workAbs, "dubbed_vocals.wav")
-	err = runCenterJob(ctx, rt, session, cvBinding, modelclient.RuntimeBody{
-		Component: cvComp,
-		Dialect: &modelclient.RuntimeDialectInput{
-			AssetID:          assetVocals.ID,
-			ReferenceAssetID: refAssetID,
-			Dialect:          opts.Dialect,
-			Speaker:          speaker,
-			Style:            opts.Style,
-			Segments:         segs,
-		},
-	}, 45*time.Minute, func(job *modelclient.RuntimeJob, res modelclient.RuntimeResult) error {
-		return downloadMedia(ctx, rt, session, job, res, []string{dubWAV}, 44100, 2)
-	})
-	rep.Timings.ConvertMS = msSince(tCV)
-	if err != nil {
-		return nil, fmt.Errorf("dialect convert scene=%s: %w", spec.scene, err)
+	origVocalsRefID := ""
+	steps := spec.steps
+	if len(steps) == 0 {
+		steps = []routeStep{{scene: spec.scene, speaker: speaker, style: opts.Style}}
 	}
+	curAssetID := assetVocals.ID
+	dubWAV := filepath.Join(workAbs, "dubbed_vocals.wav")
+	for si, st := range steps {
+		if st.scene == "" {
+			return nil, errors.New("route step has empty scene")
+		}
+		stepAssetID := curAssetID
+		if st.useOrigVocals {
+			stepAssetID = assetVocals.ID
+		}
+		stepRefID := refAssetID
+		if st.refOrigVocals {
+			if origVocalsRefID == "" {
+				origRef, oerr := uploadWAV(ctx, rt, session, vocalsWAV)
+				if oerr != nil {
+					return nil, oerr
+				}
+				origVocalsRefID = origRef.ID
+			}
+			stepRefID = origVocalsRefID
+		}
+		stepSpeaker := speaker
+		if st.speaker != "" {
+			stepSpeaker = st.speaker
+		}
+		stepStyle := opts.Style
+		if st.style != "" {
+			stepStyle = st.style
+		}
+		cvBinding, cvComp := *byScene[st.scene].Binding, compByScene[st.scene]
+		outPath := dubWAV
+		if si < len(steps)-1 {
+			outPath = filepath.Join(workAbs, fmt.Sprintf("stage%d_vocals.wav", si+1))
+		}
+		ts0 := time.Now()
+		err = runCenterJob(ctx, rt, session, cvBinding, modelclient.RuntimeBody{
+			Component: cvComp,
+			Dialect: &modelclient.RuntimeDialectInput{
+				AssetID:          stepAssetID,
+				ReferenceAssetID: stepRefID,
+				Dialect:          opts.Dialect,
+				Speaker:          stepSpeaker,
+				Style:            stepStyle,
+				Segments:         segs,
+			},
+		}, 45*time.Minute, func(job *modelclient.RuntimeJob, res modelclient.RuntimeResult) error {
+			return downloadMedia(ctx, rt, session, job, res, []string{outPath}, 44100, 2)
+		})
+		wall := msSince(ts0)
+		rep.StepTimings = append(rep.StepTimings, StepTiming{Scene: st.scene, WallMS: wall})
+		if err != nil {
+			return nil, fmt.Errorf("dialect convert scene=%s: %w", st.scene, err)
+		}
+		if si < len(steps)-1 {
+			nextAsset, uerr := uploadWAV(ctx, rt, session, outPath)
+			if uerr != nil {
+				return nil, uerr
+			}
+			curAssetID = nextAsset.ID
+		}
+		logf("方言[%s/%s] 阶段%d/%d scene=%s 用时=%dms", opts.Route, opts.Dialect, si+1, len(steps), st.scene, wall)
+	}
+	rep.Timings.ConvertMS = msSince(tCV)
 	if dur0 > 0 {
 		rep.RTFConvert = (float64(rep.Timings.ConvertMS) / 1000.0) / dur0
 	}

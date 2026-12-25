@@ -15,7 +15,7 @@ static constexpr const char * batch_version = "4979e04-batch-v4-vulkan";
 #else
 static constexpr const char * batch_version = "4979e04-batch-v3";
 #endif
-struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; bool cue_mode; int max_len; bool split_on_word; };
+struct BatchArgs { std::string model, wav, output; bool vad; std::string vad_model; int threads; bool cue_mode; bool vad_sentence; int max_len; bool split_on_word; };
 static BatchArgs batch_args(int argc, char ** argv) {
     // -t is optional: when omitted, decoder_threads selects for the active backend.
     const bool have_t = argc == 17 || argc == 20;
@@ -28,8 +28,9 @@ static BatchArgs batch_args(int argc, char ** argv) {
         require(std::string(argv[pair.first-shift]) == pair.second, "arguments");
     }
     const std::string ml_mode(argv[10-shift]);
-    require(ml_mode == "1" || ml_mode == "60", "arguments");
+    require(ml_mode == "1" || ml_mode == "60" || ml_mode == "0", "arguments");
     const bool cue_mode = ml_mode == "60";
+    const bool vad_sentence = ml_mode == "0";
     int threads = 0;
     if (have_t) {
         require(std::string(argv[7]) == "-t", "arguments");
@@ -42,7 +43,8 @@ static BatchArgs batch_args(int argc, char ** argv) {
     const bool vad = argc == (have_t ? 20 : 18);
     if (vad) require(std::string(argv[17-shift]) == "--vad" && std::string(argv[18-shift]) == "--vad-model" && argv[19-shift][0] && std::string(argv[19-shift]).rfind("-",0) != 0, "arguments");
     if (cue_mode) require(!vad, "arguments");
-    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : "",threads,cue_mode,cue_mode?60:1,!cue_mode};
+    if (vad_sentence) require(vad, "arguments");
+    return {argv[2],argv[4],argv[14-shift],vad,vad ? argv[19-shift] : "",threads,cue_mode,vad_sentence,vad_sentence?0:(cue_mode?60:1),ml_mode=="1"};
 }
 static uint32_t le(const unsigned char * p, int n) {
     uint32_t v=0; for (int i=0;i<n;++i) v |= static_cast<uint32_t>(p[i]) << (8*i); return v;
@@ -166,7 +168,7 @@ int main(int argc,char ** argv) {
         std::unique_ptr<whisper_vad_context,decltype(&whisper_vad_free)> vad(nullptr,whisper_vad_free);
         std::unique_ptr<whisper_state,decltype(&whisper_free_state)> state(nullptr,whisper_free_state);
         std::vector<VADRange> ranges;
-        if(args.vad) {
+        if(args.vad && !args.vad_sentence) {
             auto vp=whisper_vad_default_context_params(); vp.use_gpu=false; vp.n_threads=args.threads;
             vad.reset(whisper_vad_init_from_file_with_params(args.vad_model.c_str(),vp)); require(vad!=nullptr,"vad_model_load");
             std::unique_ptr<whisper_vad_segments,decltype(&whisper_vad_free_segments)> segments(
@@ -180,8 +182,97 @@ int main(int argc,char ** argv) {
             require(!ranges.empty(),"result_empty");
             state.reset(whisper_init_state(ctx.get())); require(state!=nullptr,"state_init");
             p.no_context=true;
-        } else ranges.push_back({0,static_cast<int64_t>(audio.size())});
+        } else if (!args.vad_sentence) ranges.push_back({0,static_cast<int64_t>(audio.size())});
         J doc={{"transcription",J::array()}}; double candidate_end=0; size_t budget=32;
+        if(args.vad_sentence) {
+            auto vp=whisper_vad_default_context_params(); vp.use_gpu=false; vp.n_threads=args.threads;
+            std::unique_ptr<whisper_vad_context,decltype(&whisper_vad_free)> svad(whisper_vad_init_from_file_with_params(args.vad_model.c_str(),vp),whisper_vad_free);
+            require(svad!=nullptr,"vad_model_load");
+            auto vpar=whisper_vad_default_params();
+            vpar.threshold=0.35f;
+            vpar.min_speech_duration_ms=120;
+            vpar.min_silence_duration_ms=200;
+            vpar.max_speech_duration_s=30.0f;
+            vpar.speech_pad_ms=0;
+            vpar.samples_overlap=0.0f;
+            std::unique_ptr<whisper_vad_segments,decltype(&whisper_vad_free_segments)> vsegs(
+                whisper_vad_segments_from_samples(svad.get(),vpar,audio.data(),static_cast<int>(audio.size())),whisper_vad_free_segments);
+            require(vsegs!=nullptr,"vad_failed");
+            std::vector<VADRange> vrs; int64_t vend=0;
+            for(int i=0;i<whisper_vad_segments_n_segments(vsegs.get());++i) {
+                auto r=vad_range(whisper_vad_segments_get_segment_t0(vsegs.get(),i),whisper_vad_segments_get_segment_t1(vsegs.get(),i),static_cast<int64_t>(audio.size()),vend);
+                if(r.end>r.start) { vrs.push_back(r); vend=r.end; }
+            }
+            std::vector<VADRange> chunks;
+            for(const auto & r : vrs) {
+                if(!chunks.empty() && (r.start-chunks.back().end) < 900LL*rate/1000 && (r.end-chunks.back().start) <= 20LL*rate) {
+                    chunks.back().end=r.end;
+                } else chunks.push_back(r);
+            }
+            std::vector<VADRange> pchunks;
+            for(size_t i=0;i<chunks.size();++i) {
+                int64_t s=chunks[i].start, e=chunks[i].end;
+                int64_t left_lim=i==0 ? 0 : chunks[i-1].end;
+                int64_t right_lim=i+1==chunks.size() ? static_cast<int64_t>(audio.size()) : chunks[i+1].start;
+                int64_t pad_s=std::min(static_cast<int64_t>(120*rate/1000),(s-left_lim)/2);
+                int64_t pad_e=std::min(static_cast<int64_t>(120*rate/1000),(right_lim-e)/2);
+                pchunks.push_back({s-pad_s,e+pad_e});
+            }
+            p.vad=false; p.no_context=true; p.max_len=0; p.split_on_word=false; p.token_timestamps=false;
+            struct CoarseSeg { std::string text; int64_t wf, wt; };
+            int64_t prev_to_ms=0, dur_ms=(int64_t)(audio.size()*1000/rate);
+            for(const auto & c : pchunks) {
+                if(c.end<=c.start) continue;
+                int vrc=whisper_full(ctx.get(),p,audio.data()+c.start,static_cast<int>(c.end-c.start));
+                require(vrc==0,"decode_failed");
+                int vcount=whisper_full_n_segments(ctx.get());
+                std::vector<CoarseSeg> cs;
+                for(int s=0;s<vcount;++s) {
+                    std::string text=whisper_full_get_segment_text(ctx.get(),s);
+                    auto trim=compact(text);
+                    if(trim.empty() || (trim.rfind("<|",0)==0 && trim.size()>=4 && trim.substr(trim.size()-2)=="|>") || (trim.rfind("[_",0)==0 && (int)trim.back()==93)) continue;
+                    int64_t wf=std::max(c.start,std::min(c.end,c.start+static_cast<int64_t>(whisper_full_get_segment_t0(ctx.get(),s))*rate/100));
+                    int64_t wt=std::max(c.start,std::min(c.end,c.start+static_cast<int64_t>(whisper_full_get_segment_t1(ctx.get(),s))*rate/100));
+                    if(wt<wf) wt=wf;
+                    cs.push_back({text,wf,wt});
+                }
+                int64_t prev_e=c.start;
+                const size_t K=cs.size();
+                for(size_t k=0;k<K;++k) {
+                    int64_t wf=std::max(prev_e,cs[k].wf), wt=std::max(wf,cs[k].wt);
+                    int vf=-1, vl=-1;
+                    for(int j=0;j<static_cast<int>(vrs.size());++j) {
+                        if(vrs[j].end<=wf) continue;
+                        if(vrs[j].start>=wt && vl>=0) break;
+                        if(vrs[j].end>wf && vrs[j].start<wt) { if(vf<0) vf=j; vl=j; }
+                    }
+                    int64_t f=cs[k].wf, e=cs[k].wt;
+                    if(vf>=0) {
+                        f=vrs[vf].start;
+                        e=vrs[vl].end;
+                        if(k+1<K) {
+                            int64_t nwf=cs[k+1].wf, nwt=std::max(nwf,cs[k+1].wt);
+                            if(nwf<vrs[vl].end && nwt>vrs[vl].start) {
+                                int64_t mid=std::max(wf,std::min(vrs[vl].end-rate*20/1000,nwf));
+                                if(mid>f+rate*40/1000) e=std::min(e,mid);
+                            }
+                        }
+                    }
+                    f=std::max(f,prev_e);
+                    e=std::max(e,f+rate/100);
+                    prev_e=e;
+                    int64_t f0=std::max(prev_to_ms,static_cast<int64_t>(f*1000/rate));
+                    int64_t t1=std::min(static_cast<int64_t>(e*1000/rate),dur_ms);
+                    if(t1-f0<120) continue;
+                    prev_to_ms=t1;
+                    budget+=cs[k].text.size()+160;
+                    require(budget<=batch_limit/2,"output_limit");
+                    J one_tok=J::array({{{"text",cs[k].text},{"offsets",{{"from",f0},{"to",t1}}}}});
+                    doc["transcription"].push_back({{"text",cs[k].text},{"offsets",{{"from",f0},{"to",t1}}},{"tokens",one_tok}});
+                }
+            }
+            batch_write(args.output+".json",batch_json(doc)); return 0;
+        }
         for(auto range:ranges) {
             int decoded=args.vad ? whisper_full_with_state(ctx.get(),state.get(),p,audio.data()+range.start,static_cast<int>(range.end-range.start))
                                  : whisper_full(ctx.get(),p,audio.data(),static_cast<int>(audio.size()));

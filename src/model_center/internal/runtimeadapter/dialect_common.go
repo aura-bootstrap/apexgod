@@ -490,7 +490,7 @@ func (e *Executor) dialectAudio(ctx context.Context, req runtimejobs.Request, re
 	}
 	segments := make([]componentprotocol.DialectJobSegment, 0, len(req.Body.Dialect.Segments))
 	for _, s := range req.Body.Dialect.Segments {
-		segments = append(segments, componentprotocol.DialectJobSegment{ID: s.ID, StartMS: s.StartMS, EndMS: s.EndMS, Text: s.Text})
+		segments = append(segments, componentprotocol.DialectJobSegment{ID: s.ID, StartMS: s.StartMS, EndMS: s.EndMS, Text: s.Text, OrigText: s.OrigText})
 	}
 	started := time.Now()
 	resp, err := client.DialectConvert(runCtx, componentprotocol.DialectConvertRequest{
@@ -524,7 +524,6 @@ func (e *Executor) dialectAudio(ctx context.Context, req runtimejobs.Request, re
 	success = true
 	return res, nil
 }
-
 
 func logDialectWorkerLogs(session *shimSession, scene string, stage string) {
 	if session == nil {

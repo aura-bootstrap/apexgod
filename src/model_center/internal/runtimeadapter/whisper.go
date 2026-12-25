@@ -81,7 +81,7 @@ func (e *Executor) transcribe(ctx context.Context, req runtimejobs.Request, reso
 		return runtimejobs.Result{}, err
 	}
 	input := req.Body.Transcribe
-	if input != nil && input.CueMode && (input.Stream || input.VAD) {
+	if input != nil && input.CueMode && input.Stream {
 		return runtimejobs.Result{}, errors.New("center_request_invalid")
 	}
 	if input == nil || input.EpisodeNumber < 1 || input.OffsetMS < 0 || input.OffsetMS > 86400000 || input.Options != nil && (!input.Stream || input.Options.Validate() != nil) {

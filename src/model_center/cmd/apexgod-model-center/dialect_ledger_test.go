@@ -13,6 +13,8 @@ import (
 type dialectLedgerFile struct {
 	Routes map[string]struct {
 		Models     []string `json:"models"`
+		UsesModels []string `json:"uses_models"`
+		CodeDeps   []string `json:"code_deps"`
 		Components []string `json:"components"`
 		Scenes     []string `json:"scenes"`
 	} `json:"routes"`
@@ -46,6 +48,7 @@ func TestDialectLedgerMatchesCompiledRegistries(t *testing.T) {
 	seenScene := map[string]bool{}
 	seenModel := map[string]bool{}
 	for rk, r := range l.Routes {
+		ownM := map[string]bool{}
 		for _, m := range r.Models {
 			if !modelIDs[m] {
 				t.Fatalf("route %s ledger model %s missing from catalog()", rk, m)
@@ -54,6 +57,23 @@ func TestDialectLedgerMatchesCompiledRegistries(t *testing.T) {
 				t.Fatalf("model %s duplicated across routes", m)
 			}
 			seenModel[m] = true
+			ownM[m] = true
+		}
+		for _, m := range r.UsesModels {
+			if !modelIDs[m] {
+				t.Fatalf("route %s uses_models %s missing from catalog()", rk, m)
+			}
+			if ownM[m] {
+				t.Fatalf("route %s model %s listed in both models and uses_models", rk, m)
+			}
+		}
+		for _, dep := range r.CodeDeps {
+			if dep == rk {
+				t.Fatalf("route %s code_deps self dependency", rk)
+			}
+			if _, ok := l.Routes[dep]; !ok {
+				t.Fatalf("route %s code_deps %s not an active ledger route", rk, dep)
+			}
 		}
 		for _, c := range r.Components {
 			if !compIDs[c] {

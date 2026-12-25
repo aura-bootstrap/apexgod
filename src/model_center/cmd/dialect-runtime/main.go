@@ -30,16 +30,32 @@ import (
 )
 
 type componentProfile struct {
-	id        string
-	version   string
-	protocol  string
-	engine    string
+	id       string
+	version  string
+	protocol string
+	engine   string
 }
 
 var profiles = map[string]componentProfile{
-	"dialect-s2s-runner":   {id: "dialect-s2s-runner", version: "1.0.0-dialect-s2s-cuda", protocol: "dialect_s2s/v1", engine: "seedvc-v2"},
-	"dialect-cosy3-runner": {id: "dialect-cosy3-runner", version: "1.0.0-dialect-cosy3-cuda", protocol: "dialect_tts_clone/v1", engine: "cosyvoice3"},
-	"dialect-qwen3-runner": {id: "dialect-qwen3-runner", version: "1.0.0-dialect-qwen3-cuda", protocol: "dialect_tts_native/v1", engine: "qwen3-tts"},
+	"dialect-s2s-runner":        {id: "dialect-s2s-runner", version: "1.0.0-dialect-s2s-cuda", protocol: "dialect_s2s/v1", engine: "seedvc-v2"},
+	"dialect-cosy3-runner":      {id: "dialect-cosy3-runner", version: "1.0.0-dialect-cosy3-cuda", protocol: "dialect_tts_clone/v1", engine: "cosyvoice3"},
+	"dialect-qwen3-runner":      {id: "dialect-qwen3-runner", version: "1.0.0-dialect-qwen3-cuda", protocol: "dialect_tts_native/v1", engine: "qwen3-tts"},
+	"dialect-scseed-src-runner": {id: "dialect-scseed-src-runner", version: "1.0.0-scseed-src-cuda", protocol: "dialect_scseed_src/v1", engine: "qwen3-tts"},
+	"dialect-scseed-vc-runner":  {id: "dialect-scseed-vc-runner", version: "1.0.0-scseed-vc-cuda", protocol: "dialect_scseed_vc/v1", engine: "seedvc-v2"},
+	"dialect-sccosy-src-runner": {id: "dialect-sccosy-src-runner", version: "1.0.0-sccosy-src-cuda", protocol: "dialect_sccosy_src/v1", engine: "qwen3-tts"},
+	"dialect-sccosy-vc-runner":  {id: "dialect-sccosy-vc-runner", version: "1.0.0-sccosy-vc-cuda", protocol: "dialect_sccosy_vc/v1", engine: "cosyvoice3"},
+	// dialect-hook:ming3-supervisor-profile
+	"dialect-ming3-runner": {id: "dialect-ming3-runner", version: "1.0.0-dialect-ming3-cuda", protocol: "dialect_tts_ming3/v1", engine: "ming3-tts"},
+	// dialect-hook:end:ming3-supervisor-profile
+	// dialect-hook:soulx-supervisor-profile
+	"dialect-soulx-runner": {id: "dialect-soulx-runner", version: "1.0.0-dialect-soulx-cuda", protocol: "dialect_tts_soulx/v1", engine: "soulx-podcast"},
+	// dialect-hook:end:soulx-supervisor-profile
+	// dialect-hook:voxcpm-supervisor-profile
+	"dialect-voxcpm-runner": {id: "dialect-voxcpm-runner", version: "1.0.0-dialect-voxcpm-cuda", protocol: "dialect_tts_voxcpm/v1", engine: "voxcpm2"},
+	// dialect-hook:end:voxcpm-supervisor-profile
+	// dialect-hook:vevo2-supervisor-profile
+	"dialect-vevo2-runner": {id: "dialect-vevo2-runner", version: "1.0.0-dialect-vevo2-cuda", protocol: "dialect_tts_vevo2/v1", engine: "vevo2"},
+	// dialect-hook:end:vevo2-supervisor-profile
 }
 
 type extraFlags []string
@@ -237,11 +253,11 @@ func main() {
 		_, _ = w.Write([]byte(`{"status":"loading"}`))
 	}
 	proxy.Transport = &http.Transport{
-		Proxy:               nil,
-		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:        4,
-		IdleConnTimeout:     90 * time.Second,
-		DisableCompression:  true,
+		Proxy:              nil,
+		DialContext:        (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:       4,
+		IdleConnTimeout:    90 * time.Second,
+		DisableCompression: true,
 	}
 
 	mux := http.NewServeMux()

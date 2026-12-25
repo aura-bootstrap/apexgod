@@ -1,5 +1,16 @@
 package integration
 
+import "testing"
+
+func TestDialectSichuanNaturalStyleContract(t *testing.T) {
+	if !dialectStyleValid("sichuan_natural") {
+		t.Fatal("sichuan_natural style not allowed by integration dialectStyleValid")
+	}
+	if dialectStyleValid("sichuan_unknown") {
+		t.Fatal("sichuan_unknown style unexpectedly allowed")
+	}
+}
+
 func dialectExpectedSceneAssetCounts() (int, int) {
 	baseModels := map[string]bool{
 		"whisper-asr": true, "whisper-vad": true, "local-text": true, "local-vision": true,

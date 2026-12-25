@@ -18,7 +18,7 @@ func init() {
 	})
 }
 
-func rewriteDialectCues(ctx context.Context, rt *modelclient.RuntimeClient, session *modelclient.RuntimeSessionHandle, binding modelclient.ExecutionBindingRef, comp modelclient.ExecutionComponentRef, dialectName string, segs []modelclient.RuntimeDialectSegment) ([]modelclient.RuntimeDialectSegment, error) {
+func rewriteDialectCues(ctx context.Context, rt *modelclient.RuntimeClient, session *modelclient.RuntimeSessionHandle, binding modelclient.ExecutionBindingRef, comp modelclient.ExecutionComponentRef, dialectName string, variant string, segs []modelclient.RuntimeDialectSegment) ([]modelclient.RuntimeDialectSegment, error) {
 	out := make([]modelclient.RuntimeDialectSegment, len(segs))
 	copy(out, segs)
 	const chunkSize = 40
@@ -35,8 +35,9 @@ func rewriteDialectCues(ctx context.Context, rt *modelclient.RuntimeClient, sess
 		err := runCenterJob(ctx, rt, session, binding, modelclient.RuntimeBody{
 			Component: comp,
 			DialectRewrite: &modelclient.RuntimeDialectRewriteInput{
-				Dialect: dialectName,
-				Cues:    cues,
+				Dialect:       dialectName,
+				Cues:          cues,
+				PromptVariant: variant,
 			},
 		}, 15*time.Minute, func(_ *modelclient.RuntimeJob, res modelclient.RuntimeResult) error {
 			if res.DialectRewrite == nil || len(res.DialectRewrite.Items) != len(cues) {
