@@ -41,9 +41,14 @@ func TestDialectRewritePromptVariants(t *testing.T) {
 	if richReq.Messages[0].Content == defReq.Messages[0].Content {
 		t.Fatal("rich prompt system content must differ from default")
 	}
-	for _, want := range []string{"剧情零篡改", "严禁生造谐音字", "好久没", "心头"} {
+	for _, want := range []string{"剧情零篡改", "严禁生造谐音字", "好久没", "心头", "用逗号把各分句隔开", "理所当然", "不足 10 字", "他下班过后忘了买米", "自己想出来的噻"} {
 		if !strings.Contains(richReq.Messages[0].Content, want) {
 			t.Fatalf("rich prompt missing rule keyword %q", want)
+		}
+	}
+	for _, forbid := range []string{"自己想出来的噻", "不足 10 字", "用逗号把各分句隔开"} {
+		if strings.Contains(defReq.Messages[0].Content, forbid) {
+			t.Fatalf("default prompt must not gain rich-only rule %q", forbid)
 		}
 	}
 	if strings.Index(richReq.Grammar, `\"plan\"`) < 0 || strings.Index(richReq.Grammar, `\"plan\"`) > strings.LastIndex(richReq.Grammar, `\"text\"`) {
