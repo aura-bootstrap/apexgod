@@ -57,50 +57,54 @@ from worker_common import (  # noqa: E402
 
 
 DEFAULT_PARAMS = {
-    "text_mode": "target",
-    "prosody_source": "none",
-    "prosody_target_duration_mode": "none",
-    "prosody_dur_ratio": 1.0,
-    "prosody_pad_ms": 60,
-    "prosody_style_prefix": True,
-    "style_ref_index": 3,
-    "style_ref_mode": "fixed",
-    "use_pitch_shift": False,
-    "style_pitch_shift_max_semitones": 12,
-    "style_cs_repeat": 1,
-    "style_ref_max_codes": 0,
-    "omit_style_ref_text": False,
-    "timbre_ref_mode": "segment",
-    "min_prompt_sec": 2.0,
-    "max_prompt_sec": 8.0,
-    "trim_timbre_silence": False,
-    "trim_style_silence": False,
-    "top_k": 25,
-    "top_p": 0.8,
-    "temperature": 1.0,
-    "do_sample": True,
-    "min_new_tokens": 15,
-    "max_new_tokens": 600,
-    "max_out_dur_ratio": 2.5,
-    "dynamic_max_tokens_from_win": True,
-    "max_token_margin": 10,
-    "min_out_codes_floor": 16,
-    "min_new_tokens_auto": True,
-    "fm_seed_fixed": True,
-    "whisper_dtype": "fp32",
-    "flow_matching_steps": 32,
-    "fm_cfg": 1.0,
-    "fm_rescale_cfg": 0.75,
-    "seed": 20261225,
-    "seed_step": 1,
-    "trim_output_silence": False,
-    "trim_top_db": 35.0,
-    "max_seg_retries": 2,
+    'text_mode': 'target',
+    'prosody_source': 'orig',
+    'prosody_target_duration_mode': 'win',
+    'prosody_dur_ratio': 1.0,
+    'prosody_stretch_mode': 'chroma',
+    'prosody_pad_ms': 0,
+    'prosody_style_prefix': True,
+    'style_ref_index': 5,
+    'style_ref_mode': 'fixed',
+    'use_pitch_shift': False,
+    'style_pitch_shift': True,
+    'style_pitch_shift_max_semitones': 6,
+    'style_cs_repeat': 1,
+    'style_ref_max_codes': 0,
+    'omit_style_ref_text': False,
+    'timbre_ref_mode': 'window_bounded',
+    'timbre_window_sec': 8.0,
+    'min_prompt_sec': 2.0,
+    'max_prompt_sec': 8.0,
+    'trim_timbre_silence': False,
+    'trim_style_silence': False,
+    'top_k': 25,
+    'top_p': 0.8,
+    'temperature': 1.0,
+    'do_sample': True,
+    'min_new_tokens': 15,
+    'max_new_tokens': 600,
+    'max_out_dur_ratio': 1.25,
+    'dynamic_max_tokens_from_win': True,
+    'max_token_margin': 10,
+    'min_out_codes_floor': 16,
+    'min_new_tokens_auto': True,
+    'fm_seed_fixed': True,
+    'whisper_dtype': 'bf16',
+    'flow_matching_steps': 32,
+    'fm_cfg': 1.0,
+    'fm_rescale_cfg': 0.75,
+    'seed': 20261225,
+    'seed_step': 1,
+    'trim_output_silence': False,
+    'trim_top_db': 35.0,
+    'max_seg_retries': 2,
 }
 
 _FLOAT_KEYS = (
     "prosody_dur_ratio", "top_p", "temperature", "max_out_dur_ratio",
     "fm_cfg", "fm_rescale_cfg", "min_prompt_sec", "max_prompt_sec", "trim_top_db",
+    "timbre_window_sec",
 )
 _INT_KEYS = (
     "prosody_pad_ms", "style_ref_index", "style_pitch_shift_max_semitones",
@@ -109,7 +113,7 @@ _INT_KEYS = (
     "max_token_margin", "min_out_codes_floor",
 )
 _BOOL_KEYS = (
-    "prosody_style_prefix", "use_pitch_shift", "omit_style_ref_text",
+    "prosody_style_prefix", "use_pitch_shift", "style_pitch_shift", "omit_style_ref_text",
     "trim_timbre_silence", "trim_style_silence", "do_sample", "trim_output_silence",
     "dynamic_max_tokens_from_win", "min_new_tokens_auto", "fm_seed_fixed",
 )
@@ -145,11 +149,14 @@ def normalize_params(params: dict) -> dict:
     p["prosody_target_duration_mode"] = str(p["prosody_target_duration_mode"] or "none").strip().lower()
     if p["prosody_target_duration_mode"] not in ("none", "win", "text_ratio"):
         raise ValueError(f"invalid prosody_target_duration_mode {p['prosody_target_duration_mode']!r}")
+    p["prosody_stretch_mode"] = str(p["prosody_stretch_mode"] or "chroma").strip().lower()
+    if p["prosody_stretch_mode"] not in ("chroma", "waveform"):
+        raise ValueError(f"invalid prosody_stretch_mode {p['prosody_stretch_mode']!r}")
     p["style_ref_mode"] = str(p["style_ref_mode"] or "fixed").strip().lower()
-    if p["style_ref_mode"] not in ("fixed", "closest_f0", "round_robin", "rotate_seg"):
+    if p["style_ref_mode"] not in ("fixed", "closest_f0", "closest_rate", "round_robin", "rotate_seg"):
         raise ValueError(f"invalid style_ref_mode {p['style_ref_mode']!r}")
     p["timbre_ref_mode"] = str(p["timbre_ref_mode"] or "segment").strip().lower()
-    if p["timbre_ref_mode"] not in ("segment", "window", "reference"):
+    if p["timbre_ref_mode"] not in ("segment", "window", "window_bounded", "reference"):
         raise ValueError(f"invalid timbre_ref_mode {p['timbre_ref_mode']!r}")
     for k in _FLOAT_KEYS:
         p[k] = float(p[k])
@@ -179,6 +186,8 @@ def normalize_params(params: dict) -> dict:
         p["max_seg_retries"] = 0
     if p["prosody_pad_ms"] < 0:
         p["prosody_pad_ms"] = 0
+    if p["timbre_window_sec"] < 1.0:
+        p["timbre_window_sec"] = 1.0
     p["whisper_dtype"] = str(p["whisper_dtype"] or "fp32").strip().lower()
     if p["whisper_dtype"] not in ("fp32", "bf16"):
         raise ValueError(f"invalid whisper_dtype {p['whisper_dtype']!r}")
@@ -553,10 +562,13 @@ def load_vevo2_bundle(model_dir: str, extra_dirs: dict, device: str = "cuda:0", 
         if not wav_path.is_file():
             raise RuntimeError(f"style ref wav missing: {wav_path}")
         speech = load_wav_speech24(str(wav_path))
+        rtext = _clean_text(item.get("text") or "")
+        rchars = len(re.sub(r"[^0-9A-Za-z一-鿿]", "", rtext))
         style_refs.append({
             "file": fname,
             "path": str(wav_path),
-            "text": _clean_text(item.get("text") or ""),
+            "text": rtext,
+            "char_rate": float(rchars) / max(0.2, len(speech) / 24000.0),
             "id": str(item.get("id") or f"ref_{i:02d}"),
             "speech24_raw": speech,
             "speech24": speech,
@@ -653,6 +665,21 @@ def synth_vevo2_segment(bundle: dict, seg: dict, src_mono: np.ndarray, sr_src: i
             target_sec=min(6.0, p["max_prompt_sec"]), min_sec=p["min_prompt_sec"], max_sec=p["max_prompt_sec"],
         )
         timbre_sr = sr_src
+    elif tmode == "window_bounded":
+        total_s = len(src_mono) / float(sr_src)
+        s = max(0.0, min(total_s, start_ms / 1000.0))
+        e = max(s, min(total_s, end_ms / 1000.0))
+        lo_lim = 0.0 if (prev_end_ms is None or prev_end_ms / 1000.0 >= s) else max(0.0, (prev_end_ms / 1000.0 + s) / 2.0)
+        hi_lim = total_s if (next_start_ms is None or next_start_ms / 1000.0 <= e) else min(total_s, (e + next_start_ms / 1000.0) / 2.0)
+        span = max(0.05, hi_lim - lo_lim)
+        want = min(span, max(e - s, min(float(p["timbre_window_sec"]), float(p["max_prompt_sec"]))))
+        mid = (s + e) / 2.0
+        w0 = max(lo_lim, min(mid - want / 2.0, hi_lim - want))
+        w1 = min(hi_lim, w0 + want)
+        i0 = max(0, min(len(src_mono) - 1, int(round(w0 * sr_src))))
+        i1 = max(i0 + 1, min(len(src_mono), int(round(w1 * sr_src))))
+        timbre_np = np.asarray(src_mono[i0:i1], dtype=np.float32)
+        timbre_sr = sr_src
     else:
         timbre_np = slice_segment_prompt(
             src_mono, sr_src, start_ms, end_ms, prev_end_ms=prev_end_ms, next_start_ms=next_start_ms,
@@ -668,6 +695,13 @@ def synth_vevo2_segment(bundle: dict, seg: dict, src_mono: np.ndarray, sr_src: i
     smode = p["style_ref_mode"]
     if smode == "closest_f0":
         ref_idx = min(range(n_refs), key=lambda i: abs(math.log(max(30.0, bundle["style_refs"][i]["f0_med"]) / max(30.0, timbre_f0))))
+    elif smode == "closest_rate":
+        n_tchars = max(1, len(re.sub(r"[^0-9A-Za-z一-鿿]", "", target_text)))
+        target_rate = max(0.3, float(n_tchars) / max(0.2, win_sec))
+        ref_idx = min(
+            range(n_refs),
+            key=lambda i: abs(math.log(max(0.3, float(bundle["style_refs"][i].get("char_rate") or 4.0)) / target_rate)),
+        )
     elif smode == "round_robin":
         ref_idx = int(seg_index) % n_refs
     elif smode == "rotate_seg":
@@ -705,7 +739,7 @@ def synth_vevo2_segment(bundle: dict, seg: dict, src_mono: np.ndarray, sr_src: i
                 _f0_median(prosody_speech, 24000), timbre_f0, p["style_pitch_shift_max_semitones"],
             )
     style_shift_steps = 0
-    if p["use_pitch_shift"]:
+    if p["use_pitch_shift"] or p["style_pitch_shift"]:
         style_shift_steps = compute_shift_steps(sref["f0_med"], timbre_f0, p["style_pitch_shift_max_semitones"])
 
     style_text = "" if p["omit_style_ref_text"] else sref["text"]
@@ -758,7 +792,22 @@ def synth_vevo2_segment(bundle: dict, seg: dict, src_mono: np.ndarray, sr_src: i
             style_pr_ids = []
             if p["prosody_style_prefix"]:
                 style_pr_ids = [int(i) for i in _get_style_pr(bundle, ref_idx, style_shift_steps)[0].tolist()]
-            prosody_wav_pr = extract_pr_codes(bundle, prosody_speech, pitch_shift_steps=prosody_shift_steps, frame_len_ratio=prosody_ratio)
+            pr_input_speech = prosody_speech
+            pr_frame_ratio = prosody_ratio
+            if p["prosody_stretch_mode"] == "waveform" and abs(float(prosody_ratio) - 1.0) > 1e-9:
+                import librosa
+                target_samples = max(4800, int(round(prosody_speech.size * float(prosody_ratio))))
+                stretch_rate = float(prosody_speech.size) / float(target_samples)
+                stretched = librosa.effects.time_stretch(
+                    np.asarray(prosody_speech, dtype=np.float32), rate=float(stretch_rate),
+                ).astype(np.float32)
+                if stretched.size > target_samples:
+                    stretched = stretched[:target_samples]
+                elif stretched.size < target_samples:
+                    stretched = np.pad(stretched, (0, target_samples - stretched.size))
+                pr_input_speech = np.ascontiguousarray(stretched, dtype=np.float32)
+                pr_frame_ratio = 1.0
+            prosody_wav_pr = extract_pr_codes(bundle, pr_input_speech, pitch_shift_steps=prosody_shift_steps, frame_len_ratio=pr_frame_ratio)
             pr_ids = style_pr_ids + [int(i) for i in prosody_wav_pr[0].tolist()]
             llm_prompt_prosody = "<|prosody_start|>" + "".join(f"<|prosody_{i}|>" for i in pr_ids) + "<|prosody_end|>" if pr_ids else ""
         else:
@@ -880,6 +929,10 @@ def synth_vevo2_segment(bundle: dict, seg: dict, src_mono: np.ndarray, sr_src: i
         "style_shift_steps": int(style_shift_steps),
         "prosody_shift_steps": int(prosody_shift_steps),
         "use_prosody_code": bool(use_prosody),
+        "prosody_stretch_mode": str(p["prosody_stretch_mode"]),
+        "prosody_ratio": round(float(prosody_ratio), 6),
+        "pr_codes": int(prosody_wav_pr.shape[1]) if use_prosody else 0,
+        "style_shift_steps": int(style_shift_steps),
         "timbre_f0_hz": round(timbre_f0, 1),
         "style_f0_hz": round(sref["f0_med"], 1),
         "prompt_tokens": int(prompt_tok_len),

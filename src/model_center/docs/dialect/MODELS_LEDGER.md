@@ -95,9 +95,9 @@
 | `vevo2-pr-tok` | Vevo2 韵律离散编码器（CocoStyle 韵律量化器，512 码本，6.25Hz，色度图输入） | `vevo2-pr-tok/` | `model.safetensors` | HF `RMSnow/Vevo2`（`prosody_fvq/`），**权重 CC BY-NC-ND 4.0（仅限非商业研究）**；Amphion 代码 MIT |
 | `vevo2-vocoder` | Vevo2 Vocos 声码器（50Hz 梅尔 → 24kHz 波形） | `vevo2-vocoder/` | `config.json`、`model.safetensors` | HF `RMSnow/Vevo2`（`vocoder/`），**权重 CC BY-NC-ND 4.0（仅限非商业研究）**；Amphion 代码 MIT |
 | `vevo2-whisper` | OpenAI Whisper medium 特征提取权重（供 Vevo2 内容-风格编码器提取语义特征） | `vevo2-whisper/` | `medium.pt` | HF `openai/whisper` `medium.pt`（**MIT**，代码与权重均 MIT） |
-| `vevo2-sc-style` | 精选 8 条川话风格参考音频 + 精确文本清单 `refs.json`（覆盖高 F0 女声/童声 0–2 与低 F0 男声 3–7，供 F0 匹配或固定风格参考） | `vevo2-sc-style/` | `refs.json`、`sc_ref_00.wav`、`sc_ref_01.wav`、`sc_ref_02.wav`、`sc_ref_03.wav`、`sc_ref_04.wav`、`sc_ref_05.wav`、`sc_ref_06.wav`、`sc_ref_07.wav` | 00：Amphion 官方示例 `taiyizhenren.wav`（太乙真人川话，MIT 代码仓示例素材）；01–02：MagicData 川话 TTS 轻量集（**非商业研究**）；03–07：CosyVoice3（Apache-2.0）合成川话句并经逐句 ASR 校验文本。整包仅作非商业研究评测风格参考，不随商用组件分发 |
+| `vevo2-sc-style` | 精选 8 条川话风格参考音频 + 精确文本清单 `refs.json`（Qwen3-TTS 外部说话人川话参考，人工交错固定槽序（自然未变速，非语速排序），fixed选槽5，供 `fixed` / `closest_f0` / `closest_rate` 模式选用） | `vevo2-sc-style/` | `refs.json`、`sc_ref_00.wav`、`sc_ref_01.wav`、`sc_ref_02.wav`、`sc_ref_03.wav`、`sc_ref_04.wav`、`sc_ref_05.wav`、`sc_ref_06.wav`、`sc_ref_07.wav` | 全部由 Qwen3-TTS（**Apache-2.0**）固定外部川话说话人（Uncle_Fu / Eric）合成的非剧情日常川语句参考音频组成（具体槽位来源、自然语速或变速属性与排序见模型目录 catalog 描述与 `refs.json`）；零短剧演员克隆音泄漏、零 MagicData 非商业素材、零太乙真人示例音。参考音频本身许可干净，但 Vevo2 权重仍为 CC BY-NC-ND 4.0，整路线仅限非商业研究对比，不随商用组件分发 |
 
-> 设计约束说明：① 模型中心契约禁止权重含 `.exe`，因此各 venv 的 `python.exe` 不进模型扫描目录，而是绑定一个 SHA-256 受中心强校验的 `runtime.json`（`py-runtime-*`）。② 仪表盘 JSON 安全测试有 `"token"` 子串黑名单，含 `token` 子串的文件名与模型 ID 在磁盘声明时一律用不含 `token` 的别名（`vocab-config.json`/`text-vocab.json`/`text-vocab-config.json`/`added-vocab.json`/`special-vocab-map.json`/`s3speech-codec`/`speech-codec-v2.onnx`），会话组装目录时才由 `stageRename` 映射回上游标准名。③ Seed-VC 路线（`s2s` 与 `scseedvc` 的 VC 段）原生采样率上限 22.05kHz 且受 GPL-3.0 约束，商用分发前必须单独评估许可证边界；`ming3`（MIT）与 `soulx`/`s3speech-codec`/`voxcpm`（Apache-2.0）许可证宽松。④ **Vevo2 路线（`vevo2`）权重为 CC BY-NC-ND 4.0（Amphion 代码虽为 MIT，但 `RMSnow/Vevo2` 权重含非商业 NC 与禁止衍生 ND 条款），风格参考包含 MagicData 川话非商业研究素材，整条路线仅限非商业研究对比，严禁商用部署或商用安装包分发；被淘汰时用 §7 命令连同 `vevo2-sc-style` 参考包一并删净。**
+> 设计约束说明：① 模型中心契约禁止权重含 `.exe`，因此各 venv 的 `python.exe` 不进模型扫描目录，而是绑定一个 SHA-256 受中心强校验的 `runtime.json`（`py-runtime-*`）。② 仪表盘 JSON 安全测试有 `"token"` 子串黑名单，含 `token` 子串的文件名与模型 ID 在磁盘声明时一律用不含 `token` 的别名（`vocab-config.json`/`text-vocab.json`/`text-vocab-config.json`/`added-vocab.json`/`special-vocab-map.json`/`s3speech-codec`/`speech-codec-v2.onnx`），会话组装目录时才由 `stageRename` 映射回上游标准名。③ Seed-VC 路线（`s2s` 与 `scseedvc` 的 VC 段）原生采样率上限 22.05kHz 且受 GPL-3.0 约束，商用分发前必须单独评估许可证边界；`ming3`（MIT）与 `soulx`/`s3speech-codec`/`voxcpm`（Apache-2.0）许可证宽松。④ **Vevo2 路线（`vevo2`）权重为 CC BY-NC-ND 4.0（Amphion 代码虽为 MIT，但 `RMSnow/Vevo2` 权重含非商业 NC 与禁止衍生 ND 条款），风格参考虽已替换为 Qwen3-TTS（Apache-2.0）合成川话参考（零演员克隆泄漏、零 MagicData 素材），但受 Vevo2 权重约束整条路线仍仅限非商业研究对比，严禁商用部署或商用安装包分发；被淘汰时用 §7 命令连同 `vevo2-sc-style` 参考包一并删净。**
 
 ### 2.2 新增 `py-runtime-*` 解释器描述模型 ID（去重共 11 个，各只含一个 `runtime.json`）
 
@@ -283,10 +283,10 @@ python -I src/model_center/external/dialect/remove_dialect_routes.py \
 ### 9.1 最近一次自动化验证实测结果
 
 - 落盘文件：`src/model_center/external/dialect/dialect_removal_verification.json`
-- 通过时间 `passed_at`：`2026-12-24T15:17:17Z`
+- 通过时间 `passed_at`：`2026-12-25T11:49:37Z`
 - `code_removal`：`PASS`；`disk_cleanup`：`PASS`
-- `BASE_REF`：`a959a183`；拓扑删除顺序：`scclone → sccosyvc → cosy3 → scseedvc → qwen3tts → s2s`
-- 负向依赖阻断：尝试删除 `qwen3tts`（仍有 `scclone` 依赖）被拒绝（`refused_rc=1`），文件哈希不变 `True`。
-- Part A 共执行 **6** 步逐路线删除（顺序：scclone → sccosyvc → cosy3 → scseedvc → qwen3tts → s2s），存活/已删模型与场景 ID 断言全过。
+- `BASE_REF`：`a959a183`；拓扑删除顺序：`ming3 → scclone → sccosyvc → cosy3 → scseedvc → s2s → soulx → vevo2 → voxcpm → qwen3tts`
+- 负向依赖阻断：尝试删除 `qwen3tts`（仍有 `ming3` 依赖）被拒绝（`refused_rc=1`），文件哈希不变 `True`。
+- Part A 共执行 **10** 步逐路线删除（顺序：ming3 → scclone → sccosyvc → cosy3 → scseedvc → s2s → soulx → vevo2 → voxcpm → qwen3tts），存活/已删模型与场景 ID 断言全过。
 - 全量删除后与 `a959a183` 逐字节哈希一致：`.go` 文件 **1065** 个，被 `patchset.py` 触碰过的既有文件 **23** 个。
 - Part B 磁盘清理与安全断言共 **3** 项检查记录（详见 JSON `disk_checks` 数组）。

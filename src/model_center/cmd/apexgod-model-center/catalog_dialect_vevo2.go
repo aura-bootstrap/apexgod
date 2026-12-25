@@ -17,7 +17,7 @@ func appendDialectVevo2Models(models []Model) []Model {
 			[]string{"config.json", "model.safetensors"}, []string{".json", ".safetensors"}, nil),
 		dialectCatalogModel("vevo2-whisper", "OpenAI Whisper medium 特征提取模型", "Whisper", "OpenAI Whisper medium（MIT，用于 Vevo2 内容-风格编码器的语义特征；32 层 1024 维）。", inv, "Python / PyTorch checkpoint", "dialect-vevo2-runner",
 			[]string{"medium.pt"}, []string{".pt"}, nil),
-		dialectCatalogModel("vevo2-sc-style", "川话风格参考音频包（8 条带精确文本）", "Vevo2 Sichuan Style Refs", "精选 8 条川话风格参考（太乙真人官方示例文本、MagicData 川话轻量集 2 条非商业研究文本、CosyVoice3 Apache-2.0 川话合成高分句 5 条经逐句 ASR 校验），配合 Vevo2 音色解耦保留演员原音色。", inv, "WAV + 参考文本 JSON", "dialect-vevo2-runner",
+		dialectCatalogModel("vevo2-sc-style", "川话风格参考音频包（8 条带精确文本）", "Vevo2 Sichuan Style Refs", "精选 8 条川话风格参考（Apache-2.0 Qwen3-TTS 固定外部川话说话人 Eric / Uncle_Fu 合成非剧情日常川语句，人工交错固定槽序（非按语速或F0排序），8条全部自然语速未重采样且文本互不相同，fixed模式固定选用槽位5，零短剧演员克隆音泄漏、零 MagicData 非商业素材），配合 Vevo2 音色解耦保留演员原音色；Vevo2 权重本身为 CC BY-NC-ND 4.0 仅限非商业研究。", inv, "WAV + 参考文本 JSON", "dialect-vevo2-runner",
 			[]string{"refs.json", "sc_ref_00.wav", "sc_ref_01.wav", "sc_ref_02.wav", "sc_ref_03.wav", "sc_ref_04.wav", "sc_ref_05.wav", "sc_ref_06.wav", "sc_ref_07.wav"}, []string{".json", ".wav"}, nil),
 		dialectCatalogModel("py-runtime-vevo2", "Vevo2 川话合成 Python 运行时", "Python Runtime", "Vevo2 隔离运行环境的解释器入口绑定（torch 2.7.1+cu126 / transformers 4.57.1 / librosa / openai-whisper 本地源码）。", inv, "运行时描述 JSON", "dialect-vevo2-runner",
 			[]string{"runtime.json"}, []string{".json"}, nil),

@@ -1,5 +1,5 @@
 {
-  "scratch": "W:\\QoderCN\\dialect-removal-verify-1798170458",
+  "scratch": "W:\\QoderCN\\dialect-removal-verify-1798198869",
   "base_ref": "a959a183",
   "removal_order": [
     "ming3",
@@ -61,7 +61,7 @@
     },
     {
       "removed": "qwen3tts",
-      "patchset_log_tail": "/internal/dialect/segment_test.go\ndeleted src/engine/cmd/dialect-cli/main.go\ndeleted src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go\ndeleted src/model_center/docs/dialect docs directory\ncore dialect hooks and files removed\nexternal/dialect code removed; audit kept at W:\\QoderCN\\dialect-removal-verify-1798170458\\code\\src\\model_center\\external\\dialect\\dialect_experiment_ledger.json\n",
+      "patchset_log_tail": "/internal/dialect/segment_test.go\ndeleted src/engine/cmd/dialect-cli/main.go\ndeleted src/model_center/cmd/apexgod-model-center/dialect_ledger_test.go\ndeleted src/model_center/docs/dialect docs directory\ncore dialect hooks and files removed\nexternal/dialect code removed; audit kept at W:\\QoderCN\\dialect-removal-verify-1798198869\\code\\src\\model_center\\external\\dialect\\dialect_experiment_ledger.json\n",
       "build_and_tests": "PASS"
     }
   ],
@@ -84,5 +84,5 @@
   "full_removal_byte_identical_go_files_checked": 1065,
   "code_removal": "PASS",
   "disk_cleanup": "PASS",
-  "passed_at": "2026-12-25T03:58:42Z"
+  "passed_at": "2026-12-25T11:49:37Z"
 }
