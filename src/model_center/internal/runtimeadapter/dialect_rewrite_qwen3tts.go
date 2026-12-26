@@ -94,6 +94,8 @@ var sichuanRichExamples = [][2]string{
 	{"这个法子是他自己想出来的", "这个法子是他自己想出来的噻"},
 }
 
+var sichuanRichTitleExample = [2]string{"这部改嫁屠夫后我把日子过红火了真好看", "这部改嫁屠夫后我把日子过红火了好看得很"}
+
 func dialectRewritePrompt(input *runtimejobs.DialectRewriteInput) (scoring.TextRequest, error) {
 	if !runtimejobs.DialectRewriteInputValid(input) {
 		return scoring.TextRequest{}, errors.New("center_request_invalid")
@@ -112,7 +114,9 @@ func dialectRewritePrompt(input *runtimejobs.DialectRewriteInput) (scoring.TextR
 	}
 	if input.PromptVariant == "rich" {
 		guide = sichuanRichGuide
-		examples = sichuanRichExamples
+		examples = make([][2]string, 0, len(sichuanRichExamples)+1)
+		examples = append(examples, sichuanRichExamples...)
+		examples = append(examples, sichuanRichTitleExample)
 		rule3 = "3) 必须主动改写为地道成都话口语而非普通话照读：句中有适用的川话口语词、叙事句式（如 …后→…过后、拍摄时→拍戏的时候）或语气助词时必须自然替换，禁止整句原样照抄（人名与专有名词除外），同时严守剧情零篡改与规范汉字要求；对不足 10 字的半句残句或固定剧名片段，允许只改最自然的虚词或保留原句骨架，严禁为凑替换而编造下文；"
 	}
 	data, err := json.Marshal(struct {
@@ -137,13 +141,6 @@ func dialectRewritePrompt(input *runtimejobs.DialectRewriteInput) (scoring.TextR
 	for _, c := range input.Cues {
 		maxTokens += utf8.RuneCountInString(c.Text)*2 + 8
 	}
-	if input.PromptVariant == "rich" {
-		prompt = "协议：dialect_rewrite/v1\n逐条处理 cues，context 不需要。每条先写 plan 再写 text：plan 用 2~5 组『原词>川话替换词』列出本句实际用到的替换（用顿号分隔，不要写解释句，没有可替换的词就写『无』），text 只写最终川话台词纯文本（严禁把 plan 写进 text）。只返回 {\"items\":[{\"id\":\"原 id\",\"plan\":\"原词>替换词、…\",\"text\":\"改写后的方言台词\"},...]}。\n待改写台词（严格 JSON）：\n" + string(data)
-		maxTokens = 768 + len(input.Cues)*96
-		for _, c := range input.Cues {
-			maxTokens += utf8.RuneCountInString(c.Text)*2 + 12
-		}
-	}
 	if maxTokens > 8192 {
 		maxTokens = 8192
 	}
@@ -166,6 +163,25 @@ func dialectRewriteGrammar(input *runtimejobs.DialectRewriteInput) string {
 		token, _ := json.Marshal(value)
 		return strconv.Quote(string(token))
 	}
+	if input.PromptVariant == "rich" {
+		// Compact JSON with pinned per-position IDs and no plan field for fast decode.
+		var g strings.Builder
+		g.WriteString(`root ::= "{" sp "\"items\"" sp ":" sp "[" sp `)
+		for i := range input.Cues {
+			if i > 0 {
+				g.WriteString(`"," sp `)
+			}
+			g.WriteString("item" + strconv.Itoa(i) + " ")
+		}
+		g.WriteString(`"]" sp "}" sp` + "\n")
+		for i, cue := range input.Cues {
+			g.WriteString("item" + strconv.Itoa(i) + ` ::= "{" sp "\"id\"" sp ":" sp ` + literal(cue.ID) + ` sp "," sp "\"text\"" sp ":" sp text "}" sp` + "\n")
+		}
+		g.WriteString("sp ::= [ ]?\n")
+		g.WriteString(`text ::= "\"" char{1,2048} "\"" sp` + "\n")
+		g.WriteString(`char ::= [^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})` + "\n")
+		return g.String()
+	}
 	var g strings.Builder
 	g.WriteString(`root ::= "{" space "\"items\"" space ":" space "[" space `)
 	for i := range input.Cues {
@@ -179,13 +195,6 @@ space ::= [ \t\n\r]*
 text ::= "\"" char{1,2048} "\"" space
 char ::= [^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})
 `)
-	if input.PromptVariant == "rich" {
-		g.WriteString("plan ::= \"\\\"\" char{2,120} \"\\\"\" space\n")
-		for i, cue := range input.Cues {
-			g.WriteString("item" + strconv.Itoa(i) + ` ::= "{" space "\"id\"" space ":" space ` + literal(cue.ID) + ` space "," space "\"plan\"" space ":" space plan space "," space "\"text\"" space ":" space text "}" space` + "\n")
-		}
-		return g.String()
-	}
 	for i, cue := range input.Cues {
 		g.WriteString("item" + strconv.Itoa(i) + ` ::= "{" space "\"id\"" space ":" space ` + literal(cue.ID) + ` space "," space "\"text\"" space ":" space text "}" space` + "\n")
 	}
@@ -220,7 +229,7 @@ func decodeDialectRewriteContent(input *runtimejobs.DialectRewriteInput, content
 	out := &runtimejobs.DialectRewriteResult{Items: make([]runtimejobs.DialectRewriteItem, len(raw.Items))}
 	for i, it := range raw.Items {
 		pn := strings.TrimSpace(it.Plan)
-		if utf8.RuneCountInString(pn) < 2 || utf8.RuneCountInString(pn) > 130 || strings.ContainsAny(pn, "\r\n\x00") {
+		if pn != "" && (utf8.RuneCountInString(pn) < 2 || utf8.RuneCountInString(pn) > 130 || strings.ContainsAny(pn, "\r\n\x00")) {
 			return nil, errDialectRewriteInvalid
 		}
 		if it.ID != input.Cues[i].ID {

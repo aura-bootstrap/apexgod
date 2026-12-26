@@ -118,6 +118,20 @@ func (s *Server) startLlama(w http.ResponseWriter, r *http.Request) {
 		// Full GPU offload did not become healthy; retry once entirely on CPU.
 		child, cancel, base, err = s.launchLlama(req, 0)
 	}
+	// dialect-hook:dialect-llama-cpu-relaunch
+	if err == nil && dialectLlamaGPUOffloadIgnored(s) {
+		// CPU-only llama-server ignored --n-gpu-layers 999 and started with 4 GPU-budget threads.
+		// Relaunch with explicit CPU offload (0) and the measured optimal CPU thread budget.
+		cancel()
+		_ = child.Close()
+		if s.llamaLogDone != nil {
+			<-s.llamaLogDone
+			s.llamaLogDone = nil
+		}
+		dialectLlamaTaps.Delete(s)
+		child, cancel, base, err = s.launchLlama(req, 0)
+	}
+	// dialect-hook:end:dialect-llama-cpu-relaunch
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, errLlamaPort) {
@@ -130,6 +144,56 @@ func (s *Server) startLlama(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready", "protocol": componentprotocol.LlamaHTTPv1})
 }
 
+// dialect-hook:dialect-llama-cpu-tap-helpers
+const dialectLlamaCPUPreferredThreads = 16
+
+type dialectLlamaStderrTap struct {
+	mu         sync.Mutex
+	buf        []byte
+	gpuIgnored bool
+}
+
+func (t *dialectLlamaStderrTap) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 16384 {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-8192:]...)
+	}
+	if bytes.Contains(t.buf, []byte("--gpu-layers option will be ignored")) || bytes.Contains(t.buf, []byte("compiled without GPU support")) {
+		t.gpuIgnored = true
+	}
+	return len(p), nil
+}
+
+func (t *dialectLlamaStderrTap) ignored() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.gpuIgnored
+}
+
+var dialectLlamaTaps sync.Map
+
+func dialectLlamaGPUOffloadIgnored(s *Server) bool {
+	if v, ok := dialectLlamaTaps.Load(s); ok {
+		if tap, ok := v.(*dialectLlamaStderrTap); ok {
+			return tap.ignored()
+		}
+	}
+	return false
+}
+
+func launchLlamaThreadCount(gpuLayers int) int {
+	if gpuLayers > 0 {
+		return llamaThreads(true)
+	}
+	if dialectLlamaCPUPreferredThreads > 0 {
+		return dialectLlamaCPUPreferredThreads
+	}
+	return cpucount.Physical()
+}
+
+// dialect-hook:end:dialect-llama-cpu-tap-helpers
 var errLlamaPort = errors.New("shim: no llama port")
 
 // launchLlama starts one llama-server with the requested GPU layer count and
@@ -149,7 +213,7 @@ func (s *Server) launchLlama(req componentprotocol.LlamaStartRequest, gpuLayers 
 		// cap, while halving KV memory so 8GB GPUs can share VRAM with whisper
 		// and NVENC instead of spilling to CPU.
 		"--parallel", "4", "--ctx-size", "65536", "--n-gpu-layers", strconv.Itoa(gpuLayers),
-		"--threads", strconv.Itoa(llamaThreads(gpuLayers > 0)), "--no-mmproj-offload", "--model", req.Model,
+		"--threads", strconv.Itoa(launchLlamaThreadCount(gpuLayers)), "--no-mmproj-offload", "--model", req.Model,
 	}
 	if req.Vision {
 		args = append(args, "--mmproj", req.MMProj)
@@ -165,9 +229,13 @@ func (s *Server) launchLlama(req componentprotocol.LlamaStartRequest, gpuLayers 
 	}
 	go func() { _, _ = io.Copy(io.Discard, child.Stdout()) }()
 	logWriter := newLlamaLogWriter(s.cfg.WorkRoot)
+	// dialect-hook:dialect-llama-cpu-tap-create
+	dialectTap := &dialectLlamaStderrTap{}
+	dialectLlamaTaps.Store(s, dialectTap)
+	// dialect-hook:end:dialect-llama-cpu-tap-create
 	logDone := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(logWriter, child.Stderr())
+		_, _ = io.Copy(io.MultiWriter(logWriter, dialectTap), child.Stderr())
 		_ = logWriter.Close()
 		close(logDone)
 	}()
@@ -214,6 +282,9 @@ func (s *Server) closeLlama() {
 		s.llamaLogDone = nil
 	}
 	s.llamaBase, s.llamaStarted = "", false
+	// dialect-hook:dialect-llama-tap-cleanup-on-close
+	dialectLlamaTaps.Delete(s)
+	// dialect-hook:end:dialect-llama-tap-cleanup-on-close
 }
 
 func (s *Server) llamaProxyHealth(w http.ResponseWriter, r *http.Request) {
@@ -262,6 +333,17 @@ func (s *Server) llamaProxyChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, componentprotocol.Fail("component_too_large"))
 		return
 	}
+	// dialect-hook:dialect-llama-rewrite-slot0
+	if bytes.Contains(body, []byte("dialect_rewrite/v1")) {
+		var payload map[string]json.RawMessage
+		if jsonErr := json.Unmarshal(body, &payload); jsonErr == nil && payload != nil {
+			payload["id_slot"] = json.RawMessage("0")
+			if patched, marshalErr := json.Marshal(payload); marshalErr == nil && len(patched) <= llamaMaxRequest {
+				body = patched
+			}
+		}
+	}
+	// dialect-hook:end:dialect-llama-rewrite-slot0
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, componentprotocol.Fail("component_failed"))

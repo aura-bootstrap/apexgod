@@ -1074,6 +1074,125 @@ HOOKS.extend([
     },
 ])
 
+# Core shim hooks: CPU llama thread budget + GPU-ignored relaunch + dialect rewrite slot-0 prefix reuse.
+HOOKS.extend([{'kind': 'insert_before',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-cpu-tap-helpers',
+  'anchor': 'var errLlamaPort = errors.New("shim: no llama port")',
+  'insert': 'const dialectLlamaCPUPreferredThreads = 16\n'
+            '\n'
+            'type dialectLlamaStderrTap struct {\n'
+            '\tmu         sync.Mutex\n'
+            '\tbuf        []byte\n'
+            '\tgpuIgnored bool\n'
+            '}\n'
+            '\n'
+            'func (t *dialectLlamaStderrTap) Write(p []byte) (int, error) {\n'
+            '\tt.mu.Lock()\n'
+            '\tdefer t.mu.Unlock()\n'
+            '\tt.buf = append(t.buf, p...)\n'
+            '\tif len(t.buf) > 16384 {\n'
+            '\t\tt.buf = append([]byte(nil), t.buf[len(t.buf)-8192:]...)\n'
+            '\t}\n'
+            '\tif bytes.Contains(t.buf, []byte("--gpu-layers option will be ignored")) || bytes.Contains(t.buf, '
+            '[]byte("compiled without GPU support")) {\n'
+            '\t\tt.gpuIgnored = true\n'
+            '\t}\n'
+            '\treturn len(p), nil\n'
+            '}\n'
+            '\n'
+            'func (t *dialectLlamaStderrTap) ignored() bool {\n'
+            '\tt.mu.Lock()\n'
+            '\tdefer t.mu.Unlock()\n'
+            '\treturn t.gpuIgnored\n'
+            '}\n'
+            '\n'
+            'var dialectLlamaTaps sync.Map\n'
+            '\n'
+            'func dialectLlamaGPUOffloadIgnored(s *Server) bool {\n'
+            '\tif v, ok := dialectLlamaTaps.Load(s); ok {\n'
+            '\t\tif tap, ok := v.(*dialectLlamaStderrTap); ok {\n'
+            '\t\t\treturn tap.ignored()\n'
+            '\t\t}\n'
+            '\t}\n'
+            '\treturn false\n'
+            '}\n'
+            '\n'
+            'func launchLlamaThreadCount(gpuLayers int) int {\n'
+            '\tif gpuLayers > 0 {\n'
+            '\t\treturn llamaThreads(true)\n'
+            '\t}\n'
+            '\tif dialectLlamaCPUPreferredThreads > 0 {\n'
+            '\t\treturn dialectLlamaCPUPreferredThreads\n'
+            '\t}\n'
+            '\treturn cpucount.Physical()\n'
+            '}'},
+ {'kind': 'insert_after',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-cpu-tap-create',
+  'anchor': '\tlogWriter := newLlamaLogWriter(s.cfg.WorkRoot)',
+  'insert': '\tdialectTap := &dialectLlamaStderrTap{}\n\tdialectLlamaTaps.Store(s, dialectTap)'},
+ {'kind': 'replace',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-cpu-tap-stderr-copy',
+  'old': '\t\t_, _ = io.Copy(logWriter, child.Stderr())',
+  'new': '\t\t_, _ = io.Copy(io.MultiWriter(logWriter, dialectTap), child.Stderr())'},
+ {'kind': 'replace',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-cpu-threads-arg',
+  'old': '\t\t"--threads", strconv.Itoa(llamaThreads(gpuLayers > 0)), "--no-mmproj-offload", "--model", req.Model,',
+  'new': '\t\t"--threads", strconv.Itoa(launchLlamaThreadCount(gpuLayers)), "--no-mmproj-offload", "--model", '
+         'req.Model,'},
+ {'kind': 'insert_after',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-cpu-relaunch',
+  'anchor': '\tif err != nil && !errors.Is(err, errLlamaPort) {\n'
+            '\t\t// Full GPU offload did not become healthy; retry once entirely on CPU.\n'
+            '\t\tchild, cancel, base, err = s.launchLlama(req, 0)\n'
+            '\t}',
+  'insert': '\tif err == nil && dialectLlamaGPUOffloadIgnored(s) {\n'
+            '\t\t// CPU-only llama-server ignored --n-gpu-layers 999 and started with 4 GPU-budget threads.\n'
+            '\t\t// Relaunch with explicit CPU offload (0) and the measured optimal CPU thread budget.\n'
+            '\t\tcancel()\n'
+            '\t\t_ = child.Close()\n'
+            '\t\tif s.llamaLogDone != nil {\n'
+            '\t\t\t<-s.llamaLogDone\n'
+            '\t\t\ts.llamaLogDone = nil\n'
+            '\t\t}\n'
+            '\t\tdialectLlamaTaps.Delete(s)\n'
+            '\t\tchild, cancel, base, err = s.launchLlama(req, 0)\n'
+            '\t}'},
+ {'kind': 'insert_after',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-tap-cleanup-on-close',
+  'anchor': '\ts.llamaBase, s.llamaStarted = "", false',
+  'insert': '\tdialectLlamaTaps.Delete(s)'},
+ {'kind': 'insert_after',
+  'route': 'core',
+  'file': 'src/model_center/internal/shim/llama.go',
+  'id': 'dialect-llama-rewrite-slot0',
+  'anchor': '\tbody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, llamaMaxRequest))\n'
+            '\tif err != nil {\n'
+            '\t\twriteError(w, http.StatusRequestEntityTooLarge, componentprotocol.Fail("component_too_large"))\n'
+            '\t\treturn\n'
+            '\t}',
+  'insert': '\tif bytes.Contains(body, []byte("dialect_rewrite/v1")) {\n'
+            '\t\tvar payload map[string]json.RawMessage\n'
+            '\t\tif jsonErr := json.Unmarshal(body, &payload); jsonErr == nil && payload != nil {\n'
+            '\t\t\tpayload["id_slot"] = json.RawMessage("0")\n'
+            '\t\t\tif patched, marshalErr := json.Marshal(payload); marshalErr == nil && len(patched) <= '
+            'llamaMaxRequest {\n'
+            '\t\t\t\tbody = patched\n'
+            '\t\t\t}\n'
+            '\t\t}\n'
+            '\t}'}])
+
 def adapt_item(item: dict, text: str) -> dict:
     nl = "\r\n" if "\r\n" in text else "\n"
     if nl == "\n":
