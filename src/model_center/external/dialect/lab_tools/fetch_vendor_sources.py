@@ -25,10 +25,22 @@ def _target_root(lab: Path, s: dict) -> Path:
     return lab / "downloads" / "src" / s["local_dir_name"]
 
 
-def _check_tree(root: Path, files: dict) -> list[str]:
+def _lic_override(lab: Path, s: dict) -> Path | None:
+    if s["key"] == "amphion" and s.get("license_target_under_lab"):
+        return lab / s["license_target_under_lab"]
+    return None
+
+
+def _rel_path(root: Path, lic_override: Path | None, rel: str) -> Path:
+    if rel == "LICENSE" and lic_override is not None:
+        return lic_override
+    return root / rel
+
+
+def _check_tree(root: Path, files: dict, lic_override: Path | None = None) -> list[str]:
     bad = []
     for rel, rec in files.items():
-        p = root / rel
+        p = _rel_path(root, lic_override, rel)
         if not C.file_matches(p, rec.get("bytes"), rec.get("sha256")):
             bad.append(rel)
     return bad
@@ -45,12 +57,14 @@ def _write_verified_bytes(dst: Path, data: bytes, rec: dict) -> None:
         raise RuntimeError(f"on-disk sha256 mismatch after write: {dst}")
 
 
-def _import_tree_from(from_root: Path, to_root: Path, files: dict, link_mode: str) -> bool:
-    if _check_tree(from_root, files):
+def _import_tree_from(from_root: Path, to_root: Path, files: dict, link_mode: str, lic_src: Path | None = None, lic_dst: Path | None = None) -> bool:
+    if _check_tree(from_root, files, lic_src):
         return False
     for rel in files:
-        C.link_or_copy(from_root / rel, to_root / rel, mode=link_mode, force_copy=(rel.endswith(".json")))
-    return not _check_tree(to_root, files)
+        src = _rel_path(from_root, lic_src, rel)
+        dst = _rel_path(to_root, lic_dst, rel)
+        C.link_or_copy(src, dst, mode=link_mode, force_copy=(rel.endswith(".json")))
+    return not _check_tree(to_root, files, lic_dst)
 
 
 def _extract_zip_member(zf: zipfile.ZipFile, member_name: str, alt_names: list[str] | None = None) -> bytes:
@@ -86,7 +100,7 @@ def main() -> int:
         bad_all = {}
         for k in keys:
             s = by_key[k]
-            bad = _check_tree(_target_root(Path(args.lab_root).resolve(), s), s["files"])
+            bad = _check_tree(_target_root(Path(args.lab_root).resolve(), s), s["files"], _lic_override(Path(args.lab_root).resolve(), s))
             if bad:
                 bad_all[k] = bad
         if bad_all:
@@ -108,7 +122,8 @@ def main() -> int:
         s = by_key[k]
         troot = _target_root(lab, s)
         files = s["files"]
-        if not _check_tree(troot, files):
+        lic_dst = _lic_override(lab, s)
+        if not _check_tree(troot, files, lic_dst):
             summary[k] = {"mode": "already_present", "files": len(files), "ok": True}
             print(f"[vendor ok] {k}: already present ({len(files)} files)", flush=True)
             continue
@@ -120,21 +135,17 @@ def main() -> int:
                 cand_roots.append(from_lab / WHISPER_PKG_TARGET_REL)
             else:
                 cand_roots.append(_target_root(from_lab, s))
-            if k == "amphion" and (from_lab / "vendor_src" / "amphion_vevo2").is_dir():
-                cand_roots.append(from_lab / "vendor_src" / "amphion_vevo2")
             done_imp = False
             for cr in cand_roots:
-                if _import_tree_from(cr, troot, files, args.link_mode):
+                lic_src = None
+                if k == "amphion":
+                    cand_lic = (from_lab / s["license_target_under_lab"]) if s.get("license_target_under_lab") else None
+                    lic_src = cand_lic if (cand_lic is not None and cand_lic.is_file()) else None
+                if _import_tree_from(cr, troot, files, args.link_mode, lic_src=lic_src, lic_dst=lic_dst):
                     done_imp = True
                     break
-            if done_imp and k == "amphion":
-                # ensure license target also present
-                lic_rel = "LICENSE"
-                src_lic = troot / lic_rel
-                lic_dst = lab / s["license_target_under_lab"]
-                C.link_or_copy(src_lic, lic_dst, mode="copy", force_copy=True)
             if done_imp:
-                bad = _check_tree(troot, files)
+                bad = _check_tree(troot, files, lic_dst)
                 summary[k] = {"mode": "imported_from_lab", "files": len(files), "ok": not bad}
                 print(f"[vendor ok] {k}: imported from {from_lab} ({len(files)} files)", flush=True)
                 continue
@@ -143,7 +154,7 @@ def main() -> int:
         if kind == "github_zip":
             zpath = cache_dir / f"{k}.zip"
             if not zpath.is_file():
-                C.download_file(s["zip_url"], zpath, proxy=args.proxy or None, no_proxy=args.no_proxy, timeout=120, retries_per_mode=3)
+                C.download_file(s["zip_url"], zpath, proxy=(None if args.no_proxy else (args.proxy or C.DEFAULT_PROXY)), no_proxy=args.no_proxy, timeout=60, retries_per_mode=2)
             with zipfile.ZipFile(zpath, "r") as zf:
                 bad_member = zf.testzip()
                 if bad_member:
@@ -151,15 +162,15 @@ def main() -> int:
                 top = s["zip_top_dir"].rstrip("/")
                 for rel, rec in files.items():
                     data = _extract_zip_member(zf, f"{top}/{rel}")
-                    _write_verified_bytes(troot / rel, data, rec)
-            bad = _check_tree(troot, files)
+                    _write_verified_bytes(_rel_path(troot, lic_dst, rel), data, rec)
+            bad = _check_tree(troot, files, lic_dst)
             summary[k] = {"mode": "github_zip", "files": len(files), "ok": not bad}
             print(f"[vendor ok] {k}: extracted {len(files)} files from {s['zip_url']}", flush=True)
 
         elif kind == "github_zip_with_local_patches":
             zpath = cache_dir / f"{k}.zip"
             if not zpath.is_file():
-                C.download_file(s["zip_url"], zpath, proxy=args.proxy or None, no_proxy=args.no_proxy, timeout=120, retries_per_mode=3)
+                C.download_file(s["zip_url"], zpath, proxy=(None if args.no_proxy else (args.proxy or C.DEFAULT_PROXY)), no_proxy=args.no_proxy, timeout=60, retries_per_mode=2)
             stubs = s.get("local_stubs") or {}
             transforms = s.get("transforms") or {}
             with zipfile.ZipFile(zpath, "r") as zf:
@@ -179,11 +190,11 @@ def main() -> int:
                         if old_b not in data:
                             raise RuntimeError(f"amphion transform anchor missing for {rel}")
                         data = data.replace(old_b, new_b)
-                    _write_verified_bytes(troot / rel, data, rec)
+                    _write_verified_bytes(_rel_path(troot, lic_dst, rel), data, rec)
             lic_rec = files["LICENSE"]
-            lic_dst = lab / s["license_target_under_lab"]
-            _write_verified_bytes(lic_dst, (troot / "LICENSE").read_bytes(), lic_rec)
-            bad = _check_tree(troot, files)
+            if not C.file_matches(lic_dst, lic_rec["bytes"], lic_rec["sha256"]):
+                raise RuntimeError(f"amphion license target verification failed: {lic_dst}")
+            bad = _check_tree(troot, files, lic_dst)
             summary[k] = {"mode": "github_zip_with_local_patches", "files": len(files), "ok": not bad, "license_target": str(lic_dst)}
             print(f"[vendor ok] {k}: materialized {len(files)} patched/stubbed files + Amphion-LICENSE.txt", flush=True)
 
@@ -193,7 +204,7 @@ def main() -> int:
             C.download_file(
                 s["wheel_url"], wpath,
                 expected_size=s.get("wheel_size"), expected_sha256=s.get("wheel_sha256"),
-                proxy=args.proxy or None, no_proxy=args.no_proxy, timeout=90, retries_per_mode=3,
+                proxy=(None if args.no_proxy else (args.proxy or C.DEFAULT_PROXY)), no_proxy=args.no_proxy, timeout=60, retries_per_mode=2,
             )
             with zipfile.ZipFile(wpath, "r") as zf:
                 for rel, rec in files.items():

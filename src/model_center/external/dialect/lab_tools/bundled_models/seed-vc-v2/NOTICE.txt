@@ -1,0 +1,19 @@
+NOTICE for bundled file: bundled_models/seed-vc-v2/vc_wrapper.yaml
+
+Source project : Seed-VC (https://github.com/Plachtaa/seed-vc)
+Source commit  : 51383efd921027683c89e5348211d93ff12ac2a8
+Source path    : configs/v2/vc_wrapper.yaml
+Copyright      : Plachtaa and Seed-VC contributors
+License        : GNU General Public License v3.0 (GPL-3.0)
+License text   : https://www.gnu.org/licenses/gpl-3.0.txt
+
+This file is redistributed unmodified as part of the dialect conversion
+reproduction toolkit. Full source code of Seed-VC is available from the
+repository URL and commit hash above.
+
+SHA-256 (LF bytes, 2895 bytes): 2f35157afb40ee03748fdd09b252f14bb8d1c8d7a3d2fd1136641a096c109e6e
+
+Note on licensing scope: vc_wrapper.yaml is GPL-3.0 because it originates from
+the GPL-3.0 Seed-VC project. The Seed-VC model weights referenced by it are
+downloaded separately by fetch_weights.py from their upstream model hub and
+remain subject to their own upstream terms.

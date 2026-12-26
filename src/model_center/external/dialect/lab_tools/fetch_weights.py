@@ -88,7 +88,7 @@ def main() -> int:
                         C.download_file(
                             url, cache_p,
                             expected_size=exp["bytes"], expected_sha256=exp["sha256"],
-                            proxy=args.proxy or None, no_proxy=args.no_proxy, timeout=90, retries_per_mode=3,
+                            proxy=(None if args.no_proxy else (args.proxy or C.DEFAULT_PROXY)), no_proxy=args.no_proxy, timeout=60, retries_per_mode=2,
                         )
                         C.link_or_copy(cache_p, dst, mode=args.link_mode)
                         stats["downloaded"] += 1

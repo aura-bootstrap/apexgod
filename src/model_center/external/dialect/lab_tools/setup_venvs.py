@@ -241,7 +241,7 @@ def main() -> int:
         setup_freeze_venv(lab, uv, args.proxy or None, args.no_proxy, args.rebuild, results)
 
     C.write_json(lab / "state" / "setup_venvs_report.json", {"generated_at": C.utc_now_iso(), "venvs": results})
-    res = write_runtime_and_manifest(lab, allow_missing_weights=bool(only))
+    res = write_runtime_and_manifest(lab, allow_missing_weights=bool(only) or args.allow_missing_weights)
     print(f"SETUP VENVS OK: built={names} runtime_written={res['runtime_written']} manifest_entries={res['entries_count']} (full 110 after fetch_weights + all 7 venvs)")
     return 0
 
