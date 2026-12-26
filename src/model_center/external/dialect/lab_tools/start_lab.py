@@ -23,7 +23,7 @@ def main() -> int:
     lab = C.ensure_writable_lab_root(args.lab_root)
     info = C.load_install_info(lab)
     port = C.validate_port(int(info["port"]))
-    sys_py = str(Path(info["system_python"]).resolve()) if Path(info["system_python"]).is_file() else str(C.find_system_python())
+    sys_py = C.norm_fwd(info["system_python"]) if Path(info["system_python"]).is_file() else C.norm_fwd(C.find_system_python())
 
     staged_admin = lab / "scripts" / "lab_admin.py"
     if not staged_admin.is_file():

@@ -63,7 +63,7 @@ def main() -> int:
     info = C.load_install_info(lab)
     port = int(info["port"])
     center = f"http://127.0.0.1:{port}"
-    sys_py = str(Path(info["system_python"])) if info.get("system_python") else str(C.find_system_python())
+    sys_py = C.norm_fwd(info["system_python"]) if info.get("system_python") else C.norm_fwd(C.find_system_python())
     scripts = lab / "scripts"
     lab_fwd = C.norm_fwd(lab)
 
