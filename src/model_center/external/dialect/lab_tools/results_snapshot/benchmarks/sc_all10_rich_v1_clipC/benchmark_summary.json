@@ -1,0 +1,4183 @@
+{
+  "inputs": {
+    "A": {
+      "path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipA_rebirth_highlight.mp4",
+      "source": "C:\\isolated\\apexgod\\samples\\highlight-real\\重生刚分家，带龙凤胎深山暴富-3-001.mp4",
+      "start_sec": 0.0,
+      "cut_duration_sec": 10.03,
+      "sha256": "08d2658c92ed69a73ca006d0ac2f549fb6bd51314fee8ca7ff85355af736873d"
+    },
+    "B": {
+      "path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipB_butcher_24s.mp4",
+      "source": "C:\\Users\\User\\Downloads\\yuye-改嫁屠夫后我把日子过红火了#改嫁屠夫后我把日子过红火了_xWT111.mp4",
+      "start_sec": 0.0,
+      "cut_duration_sec": 24.0,
+      "sha256": "8865bc2cc6fe99161926b8d46ff92f32467bce5e6b34c613e311e3170d104166"
+    },
+    "C": {
+      "path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "start_sec": 60.0,
+      "cut_duration_sec": 24.0,
+      "sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d"
+    }
+  },
+  "runs": [
+    {
+      "run_name": "sc_c_sichuan_scclone_cold",
+      "group": "sc_c_sichuan_scclone",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "scclone",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 244.994,
+      "pre_pass_resident_baseline_mib": 5006,
+      "clean_idle_baseline_mib": 5006,
+      "orchestrator_vram": {
+        "samples": 1185,
+        "peak_total_mib": 10333,
+        "peak_above_baseline_mib": 5327,
+        "baseline_mib": 5006
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 6,
+          "center_job_wall_ms": 15070,
+          "worker_seg_synth_ms": 14818.1,
+          "stretch_dsp_ms": 12.2,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 4286.8,
+          "torch_reserved_mib": 5148.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scclone",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "a65781021224c9e9489136a9b37a812f62b567c77d8c4f473b04a358d99e8a48",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 221,
+          "separate_ms": 22065,
+          "asr_ms": 13641,
+          "rewrite_ms": 139094,
+          "convert_ms": 65289,
+          "mix_mux_ms": 1498,
+          "total_ms": 242715
+        },
+        "rtf_convert": 2.720375,
+        "rtf_total": 10.113125,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 660,
+              "sha256": "e683dd12d46016eae664339651ffafdf5754c0a5daae1349c81a52c8ad6d7015"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 661,
+              "sha256": "6f350d36ebb0f7147b60a057e61fa355d8cd824e76ba46d0a8c1a2d23d5ce102"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 664,
+              "sha256": "65e6a680ca1de60e5eb4881c28850f3a7d4ffd67511e98105f28b3c02d7d22a8"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 662,
+              "sha256": "830180a5573375f210f8e248d8de19186735d31aa5d3a17629522044c5ba57c2"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 65253
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 540,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你个啷个来了个你记得我个你哥提过个"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "无"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己个拿个"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1186,
+          "baseline_used_mib": 5006,
+          "peak_used_mib": 10333,
+          "peak_delta_mib": 5327,
+          "after_job_used_mib": 8681
+        },
+        "started_at": "2026-12-25T15:38:55Z",
+        "finished_at": "2026-12-25T15:42:58Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_scclone_warm",
+      "group": "sc_c_sichuan_scclone",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "scclone",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 187.92,
+      "pre_pass_resident_baseline_mib": 8681,
+      "clean_idle_baseline_mib": 5006,
+      "orchestrator_vram": {
+        "samples": 909,
+        "peak_total_mib": 10551,
+        "peak_above_baseline_mib": 5545,
+        "baseline_mib": 5006
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 5,
+          "center_job_wall_ms": 13776,
+          "worker_seg_synth_ms": 13466.6,
+          "stretch_dsp_ms": 5.0,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 4286.7,
+          "torch_reserved_mib": 5192.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scclone",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scclone_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "9b227ad76283464ddabd2175c5f6d882e032a9bac7fe370e5c78a4b0827093ff",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 225,
+          "separate_ms": 22632,
+          "asr_ms": 7515,
+          "rewrite_ms": 134140,
+          "convert_ms": 18705,
+          "mix_mux_ms": 1436,
+          "total_ms": 185633
+        },
+        "rtf_convert": 0.7793749999999999,
+        "rtf_total": 7.734708333333334,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 660,
+              "sha256": "e683dd12d46016eae664339651ffafdf5754c0a5daae1349c81a52c8ad6d7015"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 661,
+              "sha256": "6f350d36ebb0f7147b60a057e61fa355d8cd824e76ba46d0a8c1a2d23d5ce102"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 664,
+              "sha256": "65e6a680ca1de60e5eb4881c28850f3a7d4ffd67511e98105f28b3c02d7d22a8"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 662,
+              "sha256": "830180a5573375f210f8e248d8de19186735d31aa5d3a17629522044c5ba57c2"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 18682
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 540,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 24000,
+            "original_text": "周元,手机自己拿老子够不够",
+            "final_text": "周元,手机自己拿老子够不"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 911,
+          "baseline_used_mib": 8681,
+          "peak_used_mib": 10551,
+          "peak_delta_mib": 1870,
+          "after_job_used_mib": 8681
+        },
+        "started_at": "2026-12-25T15:43:03Z",
+        "finished_at": "2026-12-25T15:46:09Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_vevo2_cold",
+      "group": "sc_c_sichuan_vevo2",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "vevo2",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 209.543,
+      "pre_pass_resident_baseline_mib": 5013,
+      "clean_idle_baseline_mib": 5013,
+      "orchestrator_vram": {
+        "samples": 1014,
+        "peak_total_mib": 13261,
+        "peak_above_baseline_mib": 8248,
+        "baseline_mib": 5013
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-vevo2",
+          "engine": "vevo2",
+          "segments": 6,
+          "center_job_wall_ms": 16643,
+          "worker_seg_synth_ms": 16439.4,
+          "stretch_dsp_ms": 9.9,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 5217.0,
+          "torch_reserved_mib": 8084.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "vevo2",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "a3c6364db87ba33117f4d55ece6c58f914d2747856837fe4fb61e0248bd3733d",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 220,
+          "separate_ms": 22751,
+          "asr_ms": 6561,
+          "rewrite_ms": 124426,
+          "convert_ms": 51585,
+          "mix_mux_ms": 761,
+          "total_ms": 207252
+        },
+        "rtf_convert": 2.149375,
+        "rtf_total": 8.6355,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 688,
+              "sha256": "f3c7848b5f44e949a4c93462df4bb9dd1b475228f1072e0b2b393aab3455e39b"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 689,
+              "sha256": "863fa604b2a68e832ab9716dc5642378b7935cb6a02032c2ddf4a9cd36a8da9f"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-vevo2",
+            "binding": {
+              "scene": "dialect.tts-vevo2",
+              "revision": 701,
+              "sha256": "412606b0d665717bea77335094dbd823620c6b26568f742e48344e93919c3e82"
+            },
+            "component": {
+              "id": "dialect-vevo2-runner",
+              "version": "1.0.0-dialect-vevo2-cuda",
+              "manifest_sha256": "cb775238413ca0fe3d2efa63d406820b5e751b9c4dde80b8541febe89aa5e9a2",
+              "protocol": "dialect_tts_vevo2/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 690,
+              "sha256": "ce8b5560aecf459e0574212963bbc4b80c1969779ea3d3489f2c291abb457291"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-vevo2",
+            "wall_ms": 51560
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋来了嘛，你记得我嘛，你哥提过嘛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12540,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元安手机",
+            "final_text": "周元安手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿老子够不够",
+            "final_text": "自己拿够不够嘛"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1014,
+          "baseline_used_mib": 5013,
+          "peak_used_mib": 13261,
+          "peak_delta_mib": 8248,
+          "after_job_used_mib": 13261
+        },
+        "started_at": "2026-12-25T15:57:08Z",
+        "finished_at": "2026-12-25T16:00:36Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_vevo2_warm",
+      "group": "sc_c_sichuan_vevo2",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "vevo2",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 175.386,
+      "pre_pass_resident_baseline_mib": 13261,
+      "clean_idle_baseline_mib": 5013,
+      "orchestrator_vram": {
+        "samples": 847,
+        "peak_total_mib": 14968,
+        "peak_above_baseline_mib": 9955,
+        "baseline_mib": 5013
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-vevo2",
+          "engine": "vevo2",
+          "segments": 6,
+          "center_job_wall_ms": 15949,
+          "worker_seg_synth_ms": 15708.5,
+          "stretch_dsp_ms": 14.6,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 5217.0,
+          "torch_reserved_mib": 8084.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "vevo2",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_vevo2_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "c9fc620aadace35bc3b7022fbb25a990ff9b265603fe158446d2ba0f10ec47d5",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 195,
+          "separate_ms": 21482,
+          "asr_ms": 6408,
+          "rewrite_ms": 123489,
+          "convert_ms": 20064,
+          "mix_mux_ms": 819,
+          "total_ms": 173110
+        },
+        "rtf_convert": 0.836,
+        "rtf_total": 7.2129166666666675,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 688,
+              "sha256": "f3c7848b5f44e949a4c93462df4bb9dd1b475228f1072e0b2b393aab3455e39b"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 689,
+              "sha256": "863fa604b2a68e832ab9716dc5642378b7935cb6a02032c2ddf4a9cd36a8da9f"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-vevo2",
+            "binding": {
+              "scene": "dialect.tts-vevo2",
+              "revision": 701,
+              "sha256": "412606b0d665717bea77335094dbd823620c6b26568f742e48344e93919c3e82"
+            },
+            "component": {
+              "id": "dialect-vevo2-runner",
+              "version": "1.0.0-dialect-vevo2-cuda",
+              "manifest_sha256": "cb775238413ca0fe3d2efa63d406820b5e751b9c4dde80b8541febe89aa5e9a2",
+              "protocol": "dialect_tts_vevo2/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 690,
+              "sha256": "ce8b5560aecf459e0574212963bbc4b80c1969779ea3d3489f2c291abb457291"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-vevo2",
+            "wall_ms": 20042
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1860,
+            "original_text": "你送我到你了",
+            "final_text": "你送我到嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7580,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "走吧",
+            "final_text": "走嘛"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿嘛"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 847,
+          "baseline_used_mib": 13261,
+          "peak_used_mib": 14968,
+          "peak_delta_mib": 1707,
+          "after_job_used_mib": 13094
+        },
+        "started_at": "2026-12-25T16:00:41Z",
+        "finished_at": "2026-12-25T16:03:34Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_sccosyvc_cold",
+      "group": "sc_c_sichuan_sccosyvc",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "sccosyvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 280.967,
+      "pre_pass_resident_baseline_mib": 4844,
+      "clean_idle_baseline_mib": 4844,
+      "orchestrator_vram": {
+        "samples": 1363,
+        "peak_total_mib": 9182,
+        "peak_above_baseline_mib": 4338,
+        "baseline_mib": 4844
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-sccosy-src",
+          "engine": "qwen3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 31286,
+          "worker_seg_synth_ms": 31059.8,
+          "stretch_dsp_ms": 42.2,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 4106.6,
+          "torch_reserved_mib": 4172.0
+        },
+        {
+          "scene": "dialect.vc-sccosy",
+          "engine": "cosyvoice3",
+          "segments": 6,
+          "center_job_wall_ms": 9174,
+          "worker_seg_synth_ms": 8761.0,
+          "stretch_dsp_ms": 109.1,
+          "stretched_segments": 6,
+          "torch_alloc_mib": 4001.9,
+          "torch_reserved_mib": 4172.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "sccosyvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "fd687751dac91b8b5e2e0722b6aa4cad06240132bb78973dacb0491d9003d2e5",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 180,
+          "separate_ms": 19626,
+          "asr_ms": 5906,
+          "rewrite_ms": 118265,
+          "convert_ms": 133202,
+          "mix_mux_ms": 960,
+          "total_ms": 278677
+        },
+        "rtf_convert": 5.550083333333333,
+        "rtf_total": 11.611541666666668,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 702,
+              "sha256": "410e61ab351b923004d5fdcf3db2359849387f7c345cbf8abca3370da9773986"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 703,
+              "sha256": "1e3bac8b4a7609e26368d7b0557c6830f76a03067a60731186a53a6e9b29061b"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "binding": {
+              "scene": "dialect.tts-sccosy-src",
+              "revision": 710,
+              "sha256": "a2608a2c811a1cff1d5e0395a4f907acb6b7da8a509c90d6cefdea3bcdc8f241"
+            },
+            "component": {
+              "id": "dialect-sccosy-src-runner",
+              "version": "1.0.0-sccosy-src-cuda",
+              "manifest_sha256": "8a772bba3304b3b23848894597757c2944c7be2f05e85673a6819899591dd07d",
+              "protocol": "dialect_sccosy_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 704,
+              "sha256": "23764497836e548a55523858b2116174f53a31b9fe45c7577cca8a2f5b3b5389"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "binding": {
+              "scene": "dialect.vc-sccosy",
+              "revision": 711,
+              "sha256": "4511bfd357d21fe6db4d42c40b0ccfcbf5832b795ce8b56e427582794f952903"
+            },
+            "component": {
+              "id": "dialect-sccosy-vc-runner",
+              "version": "1.0.0-sccosy-vc-cuda",
+              "manifest_sha256": "7bd969987511e0019181fd53e6ff882eff6e1b9a266cb1f29fa4c1fe65ac9c56",
+              "protocol": "dialect_sccosy_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "wall_ms": 78132
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "wall_ms": 54994
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你个啷个来了个你记得我个你哥提过个"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "无"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己个拿个"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1363,
+          "baseline_used_mib": 4844,
+          "peak_used_mib": 9182,
+          "peak_delta_mib": 4338,
+          "after_job_used_mib": 9182
+        },
+        "started_at": "2026-12-25T16:05:01Z",
+        "finished_at": "2026-12-25T16:09:40Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_sccosyvc_warm",
+      "group": "sc_c_sichuan_sccosyvc",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "sccosyvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 267.54,
+      "pre_pass_resident_baseline_mib": 9181,
+      "clean_idle_baseline_mib": 4844,
+      "orchestrator_vram": {
+        "samples": 1295,
+        "peak_total_mib": 11051,
+        "peak_above_baseline_mib": 6207,
+        "baseline_mib": 4844
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-sccosy-src",
+          "engine": "qwen3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 37237,
+          "worker_seg_synth_ms": 36993.9,
+          "stretch_dsp_ms": 52.1,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 4097.2,
+          "torch_reserved_mib": 4136.0
+        },
+        {
+          "scene": "dialect.vc-sccosy",
+          "engine": "cosyvoice3",
+          "segments": 6,
+          "center_job_wall_ms": 7017,
+          "worker_seg_synth_ms": 6674.0,
+          "stretch_dsp_ms": 106.9,
+          "stretched_segments": 6,
+          "torch_alloc_mib": 4001.9,
+          "torch_reserved_mib": 4172.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "sccosyvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_sccosyvc_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "ea8379c8b1f7945775458d49a9a761308a6a70d70e78465860db1bc761d4f30b",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 181,
+          "separate_ms": 21470,
+          "asr_ms": 12468,
+          "rewrite_ms": 122029,
+          "convert_ms": 107656,
+          "mix_mux_ms": 737,
+          "total_ms": 265260
+        },
+        "rtf_convert": 4.485666666666667,
+        "rtf_total": 11.0525,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 702,
+              "sha256": "410e61ab351b923004d5fdcf3db2359849387f7c345cbf8abca3370da9773986"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 703,
+              "sha256": "1e3bac8b4a7609e26368d7b0557c6830f76a03067a60731186a53a6e9b29061b"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "binding": {
+              "scene": "dialect.tts-sccosy-src",
+              "revision": 710,
+              "sha256": "a2608a2c811a1cff1d5e0395a4f907acb6b7da8a509c90d6cefdea3bcdc8f241"
+            },
+            "component": {
+              "id": "dialect-sccosy-src-runner",
+              "version": "1.0.0-sccosy-src-cuda",
+              "manifest_sha256": "8a772bba3304b3b23848894597757c2944c7be2f05e85673a6819899591dd07d",
+              "protocol": "dialect_sccosy_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 704,
+              "sha256": "23764497836e548a55523858b2116174f53a31b9fe45c7577cca8a2f5b3b5389"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "binding": {
+              "scene": "dialect.vc-sccosy",
+              "revision": 711,
+              "sha256": "4511bfd357d21fe6db4d42c40b0ccfcbf5832b795ce8b56e427582794f952903"
+            },
+            "component": {
+              "id": "dialect-sccosy-vc-runner",
+              "version": "1.0.0-sccosy-vc-cuda",
+              "manifest_sha256": "7bd969987511e0019181fd53e6ff882eff6e1b9a266cb1f29fa4c1fe65ac9c56",
+              "protocol": "dialect_sccosy_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "wall_ms": 64589
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "wall_ms": 42993
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 510,
+            "end_ms": 2020,
+            "original_text": "你是不是在那邊",
+            "final_text": "你莫得，在那边"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么样来了你哥提过你"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12420,
+            "original_text": "好",
+            "final_text": "哦"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿嘛"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1294,
+          "baseline_used_mib": 9181,
+          "peak_used_mib": 11051,
+          "peak_delta_mib": 1870,
+          "after_job_used_mib": 9182
+        },
+        "started_at": "2026-12-25T16:09:45Z",
+        "finished_at": "2026-12-25T16:14:10Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_voxcpm_cold",
+      "group": "sc_c_sichuan_voxcpm",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "voxcpm",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 219.573,
+      "pre_pass_resident_baseline_mib": 4846,
+      "clean_idle_baseline_mib": 4846,
+      "orchestrator_vram": {
+        "samples": 1067,
+        "peak_total_mib": 11066,
+        "peak_above_baseline_mib": 6220,
+        "baseline_mib": 4846
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-voxcpm",
+          "engine": "voxcpm2",
+          "segments": 6,
+          "center_job_wall_ms": 16018,
+          "worker_seg_synth_ms": 15773.6,
+          "stretch_dsp_ms": 6.2,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 5644.2,
+          "torch_reserved_mib": 6074.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "voxcpm",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "f80a1937a8e407b176560c986ecfe94578cf4b683aacb0b59c14b7e9e91d7841",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 148,
+          "separate_ms": 18661,
+          "asr_ms": 5961,
+          "rewrite_ms": 118141,
+          "convert_ms": 73088,
+          "mix_mux_ms": 748,
+          "total_ms": 217299
+        },
+        "rtf_convert": 3.0453333333333332,
+        "rtf_total": 9.054125,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 716,
+              "sha256": "308da25d12af3391543fcee5d60b2e99193dc705406d22cec39e06837d5ca503"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 717,
+              "sha256": "7a4d97ff26b4d99b91082fdf3a5c1d64a6693e14b7673470dd8d74d533b39271"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-voxcpm",
+            "binding": {
+              "scene": "dialect.tts-voxcpm",
+              "revision": 728,
+              "sha256": "a442a4c041af47fc1dd2d0858f2186fffe912ba3f82321e11734f9201d31cd78"
+            },
+            "component": {
+              "id": "dialect-voxcpm-runner",
+              "version": "1.0.0-dialect-voxcpm-cuda",
+              "manifest_sha256": "e2c441a00f52d019a9601999f3b6c2bc826c4117b4a2b7f78579c623f1f7da2d",
+              "protocol": "dialect_tts_voxcpm/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 718,
+              "sha256": "9706672bad1618f314dabc0f7b94297125528461a9cb9634a0cea40cc2e2e2be"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-voxcpm",
+            "wall_ms": 73067
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 510,
+            "end_ms": 1950,
+            "original_text": "你冲啊 冲啊",
+            "final_text": "你冲啊，冲啊"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7580,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你啷个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12420,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元，手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1067,
+          "baseline_used_mib": 4845,
+          "peak_used_mib": 11066,
+          "peak_delta_mib": 6221,
+          "after_job_used_mib": 11063
+        },
+        "started_at": "2026-12-25T16:15:12Z",
+        "finished_at": "2026-12-25T16:18:49Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_voxcpm_warm",
+      "group": "sc_c_sichuan_voxcpm",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "voxcpm",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 160.737,
+      "pre_pass_resident_baseline_mib": 11063,
+      "clean_idle_baseline_mib": 4846,
+      "orchestrator_vram": {
+        "samples": 779,
+        "peak_total_mib": 12933,
+        "peak_above_baseline_mib": 8087,
+        "baseline_mib": 4846
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-voxcpm",
+          "engine": "voxcpm2",
+          "segments": 6,
+          "center_job_wall_ms": 9850,
+          "worker_seg_synth_ms": 9635.0,
+          "stretch_dsp_ms": 5.6,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 5644.0,
+          "torch_reserved_mib": 6074.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "voxcpm",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_voxcpm_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "718d48dfe1dae93b464bea881d54f4751e08cc38310bfb8b30eeb3ebc50aa7c6",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 164,
+          "separate_ms": 19933,
+          "asr_ms": 5420,
+          "rewrite_ms": 117317,
+          "convert_ms": 14380,
+          "mix_mux_ms": 681,
+          "total_ms": 158450
+        },
+        "rtf_convert": 0.5991666666666667,
+        "rtf_total": 6.602083333333333,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 716,
+              "sha256": "308da25d12af3391543fcee5d60b2e99193dc705406d22cec39e06837d5ca503"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 717,
+              "sha256": "7a4d97ff26b4d99b91082fdf3a5c1d64a6693e14b7673470dd8d74d533b39271"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-voxcpm",
+            "binding": {
+              "scene": "dialect.tts-voxcpm",
+              "revision": 728,
+              "sha256": "a442a4c041af47fc1dd2d0858f2186fffe912ba3f82321e11734f9201d31cd78"
+            },
+            "component": {
+              "id": "dialect-voxcpm-runner",
+              "version": "1.0.0-dialect-voxcpm-cuda",
+              "manifest_sha256": "e2c441a00f52d019a9601999f3b6c2bc826c4117b4a2b7f78579c623f1f7da2d",
+              "protocol": "dialect_tts_voxcpm/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 718,
+              "sha256": "9706672bad1618f314dabc0f7b94297125528461a9cb9634a0cea40cc2e2e2be"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-voxcpm",
+            "wall_ms": 14358
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1730,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7520,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋來了你記得我你哥提過"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元安手机",
+            "final_text": "周元安手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 779,
+          "baseline_used_mib": 11063,
+          "peak_used_mib": 12933,
+          "peak_delta_mib": 1870,
+          "after_job_used_mib": 11055
+        },
+        "started_at": "2026-12-25T16:18:55Z",
+        "finished_at": "2026-12-25T16:21:33Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_ming3_cold",
+      "group": "sc_c_sichuan_ming3",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "ming3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 262.895,
+      "pre_pass_resident_baseline_mib": 4833,
+      "clean_idle_baseline_mib": 4833,
+      "orchestrator_vram": {
+        "samples": 1276,
+        "peak_total_mib": 8077,
+        "peak_above_baseline_mib": 3244,
+        "baseline_mib": 4833
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-ming3",
+          "engine": "ming3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 80389,
+          "worker_seg_synth_ms": 79992.5,
+          "stretch_dsp_ms": 195.8,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 2990.8,
+          "torch_reserved_mib": 3084.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "ming3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "772e43dac42d88ba409f7563283cb214afb6f57b2ce6208aac088044179e46d6",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 147,
+          "separate_ms": 18762,
+          "asr_ms": 5313,
+          "rewrite_ms": 115731,
+          "convert_ms": 119265,
+          "mix_mux_ms": 850,
+          "total_ms": 260613
+        },
+        "rtf_convert": 4.969375,
+        "rtf_total": 10.858875,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 730,
+              "sha256": "e52ae51411ac28d271091717ba19e067b540e9e327bf389b55601b6799b62f87"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 731,
+              "sha256": "2e4f10857df884519411c47c47c2c1d9beacda99204d6f0c1ee2ac7844dee2db"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-ming3",
+            "binding": {
+              "scene": "dialect.tts-ming3",
+              "revision": 740,
+              "sha256": "84d8334fd136ca2f9b9659636a1915ad62672ec8ec1ac396c2745445d9a8b5bf"
+            },
+            "component": {
+              "id": "dialect-ming3-runner",
+              "version": "1.0.0-dialect-ming3-cuda",
+              "manifest_sha256": "d05ae02d7ce8f14b4ff6ae1a819f1e7b9d32dd0c51a4c210c54edd5c73599cee",
+              "protocol": "dialect_tts_ming3/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 732,
+              "sha256": "e68e6b1da3ad7c21318fa436dc5619155094488d58d9e7ce239ff16ad4cb9fb8"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-ming3",
+            "wall_ms": 119242
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 510,
+            "end_ms": 1920,
+            "original_text": "你是不是在那邊",
+            "final_text": "你莫得，在那边"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7580,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么样来了你哥提过你"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12540,
+            "original_text": "好",
+            "final_text": "哦"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿嘛"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1276,
+          "baseline_used_mib": 4833,
+          "peak_used_mib": 8077,
+          "peak_delta_mib": 3244,
+          "after_job_used_mib": 8074
+        },
+        "started_at": "2026-12-25T16:22:57Z",
+        "finished_at": "2026-12-25T16:27:18Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_ming3_warm",
+      "group": "sc_c_sichuan_ming3",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "ming3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 306.235,
+      "pre_pass_resident_baseline_mib": 8074,
+      "clean_idle_baseline_mib": 4833,
+      "orchestrator_vram": {
+        "samples": 1484,
+        "peak_total_mib": 9943,
+        "peak_above_baseline_mib": 5110,
+        "baseline_mib": 4833
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-ming3",
+          "engine": "ming3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 157579,
+          "worker_seg_synth_ms": 156995.4,
+          "stretch_dsp_ms": 370.8,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 2990.1,
+          "torch_reserved_mib": 3084.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "ming3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_ming3_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "3f7519077fa0a447787f954f1489d4d4a575316ef4b18d0e67e143b8c824973c",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 161,
+          "separate_ms": 19008,
+          "asr_ms": 5937,
+          "rewrite_ms": 116263,
+          "convert_ms": 161390,
+          "mix_mux_ms": 642,
+          "total_ms": 303957
+        },
+        "rtf_convert": 6.7245833333333325,
+        "rtf_total": 12.664875,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 730,
+              "sha256": "e52ae51411ac28d271091717ba19e067b540e9e327bf389b55601b6799b62f87"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 731,
+              "sha256": "2e4f10857df884519411c47c47c2c1d9beacda99204d6f0c1ee2ac7844dee2db"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-ming3",
+            "binding": {
+              "scene": "dialect.tts-ming3",
+              "revision": 740,
+              "sha256": "84d8334fd136ca2f9b9659636a1915ad62672ec8ec1ac396c2745445d9a8b5bf"
+            },
+            "component": {
+              "id": "dialect-ming3-runner",
+              "version": "1.0.0-dialect-ming3-cuda",
+              "manifest_sha256": "d05ae02d7ce8f14b4ff6ae1a819f1e7b9d32dd0c51a4c210c54edd5c73599cee",
+              "protocol": "dialect_tts_ming3/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 732,
+              "sha256": "e68e6b1da3ad7c21318fa436dc5619155094488d58d9e7ce239ff16ad4cb9fb8"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-ming3",
+            "wall_ms": 161361
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1890,
+            "original_text": "你走到我了",
+            "final_text": "你走过来"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你啷个来了，记得你，你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "走啊",
+            "final_text": "走一哈"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元，手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1483,
+          "baseline_used_mib": 8074,
+          "peak_used_mib": 9943,
+          "peak_delta_mib": 1869,
+          "after_job_used_mib": 8074
+        },
+        "started_at": "2026-12-25T16:27:23Z",
+        "finished_at": "2026-12-25T16:32:27Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_soulx_cold",
+      "group": "sc_c_sichuan_soulx",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "soulx",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 235.03,
+      "pre_pass_resident_baseline_mib": 4839,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 1139,
+        "peak_total_mib": 9852,
+        "peak_above_baseline_mib": 5013,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-soulx",
+          "engine": "soulx-podcast",
+          "segments": 6,
+          "center_job_wall_ms": 65319,
+          "worker_seg_synth_ms": 65095.6,
+          "stretch_dsp_ms": 5.0,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 4442.9,
+          "torch_reserved_mib": 4856.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "soulx",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "6e54e3e99572c44d041757af9f0f426be41abf230addc6d676408cd612e18f87",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 244,
+          "separate_ms": 20831,
+          "asr_ms": 5454,
+          "rewrite_ms": 120290,
+          "convert_ms": 84122,
+          "mix_mux_ms": 710,
+          "total_ms": 232747
+        },
+        "rtf_convert": 3.5050833333333333,
+        "rtf_total": 9.697791666666667,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 758,
+              "sha256": "a8a34c458310a2245024a240eaa129e9e2a0fd51012eccf7b3180e6ade0d1a93"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 759,
+              "sha256": "3754b92ce3d53abaa1106880bda740bd23ee88f853d0686c27248497a36468cb"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-soulx",
+            "binding": {
+              "scene": "dialect.tts-soulx",
+              "revision": 769,
+              "sha256": "2808e7708319fa6578d105c55fc73b3dc7ef0c577343366d1484d3376fb1577c"
+            },
+            "component": {
+              "id": "dialect-soulx-runner",
+              "version": "1.0.0-dialect-soulx-cuda",
+              "manifest_sha256": "e4b6afa5416dc764769b9cc2b0c7181a2283a879744db205bcc8d1ac476b246f",
+              "protocol": "dialect_tts_soulx/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 760,
+              "sha256": "86774d118a5c2198fb1722fd5b7e43b6ae7e1fcd0597e599fc7076c654045060"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-soulx",
+            "wall_ms": 84104
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你个啷个来了个你记得我个你哥提过个"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "无"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己个拿个"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1138,
+          "baseline_used_mib": 4839,
+          "peak_used_mib": 9852,
+          "peak_delta_mib": 5013,
+          "after_job_used_mib": 9850
+        },
+        "started_at": "2026-12-25T16:42:21Z",
+        "finished_at": "2026-12-25T16:46:14Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_soulx_warm",
+      "group": "sc_c_sichuan_soulx",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "soulx",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 214.764,
+      "pre_pass_resident_baseline_mib": 9842,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 1040,
+        "peak_total_mib": 11719,
+        "peak_above_baseline_mib": 6880,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-soulx",
+          "engine": "soulx-podcast",
+          "segments": 6,
+          "center_job_wall_ms": 63135,
+          "worker_seg_synth_ms": 61079.8,
+          "stretch_dsp_ms": 1842.2,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4436.3,
+          "torch_reserved_mib": 4856.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "soulx",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_soulx_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "b8bea678645b96310e8f6c7bf1495f673051c9dd92d09dbc1730c5eee626e365",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 212,
+          "separate_ms": 19577,
+          "asr_ms": 5927,
+          "rewrite_ms": 118711,
+          "convert_ms": 66786,
+          "mix_mux_ms": 675,
+          "total_ms": 212494
+        },
+        "rtf_convert": 2.78275,
+        "rtf_total": 8.853916666666667,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 758,
+              "sha256": "a8a34c458310a2245024a240eaa129e9e2a0fd51012eccf7b3180e6ade0d1a93"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 759,
+              "sha256": "3754b92ce3d53abaa1106880bda740bd23ee88f853d0686c27248497a36468cb"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-soulx",
+            "binding": {
+              "scene": "dialect.tts-soulx",
+              "revision": 769,
+              "sha256": "2808e7708319fa6578d105c55fc73b3dc7ef0c577343366d1484d3376fb1577c"
+            },
+            "component": {
+              "id": "dialect-soulx-runner",
+              "version": "1.0.0-dialect-soulx-cuda",
+              "manifest_sha256": "e4b6afa5416dc764769b9cc2b0c7181a2283a879744db205bcc8d1ac476b246f",
+              "protocol": "dialect_tts_soulx/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 760,
+              "sha256": "86774d118a5c2198fb1722fd5b7e43b6ae7e1fcd0597e599fc7076c654045060"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-soulx",
+            "wall_ms": 66762
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1980,
+            "original_text": "你送我到你了",
+            "final_text": "你送我到嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的噻"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22270,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22850,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1041,
+          "baseline_used_mib": 9852,
+          "peak_used_mib": 11719,
+          "peak_delta_mib": 1867,
+          "after_job_used_mib": 9841
+        },
+        "started_at": "2026-12-25T16:46:19Z",
+        "finished_at": "2026-12-25T16:49:52Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_cosy3_cold",
+      "group": "sc_c_sichuan_cosy3",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "cosy3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 73.115,
+      "pre_pass_resident_baseline_mib": 4839,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 353,
+        "peak_total_mib": 10153,
+        "peak_above_baseline_mib": 5314,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 5,
+          "center_job_wall_ms": 13843,
+          "worker_seg_synth_ms": 13615.0,
+          "stretch_dsp_ms": 29.0,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4286.3,
+          "torch_reserved_mib": 5164.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "cosy3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "340b23d944aa8096c713b28dbabb095388a532593c03f04c971a5da16bab800b",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 145,
+          "separate_ms": 18818,
+          "asr_ms": 5516,
+          "rewrite_ms": 0,
+          "convert_ms": 45125,
+          "mix_mux_ms": 695,
+          "total_ms": 70840
+        },
+        "rtf_convert": 1.8802083333333333,
+        "rtf_total": 2.9516666666666667,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 772,
+              "sha256": "6de3ff2bf2888a5af386ab5d7341d7bb66fb4836e4f320750a3ca4ebb13fd1b3"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 773,
+              "sha256": "7884538179623d32058d9a3caae27ef1aca0bec642b150c00d3ac811fa58308a"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 776,
+              "sha256": "4fa3ac249062d0df56ef274577d4e236fab3a75bbb0f1a14cf1ac3630c4d9b14"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 45104
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 0,
+            "end_ms": 1950,
+            "original_text": "你死了",
+            "final_text": "你死了"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7580,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "走",
+            "final_text": "走"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 24000,
+            "original_text": "周元安手机自己拿老子够不够",
+            "final_text": "周元安手机自己拿老子够不够"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 353,
+          "baseline_used_mib": 4839,
+          "peak_used_mib": 10153,
+          "peak_delta_mib": 5314,
+          "after_job_used_mib": 8505
+        },
+        "started_at": "2026-12-25T16:51:17Z",
+        "finished_at": "2026-12-25T16:52:28Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_cosy3_warm",
+      "group": "sc_c_sichuan_cosy3",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "cosy3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 42.86,
+      "pre_pass_resident_baseline_mib": 8505,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 206,
+        "peak_total_mib": 10372,
+        "peak_above_baseline_mib": 5533,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 6,
+          "center_job_wall_ms": 11461,
+          "worker_seg_synth_ms": 11187.7,
+          "stretch_dsp_ms": 17.2,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4286.2,
+          "torch_reserved_mib": 5156.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "cosy3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_cosy3_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "21742ddb0c204dedf0fec6125d517d0ef88c5e35114dfb30dbb6a61545a09ac8",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 187,
+          "separate_ms": 18924,
+          "asr_ms": 5908,
+          "rewrite_ms": 0,
+          "convert_ms": 14291,
+          "mix_mux_ms": 687,
+          "total_ms": 40587
+        },
+        "rtf_convert": 0.5954583333333333,
+        "rtf_total": 1.6911250000000002,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 772,
+              "sha256": "6de3ff2bf2888a5af386ab5d7341d7bb66fb4836e4f320750a3ca4ebb13fd1b3"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 773,
+              "sha256": "7884538179623d32058d9a3caae27ef1aca0bec642b150c00d3ac811fa58308a"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 776,
+              "sha256": "4fa3ac249062d0df56ef274577d4e236fab3a75bbb0f1a14cf1ac3630c4d9b14"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 14275
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1820,
+            "original_text": "你喜欢我的男人吗",
+            "final_text": "你喜欢我的男人吗"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 206,
+          "baseline_used_mib": 8505,
+          "peak_used_mib": 10372,
+          "peak_delta_mib": 1867,
+          "after_job_used_mib": 8507
+        },
+        "started_at": "2026-12-25T16:52:34Z",
+        "finished_at": "2026-12-25T16:53:14Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_qwen3tts_cold",
+      "group": "sc_c_sichuan_qwen3tts",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "qwen3tts",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 204.051,
+      "pre_pass_resident_baseline_mib": 4838,
+      "clean_idle_baseline_mib": 4838,
+      "orchestrator_vram": {
+        "samples": 990,
+        "peak_total_mib": 9116,
+        "peak_above_baseline_mib": 4278,
+        "baseline_mib": 4838
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-native",
+          "engine": "qwen3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 24305,
+          "worker_seg_synth_ms": 24098.8,
+          "stretch_dsp_ms": 13.5,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 4092.2,
+          "torch_reserved_mib": 4138.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "qwen3tts",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "ca6b68882f26a3a04546c5b25b4bc0ad1afe19dedbab177808fd484851f49448",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 192,
+          "separate_ms": 18931,
+          "asr_ms": 5402,
+          "rewrite_ms": 116201,
+          "convert_ms": 59584,
+          "mix_mux_ms": 815,
+          "total_ms": 201759
+        },
+        "rtf_convert": 2.482666666666667,
+        "rtf_total": 8.406625,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 786,
+              "sha256": "32aa9cb867f241fb73bffbf62420f5e568a77324b29f474eb3772daa7c916ab9"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 787,
+              "sha256": "3c1b3d2dbc0d77315115b32fc1ef6418b2cb1f3eaa470ae8455c7cb0b6b661fc"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-native",
+            "binding": {
+              "scene": "dialect.tts-native",
+              "revision": 791,
+              "sha256": "38862b22a10dd006907f9468d0bd62b871caf257e5ca93920cbd5bd71ddacde8"
+            },
+            "component": {
+              "id": "dialect-qwen3-runner",
+              "version": "1.0.0-dialect-qwen3-cuda",
+              "manifest_sha256": "8b46d9ffdfa642f71eaf6a75d3e3c56c4f0a44980432c717b96f2c981ed2c140",
+              "protocol": "dialect_tts_native/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 788,
+              "sha256": "404d28a2c6c54e0508b957213e4bfdda1a44567d5fa841df96a123d58323528f"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-native",
+            "wall_ms": 59560
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 30,
+            "end_ms": 1920,
+            "original_text": "你是不是",
+            "final_text": "你莫得"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7580,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来了嘛，你记得我嘛，你哥提过嘛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12540,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 990,
+          "baseline_used_mib": 4838,
+          "peak_used_mib": 9116,
+          "peak_delta_mib": 4278,
+          "after_job_used_mib": 9116
+        },
+        "started_at": "2026-12-25T16:54:15Z",
+        "finished_at": "2026-12-25T16:57:37Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_qwen3tts_warm",
+      "group": "sc_c_sichuan_qwen3tts",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "qwen3tts",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 177.631,
+      "pre_pass_resident_baseline_mib": 9116,
+      "clean_idle_baseline_mib": 4838,
+      "orchestrator_vram": {
+        "samples": 860,
+        "peak_total_mib": 10981,
+        "peak_above_baseline_mib": 6143,
+        "baseline_mib": 4838
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-native",
+          "engine": "qwen3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 20664,
+          "worker_seg_synth_ms": 20442.1,
+          "stretch_dsp_ms": 18.1,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4068.7,
+          "torch_reserved_mib": 4138.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "qwen3tts",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_qwen3tts_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "ffec159d801af9224657bf6936065e557ba0e1d8d46dd57b7c37fe6550c4ad28",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 150,
+          "separate_ms": 18817,
+          "asr_ms": 5899,
+          "rewrite_ms": 124765,
+          "convert_ms": 24477,
+          "mix_mux_ms": 686,
+          "total_ms": 175357
+        },
+        "rtf_convert": 1.019875,
+        "rtf_total": 7.306541666666667,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 786,
+              "sha256": "32aa9cb867f241fb73bffbf62420f5e568a77324b29f474eb3772daa7c916ab9"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 787,
+              "sha256": "3c1b3d2dbc0d77315115b32fc1ef6418b2cb1f3eaa470ae8455c7cb0b6b661fc"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-native",
+            "binding": {
+              "scene": "dialect.tts-native",
+              "revision": 791,
+              "sha256": "38862b22a10dd006907f9468d0bd62b871caf257e5ca93920cbd5bd71ddacde8"
+            },
+            "component": {
+              "id": "dialect-qwen3-runner",
+              "version": "1.0.0-dialect-qwen3-cuda",
+              "manifest_sha256": "8b46d9ffdfa642f71eaf6a75d3e3c56c4f0a44980432c717b96f2c981ed2c140",
+              "protocol": "dialect_tts_native/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 788,
+              "sha256": "404d28a2c6c54e0508b957213e4bfdda1a44567d5fa841df96a123d58323528f"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-native",
+            "wall_ms": 24457
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1950,
+            "original_text": "是",
+            "final_text": "啥子"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你啷个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元安手机",
+            "final_text": "周元安手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿老子够不够",
+            "final_text": "自己拿老子够"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 861,
+          "baseline_used_mib": 9116,
+          "peak_used_mib": 10981,
+          "peak_delta_mib": 1865,
+          "after_job_used_mib": 9124
+        },
+        "started_at": "2026-12-25T16:57:43Z",
+        "finished_at": "2026-12-25T17:00:38Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_s2s_cold",
+      "group": "sc_c_sichuan_s2s",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "s2s",
+      "dialect": "sichuan",
+      "ref_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+      "ref_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+      "rc": 0,
+      "wall_s_external": 86.217,
+      "pre_pass_resident_baseline_mib": 4839,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 416,
+        "peak_total_mib": 8489,
+        "peak_above_baseline_mib": 3650,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.s2s",
+          "engine": "seedvc-v2",
+          "segments": 5,
+          "center_job_wall_ms": 17433,
+          "worker_seg_synth_ms": 17189.4,
+          "stretch_dsp_ms": 25.5,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 3440.0,
+          "torch_reserved_mib": 3490.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "s2s",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "c9bba22b6fe39853fe33971b4eb9b88eca061fd783b35f21f70025429a2a2ee7",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 262,
+          "separate_ms": 19447,
+          "asr_ms": 6003,
+          "rewrite_ms": 0,
+          "convert_ms": 56784,
+          "mix_mux_ms": 642,
+          "total_ms": 83944
+        },
+        "rtf_convert": 2.366,
+        "rtf_total": 3.497666666666667,
+        "reference_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+        "reference_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 800,
+              "sha256": "81d0b819a0b7ebe7a33335fcbbc9a1781a6df8231e9dff4cd08e30e149923c0f"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 801,
+              "sha256": "258c1b75b465331152a63c3d5caae9a365561d2883ee73b0611721ce1b5d5786"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.s2s",
+            "binding": {
+              "scene": "dialect.s2s",
+              "revision": 803,
+              "sha256": "d251a3359b432d8118b33f1ea85c88fd54f0feff708679edc19b7062d8a8377f"
+            },
+            "component": {
+              "id": "dialect-s2s-runner",
+              "version": "1.0.0-dialect-s2s-cuda",
+              "manifest_sha256": "5c1f28c08c3de2c7f22cf3f44a60df718d89b918d99e7a80b5393e1e354cd548",
+              "protocol": "dialect_s2s/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.s2s",
+            "wall_ms": 56739
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 510,
+            "end_ms": 2020,
+            "original_text": "你是不是在那邊",
+            "final_text": "你是不是在那邊"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 24000,
+            "original_text": "周元,手机自己拿老子够不够",
+            "final_text": "周元,手机自己拿老子够不够"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 416,
+          "baseline_used_mib": 4839,
+          "peak_used_mib": 8489,
+          "peak_delta_mib": 3650,
+          "after_job_used_mib": 8489
+        },
+        "started_at": "2026-12-25T17:02:06Z",
+        "finished_at": "2026-12-25T17:03:30Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_s2s_warm",
+      "group": "sc_c_sichuan_s2s",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "s2s",
+      "dialect": "sichuan",
+      "ref_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+      "ref_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+      "rc": 0,
+      "wall_s_external": 45.864,
+      "pre_pass_resident_baseline_mib": 8489,
+      "clean_idle_baseline_mib": 4839,
+      "orchestrator_vram": {
+        "samples": 221,
+        "peak_total_mib": 10351,
+        "peak_above_baseline_mib": 5512,
+        "baseline_mib": 4839
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.s2s",
+          "engine": "seedvc-v2",
+          "segments": 6,
+          "center_job_wall_ms": 15095,
+          "worker_seg_synth_ms": 14839.9,
+          "stretch_dsp_ms": 34.6,
+          "stretched_segments": 3,
+          "torch_alloc_mib": 3440.7,
+          "torch_reserved_mib": 3570.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "s2s",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_s2s_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "549239def48b5f43c7454fdcce0b9f89f1a00752d0aa8c4b78f53078f0d13318",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 205,
+          "separate_ms": 18897,
+          "asr_ms": 5395,
+          "rewrite_ms": 0,
+          "convert_ms": 17870,
+          "mix_mux_ms": 670,
+          "total_ms": 43587
+        },
+        "rtf_convert": 0.7445833333333334,
+        "rtf_total": 1.8161250000000002,
+        "reference_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+        "reference_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 800,
+              "sha256": "81d0b819a0b7ebe7a33335fcbbc9a1781a6df8231e9dff4cd08e30e149923c0f"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 801,
+              "sha256": "258c1b75b465331152a63c3d5caae9a365561d2883ee73b0611721ce1b5d5786"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.s2s",
+            "binding": {
+              "scene": "dialect.s2s",
+              "revision": 803,
+              "sha256": "d251a3359b432d8118b33f1ea85c88fd54f0feff708679edc19b7062d8a8377f"
+            },
+            "component": {
+              "id": "dialect-s2s-runner",
+              "version": "1.0.0-dialect-s2s-cuda",
+              "manifest_sha256": "5c1f28c08c3de2c7f22cf3f44a60df718d89b918d99e7a80b5393e1e354cd548",
+              "protocol": "dialect_s2s/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.s2s",
+            "wall_ms": 17840
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1760,
+            "original_text": "你只能不能把你打",
+            "final_text": "你只能不能把你打"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你怎么来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "好",
+            "final_text": "好"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其實你們這樣住也挺方便的"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22820,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 221,
+          "baseline_used_mib": 8489,
+          "peak_used_mib": 10351,
+          "peak_delta_mib": 1862,
+          "after_job_used_mib": 8570
+        },
+        "started_at": "2026-12-25T17:03:35Z",
+        "finished_at": "2026-12-25T17:04:19Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_scseedvc_cold",
+      "group": "sc_c_sichuan_scseedvc",
+      "pass": "cold",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "scseedvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 230.473,
+      "pre_pass_resident_baseline_mib": 4838,
+      "clean_idle_baseline_mib": 4838,
+      "orchestrator_vram": {
+        "samples": 1119,
+        "peak_total_mib": 9158,
+        "peak_above_baseline_mib": 4320,
+        "baseline_mib": 4838
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-scseed-src",
+          "engine": "qwen3-tts",
+          "segments": 5,
+          "center_job_wall_ms": 32739,
+          "worker_seg_synth_ms": 32484.0,
+          "stretch_dsp_ms": 41.0,
+          "stretched_segments": 3,
+          "torch_alloc_mib": 4113.6,
+          "torch_reserved_mib": 4174.0
+        },
+        {
+          "scene": "dialect.vc-scseed",
+          "engine": "seedvc-v2",
+          "segments": 5,
+          "center_job_wall_ms": 6097,
+          "worker_seg_synth_ms": 5852.5,
+          "stretch_dsp_ms": 0.0,
+          "stretched_segments": 0,
+          "torch_alloc_mib": 2794.1,
+          "torch_reserved_mib": 2974.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_cold\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_cold\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_cold\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scseedvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_cold\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "7f4210576e36d6d9d87439edfff4a9862c9e08a0139e555c9378228c1e66548d",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 179,
+          "separate_ms": 19379,
+          "asr_ms": 5307,
+          "rewrite_ms": 113853,
+          "convert_ms": 88110,
+          "mix_mux_ms": 812,
+          "total_ms": 228189
+        },
+        "rtf_convert": 3.67125,
+        "rtf_total": 9.507875,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 814,
+              "sha256": "764b05b93f80b8c73c387f536ecd53ddf6864d750da28ae3b1952cfa7c051622"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 815,
+              "sha256": "c4b59f574b617d5d37d6b644d9f1fea738b1758aefd76fcfcfb7c38de8bdf4b0"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-scseed-src",
+            "binding": {
+              "scene": "dialect.tts-scseed-src",
+              "revision": 820,
+              "sha256": "a1721646e0039a9c5469e2b7aafc489768a93a6b149c8cd93ae59c99e1e8692a"
+            },
+            "component": {
+              "id": "dialect-scseed-src-runner",
+              "version": "1.0.0-scseed-src-cuda",
+              "manifest_sha256": "9a1c7ef3e30771a889565d6f4fc80a914976d363e69567d7a4cc5d40839eda28",
+              "protocol": "dialect_scseed_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 816,
+              "sha256": "f04734052bc77e20b50bebb38d7d5eb463a7de8cf035f31cfc718fe46354e052"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "binding": {
+              "scene": "dialect.vc-scseed",
+              "revision": 821,
+              "sha256": "03581f901da0934e36cc2943bd62d638e66c10e9326d245bcf8222304b5ba7c7"
+            },
+            "component": {
+              "id": "dialect-scseed-vc-runner",
+              "version": "1.0.0-scseed-vc-cuda",
+              "manifest_sha256": "874b64171283e993e3f05bf8a81ce09bdc4a1a2139d0f32f1e7518f92038747d",
+              "protocol": "dialect_scseed_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-scseed-src",
+            "wall_ms": 55548
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "wall_ms": 32477
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1890,
+            "original_text": "你死了",
+            "final_text": "你死嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来嘛你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "走",
+            "final_text": "走嘛"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的嘛"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 24000,
+            "original_text": "周元,手机自己拿老子够不够",
+            "final_text": "周元，手机自己拿老子够不嘛"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1119,
+          "baseline_used_mib": 4838,
+          "peak_used_mib": 9158,
+          "peak_delta_mib": 4320,
+          "after_job_used_mib": 7968
+        },
+        "started_at": "2026-12-25T17:05:18Z",
+        "finished_at": "2026-12-25T17:09:07Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_c_sichuan_scseedvc_warm",
+      "group": "sc_c_sichuan_scseedvc",
+      "pass": "warm",
+      "clip_key": "C",
+      "clip_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "clip_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "clip_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "route": "scseedvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rc": 0,
+      "wall_s_external": 244.2,
+      "pre_pass_resident_baseline_mib": 7968,
+      "clean_idle_baseline_mib": 4838,
+      "orchestrator_vram": {
+        "samples": 1184,
+        "peak_total_mib": 9842,
+        "peak_above_baseline_mib": 5004,
+        "baseline_mib": 4838
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-scseed-src",
+          "engine": "qwen3-tts",
+          "segments": 6,
+          "center_job_wall_ms": 28781,
+          "worker_seg_synth_ms": 28556.5,
+          "stretch_dsp_ms": 17.3,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4092.2,
+          "torch_reserved_mib": 4136.0
+        },
+        {
+          "scene": "dialect.vc-scseed",
+          "engine": "seedvc-v2",
+          "segments": 6,
+          "center_job_wall_ms": 6390,
+          "worker_seg_synth_ms": 6109.3,
+          "stretch_dsp_ms": 0.0,
+          "stretched_segments": 0,
+          "torch_alloc_mib": 2793.0,
+          "torch_reserved_mib": 2974.0
+        }
+      ],
+      "cli_log": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_warm\\cli.log",
+      "report_path": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_warm\\report.json",
+      "output_mp4": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_warm\\output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scseedvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\runs\\sc_c_sichuan_scseedvc_warm\\output_dialect.mp4",
+        "input_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+        "output_sha256": "3003d2abf187755e32cb9ae214ca719daacca0fdab9e3340fc07d910150653d1",
+        "input_duration_sec": 24,
+        "output_duration_sec": 24,
+        "duration_diff_ms": 0,
+        "segment_count": 6,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 198,
+          "separate_ms": 20064,
+          "asr_ms": 5957,
+          "rewrite_ms": 123787,
+          "convert_ms": 90337,
+          "mix_mux_ms": 643,
+          "total_ms": 241922
+        },
+        "rtf_convert": 3.764041666666667,
+        "rtf_total": 10.080083333333333,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 814,
+              "sha256": "764b05b93f80b8c73c387f536ecd53ddf6864d750da28ae3b1952cfa7c051622"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 815,
+              "sha256": "c4b59f574b617d5d37d6b644d9f1fea738b1758aefd76fcfcfb7c38de8bdf4b0"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-scseed-src",
+            "binding": {
+              "scene": "dialect.tts-scseed-src",
+              "revision": 820,
+              "sha256": "a1721646e0039a9c5469e2b7aafc489768a93a6b149c8cd93ae59c99e1e8692a"
+            },
+            "component": {
+              "id": "dialect-scseed-src-runner",
+              "version": "1.0.0-scseed-src-cuda",
+              "manifest_sha256": "9a1c7ef3e30771a889565d6f4fc80a914976d363e69567d7a4cc5d40839eda28",
+              "protocol": "dialect_scseed_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 816,
+              "sha256": "f04734052bc77e20b50bebb38d7d5eb463a7de8cf035f31cfc718fe46354e052"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "binding": {
+              "scene": "dialect.vc-scseed",
+              "revision": 821,
+              "sha256": "03581f901da0934e36cc2943bd62d638e66c10e9326d245bcf8222304b5ba7c7"
+            },
+            "component": {
+              "id": "dialect-scseed-vc-runner",
+              "version": "1.0.0-scseed-vc-cuda",
+              "manifest_sha256": "874b64171283e993e3f05bf8a81ce09bdc4a1a2139d0f32f1e7518f92038747d",
+              "protocol": "dialect_scseed_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-scseed-src",
+            "wall_ms": 55666
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "wall_ms": 34587
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 580,
+            "end_ms": 1820,
+            "original_text": "你送我到你了",
+            "final_text": "你送我到嘛"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 3840,
+            "end_ms": 7550,
+            "original_text": "你怎么来了你记得我你哥提过",
+            "final_text": "你咋个来了你记得我你哥提过"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 12000,
+            "end_ms": 12380,
+            "original_text": "走啊",
+            "final_text": "走一哈"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 14080,
+            "end_ms": 17060,
+            "original_text": "其實你們這樣住也挺方便的",
+            "final_text": "其实你们这样住也挺方便的噻"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 21150,
+            "end_ms": 22340,
+            "original_text": "周元,手机",
+            "final_text": "周元,手机"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 22780,
+            "end_ms": 24000,
+            "original_text": "自己拿",
+            "final_text": "自己拿"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1184,
+          "baseline_used_mib": 7968,
+          "peak_used_mib": 9842,
+          "peak_delta_mib": 1874,
+          "after_job_used_mib": 7973
+        },
+        "started_at": "2026-12-25T17:09:12Z",
+        "finished_at": "2026-12-25T17:13:14Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 5076,
+            "height": 2160
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "24.000000"
+        }
+      }
+    }
+  ]
+}

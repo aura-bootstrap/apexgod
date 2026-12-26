@@ -1,0 +1,488 @@
+{
+  "expected": [
+    "sc_b_sichuan_s2s_cold",
+    "sc_b_sichuan_s2s_warm",
+    "sc_b_sichuan_cosy3_cold",
+    "sc_b_sichuan_cosy3_warm",
+    "sc_b_sichuan_qwen3tts_cold",
+    "sc_b_sichuan_qwen3tts_warm",
+    "sc_b_sichuan_scclone_cold",
+    "sc_b_sichuan_scclone_warm",
+    "sc_b_sichuan_scseedvc_cold",
+    "sc_b_sichuan_scseedvc_warm",
+    "sc_b_sichuan_sccosyvc_cold",
+    "sc_b_sichuan_sccosyvc_warm",
+    "sc_b_sichuan_ming3_cold",
+    "sc_b_sichuan_ming3_warm",
+    "sc_b_sichuan_soulx_cold",
+    "sc_b_sichuan_soulx_warm",
+    "sc_b_sichuan_voxcpm_cold",
+    "sc_b_sichuan_voxcpm_warm",
+    "sc_b_sichuan_vevo2_cold",
+    "sc_b_sichuan_vevo2_warm",
+    "sc_a_sichuan_s2s_cold",
+    "sc_a_sichuan_s2s_warm",
+    "sc_a_sichuan_cosy3_cold",
+    "sc_a_sichuan_cosy3_warm",
+    "sc_a_sichuan_qwen3tts_cold",
+    "sc_a_sichuan_qwen3tts_warm",
+    "sc_a_sichuan_scclone_cold",
+    "sc_a_sichuan_scclone_warm",
+    "sc_a_sichuan_scseedvc_cold",
+    "sc_a_sichuan_scseedvc_warm",
+    "sc_a_sichuan_sccosyvc_cold",
+    "sc_a_sichuan_sccosyvc_warm",
+    "sc_a_sichuan_ming3_cold",
+    "sc_a_sichuan_ming3_warm",
+    "sc_a_sichuan_soulx_cold",
+    "sc_a_sichuan_soulx_warm",
+    "sc_a_sichuan_voxcpm_cold",
+    "sc_a_sichuan_voxcpm_warm",
+    "sc_a_sichuan_vevo2_cold",
+    "sc_a_sichuan_vevo2_warm",
+    "sc_c_sichuan_s2s_cold",
+    "sc_c_sichuan_s2s_warm",
+    "sc_c_sichuan_cosy3_cold",
+    "sc_c_sichuan_cosy3_warm",
+    "sc_c_sichuan_qwen3tts_cold",
+    "sc_c_sichuan_qwen3tts_warm",
+    "sc_c_sichuan_scclone_cold",
+    "sc_c_sichuan_scclone_warm",
+    "sc_c_sichuan_scseedvc_cold",
+    "sc_c_sichuan_scseedvc_warm",
+    "sc_c_sichuan_sccosyvc_cold",
+    "sc_c_sichuan_sccosyvc_warm",
+    "sc_c_sichuan_ming3_cold",
+    "sc_c_sichuan_ming3_warm",
+    "sc_c_sichuan_soulx_cold",
+    "sc_c_sichuan_soulx_warm",
+    "sc_c_sichuan_voxcpm_cold",
+    "sc_c_sichuan_voxcpm_warm",
+    "sc_c_sichuan_vevo2_cold",
+    "sc_c_sichuan_vevo2_warm"
+  ],
+  "missing": [],
+  "runs": {
+    "sc_b_sichuan_scclone_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_scclone_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_vevo2_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_vevo2_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_scclone_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_scclone_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_vevo2_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_vevo2_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_sccosyvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_sccosyvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_voxcpm_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_voxcpm_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_sccosyvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_sccosyvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_voxcpm_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_voxcpm_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_ming3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_ming3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_soulx_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_soulx_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_ming3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_ming3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_soulx_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_soulx_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_cosy3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_cosy3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_qwen3tts_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_qwen3tts_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_cosy3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_cosy3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_qwen3tts_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_qwen3tts_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_s2s_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_s2s_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_scseedvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_b_sichuan_scseedvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_s2s_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_s2s_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_scseedvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_a_sichuan_scseedvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1"
+    },
+    "sc_c_sichuan_scclone_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_scclone_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_vevo2_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_vevo2_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_sccosyvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_sccosyvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_voxcpm_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_voxcpm_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_ming3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_ming3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_soulx_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_soulx_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_cosy3_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_cosy3_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_qwen3tts_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_qwen3tts_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_s2s_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_s2s_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_scseedvc_cold": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    },
+    "sc_c_sichuan_scseedvc_warm": {
+      "ok": true,
+      "rc": 0,
+      "report": true,
+      "wav_ok": true,
+      "dir": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC"
+    }
+  },
+  "audited_at": "2026-12-26T01:14:05.917223"
+}

@@ -1,0 +1,174 @@
+{
+  "dialect.rewrite": {
+    "component_id": "llama-runtime",
+    "version": "b12182-apexgod2-cpu-avx2",
+    "protocol": "subtitle_rewrite/v1",
+    "device": "cpu",
+    "model_ids": [
+      "local-text"
+    ],
+    "file_count": 2
+  },
+  "dialect.s2s": {
+    "component_id": "dialect-s2s-runner",
+    "version": "1.0.0-dialect-s2s-cuda",
+    "protocol": "dialect_s2s/v1",
+    "device": "cuda",
+    "model_ids": [
+      "campplus",
+      "hubert-large-ll60k",
+      "py-runtime-s2s",
+      "seed-vc-v2",
+      "seed-vc-v2-astral",
+      "whisper-small-bpe"
+    ],
+    "file_count": 15
+  },
+  "dialect.tts-clone": {
+    "component_id": "dialect-cosy3-runner",
+    "version": "1.0.0-dialect-cosy3-cuda",
+    "protocol": "dialect_tts_clone/v1",
+    "device": "cuda",
+    "model_ids": [
+      "cosyvoice3",
+      "cosyvoice3-blanken",
+      "py-runtime-cosy3"
+    ],
+    "file_count": 13
+  },
+  "dialect.tts-ming3": {
+    "component_id": "dialect-ming3-runner",
+    "version": "1.0.0-dialect-ming3-cuda",
+    "protocol": "dialect_tts_ming3/v1",
+    "device": "cuda",
+    "model_ids": [
+      "ming3-tts-05b",
+      "py-runtime-ming3"
+    ],
+    "file_count": 10
+  },
+  "dialect.tts-native": {
+    "component_id": "dialect-qwen3-runner",
+    "version": "1.0.0-dialect-qwen3-cuda",
+    "protocol": "dialect_tts_native/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-qwen3",
+      "qwen3-tts-codec",
+      "qwen3-tts-cv"
+    ],
+    "file_count": 11
+  },
+  "dialect.tts-sccosy-src": {
+    "component_id": "dialect-sccosy-src-runner",
+    "version": "1.0.0-sccosy-src-cuda",
+    "protocol": "dialect_sccosy_src/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-sccosy-src",
+      "qwen3-tts-codec",
+      "qwen3-tts-cv"
+    ],
+    "file_count": 11
+  },
+  "dialect.tts-scseed-src": {
+    "component_id": "dialect-scseed-src-runner",
+    "version": "1.0.0-scseed-src-cuda",
+    "protocol": "dialect_scseed_src/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-scseed-src",
+      "qwen3-tts-codec",
+      "qwen3-tts-cv"
+    ],
+    "file_count": 11
+  },
+  "dialect.tts-soulx": {
+    "component_id": "dialect-soulx-runner",
+    "version": "1.0.0-dialect-soulx-cuda",
+    "protocol": "dialect_tts_soulx/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-soulx",
+      "s3speech-codec",
+      "soulx-podcast-dialect"
+    ],
+    "file_count": 18
+  },
+  "dialect.tts-vevo2": {
+    "component_id": "dialect-vevo2-runner",
+    "version": "1.0.0-dialect-vevo2-cuda",
+    "protocol": "dialect_tts_vevo2/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-vevo2",
+      "vevo2-ar",
+      "vevo2-cs-tok",
+      "vevo2-fm",
+      "vevo2-pr-tok",
+      "vevo2-sc-style",
+      "vevo2-vocoder",
+      "vevo2-whisper"
+    ],
+    "file_count": 28
+  },
+  "dialect.tts-voxcpm": {
+    "component_id": "dialect-voxcpm-runner",
+    "version": "1.0.0-dialect-voxcpm-cuda",
+    "protocol": "dialect_tts_voxcpm/v1",
+    "device": "cuda",
+    "model_ids": [
+      "py-runtime-voxcpm",
+      "voxcpm2"
+    ],
+    "file_count": 6
+  },
+  "dialect.vc-sccosy": {
+    "component_id": "dialect-sccosy-vc-runner",
+    "version": "1.0.0-sccosy-vc-cuda",
+    "protocol": "dialect_sccosy_vc/v1",
+    "device": "cuda",
+    "model_ids": [
+      "cosyvoice3",
+      "cosyvoice3-blanken",
+      "py-runtime-sccosy-vc"
+    ],
+    "file_count": 13
+  },
+  "dialect.vc-scseed": {
+    "component_id": "dialect-scseed-vc-runner",
+    "version": "1.0.0-scseed-vc-cuda",
+    "protocol": "dialect_scseed_vc/v1",
+    "device": "cuda",
+    "model_ids": [
+      "campplus",
+      "hubert-large-ll60k",
+      "py-runtime-scseed-vc",
+      "seed-vc-v2",
+      "seed-vc-v2-astral",
+      "whisper-small-bpe"
+    ],
+    "file_count": 15
+  },
+  "highlight.transcribe": {
+    "component_id": "whisper-batch",
+    "version": "4979e04-batch-v4-vulkan",
+    "protocol": "apexgod.whispercpp.batch/v1",
+    "device": "vulkan",
+    "model_ids": [
+      "whisper-asr",
+      "whisper-vad"
+    ],
+    "file_count": 2
+  },
+  "timbre.separate": {
+    "component_id": "demucs-runner",
+    "version": "4.1.0-cu124-lab",
+    "protocol": "apexgod.demucs.cli/v1",
+    "device": "cuda",
+    "model_ids": [
+      "demucs"
+    ],
+    "file_count": 1
+  }
+}

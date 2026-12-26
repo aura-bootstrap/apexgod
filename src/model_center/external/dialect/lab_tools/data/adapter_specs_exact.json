@@ -1,0 +1,497 @@
+{
+  "dialect.s2s": {
+    "componentID": "dialect-s2s-runner",
+    "engine": "seedvc-v2",
+    "entryName": "dialect-s2s-runner.exe",
+    "expectedFiles": {
+      "campplus": [
+        "campplus_cn_common.bin"
+      ],
+      "hubert-large-ll60k": [
+        "config.json",
+        "preprocessor_config.json",
+        "pytorch_model.bin"
+      ],
+      "py-runtime-s2s": [
+        "runtime.json"
+      ],
+      "seed-vc-v2": [
+        "ar_base.pth",
+        "cfm_small.pth",
+        "vc_wrapper.yaml",
+        "config.json",
+        "bigvgan_generator.pt"
+      ],
+      "seed-vc-v2-astral": [
+        "bsq32_light.pth",
+        "bsq2048_light.pth"
+      ],
+      "whisper-small-bpe": [
+        "vocab-config.json",
+        "vocab.json",
+        "merges.txt"
+      ]
+    },
+    "extraDirs": {
+      "astral": "seed-vc-v2-astral",
+      "campplus": "campplus",
+      "hubert": "hubert-large-ll60k",
+      "whisper_tok": "whisper-small-bpe"
+    },
+    "interpreterModel": "py-runtime-s2s",
+    "primaryDir": "seed-vc-v2",
+    "protocol": "dialect_s2s/v1",
+    "stageLayout": {
+      "campplus": "campplus",
+      "hubert-large-ll60k": "hubert-large-ll60k",
+      "seed-vc-v2": "seed-vc-v2",
+      "seed-vc-v2-astral": "seed-vc-v2-astral",
+      "whisper-small-bpe": "whisper-small-bpe"
+    },
+    "stageRename": {
+      "whisper-small-bpe": {
+        "vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.tts-clone": {
+    "componentID": "dialect-cosy3-runner",
+    "engine": "cosyvoice3",
+    "entryName": "dialect-cosy3-runner.exe",
+    "expectedFiles": {
+      "cosyvoice3": [
+        "cosyvoice3.yaml",
+        "llm.pt",
+        "flow.pt",
+        "hift.pt",
+        "campplus.onnx",
+        "speech-frontend.onnx"
+      ],
+      "cosyvoice3-blanken": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "text-vocab-config.json",
+        "vocab.json"
+      ],
+      "py-runtime-cosy3": [
+        "runtime.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-cosy3",
+    "primaryDir": "model",
+    "protocol": "dialect_tts_clone/v1",
+    "stageLayout": {
+      "cosyvoice3": "model",
+      "cosyvoice3-blanken": "model/CosyVoice-BlankEN"
+    },
+    "stageRename": {
+      "cosyvoice3": {
+        "speech-frontend.onnx": "speech_tokenizer_v3.onnx"
+      },
+      "cosyvoice3-blanken": {
+        "text-vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.tts-ming3": {
+    "componentID": "dialect-ming3-runner",
+    "engine": "ming3-tts",
+    "entryName": "dialect-ming3-runner.exe",
+    "expectedFiles": {
+      "ming3-tts-05b": [
+        "config.json",
+        "model.safetensors",
+        "campplus.onnx",
+        "text-vocab.json",
+        "text-vocab-config.json",
+        "vocab.json",
+        "merges.txt",
+        "added-vocab.json",
+        "special-vocab-map.json"
+      ],
+      "py-runtime-ming3": [
+        "runtime.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-ming3",
+    "primaryDir": "model",
+    "protocol": "dialect_tts_ming3/v1",
+    "stageLayout": {
+      "ming3-tts-05b": "model"
+    },
+    "stageRename": {
+      "ming3-tts-05b": {
+        "added-vocab.json": "added_tokens.json",
+        "special-vocab-map.json": "special_tokens_map.json",
+        "text-vocab-config.json": "tokenizer_config.json",
+        "text-vocab.json": "tokenizer.json"
+      }
+    }
+  },
+  "dialect.tts-native": {
+    "componentID": "dialect-qwen3-runner",
+    "engine": "qwen3-tts",
+    "entryName": "dialect-qwen3-runner.exe",
+    "expectedFiles": {
+      "py-runtime-qwen3": [
+        "runtime.json"
+      ],
+      "qwen3-tts-codec": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ],
+      "qwen3-tts-cv": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "text-vocab-config.json",
+        "vocab.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-qwen3",
+    "primaryDir": "model",
+    "protocol": "dialect_tts_native/v1",
+    "stageLayout": {
+      "qwen3-tts-codec": "model/speech_tokenizer",
+      "qwen3-tts-cv": "model"
+    },
+    "stageRename": {
+      "qwen3-tts-cv": {
+        "text-vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.tts-sccosy-src": {
+    "componentID": "dialect-sccosy-src-runner",
+    "engine": "qwen3-tts",
+    "entryName": "dialect-sccosy-src-runner.exe",
+    "expectedFiles": {
+      "py-runtime-sccosy-src": [
+        "runtime.json"
+      ],
+      "qwen3-tts-codec": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ],
+      "qwen3-tts-cv": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "text-vocab-config.json",
+        "vocab.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-sccosy-src",
+    "primaryDir": "model",
+    "protocol": "dialect_sccosy_src/v1",
+    "stageLayout": {
+      "qwen3-tts-codec": "model/speech_tokenizer",
+      "qwen3-tts-cv": "model"
+    },
+    "stageRename": {
+      "qwen3-tts-cv": {
+        "text-vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.tts-scseed-src": {
+    "componentID": "dialect-scseed-src-runner",
+    "engine": "qwen3-tts",
+    "entryName": "dialect-scseed-src-runner.exe",
+    "expectedFiles": {
+      "py-runtime-scseed-src": [
+        "runtime.json"
+      ],
+      "qwen3-tts-codec": [
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ],
+      "qwen3-tts-cv": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "text-vocab-config.json",
+        "vocab.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-scseed-src",
+    "primaryDir": "model",
+    "protocol": "dialect_scseed_src/v1",
+    "stageLayout": {
+      "qwen3-tts-codec": "model/speech_tokenizer",
+      "qwen3-tts-cv": "model"
+    },
+    "stageRename": {
+      "qwen3-tts-cv": {
+        "text-vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.tts-soulx": {
+    "componentID": "dialect-soulx-runner",
+    "engine": "soulx-podcast",
+    "entryName": "dialect-soulx-runner.exe",
+    "expectedFiles": {
+      "py-runtime-soulx": [
+        "runtime.json"
+      ],
+      "s3speech-codec": [
+        "speech-codec-v2.onnx"
+      ],
+      "soulx-podcast-dialect": [
+        "config.json",
+        "generation_config.json",
+        "soulxpodcast_config.json",
+        "model-00001-of-00003.safetensors",
+        "model-00002-of-00003.safetensors",
+        "model-00003-of-00003.safetensors",
+        "model.safetensors.index.json",
+        "flow.pt",
+        "hift.pt",
+        "campplus.onnx",
+        "added-vocab.json",
+        "special-vocab-map.json",
+        "merges.txt",
+        "vocab.json",
+        "text-vocab.json",
+        "text-vocab-config.json"
+      ]
+    },
+    "extraDirs": {
+      "s3tok": "s3speech-codec"
+    },
+    "interpreterModel": "py-runtime-soulx",
+    "primaryDir": "model",
+    "protocol": "dialect_tts_soulx/v1",
+    "stageLayout": {
+      "s3speech-codec": "s3tok",
+      "soulx-podcast-dialect": "model"
+    },
+    "stageRename": {
+      "s3speech-codec": {
+        "speech-codec-v2.onnx": "speech_tokenizer_v2.onnx"
+      },
+      "soulx-podcast-dialect": {
+        "added-vocab.json": "added_tokens.json",
+        "special-vocab-map.json": "special_tokens_map.json",
+        "text-vocab-config.json": "tokenizer_config.json",
+        "text-vocab.json": "tokenizer.json"
+      }
+    }
+  },
+  "dialect.tts-vevo2": {
+    "componentID": "dialect-vevo2-runner",
+    "engine": "vevo2",
+    "entryName": "dialect-vevo2-runner.exe",
+    "expectedFiles": {
+      "py-runtime-vevo2": [
+        "runtime.json"
+      ],
+      "vevo2-ar": [
+        "config.json",
+        "generation_config.json",
+        "model.safetensors",
+        "amphion_config.json",
+        "merges.txt",
+        "vocab.json",
+        "text-vocab.json",
+        "text-vocab-config.json",
+        "added-vocab.json",
+        "special-vocab-map.json"
+      ],
+      "vevo2-cs-tok": [
+        "model.safetensors"
+      ],
+      "vevo2-fm": [
+        "config.json",
+        "model.safetensors",
+        "whisper_stats.pt"
+      ],
+      "vevo2-pr-tok": [
+        "model.safetensors"
+      ],
+      "vevo2-sc-style": [
+        "refs.json",
+        "sc_ref_00.wav",
+        "sc_ref_01.wav",
+        "sc_ref_02.wav",
+        "sc_ref_03.wav",
+        "sc_ref_04.wav",
+        "sc_ref_05.wav",
+        "sc_ref_06.wav",
+        "sc_ref_07.wav"
+      ],
+      "vevo2-vocoder": [
+        "config.json",
+        "model.safetensors"
+      ],
+      "vevo2-whisper": [
+        "medium.pt"
+      ]
+    },
+    "extraDirs": {
+      "cs": "vevo2-cs-tok",
+      "fm": "vevo2-fm",
+      "pr": "vevo2-pr-tok",
+      "sc_style": "vevo2-sc-style",
+      "voc": "vevo2-vocoder",
+      "whisper": "vevo2-whisper"
+    },
+    "interpreterModel": "py-runtime-vevo2",
+    "primaryDir": "ar",
+    "protocol": "dialect_tts_vevo2/v1",
+    "stageLayout": {
+      "vevo2-ar": "ar",
+      "vevo2-cs-tok": "cs",
+      "vevo2-fm": "fm",
+      "vevo2-pr-tok": "pr",
+      "vevo2-sc-style": "sc_style",
+      "vevo2-vocoder": "voc",
+      "vevo2-whisper": "whisper"
+    },
+    "stageRename": {
+      "vevo2-ar": {
+        "added-vocab.json": "added_tokens.json",
+        "special-vocab-map.json": "special_tokens_map.json",
+        "text-vocab-config.json": "tokenizer_config.json",
+        "text-vocab.json": "tokenizer.json"
+      }
+    }
+  },
+  "dialect.tts-voxcpm": {
+    "componentID": "dialect-voxcpm-runner",
+    "engine": "voxcpm2",
+    "entryName": "dialect-voxcpm-runner.exe",
+    "expectedFiles": {
+      "py-runtime-voxcpm": [
+        "runtime.json"
+      ],
+      "voxcpm2": [
+        "config.json",
+        "model.safetensors",
+        "audiovae.pth",
+        "text-vocab.json",
+        "text-vocab-config.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-voxcpm",
+    "primaryDir": "model",
+    "protocol": "dialect_tts_voxcpm/v1",
+    "stageLayout": {
+      "voxcpm2": "model"
+    },
+    "stageRename": {
+      "voxcpm2": {
+        "text-vocab-config.json": "tokenizer_config.json",
+        "text-vocab.json": "tokenizer.json"
+      }
+    }
+  },
+  "dialect.vc-sccosy": {
+    "componentID": "dialect-sccosy-vc-runner",
+    "engine": "cosyvoice3",
+    "entryName": "dialect-sccosy-vc-runner.exe",
+    "expectedFiles": {
+      "cosyvoice3": [
+        "cosyvoice3.yaml",
+        "llm.pt",
+        "flow.pt",
+        "hift.pt",
+        "campplus.onnx",
+        "speech-frontend.onnx"
+      ],
+      "cosyvoice3-blanken": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "text-vocab-config.json",
+        "vocab.json"
+      ],
+      "py-runtime-sccosy-vc": [
+        "runtime.json"
+      ]
+    },
+    "interpreterModel": "py-runtime-sccosy-vc",
+    "primaryDir": "model",
+    "protocol": "dialect_sccosy_vc/v1",
+    "stageLayout": {
+      "cosyvoice3": "model",
+      "cosyvoice3-blanken": "model/CosyVoice-BlankEN"
+    },
+    "stageRename": {
+      "cosyvoice3": {
+        "speech-frontend.onnx": "speech_tokenizer_v3.onnx"
+      },
+      "cosyvoice3-blanken": {
+        "text-vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  },
+  "dialect.vc-scseed": {
+    "componentID": "dialect-scseed-vc-runner",
+    "engine": "seedvc-v2",
+    "entryName": "dialect-scseed-vc-runner.exe",
+    "expectedFiles": {
+      "campplus": [
+        "campplus_cn_common.bin"
+      ],
+      "hubert-large-ll60k": [
+        "config.json",
+        "preprocessor_config.json",
+        "pytorch_model.bin"
+      ],
+      "py-runtime-scseed-vc": [
+        "runtime.json"
+      ],
+      "seed-vc-v2": [
+        "ar_base.pth",
+        "cfm_small.pth",
+        "vc_wrapper.yaml",
+        "config.json",
+        "bigvgan_generator.pt"
+      ],
+      "seed-vc-v2-astral": [
+        "bsq32_light.pth",
+        "bsq2048_light.pth"
+      ],
+      "whisper-small-bpe": [
+        "vocab-config.json",
+        "vocab.json",
+        "merges.txt"
+      ]
+    },
+    "extraDirs": {
+      "astral": "seed-vc-v2-astral",
+      "campplus": "campplus",
+      "hubert": "hubert-large-ll60k",
+      "whisper_tok": "whisper-small-bpe"
+    },
+    "interpreterModel": "py-runtime-scseed-vc",
+    "primaryDir": "seed-vc-v2",
+    "protocol": "dialect_scseed_vc/v1",
+    "stageLayout": {
+      "campplus": "campplus",
+      "hubert-large-ll60k": "hubert-large-ll60k",
+      "seed-vc-v2": "seed-vc-v2",
+      "seed-vc-v2-astral": "seed-vc-v2-astral",
+      "whisper-small-bpe": "whisper-small-bpe"
+    },
+    "stageRename": {
+      "whisper-small-bpe": {
+        "vocab-config.json": "tokenizer_config.json"
+      }
+    }
+  }
+}

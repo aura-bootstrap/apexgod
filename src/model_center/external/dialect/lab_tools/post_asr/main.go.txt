@@ -1,0 +1,249 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"apexgod/engine/modelclient"
+)
+
+type itemIn struct {
+	ID  string `json:"id"`
+	WAV string `json:"wav"`
+}
+
+type itemOut struct {
+	ID     string    `json:"id"`
+	Texts  []string  `json:"texts"`
+	Starts []float64 `json:"starts,omitempty"`
+	Ends   []float64 `json:"ends,omitempty"`
+	Err    string    `json:"err,omitempty"`
+}
+
+func writeOutAtomic(outPath string, outs []itemOut) {
+	b, err := json.MarshalIndent(outs, "", "  ")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "marshal out err: %v\n", err)
+		return
+	}
+	tmp := outPath + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "write tmp out err: %v\n", err)
+		return
+	}
+	if err := os.Rename(tmp, outPath); err != nil {
+		_ = os.Remove(outPath)
+		if err2 := os.Rename(tmp, outPath); err2 != nil {
+			fmt.Fprintf(os.Stderr, "rename out err: %v / %v\n", err, err2)
+		}
+	}
+}
+
+func main() {
+	center := flag.String("center", "http://127.0.0.1:19531", "model center url")
+	listPath := flag.String("list", "", "input json array of {id,wav}")
+	outPath := flag.String("out", "", "output json array of {id,texts,err}")
+	useVAD := flag.Bool("vad", false, "use Silero VAD sentence mode (VAD=true, CueMode=true)")
+	sessionPrefix := flag.String("session", "dl-post-asr", "session task id prefix (alnum/_/-)")
+	batchSize := flag.Int("batch", 10, "items per runtime session before reopening")
+	itemTimeout := flag.Duration("item-timeout", 75*time.Second, "total timeout budget per item")
+	flag.Parse()
+	if *batchSize < 1 || *batchSize > 24 {
+		*batchSize = 10
+	}
+
+	raw, err := os.ReadFile(*listPath)
+	if err != nil {
+		panic(err)
+	}
+	var ins []itemIn
+	if err := json.Unmarshal(raw, &ins); err != nil {
+		panic(err)
+	}
+	outs := make([]itemOut, 0, len(ins))
+
+	ctx := context.Background()
+	client, err := modelclient.New(*center)
+	if err != nil {
+		panic(err)
+	}
+	var caps modelclient.RuntimeCapabilities
+	for attempt := 0; ; attempt++ {
+		cctx, ccancel := context.WithTimeout(ctx, 15*time.Second)
+		caps, err = client.RuntimeCapabilities(cctx)
+		ccancel()
+		if err == nil {
+			break
+		}
+		if attempt >= 29 {
+			panic(err)
+		}
+		fmt.Fprintf(os.Stderr, "RuntimeCapabilities attempt %d failed: %v; retrying\n", attempt+1, err)
+		time.Sleep(2 * time.Second)
+	}
+	var capT modelclient.RuntimeCapability
+	found := false
+	for _, c := range caps.Capabilities {
+		if c.Scene == "highlight.transcribe" {
+			capT = c
+			found = true
+			break
+		}
+	}
+	if !found || capT.Binding == nil || capT.Component == nil {
+		panic("highlight.transcribe not bound")
+	}
+	if *useVAD && (capT.VADEnabled == nil || !*capT.VADEnabled) {
+		panic("highlight.transcribe binding does not enable VAD")
+	}
+
+	rt := modelclient.NewRuntimeClient(client)
+	defer rt.CloseIdleConnections()
+
+	var session *modelclient.RuntimeSessionHandle
+	sessionSeq := 0
+	closeSession := func() {
+		if session != nil {
+			_ = client.CloseRuntimeSession(context.Background(), session)
+			session = nil
+		}
+	}
+	defer closeSession()
+	openSession := func() error {
+		closeSession()
+		sessionSeq++
+		taskID := fmt.Sprintf("%s-%d-%d", *sessionPrefix, os.Getpid(), sessionSeq)
+		octx, ocancel := context.WithTimeout(ctx, 20*time.Second)
+		s, err := client.OpenRuntimeSession(octx, taskID, []string{"highlight.transcribe"}, []modelclient.ExecutionBindingRef{*capT.Binding})
+		ocancel()
+		if err != nil {
+			return err
+		}
+		session = s
+		return nil
+	}
+	mustOpen := func() {
+		for attempt := 0; attempt < 3; attempt++ {
+			if err := openSession(); err == nil {
+				return
+			}
+			rt.CloseIdleConnections()
+			time.Sleep(2 * time.Second)
+		}
+		if err := openSession(); err != nil {
+			panic(fmt.Sprintf("openSession failed: %v", err))
+		}
+	}
+
+	sanitizeReq := func(s string) string {
+		var b []byte
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+				b = append(b, c)
+			} else {
+				b = append(b, '_')
+			}
+		}
+		if len(b) > 60 {
+			b = b[:60]
+		}
+		return string(b)
+	}
+
+	cueMode := true
+	mustOpen()
+	for i, in := range ins {
+		if session == nil || i > 0 && i%*batchSize == 0 {
+			mustOpen()
+		}
+		itemStart := time.Now()
+		outs = append(outs, itemOut{ID: in.ID})
+		ix := len(outs) - 1
+		itemCtx, itemCancel := context.WithTimeout(ctx, *itemTimeout)
+
+		f, err := os.Open(in.WAV)
+		if err != nil {
+			outs[ix].Err = "open: " + err.Error()
+		} else {
+			st, _ := f.Stat()
+			asset, uerr := rt.Upload(itemCtx, session, "audio/wav", st.Size(), f)
+			_ = f.Close()
+			if uerr != nil {
+				outs[ix].Err = fmt.Sprintf("upload: %v", uerr)
+			} else {
+				job, serr := rt.Submit(itemCtx, session, fmt.Sprintf("pa_%s_%d", sanitizeReq(in.ID), time.Now().UnixNano()%1000000000), *capT.Binding, modelclient.RuntimeBody{
+					Component: *capT.Component,
+					Transcribe: &modelclient.RuntimeTranscribeInput{
+						AssetID: asset.ID, Stream: false, VAD: *useVAD, CueMode: cueMode, OffsetMS: 0, EpisodeNumber: 1,
+					},
+				})
+				if serr != nil {
+					outs[ix].Err = fmt.Sprintf("submit: %v", serr)
+				} else {
+					ticker := time.NewTicker(350 * time.Millisecond)
+					pollDone := false
+					for !pollDone && itemCtx.Err() == nil {
+						snap, qerr := rt.Query(itemCtx, session, job)
+						if qerr != nil {
+							outs[ix].Err = fmt.Sprintf("query: %v", qerr)
+							pollDone = true
+							break
+						}
+						switch string(snap.State) {
+						case "succeeded":
+							res, rerr := rt.Result(itemCtx, session, job)
+							if rerr != nil {
+								outs[ix].Err = fmt.Sprintf("result: %v", rerr)
+							} else {
+								for _, it := range res.Items {
+									outs[ix].Texts = append(outs[ix].Texts, it.Text)
+									outs[ix].Starts = append(outs[ix].Starts, it.StartSec)
+									outs[ix].Ends = append(outs[ix].Ends, it.EndSec)
+								}
+								actx, acancel := context.WithTimeout(ctx, 10*time.Second)
+								_, _ = rt.Acknowledge(actx, session, job)
+								acancel()
+							}
+							pollDone = true
+						case "failed", "cancelled":
+							outs[ix].Err = fmt.Sprintf("state=%s code=%s", snap.State, snap.Code)
+							pollDone = true
+						default:
+							select {
+							case <-itemCtx.Done():
+							case <-ticker.C:
+							}
+						}
+					}
+					ticker.Stop()
+					if outs[ix].Err == "" && !pollDone {
+						outs[ix].Err = fmt.Sprintf("item_timeout (%s)", itemCtx.Err())
+					}
+					if outs[ix].Err != "" {
+						cctx2, cc2 := context.WithTimeout(ctx, 5*time.Second)
+						_, _ = rt.Cancel(cctx2, session, job)
+						cc2()
+					}
+				}
+			}
+		}
+		itemCancel()
+
+		if outs[ix].Err != "" {
+			// Drop potentially half-broken session and HTTP connections before next item.
+			closeSession()
+			rt.CloseIdleConnections()
+			mustOpen()
+		}
+		_ = filepath.Dir(*outPath)
+		writeOutAtomic(*outPath, outs)
+		fmt.Fprintf(os.Stderr, "[%s] %d/%d id=%s ms=%d err=%q texts=%q\n", time.Now().Format("15:04:05"), i+1, len(ins), in.ID, time.Since(itemStart).Milliseconds(), outs[ix].Err, outs[ix].Texts)
+	}
+	writeOutAtomic(*outPath, outs)
+}

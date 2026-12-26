@@ -1,0 +1,52 @@
+{
+  "sources": [
+    {
+      "name": "vulkan-loader.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/fa218055ff4948b159f31d43f800c808a13d51df",
+      "bytes": 1867074,
+      "sha256": "ae107edcf183b6fc9d6dbd4f8b78bd3e1c08dbc6168b86e55244e614acdfeb27",
+      "bundled_path": "",
+      "note": "tar_first_member=Vulkan-Loader-fa218055ff4948b159f31d43f800c808a13d51df"
+    },
+    {
+      "name": "vulkan-headers.tar.gz",
+      "url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/6802bb4733b63ed5efd3adb308a6c885ef180ea1",
+      "bytes": 3416843,
+      "sha256": "9044fbb356160e43201dc2094acb44c8a906722a63a35f48fc0f051579db9bb6",
+      "bundled_path": "",
+      "note": "tar_first_member=Vulkan-Headers-6802bb4733b63ed5efd3adb308a6c885ef180ea1"
+    },
+    {
+      "name": "whisper.tar.gz",
+      "url": "https://api.github.com/repos/ggml-org/whisper.cpp/tarball/4979e04f5dcaccb36057e059bbaed8a2f5288315",
+      "bytes": 7585381,
+      "sha256": "deb39eafbab81c95651c1c55a279fa0a635323c837dd23abe30358515cdbdcc7",
+      "bundled_path": "",
+      "note": "tar_first_member=ggml-org-whisper.cpp-4979e04"
+    },
+    {
+      "name": "llama-fd27b20.tar.gz",
+      "url": "https://api.github.com/repos/ggml-org/llama.cpp/tarball/fd27b2034905f8dadd8bd6d2cc44595f4929d391",
+      "bytes": 39093612,
+      "sha256": "c85cfdb95652f40b9014e83cf2d0b9c406c848a495de3fafc37b935581f7040d",
+      "bundled_path": "",
+      "note": "tar_first_member=ggml-org-llama.cpp-fd27b20"
+    },
+    {
+      "name": "json.hpp",
+      "url": "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp",
+      "bytes": 953436,
+      "sha256": "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63",
+      "bundled_path": "native_deps/json.hpp",
+      "note": "离线随包附带 MIT nlohmann/json v3.12.0 单头文件"
+    },
+    {
+      "name": "json-LICENSE.MIT",
+      "url": "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT",
+      "bytes": 1076,
+      "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+      "bundled_path": "native_deps/json-LICENSE.MIT",
+      "note": "离线随包附带 MIT 许可证文本"
+    }
+  ]
+}

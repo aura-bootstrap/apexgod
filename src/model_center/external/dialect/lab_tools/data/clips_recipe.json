@@ -1,0 +1,69 @@
+{
+  "ffmpeg_args_template": [
+    "-y",
+    "-v",
+    "error",
+    "(if start_sec>0: -ss <start_sec:.3f>)",
+    "-i",
+    "<src>",
+    "-t",
+    "<duration_sec:.3f>",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "20",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    "-movflags",
+    "+faststart",
+    "<dst>"
+  ],
+  "clips": {
+    "A": {
+      "start_sec": 0.0,
+      "duration_sec": 10.03,
+      "out_name": "clipA_rebirth_highlight.mp4",
+      "default_source": "C:\\isolated\\apexgod\\samples\\highlight-real\\重生刚分家，带龙凤胎深山暴富-3-001.mp4",
+      "pre_cut_source_on_sealed_lab": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_timbre\\inputs\\clipA_rebirth_highlight.mp4",
+      "expected_sha256": "08d2658c92ed69a73ca006d0ac2f549fb6bd51314fee8ca7ff85355af736873d",
+      "expected_bytes": 5749023,
+      "found_on_sealed_disk": true
+    },
+    "B": {
+      "start_sec": 0.0,
+      "duration_sec": 24.0,
+      "out_name": "clipB_butcher_24s.mp4",
+      "default_source": "C:\\Users\\User\\Downloads\\yuye-改嫁屠夫后我把日子过红火了#改嫁屠夫后我把日子过红火了_xWT111.mp4",
+      "pre_cut_source_on_sealed_lab": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_timbre\\inputs\\clipB_butcher_24s.mp4",
+      "expected_sha256": "8865bc2cc6fe99161926b8d46ff92f32467bce5e6b34c613e311e3170d104166",
+      "expected_bytes": 6721151,
+      "found_on_sealed_disk": true
+    },
+    "C": {
+      "start_sec": 60.0,
+      "duration_sec": 24.0,
+      "out_name": "clipC_holdout_60s_24s.mp4",
+      "default_source": "C:\\Users\\User\\Downloads\\笨蛋野野\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689\\2026-09-25_体育系糙汉变成漂亮女生的野野，迎来了比她还笨蛋的妹妹后 事情迎来了新的退展。#AI创作浪潮计划#即_7689008235184999689.mp4",
+      "pre_cut_source_on_sealed_lab": "W:\\QoderCN\\dialect-lab\\benchmarks\\sc_all10_rich_v1_clipC\\inputs\\clipC_holdout_60s_24s.mp4",
+      "expected_sha256": "2c832e27bfb7a3f666570d5a0753ff132fd82389a0ee2f0e7126c1d4a591151d",
+      "expected_bytes": 28679331,
+      "found_on_sealed_disk": true
+    },
+    "MG": {
+      "start_sec": 39.2,
+      "duration_sec": 17.65,
+      "out_name": "clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "default_source": "D:/挂载/重生刚分家，带龙凤胎深山暴富/重生刚分家，带龙凤胎深山暴富_第049集.mp4",
+      "pre_cut_source_on_sealed_lab": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "expected_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "expected_bytes": 7948230,
+      "found_on_sealed_disk": true
+    }
+  }
+}

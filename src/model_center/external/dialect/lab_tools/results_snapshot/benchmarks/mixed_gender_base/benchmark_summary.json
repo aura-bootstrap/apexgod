@@ -1,0 +1,2099 @@
+{
+  "inputs": {
+    "MG": {
+      "path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "44100",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.666667"
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "run_name": "sc_mg_sichuan_s2s_cold",
+      "group": "sc_mg_sichuan_s2s",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "s2s",
+      "dialect": "sichuan",
+      "ref_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+      "ref_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 75.156,
+      "pre_pass_resident_baseline_mib": 4774,
+      "clean_idle_baseline_mib": 4774,
+      "orchestrator_vram": {
+        "samples": 362,
+        "peak_total_mib": 8432,
+        "peak_above_baseline_mib": 3658,
+        "baseline_mib": 4774
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.s2s",
+          "engine": "seedvc-v2",
+          "segments": 5,
+          "center_job_wall_ms": 24155,
+          "worker_seg_synth_ms": 23857.1,
+          "stretch_dsp_ms": 123.7,
+          "stretched_segments": 3,
+          "torch_alloc_mib": 3443.2,
+          "torch_reserved_mib": 3490.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_s2s_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_s2s_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_s2s_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "s2s",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_s2s_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "4cd767d2c2f859182629e3981b55f8de82426deebeeef1f0b9431696e869b1f5",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 221,
+          "separate_ms": 23198,
+          "asr_ms": 6392,
+          "rewrite_ms": 0,
+          "convert_ms": 41540,
+          "mix_mux_ms": 556,
+          "total_ms": 72905
+        },
+        "rtf_convert": 2.3513207103524394,
+        "rtf_total": 4.12669803534532,
+        "reference_wav": "W:\\QoderCN\\dialect-lab\\references\\sichuan_ref.wav",
+        "reference_note": "MagicData Sichuanese TTS Lite 真人四川话切片 (12.7s, 非商业研究)",
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 842,
+              "sha256": "c3e4eba0dcb8ec7a74e0a541b1e2639fa5eb61737ffc7e4bcf2e733ad4ca72e7"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 843,
+              "sha256": "6ecb5dc57f22b7226bad173b6a7134067de92a0c7fdbe8ebef59d5999585c05b"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.s2s",
+            "binding": {
+              "scene": "dialect.s2s",
+              "revision": 845,
+              "sha256": "ecda3eff61effb7baa7d9d331d42e6177d021f6af66c12df9af3c620e90bf58b"
+            },
+            "component": {
+              "id": "dialect-s2s-runner",
+              "version": "1.0.0-dialect-s2s-cuda",
+              "manifest_sha256": "5c1f28c08c3de2c7f22cf3f44a60df718d89b918d99e7a80b5393e1e354cd548",
+              "protocol": "dialect_s2s/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.s2s",
+            "wall_ms": 41498
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针养人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的四汤澡堂",
+            "final_text": "到时候啊这就是咱家自己的四汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 362,
+          "baseline_used_mib": 4774,
+          "peak_used_mib": 8432,
+          "peak_delta_mib": 3658,
+          "after_job_used_mib": 8429
+        },
+        "started_at": "2026-12-25T17:40:04Z",
+        "finished_at": "2026-12-25T17:41:17Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_cosy3_cold",
+      "group": "sc_mg_sichuan_cosy3",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "cosy3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 99.939,
+      "pre_pass_resident_baseline_mib": 4777,
+      "clean_idle_baseline_mib": 4777,
+      "orchestrator_vram": {
+        "samples": 480,
+        "peak_total_mib": 10143,
+        "peak_above_baseline_mib": 5366,
+        "baseline_mib": 4777
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 5,
+          "center_job_wall_ms": 22009,
+          "worker_seg_synth_ms": 21718.5,
+          "stretch_dsp_ms": 99.1,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 4288.4,
+          "torch_reserved_mib": 5248.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_cosy3_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_cosy3_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_cosy3_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "cosy3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_cosy3_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "bfb9ecbf6c05e3d61b5e931581b29b83d4e990d9adb7490ddf0c2daefcc6e446",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 154,
+          "separate_ms": 23195,
+          "asr_ms": 6781,
+          "rewrite_ms": 0,
+          "convert_ms": 65508,
+          "mix_mux_ms": 702,
+          "total_ms": 97671
+        },
+        "rtf_convert": 3.7079999300377366,
+        "rtf_total": 5.5285470654991125,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 856,
+              "sha256": "767f5210185a0d2fdc73b19c81b2de44dc4e00a9c316c4ddecd6b1cf846cf7ec"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 857,
+              "sha256": "db2f2271a7a961bf39bd90f3751a9c2fe7e20977fe45197eced3c04ecc11bfcc"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 860,
+              "sha256": "b7e272ae0025897683ac4f22b87cc7270be8a0522031ac497cc14a2a1d21d858"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 65488
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针养人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的私塘澡堂",
+            "final_text": "到时候啊这就是咱家自己的私塘澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 480,
+          "baseline_used_mib": 4777,
+          "peak_used_mib": 10143,
+          "peak_delta_mib": 5366,
+          "after_job_used_mib": 8445
+        },
+        "started_at": "2026-12-25T17:42:38Z",
+        "finished_at": "2026-12-25T17:44:16Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_qwen3tts_cold",
+      "group": "sc_mg_sichuan_qwen3tts",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "qwen3tts",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 260.576,
+      "pre_pass_resident_baseline_mib": 4782,
+      "clean_idle_baseline_mib": 4782,
+      "orchestrator_vram": {
+        "samples": 1254,
+        "peak_total_mib": 9147,
+        "peak_above_baseline_mib": 4365,
+        "baseline_mib": 4782
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-native",
+          "engine": "qwen3-tts",
+          "segments": 5,
+          "center_job_wall_ms": 43626,
+          "worker_seg_synth_ms": 43430.5,
+          "stretch_dsp_ms": 20.2,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4141.7,
+          "torch_reserved_mib": 4226.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_qwen3tts_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_qwen3tts_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_qwen3tts_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "qwen3tts",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_qwen3tts_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "50a6666ee9a23cf398c2730f63211c9e86b5c9a0b6123b9b1a1756e19a9d8fc7",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 173,
+          "separate_ms": 26009,
+          "asr_ms": 6780,
+          "rewrite_ms": 128791,
+          "convert_ms": 94394,
+          "mix_mux_ms": 796,
+          "total_ms": 258322
+        },
+        "rtf_convert": 5.343056502961198,
+        "rtf_total": 14.621999724113213,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 870,
+              "sha256": "a6cb53acd8e1fcd7d6868346d28258da2b7ef36d27530f667b9ae889122232bb"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 871,
+              "sha256": "dd905caa2e289df8858cff69ea752103c52ed3ab78d165d3c560d789492a6434"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-native",
+            "binding": {
+              "scene": "dialect.tts-native",
+              "revision": 875,
+              "sha256": "9b9e31336bb3658684ab351e7f1851e2905b7189a772cf98a8b925f549cd6d80"
+            },
+            "component": {
+              "id": "dialect-qwen3-runner",
+              "version": "1.0.0-dialect-qwen3-cuda",
+              "manifest_sha256": "8b46d9ffdfa642f71eaf6a75d3e3c56c4f0a44980432c717b96f2c981ed2c140",
+              "protocol": "dialect_tts_native/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 872,
+              "sha256": "84c8a3f13d015e9e4398deaad52135da1a3fa5230f8ba52f3d8f045bd062b134"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-native",
+            "wall_ms": 94377
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针带起人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不得这水半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的四汤澡堂",
+            "final_text": "到时候啊这就是咱家自己的四汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1254,
+          "baseline_used_mib": 4782,
+          "peak_used_mib": 9147,
+          "peak_delta_mib": 4365,
+          "after_job_used_mib": 9147
+        },
+        "started_at": "2026-12-25T17:45:33Z",
+        "finished_at": "2026-12-25T17:49:51Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_scclone_cold",
+      "group": "sc_mg_sichuan_scclone",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "scclone",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 219.649,
+      "pre_pass_resident_baseline_mib": 4776,
+      "clean_idle_baseline_mib": 4776,
+      "orchestrator_vram": {
+        "samples": 1059,
+        "peak_total_mib": 10166,
+        "peak_above_baseline_mib": 5390,
+        "baseline_mib": 4776
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-clone",
+          "engine": "cosyvoice3",
+          "segments": 5,
+          "center_job_wall_ms": 21920,
+          "worker_seg_synth_ms": 21656.9,
+          "stretch_dsp_ms": 57.5,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 4288.6,
+          "torch_reserved_mib": 5214.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scclone_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scclone_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scclone_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scclone",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_scclone_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "93c824d1239b42bb9712008bd9aa1d358c77b678871e092be0ec4ab874aae923",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 148,
+          "separate_ms": 21089,
+          "asr_ms": 6195,
+          "rewrite_ms": 131760,
+          "convert_ms": 56604,
+          "mix_mux_ms": 687,
+          "total_ms": 217395
+        },
+        "rtf_convert": 3.2039999395471708,
+        "rtf_total": 12.305377126313639,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 884,
+              "sha256": "1c5587bf9002c8a37c74ac0f3b09371a9701d3d5638ffe3fbb173a68f647572f"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 885,
+              "sha256": "775f90f05f34d1b4bfa2e1ce95b7c6f3971ad70678d9090a9e7547287ba14e8f"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-clone",
+            "binding": {
+              "scene": "dialect.tts-clone",
+              "revision": 888,
+              "sha256": "1fbd0634cc60905b9e47e7f1a2f5522e56971090f08cd9d72af2353cde5b4aec"
+            },
+            "component": {
+              "id": "dialect-cosy3-runner",
+              "version": "1.0.0-dialect-cosy3-cuda",
+              "manifest_sha256": "638101d8fcfabb2bb344dd4d9490070968c640a2dee215d2643b8988045deffb",
+              "protocol": "dialect_tts_clone/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 886,
+              "sha256": "5aaf6e51c3648354533edea019e911af6a9b08bd6ffeec8797dcde6f9bf13e9b"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-clone",
+            "wall_ms": 56580
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针带起人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不得这水半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12670,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12670,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的四汤澡堂",
+            "final_text": "到时候啊这就是咱家自己的四汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1059,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 10166,
+          "peak_delta_mib": 5390,
+          "after_job_used_mib": 8440
+        },
+        "started_at": "2026-12-25T17:51:03Z",
+        "finished_at": "2026-12-25T17:54:40Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_scseedvc_cold",
+      "group": "sc_mg_sichuan_scseedvc",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "scseedvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 311.232,
+      "pre_pass_resident_baseline_mib": 4769,
+      "clean_idle_baseline_mib": 4769,
+      "orchestrator_vram": {
+        "samples": 1494,
+        "peak_total_mib": 9202,
+        "peak_above_baseline_mib": 4433,
+        "baseline_mib": 4769
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-scseed-src",
+          "engine": "qwen3-tts",
+          "segments": 5,
+          "center_job_wall_ms": 54968,
+          "worker_seg_synth_ms": 54683.5,
+          "stretch_dsp_ms": 93.0,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 4186.8,
+          "torch_reserved_mib": 4278.0
+        },
+        {
+          "scene": "dialect.vc-scseed",
+          "engine": "seedvc-v2",
+          "segments": 5,
+          "center_job_wall_ms": 10968,
+          "worker_seg_synth_ms": 10692.4,
+          "stretch_dsp_ms": 0.0,
+          "stretched_segments": 0,
+          "torch_alloc_mib": 2816.8,
+          "torch_reserved_mib": 3042.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scseedvc_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scseedvc_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_scseedvc_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "scseedvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_scseedvc_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "2b18d65ff1190a6f47e2d132118d3ee13de0b98116c7d72ec9a3357e34ec143c",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 145,
+          "separate_ms": 23371,
+          "asr_ms": 7325,
+          "rewrite_ms": 138263,
+          "convert_ms": 137384,
+          "mix_mux_ms": 1274,
+          "total_ms": 308982
+        },
+        "rtf_convert": 7.776452683463156,
+        "rtf_total": 17.489546839819873,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 898,
+              "sha256": "f41757e019fa3230d3e06eedd0fe7980e8a3546829592a345b4b624e2b3cd38f"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 899,
+              "sha256": "2bf684e16b3d2466f3659bc1fcc9fe83dc0cdfb54d6f7df7f4f16e61f93bbc87"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-scseed-src",
+            "binding": {
+              "scene": "dialect.tts-scseed-src",
+              "revision": 904,
+              "sha256": "e7b66fb1769d3cb4ac0f076d431e293ddba78891afdb04cab09f8a73d50513cc"
+            },
+            "component": {
+              "id": "dialect-scseed-src-runner",
+              "version": "1.0.0-scseed-src-cuda",
+              "manifest_sha256": "9a1c7ef3e30771a889565d6f4fc80a914976d363e69567d7a4cc5d40839eda28",
+              "protocol": "dialect_scseed_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 900,
+              "sha256": "835bb06faaae89dc6ec5ac047754ed4e485d8639224774ba16e55e4f07bf9724"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "binding": {
+              "scene": "dialect.vc-scseed",
+              "revision": 905,
+              "sha256": "b405909bd6207681190a75d8db502236dc9d091ee554e81cfe3d80c0f112cf3a"
+            },
+            "component": {
+              "id": "dialect-scseed-vc-runner",
+              "version": "1.0.0-scseed-vc-cuda",
+              "manifest_sha256": "874b64171283e993e3f05bf8a81ce09bdc4a1a2139d0f32f1e7518f92038747d",
+              "protocol": "dialect_scseed_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-scseed-src",
+            "wall_ms": 86075
+          },
+          {
+            "scene": "dialect.vc-scseed",
+            "wall_ms": 51237
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针带起人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不得这水半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的四汤澡堂",
+            "final_text": "到时候啊这就是咱家自己的四汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1494,
+          "baseline_used_mib": 4769,
+          "peak_used_mib": 9202,
+          "peak_delta_mib": 4433,
+          "after_job_used_mib": 7973
+        },
+        "started_at": "2026-12-25T17:55:59Z",
+        "finished_at": "2026-12-25T18:01:08Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_sccosyvc_cold",
+      "group": "sc_mg_sichuan_sccosyvc",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "sccosyvc",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 373.461,
+      "pre_pass_resident_baseline_mib": 4769,
+      "clean_idle_baseline_mib": 4769,
+      "orchestrator_vram": {
+        "samples": 1799,
+        "peak_total_mib": 9202,
+        "peak_above_baseline_mib": 4433,
+        "baseline_mib": 4769
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-sccosy-src",
+          "engine": "qwen3-tts",
+          "segments": 5,
+          "center_job_wall_ms": 52496,
+          "worker_seg_synth_ms": 52256.5,
+          "stretch_dsp_ms": 96.4,
+          "stretched_segments": 4,
+          "torch_alloc_mib": 4186.8,
+          "torch_reserved_mib": 4278.0
+        },
+        {
+          "scene": "dialect.vc-sccosy",
+          "engine": "cosyvoice3",
+          "segments": 5,
+          "center_job_wall_ms": 9794,
+          "worker_seg_synth_ms": 9092.0,
+          "stretch_dsp_ms": 479.6,
+          "stretched_segments": 5,
+          "torch_alloc_mib": 4000.5,
+          "torch_reserved_mib": 4180.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_sccosyvc_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_sccosyvc_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_sccosyvc_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "sccosyvc",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_sccosyvc_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "7000ef65cc2e946d825d6785b65558d4dced92ffd7287c2ef9da11e82ad90e2f",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 143,
+          "separate_ms": 22285,
+          "asr_ms": 9983,
+          "rewrite_ms": 137551,
+          "convert_ms": 198384,
+          "mix_mux_ms": 1788,
+          "total_ms": 371206
+        },
+        "rtf_convert": 11.229282806994663,
+        "rtf_total": 21.011659980912075,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 912,
+              "sha256": "04a15040bcb59ac5f74bcddb765178ee67bb06e80bd810cfb594523ef7d6b688"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 913,
+              "sha256": "c501b10a18e9d104c006da92f3d50abb930daa4c67ba890ff14314ca02d33f25"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "binding": {
+              "scene": "dialect.tts-sccosy-src",
+              "revision": 920,
+              "sha256": "1bd15a16d08afde6dd6d585023aab86381f2a6758595b38c381d0d2d40f123a2"
+            },
+            "component": {
+              "id": "dialect-sccosy-src-runner",
+              "version": "1.0.0-sccosy-src-cuda",
+              "manifest_sha256": "8a772bba3304b3b23848894597757c2944c7be2f05e85673a6819899591dd07d",
+              "protocol": "dialect_sccosy_src/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 914,
+              "sha256": "5b777a22b41f7253506c724c216401a47204daad799a4c0af3559c9ed707f9a0"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "binding": {
+              "scene": "dialect.vc-sccosy",
+              "revision": 921,
+              "sha256": "88acdef4127b5e595c7774cc97c03c8284037da7c34ddfd3963a104c6206b7d7"
+            },
+            "component": {
+              "id": "dialect-sccosy-vc-runner",
+              "version": "1.0.0-sccosy-vc-cuda",
+              "manifest_sha256": "7bd969987511e0019181fd53e6ff882eff6e1b9a266cb1f29fa4c1fe65ac9c56",
+              "protocol": "dialect_sccosy_vc/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-sccosy-src",
+            "wall_ms": 121690
+          },
+          {
+            "scene": "dialect.vc-sccosy",
+            "wall_ms": 76609
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针带起人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不得这水半熟坛"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开了春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的四汤澡堂",
+            "final_text": "到时候啊这就是咱家自己的四汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1799,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 9202,
+          "peak_delta_mib": 4426,
+          "after_job_used_mib": 9114
+        },
+        "started_at": "2026-12-25T18:02:28Z",
+        "finished_at": "2026-12-25T18:08:39Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_ming3_cold",
+      "group": "sc_mg_sichuan_ming3",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "ming3",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 248.939,
+      "pre_pass_resident_baseline_mib": 4777,
+      "clean_idle_baseline_mib": 4777,
+      "orchestrator_vram": {
+        "samples": 1201,
+        "peak_total_mib": 7946,
+        "peak_above_baseline_mib": 3169,
+        "baseline_mib": 4777
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-ming3",
+          "engine": "ming3-tts",
+          "segments": 5,
+          "center_job_wall_ms": 31817,
+          "worker_seg_synth_ms": 31613.9,
+          "stretch_dsp_ms": 17.5,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 2910.3,
+          "torch_reserved_mib": 3016.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_ming3_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_ming3_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_ming3_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "ming3",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_ming3_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "23a57d6638a3d364cfe32198ac4585499160fdee78a6882332834c09581f79c8",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 5,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 132,
+          "separate_ms": 22337,
+          "asr_ms": 12818,
+          "rewrite_ms": 137072,
+          "convert_ms": 72327,
+          "mix_mux_ms": 741,
+          "total_ms": 246189
+        },
+        "rtf_convert": 4.093981054830546,
+        "rtf_total": 13.935226152165544,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 926,
+              "sha256": "bb2ea2c6e126e1c72784f2dea90f2d5b63534f2894b43d9b98e7375612f1b1b3"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 927,
+              "sha256": "93d534d96c4f19fe543312fd1b6885e2b02dc451de24600a22564ee69c1eb91d"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-ming3",
+            "binding": {
+              "scene": "dialect.tts-ming3",
+              "revision": 936,
+              "sha256": "49c3c02d9ca8127a8f666e6131448c8138bef0d25696b27f9ceb86b5ded09001"
+            },
+            "component": {
+              "id": "dialect-ming3-runner",
+              "version": "1.0.0-dialect-ming3-cuda",
+              "manifest_sha256": "d05ae02d7ce8f14b4ff6ae1a819f1e7b9d32dd0c51a4c210c54edd5c73599cee",
+              "protocol": "dialect_tts_ming3/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 928,
+              "sha256": "117e546b5ed0211b4d3e85d886ac3fa83587a14332b1e44da50761c5decc960e"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-ming3",
+            "wall_ms": 72310
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针养人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不上这水半熟"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等到开春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 13540,
+            "original_text": "搭个棚子",
+            "final_text": "搭个棚子"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 13980,
+            "end_ms": 17667,
+            "original_text": "到时候啊这就是咱家自己的私塘澡堂",
+            "final_text": "到时候啊这就是咱家自己的私塘澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1199,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 7946,
+          "peak_delta_mib": 3170,
+          "after_job_used_mib": 7943
+        },
+        "started_at": "2026-12-25T18:09:54Z",
+        "finished_at": "2026-12-25T18:14:00Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_soulx_cold",
+      "group": "sc_mg_sichuan_soulx",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "soulx",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 309.792,
+      "pre_pass_resident_baseline_mib": 4776,
+      "clean_idle_baseline_mib": 4776,
+      "orchestrator_vram": {
+        "samples": 1497,
+        "peak_total_mib": 9767,
+        "peak_above_baseline_mib": 4991,
+        "baseline_mib": 4776
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-soulx",
+          "engine": "soulx-podcast",
+          "segments": 8,
+          "center_job_wall_ms": 95713,
+          "worker_seg_synth_ms": 95448.2,
+          "stretch_dsp_ms": 77.8,
+          "stretched_segments": 5,
+          "torch_alloc_mib": 4441.2,
+          "torch_reserved_mib": 4832.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_soulx_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_soulx_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_soulx_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "soulx",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_soulx_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "dedf02afa1aa1ed38d3d13abd95ee5a3689de0e9297d2be59c37639ceb011d89",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 8,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 122,
+          "separate_ms": 20717,
+          "asr_ms": 6128,
+          "rewrite_ms": 129614,
+          "convert_ms": 149724,
+          "mix_mux_ms": 504,
+          "total_ms": 307538
+        },
+        "rtf_convert": 8.474943236321826,
+        "rtf_total": 17.407810992305453,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 940,
+              "sha256": "b566d423dcf1bf4979df71dc38ec1f78f45400621692ad60f25249de1ffeb347"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 941,
+              "sha256": "a9025e8f894d54bde23b0283ebcb92fd485115372e65c6ef497305291cbc2834"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-soulx",
+            "binding": {
+              "scene": "dialect.tts-soulx",
+              "revision": 951,
+              "sha256": "6cc46853de618409e72d8c6641a93030f674d2708b7db07371f454d249221794"
+            },
+            "component": {
+              "id": "dialect-soulx-runner",
+              "version": "1.0.0-dialect-soulx-cuda",
+              "manifest_sha256": "e4b6afa5416dc764769b9cc2b0c7181a2283a879744db205bcc8d1ac476b246f",
+              "protocol": "dialect_tts_soulx/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 942,
+              "sha256": "7874ea46aea0dc6eb0def97543dcec20ec4211aa1b0206c066e70defef35ce25"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-soulx",
+            "wall_ms": 149701
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针泡"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 5150,
+            "original_text": "以前在城里过年去大澡堂子洗",
+            "final_text": "以前在城里过年去大澡堂子洗"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 5660,
+            "end_ms": 7040,
+            "original_text": "也比不上这水一半熟坛",
+            "final_text": "也比不得这水一半熟坛"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 7490,
+            "end_ms": 8740,
+            "original_text": "以后天天来泡",
+            "final_text": "以后天天来泡"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 9410,
+            "end_ms": 10180,
+            "original_text": "等开了春",
+            "final_text": "等开春"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 10620,
+            "end_ms": 11300,
+            "original_text": "我砍点木头",
+            "final_text": "我砍点木头"
+          },
+          {
+            "id": "seg-0007",
+            "start_ms": 11780,
+            "end_ms": 13540,
+            "original_text": "把这周围围起来搭个棚子",
+            "final_text": "把这周围围起来搭个棚子"
+          },
+          {
+            "id": "seg-0008",
+            "start_ms": 14620,
+            "end_ms": 17667,
+            "original_text": "到时候这就是咱家自己的私汤澡堂",
+            "final_text": "到时候这就是咱家的私汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1497,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 9767,
+          "peak_delta_mib": 4991,
+          "after_job_used_mib": 9753
+        },
+        "started_at": "2026-12-25T18:15:12Z",
+        "finished_at": "2026-12-25T18:20:20Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_voxcpm_cold",
+      "group": "sc_mg_sichuan_voxcpm",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "voxcpm",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 246.401,
+      "pre_pass_resident_baseline_mib": 4776,
+      "clean_idle_baseline_mib": 4776,
+      "orchestrator_vram": {
+        "samples": 1194,
+        "peak_total_mib": 11068,
+        "peak_above_baseline_mib": 6292,
+        "baseline_mib": 4776
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-voxcpm",
+          "engine": "voxcpm2",
+          "segments": 8,
+          "center_job_wall_ms": 26871,
+          "worker_seg_synth_ms": 26633.3,
+          "stretch_dsp_ms": 45.5,
+          "stretched_segments": 2,
+          "torch_alloc_mib": 5644.0,
+          "torch_reserved_mib": 6154.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_voxcpm_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_voxcpm_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_voxcpm_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "voxcpm",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_voxcpm_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "aaa33f103ffc764f73c8c2b96cee4bfe749f278905454afac118f0dd15331dfc",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 8,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 150,
+          "separate_ms": 21631,
+          "asr_ms": 6078,
+          "rewrite_ms": 131123,
+          "convert_ms": 83326,
+          "mix_mux_ms": 755,
+          "total_ms": 244156
+        },
+        "rtf_convert": 4.716565948744038,
+        "rtf_total": 13.820150682638667,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 954,
+              "sha256": "287019314b3b3871ab39ed3dcd95f014b308eade46b38e1ece90c3991449e3dc"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 955,
+              "sha256": "3b4e1ea623a922f5f4fa0a0991aeaab804d226c5eab55cbabbc7a22f329be988"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-voxcpm",
+            "binding": {
+              "scene": "dialect.tts-voxcpm",
+              "revision": 966,
+              "sha256": "77f338f324557e077eb91dd5d0837c73047835dee966787e4bf22f16c3e68b25"
+            },
+            "component": {
+              "id": "dialect-voxcpm-runner",
+              "version": "1.0.0-dialect-voxcpm-cuda",
+              "manifest_sha256": "e2c441a00f52d019a9601999f3b6c2bc826c4117b4a2b7f78579c623f1f7da2d",
+              "protocol": "dialect_tts_voxcpm/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 956,
+              "sha256": "18e842d2edc782e11e4faf87ddd6b6bbfa94d8f02195988557f0a3e3c83b56a2"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-voxcpm",
+            "wall_ms": 83306
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针泡"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 5150,
+            "original_text": "以前在城里过年去大澡堂子洗",
+            "final_text": "以前在城里过年去大澡堂子洗"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 5660,
+            "end_ms": 7040,
+            "original_text": "也比不上这水一半熟坛",
+            "final_text": "也比不得这水一半熟坛"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 7490,
+            "end_ms": 8740,
+            "original_text": "以后天天来泡",
+            "final_text": "以后天天来泡"
+          },
+          {
+            "id": "seg-0005",
+            "start_ms": 9060,
+            "end_ms": 10180,
+            "original_text": "等开了春",
+            "final_text": "等开春"
+          },
+          {
+            "id": "seg-0006",
+            "start_ms": 10620,
+            "end_ms": 11300,
+            "original_text": "我砍点木头",
+            "final_text": "我砍点木头"
+          },
+          {
+            "id": "seg-0007",
+            "start_ms": 11780,
+            "end_ms": 13540,
+            "original_text": "把这周围围起来搭个棚子",
+            "final_text": "把这周围围起来搭个棚子"
+          },
+          {
+            "id": "seg-0008",
+            "start_ms": 14620,
+            "end_ms": 17667,
+            "original_text": "到时候这就是咱家自己的私汤澡堂",
+            "final_text": "到时候这就是咱家的私汤澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1194,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 11068,
+          "peak_delta_mib": 6292,
+          "after_job_used_mib": 11068
+        },
+        "started_at": "2026-12-25T18:21:35Z",
+        "finished_at": "2026-12-25T18:25:39Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    },
+    {
+      "run_name": "sc_mg_sichuan_vevo2_cold",
+      "group": "sc_mg_sichuan_vevo2",
+      "pass": "cold",
+      "clip_key": "MG",
+      "clip_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/inputs/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_source": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender/clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+      "clip_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+      "route": "vevo2",
+      "dialect": "sichuan",
+      "ref_wav": "",
+      "ref_note": "",
+      "rewrite_variant": "rich",
+      "rc": 0,
+      "wall_s_external": 229.8,
+      "pre_pass_resident_baseline_mib": 4769,
+      "clean_idle_baseline_mib": 4769,
+      "orchestrator_vram": {
+        "samples": 1111,
+        "peak_total_mib": 13028,
+        "peak_above_baseline_mib": 8259,
+        "baseline_mib": 4769
+      },
+      "worker_center_stats": [
+        {
+          "scene": "dialect.tts-vevo2",
+          "engine": "vevo2",
+          "segments": 4,
+          "center_job_wall_ms": 19851,
+          "worker_seg_synth_ms": 19546.6,
+          "stretch_dsp_ms": 100.8,
+          "stretched_segments": 1,
+          "torch_alloc_mib": 5253.7,
+          "torch_reserved_mib": 8086.0
+        }
+      ],
+      "cli_log": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_vevo2_cold/cli.log",
+      "report_path": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_vevo2_cold/report.json",
+      "output_mp4": "W:/QoderCN/dialect-lab/benchmarks/mixed_gender_base/runs/sc_mg_sichuan_vevo2_cold/output_dialect.mp4",
+      "report": {
+        "schema": 1,
+        "route": "vevo2",
+        "dialect": "sichuan",
+        "center_url": "http://127.0.0.1:19531",
+        "input_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\inputs\\clipMG_ep49_hotspring_39.2s_17.65s.mp4",
+        "output_video": "W:\\QoderCN\\dialect-lab\\benchmarks\\mixed_gender_base\\runs\\sc_mg_sichuan_vevo2_cold\\output_dialect.mp4",
+        "input_sha256": "367a0dcdf6e30fbc07c9eab2e5ba85f5c818396e3f86d0a81cf47cda75b0ba0e",
+        "output_sha256": "36d1a200a0d6d3ddd2bc6c81ae3c7a617a29e8f2ccf5da58242013e0801e0020",
+        "input_duration_sec": 17.666667,
+        "output_duration_sec": 17.667,
+        "duration_diff_ms": 0.33300000000124896,
+        "segment_count": 4,
+        "dropped_tiny_segments": 0,
+        "asr_mode": "silero_vad",
+        "timings": {
+          "extract_ms": 139,
+          "separate_ms": 20041,
+          "asr_ms": 6046,
+          "rewrite_ms": 115394,
+          "convert_ms": 84400,
+          "mix_mux_ms": 580,
+          "total_ms": 227544
+        },
+        "rtf_convert": 4.7773584004272,
+        "rtf_total": 12.879848813587758,
+        "bindings": [
+          {
+            "scene": "timbre.separate",
+            "binding": {
+              "scene": "timbre.separate",
+              "revision": 968,
+              "sha256": "eee967597f31f7a218ede68fc5da3dece83ff4fa3eefcb169effb5db9a77ba2f"
+            },
+            "component": {
+              "id": "demucs-runner",
+              "version": "4.1.0-cu124-lab",
+              "manifest_sha256": "6ab0fecbcb8d3942d53a0f24df6d0b0f2bc208983d9ad963729f363f69aafb46",
+              "protocol": "apexgod.demucs.cli/v1"
+            }
+          },
+          {
+            "scene": "highlight.transcribe",
+            "binding": {
+              "scene": "highlight.transcribe",
+              "revision": 969,
+              "sha256": "607d544de6c84c7feab10e6d76a552b9f517094dd92373e690f09373a5baaa4d"
+            },
+            "component": {
+              "id": "whisper-batch",
+              "version": "4979e04-batch-v4-vulkan",
+              "manifest_sha256": "b7bb392c9b735983867ae4851d40ce5892790c44d15083f315ecbd578068e53a",
+              "protocol": "apexgod.whispercpp.batch/v1"
+            }
+          },
+          {
+            "scene": "dialect.tts-vevo2",
+            "binding": {
+              "scene": "dialect.tts-vevo2",
+              "revision": 981,
+              "sha256": "e4cb5ca2c51bc9e84cb047f6840a799b1e25e22fbdd217d867848893e9df43c9"
+            },
+            "component": {
+              "id": "dialect-vevo2-runner",
+              "version": "1.0.0-dialect-vevo2-cuda",
+              "manifest_sha256": "cb775238413ca0fe3d2efa63d406820b5e751b9c4dde80b8541febe89aa5e9a2",
+              "protocol": "dialect_tts_vevo2/v1"
+            }
+          },
+          {
+            "scene": "dialect.rewrite",
+            "binding": {
+              "scene": "dialect.rewrite",
+              "revision": 970,
+              "sha256": "961d629ace6868d3650d15c60e20df3b67c5d94c979d6714eeaaf032420142b1"
+            },
+            "component": {
+              "id": "llama-runtime",
+              "version": "b12182-apexgod2-cpu-avx2",
+              "manifest_sha256": "1b2dd033681262ef14d34cb69e09c6eee77582607e3292aaa833482f8cfde15d",
+              "protocol": "subtitle_rewrite/v1"
+            }
+          }
+        ],
+        "step_timings": [
+          {
+            "scene": "dialect.tts-vevo2",
+            "wall_ms": 84365
+          }
+        ],
+        "segments": [
+          {
+            "id": "seg-0001",
+            "start_ms": 260,
+            "end_ms": 1380,
+            "original_text": "这水针养人",
+            "final_text": "这水针养人"
+          },
+          {
+            "id": "seg-0002",
+            "start_ms": 2530,
+            "end_ms": 7010,
+            "original_text": "以前在城里过年去大澡堂子洗也比不上这水一半熟坛",
+            "final_text": "以前在城子过年去大澡堂洗也比不上这水半熟"
+          },
+          {
+            "id": "seg-0003",
+            "start_ms": 7010,
+            "end_ms": 12690,
+            "original_text": "以后天天来泡等开了春我砍点木头把这周围围起来",
+            "final_text": "以后天天来泡等开春我砍点木头把这周围围起来"
+          },
+          {
+            "id": "seg-0004",
+            "start_ms": 12690,
+            "end_ms": 17667,
+            "original_text": "搭个棚子到时候啊这就是咱家自己的私塘澡堂",
+            "final_text": "搭个棚子到时候啊这就是咱家自己的私塘澡堂"
+          }
+        ],
+        "vram": {
+          "source": "nvidia-smi --query-gpu=memory.used (-lms loopback sampling)",
+          "sample_interval_ms": 200,
+          "samples": 1111,
+          "baseline_used_mib": 4776,
+          "peak_used_mib": 13028,
+          "peak_delta_mib": 8252,
+          "after_job_used_mib": 13028
+        },
+        "started_at": "2026-12-25T18:26:50Z",
+        "finished_at": "2026-12-25T18:30:37Z"
+      },
+      "output_ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 1080,
+            "height": 1920
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2
+          }
+        ],
+        "format": {
+          "duration": "17.667000"
+        }
+      }
+    }
+  ]
+}

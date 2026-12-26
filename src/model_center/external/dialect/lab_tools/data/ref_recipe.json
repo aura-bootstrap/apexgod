@@ -1,0 +1,316 @@
+{
+  "source_wavs": [
+    {
+      "name": "sichuan_clip_00.wav",
+      "url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/0/audio/audio.wav",
+      "bytes": 1226966,
+      "sha256": "100dac834e04b620ddd606823b2f3766c70f4133c26276943e7827c785bda260",
+      "sample_rate": 48000,
+      "n_frames": 610502,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_11.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/11/audio/audio.wav",
+      "bytes": 179884,
+      "sha256": "8a6dfa3c48e551eabaf254debf0f020a3a6c4f95aeb9002216e9834a188b04c5",
+      "sample_rate": 16000,
+      "n_frames": 89920,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_08.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/8/audio/audio.wav",
+      "bytes": 157804,
+      "sha256": "c5451dbb67875ba9615dab7c8bec7e45303f6d8cb68085ef0fed9f42ef6c1fc7",
+      "sample_rate": 16000,
+      "n_frames": 78880,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_03.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/3/audio/audio.wav",
+      "bytes": 135724,
+      "sha256": "1b95859f11939db73d6a1316f784776c5b28d2c80404f44fce6b60cd22b8f260",
+      "sample_rate": 16000,
+      "n_frames": 67840,
+      "channels": 1
+    }
+  ],
+  "sources": [
+    {
+      "name": "sichuan_clip_00.wav",
+      "url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/0/audio/audio.wav",
+      "bytes": 1226966,
+      "sha256": "100dac834e04b620ddd606823b2f3766c70f4133c26276943e7827c785bda260",
+      "sample_rate": 48000,
+      "n_frames": 610502,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_11.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/11/audio/audio.wav",
+      "bytes": 179884,
+      "sha256": "8a6dfa3c48e551eabaf254debf0f020a3a6c4f95aeb9002216e9834a188b04c5",
+      "sample_rate": 16000,
+      "n_frames": 89920,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_08.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/8/audio/audio.wav",
+      "bytes": 157804,
+      "sha256": "c5451dbb67875ba9615dab7c8bec7e45303f6d8cb68085ef0fed9f42ef6c1fc7",
+      "sample_rate": 16000,
+      "n_frames": 78880,
+      "channels": 1
+    },
+    {
+      "name": "cantonese_clip_03.wav",
+      "url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/3/audio/audio.wav",
+      "bytes": 135724,
+      "sha256": "1b95859f11939db73d6a1316f784776c5b28d2c80404f44fce6b60cd22b8f260",
+      "sample_rate": 16000,
+      "n_frames": 67840,
+      "channels": 1
+    }
+  ],
+  "targets": {
+    "sichuan": {
+      "duration_sec": 12.719,
+      "bytes": 1121842,
+      "sha256": "253968262aa6d5de6e05d50326aff4043708afff071dfa369c12b37c8ef2a2e3",
+      "sample_rate": 44100,
+      "channels": 1,
+      "silence_gap_sec": 0.0,
+      "order": [
+        "sichuan_clip_00.wav"
+      ]
+    },
+    "cantonese": {
+      "duration_sec": 15.29,
+      "bytes": 1348622,
+      "sha256": "58e3210f69ddc1c5910de911dc16295ced43a491a3fc5054e49c9cb177851da6",
+      "sample_rate": 44100,
+      "channels": 1,
+      "silence_gap_sec": 0.25,
+      "order": [
+        "cantonese_clip_11.wav",
+        "cantonese_clip_08.wav",
+        "cantonese_clip_03.wav"
+      ]
+    }
+  },
+  "provenance_templates": {
+    "sichuan_ref.provenance.json": {
+      "dialect": "sichuan",
+      "dataset": "MagicHub/magicdata-dialect-sichuanese-tts-lite",
+      "license": "MagicData dialect Sichuanese TTS Lite non-commercial research use (MagicHub dataset card)",
+      "note": "仅用于本地非商业方言转化方案对比实验的参考提示音；不入库、不随组件分发。",
+      "ref_wav": "",
+      "ref_duration_sec": 12.719,
+      "ref_sha256": "253968262aa6d5de6e05d50326aff4043708afff071dfa369c12b37c8ef2a2e3",
+      "clips_used": [
+        "sichuan_clip_00.wav"
+      ],
+      "rows_considered": [
+        {
+          "row_idx": 0,
+          "duration_sec": 12.719,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/0/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_00.wav"
+        },
+        {
+          "row_idx": 1,
+          "duration_sec": 8.353,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/1/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_01.wav"
+        },
+        {
+          "row_idx": 2,
+          "duration_sec": 9.218,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/2/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_02.wav"
+        },
+        {
+          "row_idx": 3,
+          "duration_sec": 8.052,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/3/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_03.wav"
+        },
+        {
+          "row_idx": 4,
+          "duration_sec": 8.819,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/4/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_04.wav"
+        },
+        {
+          "row_idx": 5,
+          "duration_sec": 7.501,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/5/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_05.wav"
+        },
+        {
+          "row_idx": 6,
+          "duration_sec": 9.186,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/6/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_06.wav"
+        },
+        {
+          "row_idx": 7,
+          "duration_sec": 9.47,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/7/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_07.wav"
+        },
+        {
+          "row_idx": 8,
+          "duration_sec": 10.217,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/8/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_08.wav"
+        },
+        {
+          "row_idx": 9,
+          "duration_sec": 9.0,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/9/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_09.wav"
+        },
+        {
+          "row_idx": 10,
+          "duration_sec": 8.0,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/10/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_10.wav"
+        },
+        {
+          "row_idx": 11,
+          "duration_sec": 8.296,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/MagicHub/magicdata-dialect-sichuanese-tts-lite/--/9fea69ef0c865a11ac577d1a47006592fca4c08f/--/default/train/11/audio/audio.wav",
+          "transcript": "",
+          "file": "sichuan_clip_11.wav"
+        }
+      ]
+    },
+    "cantonese_ref.provenance.json": {
+      "dialect": "cantonese",
+      "dataset": "ziyou-li/cantonese_daily",
+      "license": "cc-by-nc-nd-4.0 (ziyou-li/cantonese_daily HF card)",
+      "note": "仅用于本地非商业方言转化方案对比实验的参考提示音；不入库、不随组件分发。",
+      "ref_wav": "",
+      "ref_duration_sec": 15.29,
+      "ref_sha256": "58e3210f69ddc1c5910de911dc16295ced43a491a3fc5054e49c9cb177851da6",
+      "clips_used": [
+        "cantonese_clip_11.wav",
+        "cantonese_clip_08.wav",
+        "cantonese_clip_03.wav"
+      ],
+      "rows_considered": [
+        {
+          "row_idx": 0,
+          "duration_sec": 3.22,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/0/audio/audio.wav",
+          "transcript": "霸道，我唔食呢一套噶！",
+          "file": "cantonese_clip_00.wav"
+        },
+        {
+          "row_idx": 1,
+          "duration_sec": 3.25,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/1/audio/audio.wav",
+          "transcript": "你易不得叫我早啲瞓！",
+          "file": "cantonese_clip_01.wav"
+        },
+        {
+          "row_idx": 2,
+          "duration_sec": 3.31,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/2/audio/audio.wav",
+          "transcript": "知道哥哥嘿嘿。",
+          "file": "cantonese_clip_02.wav"
+        },
+        {
+          "row_idx": 3,
+          "duration_sec": 4.24,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/3/audio/audio.wav",
+          "transcript": "仲有一啲事我哋又唔好意思讲！",
+          "file": "cantonese_clip_03.wav"
+        },
+        {
+          "row_idx": 4,
+          "duration_sec": 4.12,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/4/audio/audio.wav",
+          "transcript": "我而家只会爱你一生一世！",
+          "file": "cantonese_clip_04.wav"
+        },
+        {
+          "row_idx": 5,
+          "duration_sec": 2.98,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/5/audio/audio.wav",
+          "transcript": "你日日都喺度做乜嘢啊？",
+          "file": "cantonese_clip_05.wav"
+        },
+        {
+          "row_idx": 6,
+          "duration_sec": 4.6,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/6/audio/audio.wav",
+          "transcript": "唔使多谢！我哋两个都互相照顾噶啦。",
+          "file": "cantonese_clip_06.wav"
+        },
+        {
+          "row_idx": 7,
+          "duration_sec": 3.79,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/7/audio/audio.wav",
+          "transcript": "好嘅，听你讲嘢感觉好舒服！",
+          "file": "cantonese_clip_07.wav"
+        },
+        {
+          "row_idx": 8,
+          "duration_sec": 4.93,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/8/audio/audio.wav",
+          "transcript": "做咩啦？仲未开完？唉，可怜嘅老婆。",
+          "file": "cantonese_clip_08.wav"
+        },
+        {
+          "row_idx": 9,
+          "duration_sec": 2.92,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/9/audio/audio.wav",
+          "transcript": "呵，等你喺度独食？",
+          "file": "cantonese_clip_09.wav"
+        },
+        {
+          "row_idx": 10,
+          "duration_sec": 3.25,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/10/audio/audio.wav",
+          "transcript": "你认为我唔在乎你吗？",
+          "file": "cantonese_clip_10.wav"
+        },
+        {
+          "row_idx": 11,
+          "duration_sec": 5.62,
+          "source_asset_url": "https://datasets-server.huggingface.co/assets/ziyou-li/cantonese_daily/--/5afed41d76630d835d06ba58a290693027b2e604/--/default/train/11/audio/audio.wav",
+          "transcript": "你听日早上再去搵你，你快瞓觉，好夜啦。",
+          "file": "cantonese_clip_11.wav"
+        }
+      ]
+    }
+  },
+  "reference_summary_template": {
+    "sichuan": {
+      "path": "",
+      "duration_sec": 12.719,
+      "sha256": "253968262aa6d5de6e05d50326aff4043708afff071dfa369c12b37c8ef2a2e3"
+    },
+    "cantonese": {
+      "path": "",
+      "duration_sec": 15.29,
+      "sha256": "58e3210f69ddc1c5910de911dc16295ced43a491a3fc5054e49c9cb177851da6"
+    }
+  }
+}

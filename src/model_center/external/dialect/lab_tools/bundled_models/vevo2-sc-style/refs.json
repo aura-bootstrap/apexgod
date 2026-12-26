@@ -1,0 +1,93 @@
+{
+  "version": 2,
+  "refs": [
+    {
+      "id": "qwen3clean_qwen3fast_uncle_brisk_s09",
+      "file": "sc_ref_00.wav",
+      "text": "楼下那家肥肠粉香得很，走嘛整一碗去。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "uncle_brisk",
+      "f0_med_hz": 138.0,
+      "dur_sec": 4.16,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_eric_tag_ins_08",
+      "file": "sc_ref_01.wav",
+      "text": "这件衣服穿起来合身得很，颜色也好看，就买这件算了。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_tag_ins",
+      "f0_med_hz": 150.4,
+      "dur_sec": 4.805,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_qwen3fast_eric_vivid_s04",
+      "file": "sc_ref_02.wav",
+      "text": "莫急嘛，坐下来喝口茶歇口气再慢慢说。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_vivid",
+      "f0_med_hz": 118.2,
+      "dur_sec": 3.893,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_qwen3fast_eric_brisk_s01",
+      "file": "sc_ref_03.wav",
+      "text": "搞快点嘛，再磨蹭下去就要迟到咯。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_brisk",
+      "f0_med_hz": 190.4,
+      "dur_sec": 3.104,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_qwen3fast_eric_brisk_s02",
+      "file": "sc_ref_04.wav",
+      "text": "老板儿，这碗牛肉面好多钱一碗嘛？",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_brisk",
+      "f0_med_hz": 156.0,
+      "dur_sec": 3.125,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_eric_tag_ins_05",
+      "file": "sc_ref_05.wav",
+      "text": "公交车马上就到站了，大家排队上车不要挤哈。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_tag_ins",
+      "f0_med_hz": 143.9,
+      "dur_sec": 4.107,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_qwen3fast_eric_brisk_s03",
+      "file": "sc_ref_06.wav",
+      "text": "外头落雨下得凶，赶紧把衣服收进来。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "eric_brisk",
+      "f0_med_hz": 165.1,
+      "dur_sec": 3.157,
+      "asr_cer": null
+    },
+    {
+      "id": "qwen3clean_qwen3fast_uncle_brisk_s06",
+      "file": "sc_ref_07.wav",
+      "text": "饭已经煮好了，赶紧洗手过来趁热吃。",
+      "source": "qwen3tts_apache2_synthesized_clean_script",
+      "license_note": "Qwen3-TTS Apache-2.0 外部说话人川话合成参考（人工交错固定槽序（自然未变速，非语速排序），fixed选槽5），非剧情日常句、无整句台词重叠，零 MagicData/演员克隆泄漏",
+      "variant": "uncle_brisk",
+      "f0_med_hz": 173.3,
+      "dur_sec": 3.115,
+      "asr_cer": null
+    }
+  ]
+}

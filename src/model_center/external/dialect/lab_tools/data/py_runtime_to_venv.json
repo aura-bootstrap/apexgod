@@ -1,0 +1,13 @@
+{
+  "py-runtime-cosy3": "cosy3",
+  "py-runtime-qwen3": "qwen3",
+  "py-runtime-s2s": "s2s",
+  "py-runtime-ming3": "ming3",
+  "py-runtime-soulx": "soulx",
+  "py-runtime-vevo2": "vevo2",
+  "py-runtime-voxcpm": "voxcpm",
+  "py-runtime-scseed-src": "qwen3",
+  "py-runtime-sccosy-src": "qwen3",
+  "py-runtime-scseed-vc": "s2s",
+  "py-runtime-sccosy-vc": "cosy3"
+}
