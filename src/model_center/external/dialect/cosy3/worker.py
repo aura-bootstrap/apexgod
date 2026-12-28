@@ -43,14 +43,16 @@ INSTRUCT_PRESETS = {
 DEFAULT_PARAMS = {
     "instruct_override": "",
     "instruct_preset": "",
-    "style": "",
+    # style 空会劣化川话 instruct(r19: 空 vs sichuan_natural Q85 54.57 vs 67.96, cos 0.674 vs 0.755, CERt 0.37 vs 0.067)；sichuan_natural 是音色/方言清晰度命脉。
+    "style": "sichuan_natural",
     "text_mode": "target",
     "flow_prompt_mode": "default",
     "flow_prompt_sec": 2.0,
     "speed": 1.0,
     "min_prompt_sec": 1.2,
     "max_prompt_sec": 8.0,
-    "seed": 0,
+    # seed>0 才设 manual_seed(确定性)；42 是 r14/r15/r19 逐位同的最佳确定抽样(Q85 67.96/cos 0.755)，seed0 随机不可复现。
+    "seed": 42,
     "text_frontend": False,
     "trim_output_silence": False,
     "trim_top_db": 35.0,
