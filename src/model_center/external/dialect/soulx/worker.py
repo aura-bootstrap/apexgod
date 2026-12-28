@@ -32,7 +32,8 @@ DEFAULT_PARAMS = {
     "seed": 1988,
     "fp16_flow": False,
     "prompt_pad_ms": 120,
-    "use_dialect_prompt": True,
+    # CoT 方言提示反而劣化音色与方言清晰度(r13/r14: off vs on Q85 69.56 vs 57.86, CERt 0.05 vs 0.40)；关闭后看真实演员 S3 token，target_dialect_tag 仍驱动川话。
+    "use_dialect_prompt": False,
     "dialect_prompt": "<|Sichuan|>要得要得！前头几个耍洋盘，我后脚就背起铺盖卷去景德镇耍泥巴，巴适得喊老天爷！",
     "target_dialect_tag": "<|Sichuan|>",
     "use_orig_prompt_text": True,
