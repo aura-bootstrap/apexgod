@@ -51,8 +51,8 @@ DEFAULT_PARAMS = {
     "speed": 1.0,
     "min_prompt_sec": 1.2,
     "max_prompt_sec": 8.0,
-    # seed>0 才设 manual_seed(确定性)；42 是 r14/r15/r19 逐位同的最佳确定抽样(Q85 67.96/cos 0.755)，seed0 随机不可复现。
-    "seed": 42,
+    # seed>0 才设 manual_seed(确定性)；123 是 r20/r21 逐位同的综合冠军(Q85 70.34/cos 0.770/f0err 0.0418)，全指标主导 seed42，音色+语气同时改善。seed0 随机不可复现。
+    "seed": 123,
     "text_frontend": False,
     "trim_output_silence": False,
     "trim_top_db": 35.0,
