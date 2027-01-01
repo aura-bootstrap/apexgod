@@ -425,6 +425,28 @@ void main() {
         highlightDiagnostic('highlight_legacy_snapshot_unsupported $sensitive'),
         '请用当前版本重新创建高光任务',
       ),
+      (
+        highlightDiagnostic('HIGHLIGHT_INPUT_CHANGED: episode 12 source identity changed $sensitive'),
+        '部分保留的源剧集已被修改、替换或移动',
+      ),
+      (
+        highlightDiagnostic(
+            'HIGHLIGHT_INPUT_CHANGED: episode 12 changed $sensitive; highlight_output_shortfall 完成 598/2000'),
+        '已删除的剧集不影响续跑',
+      ),
+      (
+        highlightDiagnostic('HIGHLIGHT_CATALOG_INVALID: stream resume identity mismatch $sensitive'),
+        '任务标识或执行配置不一致',
+      ),
+      (
+        highlightDiagnostic(
+            'HIGHLIGHT_CATALOG_INVALID: stream resume identity mismatch $sensitive; highlight_output_shortfall 完成 598/2000'),
+        '恢复原任务配置后重试',
+      ),
+      (
+        highlightDiagnostic('HIGHLIGHT_CATALOG_INVALID: malformed stream catalog JSON $sensitive'),
+        '高光断点目录校验失败或已损坏',
+      ),
     ];
     for (final item in cases) {
       expect(item.$1, contains(item.$2));
@@ -432,6 +454,29 @@ void main() {
       expect(item.$1, isNot(contains('敏感正文')));
       expect(item.$1, isNot(contains('QUJD')));
       expect(item.$1, isNot(contains('模型原始响应')));
+    }
+  });
+
+  test('高光删集续跑错误与高光亮总结日志经 _eventError 保持明确文案', () {
+    final state = AppState(EngineClient());
+    state.taskList = [
+      const TaskInfo(1, 'hl', '/src', '', [], '/out', 'o', 'running', 2000, 598, 0,
+          0, 0, 0, '/work', 0, '', 'highlight'),
+    ];
+    state.selectedTaskId = 1;
+    state.handleEvent(EngineEvent(
+        'log', 'error', 1, 0, 'HIGHLIGHT_INPUT_CHANGED: episode 12 size changed sk-secret', '12:00:01'));
+    expect(state.logs.last.kind, LogKind.err);
+    expect(state.logs.last.text, contains('已删除的剧集不影响续跑'));
+    expect(state.logs.last.text, isNot(contains('sk-secret')));
+
+    for (final summary in [
+      '高光任务总结：处理成功 12 集，失败 0 集，成片 598/2000 条',
+      '高光目标理论上限提示：当前集数与导出时长最多约 1500 条，低于目标 2000 条',
+    ]) {
+      state.handleEvent(EngineEvent('log', 'warn', 1, 0, summary, '12:00:02'));
+      expect(state.logs.last.kind, LogKind.warn);
+      expect(state.logs.last.text, summary);
     }
   });
 

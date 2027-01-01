@@ -3,12 +3,14 @@ package catalog
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"fengshen-slicer/engine/highlight/domain"
 	"fengshen-slicer/engine/highlight/workspace"
@@ -360,5 +362,158 @@ func TestStreamCatalogJSONContainsNoSecretsOrHypothesis(t *testing.T) {
 		if strings.Contains(lower, forbidden) {
 			t.Fatalf("stream catalog leaked %q: %s", forbidden, data)
 		}
+	}
+}
+
+func TestResumeStreamAllowsDeletedEpisodesAndRejectsChangedSurvivors(t *testing.T) {
+	root := t.TempDir()
+	store := NewStreamStore(root)
+	exec := validStreamExecution()
+	var episodes []domain.Episode
+	for _, ep := range []int{1, 2, 3} {
+		path := filepath.Join(root, fmt.Sprintf("E%03d.mp4", ep))
+		if err := os.WriteFile(path, []byte(strings.Repeat("x", ep*10)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		episodes = append(episodes, domain.Episode{EpisodeNumber: ep, VideoPath: path})
+	}
+	inputs, err := StreamEpisodeInputsFromEpisodes(episodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateWithInputs("task-1", strings.Repeat("a", 64), exec, inputs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(episodes[0].VideoPath); err != nil {
+		t.Fatal(err)
+	}
+	current, err := StreamEpisodeInputsFromEpisodes(episodes[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResumeStream("task-1", exec, current); err != nil {
+		t.Fatalf("deleted prefix rejected: %v", err)
+	}
+	if _, err := store.ResumeStream("other-task", exec, current); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("task mismatch = %v, want ErrInvalid", err)
+	}
+	mutatedExec := exec
+	mutatedExec.PromptVersion = exec.PromptVersion + "-changed"
+	if _, err := store.ResumeStream("task-1", mutatedExec, current); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("execution mismatch = %v, want ErrInvalid", err)
+	}
+
+	future := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(episodes[1].VideoPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	changedCurrent, err := StreamEpisodeInputsFromEpisodes(episodes[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResumeStream("task-1", exec, changedCurrent); !errors.Is(err, ErrInputChanged) {
+		t.Fatalf("surviving mtime change = %v, want ErrInputChanged", err)
+	}
+}
+
+func TestStreamCatalogProcessedLedgerAndLegacyResume(t *testing.T) {
+	root := t.TempDir()
+	store := NewStreamStore(root)
+	exec := validStreamExecution()
+	src1 := filepath.Join(root, "E001.mp4")
+	src2 := filepath.Join(root, "E002.mp4")
+	os.WriteFile(src1, []byte("one"), 0o600)
+	os.WriteFile(src2, []byte("two-two"), 0o600)
+	episodes := []domain.Episode{{EpisodeNumber: 1, VideoPath: src1}, {EpisodeNumber: 2, VideoPath: src2}}
+	inputs, err := StreamEpisodeInputsFromEpisodes(episodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateWithInputs("task-ledger", strings.Repeat("c", 64), exec, inputs); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkEpisodeProcessed(inputs[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkEpisodeProcessed(inputs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkEpisodeProcessed(inputs[1]); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(loaded.ProcessedEpisodeNumbers, []int{1, 2}) || loaded.Analysis.CurrentEpisode != 2 || loaded.Analysis.State != StreamStateRunning {
+		t.Fatalf("unexpected ledger: %+v", loaded)
+	}
+	if err := store.UpdateAnalysis(StreamAnalysisState{State: StreamStateRunning}, domain.AnalysisSummary{}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.ProcessedEpisodeNumbers, []int{1, 2}) || reloaded.EpisodeInputs == nil {
+		t.Fatalf("UpdateAnalysis lost ledger: %+v", reloaded)
+	}
+	legacyVal, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyVal.EpisodeInputs = nil
+	legacyVal.ProcessedEpisodeNumbers = nil
+	legacyRaw, _ := json.Marshal(legacyVal)
+	os.WriteFile(store.Path, legacyRaw, 0o600)
+	legacyLoaded, err := store.Load()
+	if err != nil || legacyLoaded.EpisodeInputs != nil {
+		t.Fatalf("legacy catalog should decode nil EpisodeInputs: %+v %v", legacyLoaded, err)
+	}
+
+	legacyRoot := t.TempDir()
+	legacyStore := NewStreamStore(legacyRoot)
+	legacySrc := filepath.Join(legacyRoot, "E002.mp4")
+	os.WriteFile(legacySrc, []byte("legacy-two"), 0o600)
+	if _, err := legacyStore.Create("legacy-task", strings.Repeat("d", 64), exec); err != nil {
+		t.Fatal(err)
+	}
+	sel, err := legacyStore.AppendSelected(streamSelected(legacySrc, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyPath := legacyStore.Path
+	legacyCat, err := legacyStore.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyCat.EpisodeInputs = nil
+	legacyCat.ProcessedEpisodeNumbers = nil
+	legacyRaw, _ = json.Marshal(legacyCat)
+	os.WriteFile(legacyPath, legacyRaw, 0o600)
+
+	if _, err := legacyStore.ResumeStream("legacy-task", exec, nil); err != nil {
+		t.Fatalf("legacy surviving unchanged source rejected: %v", err)
+	}
+	if err := os.Remove(legacySrc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacyStore.ResumeStream("legacy-task", exec, nil); err != nil {
+		t.Fatalf("legacy deleted selected source rejected: %v", err)
+	}
+	os.WriteFile(legacySrc, []byte("legacy-two-changed-size"), 0o600)
+	if _, err := legacyStore.ResumeStream("legacy-task", exec, nil); !errors.Is(err, ErrInputChanged) {
+		t.Fatalf("legacy changed selected source = %v, want ErrInputChanged (sel=%+v)", err, sel)
+	}
+
+	bad := loaded
+	bad.EpisodeInputs = []StreamEpisodeInput{inputs[0], inputs[0]}
+	if err := bad.Validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("duplicate episode inputs accepted: %v", err)
+	}
+	bad = loaded
+	bad.ProcessedEpisodeNumbers = []int{99}
+	if err := bad.Validate(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown processed episode accepted: %v", err)
 	}
 }

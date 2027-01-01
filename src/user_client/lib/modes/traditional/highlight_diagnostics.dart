@@ -65,6 +65,25 @@ HighlightDiagnostic diagnoseHighlightError(
     );
   }
 
+  if (raw.contains('highlight_input_changed')) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      '部分保留的源剧集已被修改、替换或移动，与已保存的高光进度不一致，无法安全续跑；请恢复原文件或新建任务（已删除的剧集不影响续跑）。',
+    );
+  }
+  if (raw.contains('stream resume identity mismatch') ||
+      raw.contains('resume identity mismatch')) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      '高光续跑与已保存断点不匹配（任务标识或执行配置不一致），无法继续；请恢复原任务配置后重试，或新建任务。',
+    );
+  }
+  if (raw.contains('highlight_catalog_invalid')) {
+    return const HighlightDiagnostic(
+      HighlightDiagnosticCategory.configuration,
+      '高光断点目录校验失败或已损坏，无法安全续跑；请新建任务或联系支持排查。',
+    );
+  }
   if (raw.contains('highlight_output_shortfall')) {
     if (RegExp(r'完成\s*0\s*/').hasMatch(raw)) {
       return const HighlightDiagnostic(

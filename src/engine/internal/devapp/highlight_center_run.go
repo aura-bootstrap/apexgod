@@ -136,7 +136,7 @@ func (s *server) runCenterHighlightTask(
 		return fmt.Errorf("ffmpeg 尚未就绪")
 	}
 	mediaClient := s.highlightMedia(ffmpegPath, ffprobePath, snapshot.Media.SceneThreshold)
-	episodes, err := highlightEpisodes(tk)
+	episodes, err := highlightEpisodesForRun(tk, identity.AnalysisChain == domain.AnalysisChainAudioTextStreamV1)
 	if err != nil {
 		return err
 	}

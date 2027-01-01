@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 
 	"fengshen-slicer/engine/highlight/analysis"
@@ -14,6 +15,8 @@ import (
 type TargetCoordinatorOptions struct {
 	Target                  int
 	EpisodeCount            int
+	EpisodeNumbers          []int
+	TargetProgressOffset    int
 	MinHighlightsPerEpisode int
 	MaxHighlightsPerEpisode int
 	Analysis                analysis.Options
@@ -23,28 +26,45 @@ type TargetCoordinatorOptions struct {
 }
 
 type TargetCoordinator struct {
-	mu             sync.Mutex
-	store          *catalog.StreamStore
-	target         int
-	episodeCount   int
-	minPerEpisode  int
-	maxPerEpisode  int
-	analysis       analysis.Options
-	onSelected     func(context.Context, catalog.Selected) error
-	onTarget       func()
-	next           uint64
-	pending        map[uint64]ReviewResult
-	selected       []domain.HighlightSegment
-	perEpisode     map[int]int
-	sourceFailures map[int]string
-	summary        domain.AnalysisSummary
-	reached        bool
+	mu                   sync.Mutex
+	store                *catalog.StreamStore
+	target               int
+	episodeCount         int
+	episodeNumbers       []int
+	targetProgressOffset int
+	minPerEpisode        int
+	maxPerEpisode        int
+	analysis             analysis.Options
+	onSelected           func(context.Context, catalog.Selected) error
+	onTarget             func()
+	next                 uint64
+	pending              map[uint64]ReviewResult
+	selected             []domain.HighlightSegment
+	perEpisode           map[int]int
+	sourceFailures       map[int]string
+	summary              domain.AnalysisSummary
+	reached              bool
 }
 
 func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorOptions) (*TargetCoordinator, error) {
 	if store == nil || options.Target < 0 || options.EpisodeCount < 0 || options.MinHighlightsPerEpisode < 0 || options.MaxHighlightsPerEpisode < 0 ||
 		options.MaxHighlightsPerEpisode > 0 && options.MinHighlightsPerEpisode > options.MaxHighlightsPerEpisode {
 		return nil, fmt.Errorf("invalid streaming target coordinator")
+	}
+	var episodeNumbers []int
+	if options.EpisodeNumbers != nil {
+		episodeNumbers = append([]int{}, options.EpisodeNumbers...)
+		sort.Ints(episodeNumbers)
+		for i, number := range episodeNumbers {
+			if number < 1 || i > 0 && episodeNumbers[i-1] == number {
+				return nil, fmt.Errorf("invalid streaming episode numbers")
+			}
+		}
+	} else {
+		episodeNumbers = make([]int, options.EpisodeCount)
+		for i := range episodeNumbers {
+			episodeNumbers[i] = i + 1
+		}
 	}
 	resolvedAnalysis := options.Analysis.WithDefaults()
 	if err := resolvedAnalysis.Validate(); err != nil {
@@ -55,8 +75,9 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 		return nil, err
 	}
 	coordinator := &TargetCoordinator{
-		store: store, target: options.Target, episodeCount: options.EpisodeCount,
-		minPerEpisode: options.MinHighlightsPerEpisode, maxPerEpisode: options.MaxHighlightsPerEpisode,
+		store: store, target: options.Target, episodeCount: options.EpisodeCount, episodeNumbers: episodeNumbers,
+		targetProgressOffset: options.TargetProgressOffset,
+		minPerEpisode:        options.MinHighlightsPerEpisode, maxPerEpisode: options.MaxHighlightsPerEpisode,
 		analysis: resolvedAnalysis, onSelected: options.OnSelected, onTarget: options.OnTargetReached,
 		pending: map[uint64]ReviewResult{}, perEpisode: map[int]int{}, sourceFailures: map[int]string{}, summary: options.Summary,
 	}
@@ -82,22 +103,30 @@ func NewTargetCoordinator(store *catalog.StreamStore, options TargetCoordinatorO
 	return coordinator, nil
 }
 
+func (c *TargetCoordinator) targetProgressLocked() int {
+	progress := len(c.selected) - c.targetProgressOffset
+	if progress < 0 {
+		return 0
+	}
+	return progress
+}
+
 func (c *TargetCoordinator) targetMetLocked() bool {
-	return c.target > 0 && len(c.selected) >= c.target
+	return c.target > 0 && c.targetProgressLocked() >= c.target
 }
 
 func (c *TargetCoordinator) targetSlotUnavailableLocked(episode int) bool {
 	if c.target <= 0 {
 		return false
 	}
-	if len(c.selected) >= c.target {
+	if c.targetProgressLocked() >= c.target {
 		return true
 	}
 	if c.perEpisode[episode] < c.minPerEpisode {
 		return false
 	}
 	reserved := 0
-	for other := 1; other <= c.episodeCount; other++ {
+	for _, other := range c.episodeNumbers {
 		if _, failed := c.sourceFailures[other]; failed {
 			continue
 		}
@@ -105,7 +134,7 @@ func (c *TargetCoordinator) targetSlotUnavailableLocked(episode int) bool {
 			reserved += c.minPerEpisode - c.perEpisode[other]
 		}
 	}
-	return len(c.selected)+reserved >= c.target
+	return c.targetProgressLocked()+reserved >= c.target
 }
 
 func (c *TargetCoordinator) Commit(ctx context.Context, result ReviewResult) ([]catalog.Selected, error) {
@@ -328,7 +357,7 @@ func (c *TargetCoordinator) EpisodeMinimumShortfalls() map[int]int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	shortfalls := map[int]int{}
-	for episode := 1; episode <= c.episodeCount; episode++ {
+	for _, episode := range c.episodeNumbers {
 		if _, failed := c.sourceFailures[episode]; failed {
 			continue
 		}
@@ -346,8 +375,8 @@ func (c *TargetCoordinator) Summary(exhausted bool) domain.AnalysisSummary {
 	summary.SelectedEvents = len(c.selected)
 	summary.ZeroOutput = len(c.selected) == 0
 	summary.Target = c.target
-	if exhausted && c.target > len(c.selected) {
-		summary.TargetShortfall = c.target - len(c.selected)
+	if exhausted && c.target > c.targetProgressLocked() {
+		summary.TargetShortfall = c.target - c.targetProgressLocked()
 	}
 	return summary
 }

@@ -902,6 +902,10 @@ class AppState extends ChangeNotifier {
       if (subtitleMessage != null) return subtitleMessage;
     }
     if (task?.highlight != true) return ev.msg;
+    if (ev.msg.startsWith('高光任务总结：') ||
+        ev.msg.startsWith('高光目标理论上限提示：')) {
+      return ev.msg;
+    }
     final snapshot = task!.highlightExecution;
     return highlightDiagnostic(
       ev.msg,

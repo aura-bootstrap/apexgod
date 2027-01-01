@@ -790,3 +790,63 @@ func TestTopUpEpisodeMinimumFallsBackToCandidateWindows(t *testing.T) {
 		t.Fatalf("批量候选保底标记错误: fallback=%+v accepted=%+v", got[1], got[0])
 	}
 }
+
+func TestTargetCoordinatorNonContiguousEpisodeNumbers(t *testing.T) {
+	coordinator, _, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 4, EpisodeNumbers: []int{45, 41, 42}, MinHighlightsPerEpisode: 1, MaxHighlightsPerEpisode: 5,
+	})
+	for i, ep := range []int{41, 42} {
+		r := resolvedStreamResult(uint64(i), source, domain.HighlightSegment{
+			EpisodeNumber: ep, StartSec: float64(ep * 10), EndSec: float64(ep*10 + 5), FinalScore: 0.8,
+			Title: "非连续保底", Reason: "完整",
+		})
+		r.Order.EpisodeNumber = ep
+		r.Candidate.EpisodeNumber = ep
+		if _, err := coordinator.Commit(context.Background(), r); err != nil {
+			t.Fatalf("commit ep %d: %v", ep, err)
+		}
+	}
+	// Episode 41 already met its floor; 42 met its floor; 45 still owes its floor.
+	// Phantom 43/44 and 1..40 must NOT be reserved, so 41 may still take extra slots
+	// only after reserving exactly one slot for 45.
+	shortfalls := coordinator.EpisodeMinimumShortfalls()
+	if len(shortfalls) != 1 || shortfalls[45] != 1 {
+		t.Fatalf("unexpected non-contiguous shortfalls: %+v", shortfalls)
+	}
+	reservedProbe := resolvedStreamResult(2, source, domain.HighlightSegment{
+		EpisodeNumber: 41, StartSec: 300, EndSec: 305, FinalScore: 0.8, Title: "第41集额外", Reason: "完整",
+	})
+	reservedProbe.Order.EpisodeNumber = 41
+	reservedProbe.Candidate.EpisodeNumber = 41
+	// selected=2, target=4, floor of 45 reserves 1 -> 2+1=3 < 4 allowed.
+	if selected, err := coordinator.Commit(context.Background(), reservedProbe); err != nil || len(selected) != 1 {
+		t.Fatalf("phantom floor reservations blocked slot: %+v %v", selected, err)
+	}
+}
+
+func TestTargetCoordinatorTargetProgressOffset(t *testing.T) {
+	base, store, source := newStreamTargetTest(t, TargetCoordinatorOptions{
+		Target: 10, EpisodeNumbers: []int{1}, MinHighlightsPerEpisode: 1,
+	})
+	_ = base
+	for i := 0; i < 3; i++ {
+		item := catalog.Selected{
+			EpisodeNumber: 1, SourcePath: source,
+			StartSec: float64(i * 10), EndSec: float64(i*10 + 5),
+			Title: "历史", Score: 0.8, Reason: "完整", Tags: []string{"t"},
+		}
+		if _, err := store.AppendSelected(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := TargetCoordinatorOptions{
+		Target: 2, EpisodeNumbers: []int{1}, MinHighlightsPerEpisode: 0, TargetProgressOffset: 2,
+	}
+	coord, err := NewTargetCoordinator(store, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coord.TargetReached() {
+		t.Fatal("target progress offset 2 should discount 2 of 3 persisted selections (progress=1 < 2)")
+	}
+}

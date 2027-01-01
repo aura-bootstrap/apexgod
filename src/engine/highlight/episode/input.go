@@ -3,6 +3,7 @@ package episode
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,11 +18,24 @@ import (
 // FromFiles validates an explicit, non-recursive episode input list and applies
 // the same numbering, duplicate detection and stable ordering as Scan.
 func FromFiles(paths []string) ([]domain.Episode, error) {
+	return fromFiles(paths, false)
+}
+
+// FromFilesExisting skips paths deleted since task creation while keeping all
+// other input validation identical to FromFiles.
+func FromFilesExisting(paths []string) ([]domain.Episode, error) {
+	return fromFiles(paths, true)
+}
+
+func fromFiles(paths []string, allowMissing bool) ([]domain.Episode, error) {
 	episodes := make([]domain.Episode, 0, len(paths))
 	seen := make(map[int]string)
 	for _, path := range paths {
 		info, err := os.Stat(path)
 		if err != nil {
+			if allowMissing && errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, fmt.Errorf("读取剧集文件 %q: %w", path, err)
 		}
 		if !info.Mode().IsRegular() {

@@ -122,3 +122,26 @@ func TestFingerprintIsOrderedAndChangesWithFileIdentity(t *testing.T) {
 		t.Fatal("Fingerprint accepted a missing file")
 	}
 }
+
+func TestFromFilesExistingSkipsMissingButKeepsStrictValidation(t *testing.T) {
+	directory := t.TempDir()
+	ep1 := writeEpisodeFile(t, directory, "剧_第001集.mp4", "one")
+	ep3 := writeEpisodeFile(t, directory, "剧_第003集.mp4", "three")
+	missing := filepath.Join(directory, "剧_第002集.mp4")
+
+	if _, err := FromFiles([]string{ep1, missing}); err == nil {
+		t.Fatal("FromFiles must still fail on missing path")
+	}
+	got, err := FromFilesExisting([]string{ep3, missing, ep1})
+	if err != nil {
+		t.Fatalf("FromFilesExisting failed: %v", err)
+	}
+	if len(got) != 2 || got[0].EpisodeNumber != 1 || got[1].EpisodeNumber != 3 {
+		t.Fatalf("unexpected surviving episodes: %+v", got)
+	}
+	dup := filepath.Join(directory, "副本_第001集.mp4")
+	writeEpisodeFile(t, directory, "副本_第001集.mp4", "dup")
+	if _, err := FromFilesExisting([]string{ep1, dup}); err == nil {
+		t.Fatal("duplicate episode number among surviving files must fail")
+	}
+}

@@ -1,5 +1,7 @@
 import 'package:fengshen_dev_client/highlight_diagnostics.dart';
 import 'package:fengshen_dev_client/modes/ai/models.dart';
+import 'package:fengshen_dev_client/modes/traditional/app_state.dart';
+import 'package:fengshen_dev_client/modes/traditional/engine_client.dart';
 import 'package:fengshen_dev_client/modes/traditional/models.dart' as trad;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -127,6 +129,44 @@ void main() {
       expect(diagnostic.message, isNot(contains(secret)));
       expect(diagnostic.message, isNot(contains(dialogue)));
       expect(diagnostic.message, isNot(contains(item.$1)));
+    }
+  });
+
+  test('删集续跑与断点拒绝给出可操作中文诊断且脱敏', () {
+    const secret = 'sk-live-do-not-show';
+    final cases = [
+      ('HIGHLIGHT_INPUT_CHANGED: episode 12 size changed $secret', '已删除的剧集不影响续跑'),
+      ('HIGHLIGHT_INPUT_CHANGED: episode 12 changed $secret; highlight_output_shortfall 完成 598/2000', '恢复原文件或新建任务'),
+      ('HIGHLIGHT_CATALOG_INVALID: stream resume identity mismatch $secret', '任务标识或执行配置不一致'),
+      ('stream resume identity mismatch $secret; highlight_output_shortfall 完成 598/2000', '恢复原任务配置后重试'),
+      ('HIGHLIGHT_CATALOG_INVALID: malformed JSON $secret', '高光断点目录校验失败或已损坏'),
+    ];
+    for (final item in cases) {
+      final diagnostic = diagnoseHighlightError(item.$1);
+      expect(diagnostic.category, HighlightDiagnosticCategory.configuration);
+      expect(diagnostic.message, contains(item.$2), reason: item.$1);
+      expect(diagnostic.message, isNot(contains(secret)));
+      expect(diagnostic.message, isNot(contains('敏感详情已隐藏')));
+    }
+  });
+
+  test('dev 高光事件展示删集续跑明确诊断并保留总结 warn 原文', () {
+    final state = AppState(EngineClient());
+    state.handleEvent(trad.EngineEvent('log', 'error', 0, 0,
+        'HIGHLIGHT_INPUT_CHANGED: episode 12 changed sk-secret', '12:00:01',
+        stageId: 'highlight_select'));
+    expect(state.logs.last.kind, LogKind.err);
+    expect(state.logs.last.text, contains('已删除的剧集不影响续跑'));
+    expect(state.logs.last.text, isNot(contains('sk-secret')));
+
+    for (final summary in [
+      '高光任务总结：处理成功 12 集，失败 0 集，成片 598/2000 条',
+      '高光目标理论上限提示：当前集数与导出时长最多约 1500 条，低于目标 2000 条',
+    ]) {
+      state.handleEvent(trad.EngineEvent('log', 'warn', 0, 0, summary, '12:00:02',
+          stageId: 'highlight_select'));
+      expect(state.logs.last.kind, LogKind.warn);
+      expect(state.logs.last.text, summary);
     }
   });
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 
@@ -49,6 +50,9 @@ type StreamRequest struct {
 	Dependencies   pipeline.Dependencies
 	NewOutputQueue func(manifest *finalize.StreamManifest) StreamOutputQueue
 	HasOutputState HasOutputStateFunc
+	// PendingSelectionSeqs returns seqs in 1..maxSeq that are neither done nor
+	// skipped in the output dedup store. Called only on resume when provided.
+	PendingSelectionSeqs func(maxSeq int) (map[int]bool, error)
 }
 
 // StreamResult reports the terminal or resumed stream catalog state. Resumed is
@@ -91,10 +95,6 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	// A non-nil empty slice is intentional: plan input is pre-scanned, including
 	// the valid zero-episode case, and must not trigger another scan.
 	episodes := append([]domain.Episode{}, request.Episodes...)
-	fingerprint, err := episode.Fingerprint(episodes)
-	if err != nil {
-		return StreamResult{}, err
-	}
 
 	options := request.Options
 	options.TaskID = request.TaskID
@@ -114,12 +114,22 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	}
 
 	resumedRunning := false
+	resumedExisting := false
 	var terminalCatalog *catalog.StreamCatalog
 	if _, err := os.Lstat(store.Path); err == nil {
-		existing, resumeErr := store.Resume(request.TaskID, fingerprint, request.Execution)
+		episodes, err = survivingStreamEpisodes(episodes)
+		if err != nil {
+			return StreamResult{}, err
+		}
+		currentInputs, err := catalog.StreamEpisodeInputsFromEpisodes(episodes)
+		if err != nil {
+			return StreamResult{}, err
+		}
+		existing, resumeErr := store.ResumeStream(request.TaskID, request.Execution, currentInputs)
 		if resumeErr != nil {
 			return StreamResult{}, resumeErr
 		}
+		resumedExisting = true
 		switch existing.Analysis.State {
 		case catalog.StreamStateFailed:
 			if !existing.CanResumeAnalysis() {
@@ -141,6 +151,14 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		return StreamResult{}, err
 	}
 	if !resumedRunning && terminalCatalog == nil {
+		fingerprint, err := episode.Fingerprint(episodes)
+		if err != nil {
+			return StreamResult{}, err
+		}
+		currentInputs, err := catalog.StreamEpisodeInputsFromEpisodes(episodes)
+		if err != nil {
+			return StreamResult{}, err
+		}
 		if request.HasOutputState != nil {
 			hasOutput, err := request.HasOutputState(ctx)
 			if err != nil {
@@ -151,7 +169,7 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 			}
 		}
 		// The catalog is created before any media, transcription or model call.
-		if _, err := store.Create(request.TaskID, fingerprint, request.Execution); err != nil {
+		if _, err := store.CreateWithInputs(request.TaskID, fingerprint, request.Execution, currentInputs); err != nil {
 			return StreamResult{}, err
 		}
 	}
@@ -168,7 +186,47 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		returnErr = errors.Join(returnErr, queue.CloseAndWait(ctx))
 	}()
 	if terminalCatalog != nil {
-		return restoreStreamOutputs(ctx, queue, manifest, *terminalCatalog)
+		pendingSet, pendingErr := resolvePendingSeqs(*terminalCatalog, request.PendingSelectionSeqs)
+		if pendingErr != nil {
+			return StreamResult{}, pendingErr
+		}
+		return restoreStreamOutputs(ctx, queue, manifest, *terminalCatalog, pendingSet)
+	}
+
+	priorProcessed := map[int]bool{}
+	unexportableCount := 0
+	if resumedExisting {
+		existing, err := store.Load()
+		if err != nil {
+			return StreamResult{}, err
+		}
+		for _, number := range existing.ProcessedEpisodeNumbers {
+			priorProcessed[number] = true
+		}
+		// Legacy catalogs lack ProcessedEpisodeNumbers (nil): priorProcessed stays
+		// empty so surviving episodes are analyzed once, then recorded going forward.
+		currentInputs, err := catalog.StreamEpisodeInputsFromEpisodes(episodes)
+		if err != nil {
+			return StreamResult{}, err
+		}
+		if err := store.UpsertMissingEpisodeInputs(currentInputs); err != nil {
+			return StreamResult{}, err
+		}
+		pendingSet, pendingErr := resolvePendingSeqs(existing, request.PendingSelectionSeqs)
+		if pendingErr != nil {
+			return StreamResult{}, pendingErr
+		}
+		unexportableCount, err = replayStreamSelections(ctx, queue, manifest, existing.Selected, pendingSet)
+		if err != nil {
+			return StreamResult{}, err
+		}
+		remaining := make([]domain.Episode, 0, len(episodes))
+		for _, item := range episodes {
+			if !priorProcessed[item.EpisodeNumber] {
+				remaining = append(remaining, item)
+			}
+		}
+		episodes = remaining
 	}
 
 	analysisCtx, analysisCancel := context.WithCancel(ctx)
@@ -182,11 +240,17 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	}
 	defer sequencer.CloseAndWait()
 
-	summarySeed := domain.NewAnalysisSummary(len(episodes), options.MinHighlightScore, options.MinCompletenessScore)
+	activeNumbers := make([]int, 0, len(episodes))
+	for _, item := range episodes {
+		activeNumbers = append(activeNumbers, item.EpisodeNumber)
+	}
+	summarySeed := domain.NewAnalysisSummary(len(priorProcessed)+len(episodes), options.MinHighlightScore, options.MinCompletenessScore)
 	summarySeed.Target = options.Target
 	coordinator, err := pipeline.NewTargetCoordinator(store, pipeline.TargetCoordinatorOptions{
 		Target:                  options.Target,
 		EpisodeCount:            len(episodes),
+		EpisodeNumbers:          activeNumbers,
+		TargetProgressOffset:    unexportableCount,
 		MinHighlightsPerEpisode: options.MinHighlightsPerEpisode,
 		MaxHighlightsPerEpisode: options.MaxHighlightsPerEpisode,
 		Analysis:                options.Analysis,
@@ -226,7 +290,16 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 		if err != nil {
 			return StreamResult{}, err
 		}
-		return restoreStreamOutputs(ctx, queue, manifest, reloaded)
+		// Historical replayable selections were already registered and submitted
+		// above; do not run restoreStreamOutputs a second time.
+		return StreamResult{
+			Resumed:       true,
+			Catalog:       reloaded,
+			Summary:       summary,
+			AnalysisState: reloaded.Analysis,
+			SelectedCount: coordinator.SelectedCount(),
+			PlannedTotal:  manifest.PlannedTotal(),
+		}, nil
 	}
 
 	outcome, analysisErr := pipeline.AnalyzeStreaming(
@@ -245,9 +318,12 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	}
 
 	summary := coordinator.Summary(outcome.Exhausted)
-	summary.ProcessedEpisodes = outcome.ProcessedEpisodes
+	summary.ProcessedEpisodes = len(priorProcessed) + outcome.ProcessedEpisodes
 	summary.EpisodeFailures = outcome.EpisodeFailures
-	summary.UnprocessedEpisodes = outcome.UnprocessedEpisodes
+	summary.UnprocessedEpisodes = summary.RequestedEpisodes - summary.ProcessedEpisodes - summary.EpisodeFailures
+	if summary.UnprocessedEpisodes < 0 {
+		summary.UnprocessedEpisodes = 0
+	}
 	if outcome.PreparationFailure != "" {
 		summary.PreparationFailure = outcome.PreparationFailure
 	}
@@ -259,10 +335,15 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	}
 	if outcome.Exhausted {
 		shortfalls := coordinator.EpisodeMinimumShortfalls()
-		for episode := 1; episode <= len(episodes); episode++ {
-			if missing := shortfalls[episode]; missing > 0 {
-				warnings = append(warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", episode, missing))
+		missingEpisodes := make([]int, 0, len(shortfalls))
+		for episode, missing := range shortfalls {
+			if missing > 0 {
+				missingEpisodes = append(missingEpisodes, episode)
 			}
+		}
+		sort.Ints(missingEpisodes)
+		for _, episode := range missingEpisodes {
+			warnings = append(warnings, fmt.Sprintf("第 %d 集合格高光不足每集保底，缺少 %d 个", episode, shortfalls[episode]))
 		}
 	}
 
@@ -327,18 +408,13 @@ func RunStreaming(ctx context.Context, request StreamRequest) (result StreamResu
 	return result, finalErr
 }
 
-// restoreStreamOutputs replays persisted selections through register+submit on
-// the terminal resume path. No analysis runs again; queue-side deduplication
+// restoreStreamOutputs replays persisted selections with surviving source files
+// on the terminal resume path. No analysis runs again; queue-side deduplication
 // keeps repeated restores idempotent. The caller's deferred CloseAndWait joins
 // the queue workers.
-func restoreStreamOutputs(ctx context.Context, queue StreamOutputQueue, manifest *finalize.StreamManifest, existing catalog.StreamCatalog) (StreamResult, error) {
-	for _, selected := range existing.Selected {
-		if err := manifest.Register(selected); err != nil {
-			return StreamResult{}, err
-		}
-		if err := queue.Submit(ctx, selected); err != nil {
-			return StreamResult{}, err
-		}
+func restoreStreamOutputs(ctx context.Context, queue StreamOutputQueue, manifest *finalize.StreamManifest, existing catalog.StreamCatalog, pendingSet map[int]bool) (StreamResult, error) {
+	if _, err := replayStreamSelections(ctx, queue, manifest, existing.Selected, pendingSet); err != nil {
+		return StreamResult{}, err
 	}
 	return StreamResult{
 		Resumed:       true,
@@ -348,6 +424,57 @@ func restoreStreamOutputs(ctx context.Context, queue StreamOutputQueue, manifest
 		SelectedCount: len(existing.Selected),
 		PlannedTotal:  manifest.PlannedTotal(),
 	}, nil
+}
+
+func survivingStreamEpisodes(episodes []domain.Episode) ([]domain.Episode, error) {
+	surviving := make([]domain.Episode, 0, len(episodes))
+	for _, item := range episodes {
+		_, err := os.Stat(item.VideoPath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("读取剧集文件 %q: %w", item.VideoPath, err)
+		}
+		surviving = append(surviving, item)
+	}
+	return surviving, nil
+}
+
+func selectedSourceUsable(selected catalog.Selected) bool {
+	info, err := os.Stat(selected.SourcePath)
+	return err == nil && info.Mode().IsRegular() &&
+		info.Size() == selected.SourceSize && info.ModTime().UnixNano() == selected.SourceMTimeNS
+}
+
+func resolvePendingSeqs(existing catalog.StreamCatalog, lookup func(int) (map[int]bool, error)) (map[int]bool, error) {
+	if lookup == nil || len(existing.Selected) == 0 {
+		return nil, nil
+	}
+	return lookup(len(existing.Selected))
+}
+
+// replayStreamSelections registers and submits selections whose source episode
+// still matches its frozen identity. Selections whose source was deleted cannot
+// be re-cut (raw cuts are cleaned on exit); returns how many of those are still
+// pending (not done/skipped) so target progress can discount them.
+func replayStreamSelections(ctx context.Context, queue StreamOutputQueue, manifest *finalize.StreamManifest, selected []catalog.Selected, pendingSet map[int]bool) (int, error) {
+	unexportable := 0
+	for _, item := range selected {
+		if !selectedSourceUsable(item) {
+			if pendingSet[item.Seq] {
+				unexportable++
+			}
+			continue
+		}
+		if err := manifest.Register(item); err != nil {
+			return 0, err
+		}
+		if err := queue.Submit(ctx, item); err != nil {
+			return 0, err
+		}
+	}
+	return unexportable, nil
 }
 
 func writeStreamDiagnostics(workDir, stopReason string, summary domain.AnalysisSummary, warnings, episodeErrors []string) error {

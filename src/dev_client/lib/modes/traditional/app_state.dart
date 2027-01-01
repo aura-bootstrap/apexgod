@@ -910,6 +910,10 @@ class AppState extends ChangeNotifier {
     final highlight =
         task?.highlight == true || eventStage.startsWith('highlight_');
     if (!highlight) return ev.msg;
+    if (ev.msg.startsWith('高光任务总结：') ||
+        ev.msg.startsWith('高光目标理论上限提示：')) {
+      return ev.msg;
+    }
     return highlightDiagnostic(
       ev.msg,
       ambiguousSnapshot: task?.highlight == true &&

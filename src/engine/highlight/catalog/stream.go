@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -32,15 +34,24 @@ type StreamAnalysisState struct {
 	StopReason          string  `json:"stop_reason,omitempty"`
 }
 
+type StreamEpisodeInput struct {
+	EpisodeNumber int    `json:"episode_number"`
+	SourcePath    string `json:"source_path"`
+	Size          int64  `json:"size"`
+	MTimeNS       int64  `json:"mtime_ns"`
+}
+
 type StreamCatalog struct {
-	SchemaVersion    int                    `json:"schema_version"`
-	TaskID           string                 `json:"task_id"`
-	TaskMode         string                 `json:"task_mode"`
-	InputFingerprint string                 `json:"input_fingerprint"`
-	Execution        Execution              `json:"execution"`
-	Selected         []Selected             `json:"selected"`
-	Analysis         StreamAnalysisState    `json:"analysis"`
-	AnalysisSummary  domain.AnalysisSummary `json:"analysis_summary"`
+	SchemaVersion           int                    `json:"schema_version"`
+	TaskID                  string                 `json:"task_id"`
+	TaskMode                string                 `json:"task_mode"`
+	InputFingerprint        string                 `json:"input_fingerprint"`
+	Execution               Execution              `json:"execution"`
+	Selected                []Selected             `json:"selected"`
+	Analysis                StreamAnalysisState    `json:"analysis"`
+	AnalysisSummary         domain.AnalysisSummary `json:"analysis_summary"`
+	EpisodeInputs           []StreamEpisodeInput   `json:"episode_inputs"`
+	ProcessedEpisodeNumbers []int                  `json:"processed_episode_numbers"`
 }
 
 type StreamCheckpoint struct {
@@ -94,7 +105,60 @@ func (c StreamCatalog) Validate() error {
 	if err := validateStreamAnalysis(c.Analysis); err != nil {
 		return err
 	}
-	return validateSelected(c.Selected)
+	if err := validateSelected(c.Selected); err != nil {
+		return err
+	}
+	if c.EpisodeInputs != nil {
+		byNumber := make(map[int]bool, len(c.EpisodeInputs))
+		for _, input := range c.EpisodeInputs {
+			if input.EpisodeNumber < 1 || strings.TrimSpace(input.SourcePath) == "" || input.Size < 0 || byNumber[input.EpisodeNumber] {
+				return fmt.Errorf("%w: invalid stream episode input", ErrInvalid)
+			}
+			byNumber[input.EpisodeNumber] = true
+		}
+		if c.ProcessedEpisodeNumbers != nil {
+			seen := make(map[int]bool, len(c.ProcessedEpisodeNumbers))
+			for _, number := range c.ProcessedEpisodeNumbers {
+				if number < 1 || !byNumber[number] || seen[number] {
+					return fmt.Errorf("%w: invalid processed episode number", ErrInvalid)
+				}
+				seen[number] = true
+			}
+		}
+	}
+	return nil
+}
+
+func canonicalStreamPath(path string) string {
+	clean := filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(clean)
+	}
+	return clean
+}
+
+// StreamEpisodeInputsFromEpisodes snapshots path, size and mtime of regular files.
+func StreamEpisodeInputsFromEpisodes(episodes []domain.Episode) ([]StreamEpisodeInput, error) {
+	inputs := make([]StreamEpisodeInput, 0, len(episodes))
+	for _, item := range episodes {
+		info, err := os.Stat(item.VideoPath)
+		if err != nil {
+			return nil, fmt.Errorf("读取输入指纹 %q: %w", item.VideoPath, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("输入指纹不是普通文件: %q", item.VideoPath)
+		}
+		absolute, err := filepath.Abs(item.VideoPath)
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, StreamEpisodeInput{
+			EpisodeNumber: item.EpisodeNumber, SourcePath: filepath.Clean(absolute),
+			Size: info.Size(), MTimeNS: info.ModTime().UnixNano(),
+		})
+	}
+	sort.Slice(inputs, func(i, j int) bool { return inputs[i].EpisodeNumber < inputs[j].EpisodeNumber })
+	return inputs, nil
 }
 
 func validateStreamAnalysis(state StreamAnalysisState) error {
@@ -142,12 +206,19 @@ func validateSelected(selected []Selected) error {
 }
 
 func (s *StreamStore) Create(taskID, inputFingerprint string, execution Execution) (StreamCatalog, error) {
+	return s.CreateWithInputs(taskID, inputFingerprint, execution, nil)
+}
+
+func (s *StreamStore) CreateWithInputs(taskID, inputFingerprint string, execution Execution, inputs []StreamEpisodeInput) (StreamCatalog, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	copiedInputs := append([]StreamEpisodeInput{}, inputs...)
+	sort.Slice(copiedInputs, func(i, j int) bool { return copiedInputs[i].EpisodeNumber < copiedInputs[j].EpisodeNumber })
 	value := StreamCatalog{
 		SchemaVersion: StreamSchemaVersion, TaskID: taskID, TaskMode: "highlight",
 		InputFingerprint: inputFingerprint, Execution: execution, Selected: []Selected{},
 		Analysis: StreamAnalysisState{State: StreamStateRunning}, AnalysisSummary: normalizeSummary(domain.AnalysisSummary{}),
+		EpisodeInputs: copiedInputs, ProcessedEpisodeNumbers: []int{},
 	}
 	if err := value.Validate(); err != nil {
 		return StreamCatalog{}, err
@@ -205,6 +276,137 @@ func (s *StreamStore) Resume(taskID, inputFingerprint string, execution Executio
 		return StreamCatalog{}, fmt.Errorf("%w: stream resume identity mismatch", ErrInvalid)
 	}
 	return value, nil
+}
+
+// ResumeStream tolerates deleted source episodes on streaming resume while
+// rejecting changed surviving files, task ID changes and execution changes.
+func (s *StreamStore) ResumeStream(taskID string, execution Execution, current []StreamEpisodeInput) (StreamCatalog, error) {
+	value, err := s.Load()
+	if err != nil {
+		return StreamCatalog{}, err
+	}
+	if value.TaskID != taskID || !sameExecution(value.Execution, execution) {
+		return StreamCatalog{}, fmt.Errorf("%w: stream resume identity mismatch", ErrInvalid)
+	}
+	currentByNum := make(map[int]StreamEpisodeInput, len(current))
+	for _, input := range current {
+		if input.EpisodeNumber < 1 || currentByNum[input.EpisodeNumber].SourcePath != "" {
+			return StreamCatalog{}, fmt.Errorf("%w: duplicate or invalid current episode number %d", ErrInputChanged, input.EpisodeNumber)
+		}
+		currentByNum[input.EpisodeNumber] = input
+	}
+	if value.EpisodeInputs != nil {
+		for _, recorded := range value.EpisodeInputs {
+			now, ok := currentByNum[recorded.EpisodeNumber]
+			if !ok {
+				continue
+			}
+			if canonicalStreamPath(recorded.SourcePath) != canonicalStreamPath(now.SourcePath) || recorded.Size != now.Size || recorded.MTimeNS != now.MTimeNS {
+				return StreamCatalog{}, fmt.Errorf("%w: episode %d source identity changed", ErrInputChanged, recorded.EpisodeNumber)
+			}
+		}
+		return value, nil
+	}
+	// Legacy catalogs persisted no per-episode table and left CurrentEpisode at 0
+	// on cancel: verify surviving Selected source identities, allow deleted ones,
+	// and let the caller re-analyze surviving episodes once (overlap dedup applies).
+	type sourceExpectation struct {
+		size, mtime int64
+	}
+	expected := map[string]sourceExpectation{}
+	for _, item := range value.Selected {
+		expected[item.SourcePath] = sourceExpectation{size: item.SourceSize, mtime: item.SourceMTimeNS}
+	}
+	for path, want := range expected {
+		info, statErr := os.Stat(path)
+		if errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() != want.size || info.ModTime().UnixNano() != want.mtime {
+			return StreamCatalog{}, fmt.Errorf("%w: selected source identity changed for %s", ErrInputChanged, path)
+		}
+	}
+	return value, nil
+}
+
+func (s *StreamStore) UpsertMissingEpisodeInputs(inputs []StreamEpisodeInput) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	value, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	updated := value
+	if updated.EpisodeInputs == nil {
+		updated.EpisodeInputs = []StreamEpisodeInput{}
+	}
+	if updated.ProcessedEpisodeNumbers == nil {
+		updated.ProcessedEpisodeNumbers = []int{}
+	}
+	existing := make(map[int]bool, len(updated.EpisodeInputs))
+	for _, item := range updated.EpisodeInputs {
+		existing[item.EpisodeNumber] = true
+	}
+	for _, input := range inputs {
+		if !existing[input.EpisodeNumber] {
+			updated.EpisodeInputs = append(updated.EpisodeInputs, input)
+			existing[input.EpisodeNumber] = true
+		}
+	}
+	sort.Slice(updated.EpisodeInputs, func(i, j int) bool {
+		return updated.EpisodeInputs[i].EpisodeNumber < updated.EpisodeInputs[j].EpisodeNumber
+	})
+	if err := updated.Validate(); err != nil {
+		return err
+	}
+	return writeJSONAtomic(s.Path, updated, false)
+}
+
+func (s *StreamStore) MarkEpisodeProcessed(input StreamEpisodeInput) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	value, err := s.loadLocked()
+	if err != nil {
+		return err
+	}
+	updated := value
+	if updated.EpisodeInputs == nil {
+		updated.EpisodeInputs = []StreamEpisodeInput{}
+	}
+	known := false
+	for _, existing := range updated.EpisodeInputs {
+		if existing.EpisodeNumber == input.EpisodeNumber {
+			known = true
+			break
+		}
+	}
+	if !known {
+		updated.EpisodeInputs = append(updated.EpisodeInputs, input)
+		sort.Slice(updated.EpisodeInputs, func(i, j int) bool {
+			return updated.EpisodeInputs[i].EpisodeNumber < updated.EpisodeInputs[j].EpisodeNumber
+		})
+	}
+	if updated.ProcessedEpisodeNumbers == nil {
+		updated.ProcessedEpisodeNumbers = []int{}
+	}
+	if !containsInt(updated.ProcessedEpisodeNumbers, input.EpisodeNumber) {
+		updated.ProcessedEpisodeNumbers = append(updated.ProcessedEpisodeNumbers, input.EpisodeNumber)
+		sort.Ints(updated.ProcessedEpisodeNumbers)
+	}
+	updated.Analysis.CurrentEpisode = input.EpisodeNumber
+	if err := updated.Validate(); err != nil {
+		return err
+	}
+	return writeJSONAtomic(s.Path, updated, false)
+}
+
+func containsInt(values []int, target int) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *StreamStore) AppendSelected(item Selected) (Selected, error) {

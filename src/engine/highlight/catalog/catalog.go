@@ -24,6 +24,7 @@ var (
 	ErrInvalid            = errors.New("HIGHLIGHT_CATALOG_INVALID")
 	ErrAmbiguousExecution = errors.New("HIGHLIGHT_AMBIGUOUS_EXECUTION")
 	ErrSourceUnavailable  = errors.New("HIGHLIGHT_SOURCE_UNAVAILABLE")
+	ErrInputChanged       = errors.New("HIGHLIGHT_INPUT_CHANGED")
 )
 
 func PublicConfigSHA256(value any) (string, error) {

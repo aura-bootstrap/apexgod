@@ -916,11 +916,11 @@ func TestRunStreamingResumeRunningCountsExistingSelections(t *testing.T) {
 		t.Fatal("queue was never created")
 	}
 	submitted := q.submittedItems()
-	if len(submitted) != 1 {
-		t.Fatalf("queue received %d submissions, want 1 (only the new selection)", len(submitted))
+	if len(submitted) != 2 {
+		t.Fatalf("queue received %d submissions, want 2 (replayed existing + new selection)", len(submitted))
 	}
-	if submitted[0].Seq != 2 {
-		t.Fatalf("new submission seq = %d, want 2", submitted[0].Seq)
+	if submitted[0].Seq != 1 || submitted[1].Seq != 2 {
+		t.Fatalf("submission seqs = %d, %d, want 1, 2", submitted[0].Seq, submitted[1].Seq)
 	}
 	assertNoPlanStreamGoroutineLeak(t, baseline)
 }
@@ -963,8 +963,8 @@ func TestRunStreamingCapacityFailurePersistsCodeAndResumesSelections(t *testing.
 		t.Fatalf("existing selection changed: before=%+v after=%+v", first, resumed.Catalog.Selected[0])
 	}
 	submitted := h2.currentQueue().submittedItems()
-	if len(submitted) != 1 || submitted[0].Seq != 2 {
-		t.Fatalf("existing output was resubmitted: %+v", submitted)
+	if len(submitted) != 2 || submitted[0].Seq != 1 || submitted[1].Seq != 2 {
+		t.Fatalf("submissions = %+v, want surviving seq 1 replayed then new seq 2", submitted)
 	}
 	assertNoPlanStreamGoroutineLeak(t, baseline)
 }
@@ -1327,6 +1327,136 @@ func TestRunStreamingOldStageStringsUnchanged(t *testing.T) {
 		pipeline.StageRecall != "highlight_recall" || pipeline.StageScore != "highlight_score" ||
 		pipeline.StageSelect != "highlight_select" || pipeline.StageSourceExport != "highlight_source_export" {
 		t.Fatal("stage constant values changed")
+	}
+	assertNoPlanStreamGoroutineLeak(t, baseline)
+}
+
+func TestRunStreamingResumeDeletedPrefixSkipsProcessedAndReplaysSurviving(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h1 := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 4, target: 0, workers: 1})
+	store := h1.store()
+	inputs, err := catalog.StreamEpisodeInputsFromEpisodes(h1.episodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateWithInputs(h1.taskID, strings.Repeat("e", 64), h1.execution, inputs); err != nil {
+		t.Fatal(err)
+	}
+	dead, err := store.AppendSelected(catalog.Selected{
+		EpisodeNumber: 1, SourcePath: h1.episodes[0].VideoPath,
+		StartSec: 5, EndSec: 15, Title: "已删源待出片", Score: 0.9, Reason: "待出片", Tags: []string{"t"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := store.AppendSelected(catalog.Selected{
+		EpisodeNumber: 2, SourcePath: h1.episodes[1].VideoPath,
+		StartSec: 45, EndSec: 55, Title: "存活源待出片", Score: 0.9, Reason: "待出片", Tags: []string{"t"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkEpisodeProcessed(inputs[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h1.episodes[0].VideoPath); err != nil {
+		t.Fatal(err)
+	}
+
+	h2 := newStreamPlanHarnessOnDirs(t, streamPlanHarnessConfig{episodes: 4, target: 0, workers: 1}, h1.root, h1.workDir, h1.outputDir)
+	os.Remove(h1.episodes[0].VideoPath)
+	req := h2.request()
+	req.Episodes = h2.episodes[1:]
+	req.PendingSelectionSeqs = func(maxSeq int) (map[int]bool, error) {
+		return map[int]bool{dead.Seq: true, replay.Seq: true}, nil
+	}
+	result, err := RunStreaming(context.Background(), req)
+	if err != nil {
+		t.Fatalf("resume with deleted prefix failed: %v", err)
+	}
+	h2.transcriber.mu.Lock()
+	calls := append([]int(nil), h2.transcriber.calls...)
+	h2.transcriber.mu.Unlock()
+	sort.Ints(calls)
+	if !reflect.DeepEqual(calls, []int{3, 4}) {
+		t.Fatalf("transcribed episodes = %v, want only unprocessed survivors [3 4]", calls)
+	}
+	submitted := h2.currentQueue().submittedItems()
+	seenSeqs := map[int]bool{}
+	for _, item := range submitted {
+		seenSeqs[item.Seq] = true
+	}
+	if !seenSeqs[replay.Seq] || seenSeqs[dead.Seq] {
+		t.Fatalf("submitted seqs = %v, want seq %d replayed and dead seq %d skipped", submitted, replay.Seq, dead.Seq)
+	}
+	if result.Summary.ProcessedEpisodes != 3 {
+		t.Fatalf("ProcessedEpisodes = %d, want 3 (prior ep2 + current ep3,ep4)", result.Summary.ProcessedEpisodes)
+	}
+	loaded := h2.store()
+	finalCat, loadErr := loaded.Load()
+	if loadErr != nil || !reflect.DeepEqual(finalCat.ProcessedEpisodeNumbers, []int{2, 3, 4}) {
+		t.Fatalf("final processed ledger = %+v, err=%v", finalCat.ProcessedEpisodeNumbers, loadErr)
+	}
+
+	h3 := newStreamPlanHarnessOnDirs(t, streamPlanHarnessConfig{episodes: 4, target: 0, workers: 1, taskID: h1.taskID}, h1.root, h1.workDir, h1.outputDir)
+	os.Remove(h1.episodes[0].VideoPath)
+	badReq := h3.request()
+	badReq.Episodes = h3.episodes[1:]
+	badExec := h3.execution
+	badCenter := *badExec.Center
+	badCenter.SnapshotSHA256 = strings.Repeat("f", 64)
+	badExec.Center = &badCenter
+	badReq.Execution = badExec
+	badRes, err := RunStreaming(context.Background(), badReq)
+	if !errors.Is(err, catalog.ErrInvalid) || badRes.Catalog.TaskID != "" {
+		t.Fatalf("execution mismatch must fail closed before catalog acceptance: res=%+v err=%v", badRes.Catalog, err)
+	}
+	assertNoPlanStreamGoroutineLeak(t, baseline)
+}
+
+func TestRunStreamingResumeLegacyCatalogBackfillsAndDeduplicates(t *testing.T) {
+	baseline := runtime.NumGoroutine()
+	h1 := newStreamPlanHarness(t, streamPlanHarnessConfig{episodes: 2, target: 50, workers: 1})
+	first, err := h1.run(context.Background())
+	if err != nil || first.AnalysisState.State != catalog.StreamStateExhausted {
+		t.Fatalf("initial run failed: state=%s err=%v", first.AnalysisState.State, err)
+	}
+	originalCount := len(first.Catalog.Selected)
+	store := h1.store()
+	if err := store.UpdateAnalysis(catalog.StreamAnalysisState{State: catalog.StreamStateRunning}, first.Summary); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(store.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacyCat catalog.StreamCatalog
+	if err := json.Unmarshal(raw, &legacyCat); err != nil {
+		t.Fatal(err)
+	}
+	legacyCat.EpisodeInputs = nil
+	legacyCat.ProcessedEpisodeNumbers = nil
+	legacyRaw, _ := json.Marshal(legacyCat)
+	if err := os.WriteFile(store.Path, legacyRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h1.episodes[0].VideoPath); err != nil {
+		t.Fatal(err)
+	}
+
+	h2 := newStreamPlanHarnessOnDirs(t, streamPlanHarnessConfig{episodes: 2, target: 50, workers: 1}, h1.root, h1.workDir, h1.outputDir)
+	os.Remove(h1.episodes[0].VideoPath)
+	req := h2.request()
+	req.Episodes = h2.episodes[1:]
+	resumed, err := RunStreaming(context.Background(), req)
+	if err != nil {
+		t.Fatalf("legacy resume failed: %v", err)
+	}
+	if len(resumed.Catalog.Selected) != originalCount {
+		t.Fatalf("legacy resume selected %d items, want %d (overlap dedup must prevent duplicates)", len(resumed.Catalog.Selected), originalCount)
+	}
+	if resumed.Catalog.EpisodeInputs == nil || !reflect.DeepEqual(resumed.Catalog.ProcessedEpisodeNumbers, []int{2}) {
+		t.Fatalf("legacy ledger not backfilled: inputs=%v processed=%v", resumed.Catalog.EpisodeInputs, resumed.Catalog.ProcessedEpisodeNumbers)
 	}
 	assertNoPlanStreamGoroutineLeak(t, baseline)
 }

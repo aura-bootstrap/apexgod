@@ -557,6 +557,18 @@ func AnalyzeStreaming(
 					outcome.ProcessedEpisodes--
 					outcome.EpisodeFailures++
 					outcome.EpisodeErrors = append(outcome.EpisodeErrors, diagnostic)
+				} else if !loopStopped && analysisCtx.Err() == nil && taskCtx.Err() == nil {
+					inputs, inputErr := catalog.StreamEpisodeInputsFromEpisodes([]domain.Episode{currentEpisode})
+					if inputErr != nil {
+						analysisCancel()
+						outcome.UnprocessedEpisodes = total - index
+						return outcome, inputErr
+					}
+					if markErr := store.MarkEpisodeProcessed(inputs[0]); markErr != nil {
+						analysisCancel()
+						outcome.UnprocessedEpisodes = total - index
+						return outcome, markErr
+					}
 				}
 			}
 			if analysisCtx.Err() != nil || taskCtx.Err() != nil {

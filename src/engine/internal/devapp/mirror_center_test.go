@@ -73,6 +73,7 @@ var centerMirrors = []centerMirror{
 					"&prefetchedVerifier{delegate: vf, core: core, version: version}",
 					"配置源:开发版参数取自本机参数库(localParamsVerifier),用户版预取服务端下发(prefetchedVerifier)"},
 				{"highlightEpisodes(tk)", "userHighlightEpisodes(tk)", "既有 dev/user 助手函数命名差异(highlight_task.go),非本次引入"},
+				{"highlightEpisodesForRun(tk,", "userHighlightEpisodesForRun(tk,", "dev/user 助手函数命名差异,同上"},
 			},
 		},
 		declInserts: map[string][]mirrorInsert{

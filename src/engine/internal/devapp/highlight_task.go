@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"fengshen-slicer/engine/highlight/analysis"
 	"fengshen-slicer/engine/highlight/audio"
@@ -393,6 +394,7 @@ func (s *server) runHighlightStreamingWithSubtitles(
 		HasOutputState: func(context.Context) (bool, error) {
 			return highlightOutputState(tk, cfg.OutDir)
 		},
+		PendingSelectionSeqs: pendingSelectionSeqsFunc(tk.WorkDir),
 	})
 	close(sourceEvents)
 	<-forwarded
@@ -403,18 +405,47 @@ func (s *server) runHighlightStreamingWithSubtitles(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.SelectedCount, err)
+		if result.Catalog.TaskID == "" {
+			return err
+		}
+		return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.PlannedTotal, err)
 	}
 	progress.Select()
-	if err := s.taskDB.SetPlannedTotal(tk.ID, result.SelectedCount); err != nil {
+	if err := s.taskDB.SetPlannedTotal(tk.ID, result.PlannedTotal); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	if run := s.runs[tk.ID]; run != nil {
-		run.total = result.SelectedCount
+		run.total = result.PlannedTotal
 	}
 	s.mu.Unlock()
-	return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.SelectedCount, nil)
+	return finishCenterHighlight(tk, cfg.OutDir, progress, events, result.Summary, result.PlannedTotal, nil)
+}
+
+// pendingSelectionSeqsFunc resolves pending seqs lazily and never creates the
+// store directory before catalog creation (highlightOutputState treats it as output).
+func pendingSelectionSeqsFunc(workDir string) func(int) (map[int]bool, error) {
+	var once sync.Once
+	var dedupStore *dedup.Store
+	var openErr error
+	return func(maxSeq int) (map[int]bool, error) {
+		storeDir := filepath.Join(workDir, "store")
+		if _, err := os.Lstat(storeDir); errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+		once.Do(func() { dedupStore, openErr = dedup.OpenStore(storeDir) })
+		if openErr != nil {
+			return nil, openErr
+		}
+		pending := dedupStore.Pending(maxSeq)
+		out := make(map[int]bool, len(pending))
+		for _, seq := range pending {
+			out[seq] = true
+		}
+		return out, nil
+	}
 }
 
 // Read persisted Done independently of manifest records and worker events.
@@ -443,7 +474,7 @@ func finishCenterHighlight(tk *store.Task, outDir string, progress *engine.Highl
 		}
 		return runErr
 	}
-	if plannedTotal < completed {
+	if plannedTotal < completed || tk.Target > 0 && completed >= tk.Target {
 		plannedTotal = completed
 	}
 	if completed < plannedTotal || shortfall > 0 {
@@ -506,17 +537,33 @@ func centerHighlightCompleted(tk *store.Task, outDir string) (int, error) {
 }
 
 func highlightEpisodes(tk *store.Task) ([]domain.Episode, error) {
+	return highlightEpisodesForRun(tk, false)
+}
+
+func highlightEpisodesForRun(tk *store.Task, streaming bool) ([]domain.Episode, error) {
+	allowMissing := false
+	if streaming {
+		if _, err := os.Lstat(catalog.NewStreamStore(tk.WorkDir).Path); err == nil {
+			allowMissing = true
+		}
+	}
 	if strings.TrimSpace(tk.EpisodeFiles) != "" {
 		var files []string
 		if err := json.Unmarshal([]byte(tk.EpisodeFiles), &files); err != nil {
 			return nil, fmt.Errorf("任务剧集清单损坏: %w", err)
 		}
 		if len(files) > 0 {
+			if allowMissing {
+				return highlightepisode.FromFilesExisting(files)
+			}
 			return highlightepisode.FromFiles(files)
 		}
 	}
 	if strings.TrimSpace(tk.EpisodeRegex) != "" {
 		episodes, _, err := highlightepisode.ScanMatching(tk.SrcDir, tk.EpisodeRegex)
+		if allowMissing && err != nil && strings.Contains(err.Error(), "无匹配") {
+			return []domain.Episode{}, nil
+		}
 		return episodes, err
 	}
 	episodes, _, err := highlightepisode.Scan(tk.SrcDir)
